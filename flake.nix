@@ -238,6 +238,14 @@
                 ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
+              prettier = {
+                includes = [ "*.js" ];
+                priority = 1;
+              };
+              quick-lint-js = {
+                command = lib.getExe pkgs.quick-lint-js;
+                includes = [ "*.js" ];
+                priority = 2;
               };
 
               qml-lint = {
@@ -416,7 +424,7 @@
               enable = true;
               name = "Repository formatting and linting";
               entry = "nix build --no-link .#checks.${system}.repo-quality";
-              files = "\\.(cs|csproj|lock|lua|md|nix|py|qml|sh|ya?ml)$|^\\.editorconfig$|^\\.envrc$|^scripts/";
+              files = "\\.(c|cc|cpp|h|hh|hpp|js|cs|csproj|lock|lua|md|nix|py|qml|sh|ya?ml)$|^\\.editorconfig$|^\\.envrc$|^scripts/";
               excludes = preCommitExcludes;
               pass_filenames = false;
             };
