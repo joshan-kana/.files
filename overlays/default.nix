@@ -39,6 +39,7 @@ _: {
     ./jellyfin-mpv-shim
     ./linear
     ./libreoffice
+    ./linux-desktop-spectrum
     ./onlyoffice
     ./notion
     ./open-webui-desktop
@@ -46,6 +47,7 @@ _: {
     ./python-matter-server
     ./prusaslicer
     ./qmk-toolbox
+    ./quickshell
     ./reaper
     ./squirreldisk
     ./spicetify
