@@ -186,7 +186,10 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
-            qmlformat.enable = true;
+            qmlformat = {
+              enable = true;
+              includes = [ "modules/desktop/hyprland/shell/qml/*.qml" ];
+            };
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -243,19 +246,17 @@
                 ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
-              prettier = {
-                includes = [ "*.js" ];
-                priority = 1;
               };
+              prettier.priority = 1;
               quick-lint-js = {
                 command = lib.getExe pkgs.quick-lint-js;
-                includes = [ "*.js" ];
+                includes = [ "modules/desktop/hyprland/shell/qml/*.js" ];
                 priority = 2;
               };
 
               qml-lint = {
                 command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
-                includes = [ "*.qml" ];
+                includes = [ "modules/desktop/hyprland/shell/qml/*.qml" ];
                 options =
                   lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                     "--max-warnings"
