@@ -180,6 +180,7 @@
             clang-format.enable = true;
             deadnix.enable = true;
             csharpier.enable = true;
+            gofmt.enable = true;
             biome = {
               enable = true;
               formatCommand = "lint";
@@ -633,6 +634,7 @@
         {
           docs = generatedDocs.book;
           docs-source = generatedDocs.docsSource;
+          home-dashboard = (pkgsFor system).callPackage ./modules/server-apps/home-dashboard/package.nix { };
         }
         // updatePackagesFor system
       );
@@ -799,6 +801,7 @@
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
                 touch "$out"
               '';
+          home-dashboard = self.packages.${system}.home-dashboard;
           git-attributes =
             assert lib.assertMsg (
               builtins.readFile ./.gitattributes == gitAttributesText
