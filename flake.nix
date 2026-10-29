@@ -81,8 +81,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    nix-embedded = {
-      url = "github:joshan-kana/nix-embedded-tooling?ref=feat/portable-embedded-tooling";
+    embedded-tooling = {
+      url = "github:joshan-kana/embedded-tooling";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -153,7 +153,10 @@
         };
       embeddedFor =
         system:
-        inputs.nix-embedded.lib.mkFor { pkgs = pkgsFor { inherit system; }; };
+        inputs.embedded-tooling.lib.mkFor {
+          pkgs = pkgsFor { inherit system; };
+          treefmtConfig = (treefmtBaseFor system).config.build.configFile;
+        };
 
       repoToolExcludedDirs = [
         ".direnv/"
@@ -169,26 +172,25 @@
       treefmtExcludes = map (dir: "${dir}**") repoToolExcludedDirs;
       preCommitExcludes = map (dir: "^${lib.escapeRegex dir}") repoToolExcludedDirs;
 
-      markdownOptions = [
-        "--disable"
-        "MD013,MD057"
-        "--extend-enable"
-        "MD060"
-        "--config"
-        "MD060.style = \"aligned\""
-      ];
-
-      treefmtFor =
+      treefmtModuleFor =
         system:
         let
           pkgs = pkgsFor { inherit system; };
-          embedded = embeddedFor system;
+          markdownOptions = [
+            "--disable"
+            "MD013,MD057"
+            "--extend-enable"
+            "MD060"
+            "--config"
+            "MD060.style = \"aligned\""
+          ];
           typosConfig = pkgs.writeText "typos.toml" ''
             [default.extend-words]
             hass = "hass"
           '';
         in
-        treefmt-nix.lib.evalModule pkgs {
+        {
+          imports = [ inputs.embedded-tooling.lib.treefmtModule ];
           projectRootFile = "flake.nix";
 
           programs = {
@@ -339,8 +341,6 @@
                 options = [ "--exit-fail-on=all" ];
                 priority = 2;
               };
-              nix-embedded = embedded.formatter;
-              nixfmt-final = embedded.finalNixfmtFormatter;
 
               ruff-check.options = [
                 "--isolated"
@@ -488,6 +488,23 @@
                 no-positional-arg-support = true;
               };
             };
+          };
+        };
+
+      treefmtBaseFor =
+        system:
+        treefmt-nix.lib.evalModule (pkgsFor { inherit system; }) (treefmtModuleFor system);
+
+      treefmtFor =
+        system:
+        let
+          embedded = embeddedFor system;
+        in
+        treefmt-nix.lib.evalModule (pkgsFor { inherit system; }) {
+          imports = [ (treefmtModuleFor system) ];
+          settings.formatter = {
+            nix-embedded = embedded.formatter;
+            nixfmt-final = embedded.finalNixfmtFormatter;
           };
         };
 
