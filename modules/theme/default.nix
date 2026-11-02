@@ -384,7 +384,6 @@ in
     {
       config,
       lib,
-      osConfig,
       pkgs,
       ...
     }:
@@ -409,6 +408,7 @@ in
     // lib.optionalAttrs isLinux {
       stylix.targets.qt.platform = "qtct";
       stylix.targets.gtksourceview.enable = true;
+      home.packages = [ (lib.hiPrio pkgs.breeze-camera-photo-fixed) ];
       dconf.settings."org/gnome/desktop/interface".color-scheme = lib.mkForce (
         {
           light = "prefer-light";
