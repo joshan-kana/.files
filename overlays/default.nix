@@ -41,6 +41,7 @@ _: {
     ./linear
     ./libreoffice
     ./linux-desktop-spectrum
+    ./linux-desktop-visuals
     ./onlyoffice
     ./notion
     ./open-webui-desktop
