@@ -171,6 +171,7 @@ in
       # Ensure the primary-user secret directory exists with private user ownership and permissions.
       systemd.tmpfiles.rules = [
         "d ${config.my.secretsDir} 0700 ${primary.name} users - -"
+        "Z ${config.my.secretsDir} - ${primary.name} users - -"
       ];
     };
 }
