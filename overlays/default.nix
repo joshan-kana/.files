@@ -65,6 +65,7 @@ _: {
     ./vial
     ./vela-tui
     ./determinate-nix
+    ./fakeroot
     ./steam
     ./vlc
     ./dropbox
