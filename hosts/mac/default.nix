@@ -4,6 +4,7 @@
   inputs,
   lib,
   moduleRegistry,
+  pkgs,
   ...
 }:
 
@@ -11,6 +12,17 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
   imports = [ (import ../../profiles/agent-access.nix { elevation = true; }) ];
   my.users.primary.homeRoot = "/Users";
   my.scopes.nix.builders.mac.enable = false;
+
+  users.knownUsers = [ "herdr-worker" ];
+  users.users.herdr-worker = {
+    uid = 620;
+    gid = 20;
+    home = "/Users/herdr-worker";
+    createHome = true;
+    isHidden = true;
+    shell = "/bin/zsh";
+    packages = [ pkgs.herdr-core ];
+  };
 
   nix = editScope moduleRegistry.nix {
     builders = {
