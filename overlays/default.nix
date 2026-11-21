@@ -41,8 +41,8 @@ _: {
     ./jellyfin-mpv-shim
     ./linear
     ./libreoffice
-    ./linux-desktop-spectrum
-    ./linux-desktop-visuals
+    ./desktop-shell-spectrum
+    ./desktop-shell-visuals
     ./onlyoffice
     ./notion
     ./open-webui-desktop
