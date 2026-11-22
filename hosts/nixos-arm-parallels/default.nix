@@ -12,7 +12,7 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
   hardware = import ./hardware.nix;
 
   system = extendScope moduleRegistry.system {
-    herdrWorker = import ../../modules/system/herdr-worker.nix;
+    herdrWorker = import ../../modules/server-apps/agent-tools/herdr-worker.nix;
     parallels = _: {
       systemd.user.services.prlcc.serviceConfig = {
         Restart = "on-failure";
