@@ -68,6 +68,7 @@ _: {
     ./steam
     ./vlc
     ./dropbox
+    ./herdr-app
     ./hermes-agent
     ./hermes-conduit-desktop
     ./hermes-conduit-notifier
