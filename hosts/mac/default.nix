@@ -1,11 +1,9 @@
 {
-  config,
   editScope,
   extendScope,
   inputs,
   lib,
   moduleRegistry,
-  pkgs,
   ...
 }:
 
@@ -13,16 +11,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
   imports = [ (import ../../profiles/agent-access.nix { elevation = true; }) ];
   my.users.primary.homeRoot = "/Users";
   my.scopes.nix.builders.mac.enable = false;
-
-  users.knownUsers = [ "herdr-worker" ];
-  users.users.herdr-worker = {
-    uid = 620;
-    gid = 20;
-    home = "/Users/herdr-worker";
-    createHome = true;
-    isHidden = true;
-    shell = "/bin/zsh";
-  };
 
   nix = editScope moduleRegistry.nix {
     builders = {
@@ -93,9 +81,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
       (editScope moduleRegistry.system {
         privilege = _: {
           security.pam.services.sudo_local.touchIdAuth = true;
-          security.sudo.extraConfig = ''
-            ${config.my.users.primary.name} ALL=(herdr-worker) NOPASSWD: /usr/bin/env
-          '';
         };
         privilegeWorker = _: {
           users.users.automation.uid = 503;
@@ -109,23 +94,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
         };
       })
       {
-        herdrWorker = _: {
-          environment.systemPackages = [ pkgs.herdr-core ];
-          launchd.daemons.herdr-worker-core.serviceConfig = {
-            ProgramArguments = [
-              "${pkgs.herdr-core}/bin/herdr-core"
-              "serve"
-            ];
-            UserName = "herdr-worker";
-            GroupName = "staff";
-            WorkingDirectory = "/Users/herdr-worker";
-            EnvironmentVariables = {
-              HOME = "/Users/herdr-worker";
-              HC_SESSION = "chatgpt-shell";
-            };
-            RunAtLoad = true;
-            KeepAlive = true;
-          };
         };
 
         homebrew = _: {
@@ -171,10 +139,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
   };
 
   desktopApps = extendScope moduleRegistry.desktopApps {
-    herdrApp = _: {
-      homebrew.casks = [ "herdr-app" ];
-    };
-
     notion = { pkgs, ... }: {
       home = _: {
         home.packages = [ pkgs.notion-app ];
