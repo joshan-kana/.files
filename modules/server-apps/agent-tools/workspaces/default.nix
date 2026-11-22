@@ -1,57 +1,96 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
+let
+  inherit (config.dotfiles.server.storage) appData;
+  worker = "agent-workspaces";
+  stateRoot = "${appData.root}/${worker}";
+  runtimeRoot = "/run/${worker}";
+  workerEnvironment = {
+    HOME = stateRoot;
+    HC_SESSION = "chatgpt-shell";
+    XDG_CONFIG_HOME = "${stateRoot}/.config";
+    XDG_RUNTIME_DIR = runtimeRoot;
+    XDG_STATE_HOME = "${stateRoot}/.local/state";
+  };
+  forcedEnvironment = lib.concatStringsSep " " (
+    lib.mapAttrsToList (name: value: "${name}=${lib.escapeShellArg value}") workerEnvironment
+  );
+in
 {
   environment.systemPackages = [ pkgs.herdr-core ];
 
-  users.groups.herdr-worker = { };
-  users.users.herdr-worker = {
+  users.groups.${worker} = { };
+  users.users.${worker} = {
     isSystemUser = true;
-    group = "herdr-worker";
-    home = "/var/lib/herdr-worker";
-    createHome = true;
+    group = worker;
+    home = stateRoot;
     shell = pkgs.bashInteractive;
-    # The owner's SSH key reaches only the native Herdr protocol, never a login shell.
+    # SSH clients may connect only through the native Herdr protocol.
     openssh.authorizedKeys.keys = [
-      ''restrict,command="${pkgs.coreutils}/bin/env HOME=/var/lib/herdr-worker XDG_RUNTIME_DIR=/run/herdr-worker XDG_CONFIG_HOME=/var/lib/herdr-worker/.config XDG_STATE_HOME=/var/lib/herdr-worker/.local/state HC_SESSION=chatgpt-shell ${pkgs.herdr-core}/bin/hc connect --session chatgpt-shell" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com''
+      ''restrict,command="${pkgs.coreutils}/bin/env ${forcedEnvironment} ${pkgs.herdr-core}/bin/hc connect --session ${lib.escapeShellArg workerEnvironment.HC_SESSION}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com''
     ];
   };
 
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {
-      if (subject.user === "herdr-worker")
+      if (subject.user === "${worker}")
         return polkit.Result.NO;
     });
   '';
 
-  systemd.services.herdr-worker-core = {
-    description = "Persistent Herdr terminal runtime for restricted agent sessions";
+  systemd.tmpfiles.rules = [
+    # The worker can traverse the shared root, not list or edit other applications.
+    "a+ ${appData.root} - - - - u:${worker}:--x"
+    "d ${stateRoot} 0700 ${worker} ${worker} - -"
+  ];
+
+  systemd.services.agent-workspaces = {
+    description = "Persistent agent workspaces (Herdr Core)";
     wantedBy = [ "multi-user.target" ];
     path = with pkgs; [
-      bashInteractive
+      bash
       coreutils
+      curl
+      diffutils
+      file
+      findutils
+      gawk
+      gh
       git
+      gnugrep
+      gnupatch
+      gnused
       herdr-core
+      iproute2
+      jq
+      nix
       openssh
       procps
+      psmisc
+      python3
+      ripgrep
+      rsync
+      systemd
+      util-linux
     ];
-    environment = {
-      HOME = "/var/lib/herdr-worker";
-      HC_SESSION = "chatgpt-shell";
-      XDG_CONFIG_HOME = "/var/lib/herdr-worker/.config";
-      XDG_RUNTIME_DIR = "/run/herdr-worker";
-      XDG_STATE_HOME = "/var/lib/herdr-worker/.local/state";
-    };
+    environment = workerEnvironment;
+    unitConfig.RequiresMountsFor = [ stateRoot ];
     serviceConfig = {
       Type = "simple";
-      User = "herdr-worker";
-      Group = "herdr-worker";
+      User = worker;
+      Group = worker;
+      WorkingDirectory = stateRoot;
       ExecStart = "${pkgs.herdr-core}/bin/herdr-core serve";
       Restart = "on-failure";
       RestartSec = "2s";
-      RuntimeDirectory = "herdr-worker";
+      RuntimeDirectory = worker;
       RuntimeDirectoryMode = "0700";
-      StateDirectory = "herdr-worker";
-      StateDirectoryMode = "0700";
+      ReadWritePaths = [ stateRoot ];
       UMask = "0077";
       NoNewPrivileges = true;
       ProtectSystem = "strict";
