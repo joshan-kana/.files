@@ -64,7 +64,6 @@ _: {
     ./steam
     ./vlc
     ./dropbox
-    ./herdr-app
     ./hermes-agent
     ./hermes-desktop
     ./hermes-mobile-app-connector
