@@ -41,6 +41,7 @@ profiles/                 Reusable host scope selections and defaults
 modules/                  Shared semantic configuration scopes
 lib/                      Semantic-scope and shared Nix helpers
 overlays/                 Package overlays
+patches/                  Downstream package patches
 scripts/                  Repository and operational commands
 tests/                    Evaluated and behavioural checks
 docs/manual/              Manual runbooks and generated-reference source
