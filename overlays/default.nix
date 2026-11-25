@@ -62,6 +62,7 @@ _: {
     ./vela-tui
     ./determinate-nix
     ./fakeroot
+    ./raspberrypi
     ./steam
     ./vlc
     ./dropbox
