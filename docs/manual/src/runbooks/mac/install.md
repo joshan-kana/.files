@@ -66,9 +66,9 @@ if [[ ! -d "$CONFIG_REPO/.git" ]]; then
   mkdir -p "$(dirname "$CONFIG_REPO")"
   if [[ -r "$USER_SECRETS_DIR/id_ed25519" ]]; then
     GIT_SSH_COMMAND="ssh -i $USER_SECRETS_DIR/id_ed25519 -o IdentitiesOnly=yes" \
-      git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$CONFIG_REPO"
+      git clone --recurse-submodules "$CONFIG_REPO_REMOTE" "$CONFIG_REPO"
   else
-    git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$CONFIG_REPO"
+    git clone --recurse-submodules "$CONFIG_REPO_REMOTE" "$CONFIG_REPO"
   fi
 fi
 cd "$CONFIG_REPO"
