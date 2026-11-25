@@ -22,7 +22,7 @@ in
       xdg = {
         desktopEntries.default-browser = {
           name = "Default Browser";
-          exec = "${config.my.defaults.browser.command} %U";
+          exec = "${config.my.defaults.browser} %U";
           icon = "web-browser";
           noDisplay = true;
           mimeType = browserMimeTypes;
@@ -32,7 +32,7 @@ in
           defaultApplications = lib.genAttrs browserMimeTypes (_: "default-browser.desktop");
         };
       };
-      home.sessionVariables.BROWSER = config.my.defaults.browser.command;
+      home.sessionVariables.BROWSER = config.my.defaults.browser;
     };
 
   brave = _: {
