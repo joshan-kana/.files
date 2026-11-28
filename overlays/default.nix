@@ -67,6 +67,9 @@ _: {
     ./determinate-nix
     ./fakeroot
     ./raspberrypi
+    ./moonlight
+    ./mpv
+    ./kodi
     ./steam
     ./vlc
     ./dropbox
