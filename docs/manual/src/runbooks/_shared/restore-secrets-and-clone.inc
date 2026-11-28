@@ -49,7 +49,7 @@ sudo env \
   SSH_AUTH_SOCK="${SSH_AUTH_SOCK:-}" \
   GIT_SSH_COMMAND="$git_ssh_command" \
   git clone --recurse-submodules \
-  "$CONFIG_REPO_REMOTE" \
+  git@github.com:joshan-kana/.files.git \
   "/mnt$CONFIG_REPO"
 
 sudo rm -f /tmp/config-repo-git-key
