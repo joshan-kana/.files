@@ -1200,6 +1200,7 @@ FocusScope {
                                 networkConnected: root.system.networkConnected
                             })
                             actionId: "SystemContent.network"
+                            primaryName: "Toggle Wi-Fi"
                             foregroundBusy: root.dashboardExposed && networkPanel.foregroundBusy
                             detailActionId: "SystemContent.networkDetails"
                             connected: root.system.networkConnected
@@ -1276,6 +1277,7 @@ FocusScope {
                             })
                             title: root.notificationState.silent ? "Silent" : "Alerts"
                             actionId: "SystemContent.alerts"
+                            primaryName: "Toggle notification silence"
                             switchControl: true
                             detailActionId: "SystemContent.alertsDetails"
                             onDetailsRequested: root.openSetting("alerts")
@@ -1296,6 +1298,7 @@ FocusScope {
                             })
                             title: root.system.idleInhibited ? "Stay awake" : "Idle allowed"
                             actionId: "SystemContent.stayAwake"
+                            primaryName: "Toggle Stay Awake"
                             switchControl: true
                             detailActionId: "SystemContent.stayDetails"
                             onDetailsRequested: root.openSetting("stay")
@@ -1316,6 +1319,7 @@ FocusScope {
                             })
                             title: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Power") + (root.system.batteryAvailable ? " " + root.system.batteryPercent + "%" : "")
                             actionId: "SystemContent.powerProfile"
+                            primaryName: "Cycle power profile"
                             primaryAvailable: root.powerProfile.available
                             detailActionId: "SystemContent.powerDetails"
                             onDetailsRequested: root.openSetting("power")
@@ -1481,6 +1485,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("audioMixer")
                             title: root.musicReactiveEnabled ? "Audio reactive" : "Reactive off"
                             actionId: "SystemContent.musicReactive"
+                            primaryName: "Toggle audio-reactive visuals"
                             switchControl: true
                             detailActionId: "SystemContent.musicReactiveDetails"
                             detailName: "Reactive audio tuning"
@@ -1499,6 +1504,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("windows")
                             title: "Windows " + Math.round(root.appearance.windowOpacity * 100) + "%"
                             actionId: "SystemContent.windowTransparency"
+                            primaryName: "Toggle window transparency"
                             switchControl: true
                             detailActionId: "SystemContent.windowsDetails"
                             detailName: "Window transparency details"
@@ -1517,6 +1523,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("glass")
                             title: "Glass " + Math.round(root.appearance.glassOpacity * 100) + "%"
                             actionId: "SystemContent.shellGlass"
+                            primaryName: "Toggle frosted glass"
                             switchControl: true
                             detailActionId: "SystemContent.glassDetails"
                             detailName: "Frosted glass details"
@@ -1535,6 +1542,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("vhs")
                             title: "VHS " + Math.round(root.appearance.vhsIntensity * 100) + "%"
                             actionId: "SystemContent.vhsToggle"
+                            primaryName: "Toggle VHS effect"
                             switchControl: true
                             detailActionId: "SystemContent.vhsTune"
                             detailName: "VHS tuning"
@@ -1609,6 +1617,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("bar")
                             title: root.barVisible ? "Bar visible" : "Bar hidden"
                             actionId: "SystemContent.bar"
+                            primaryName: "Toggle desktop bar"
                             switchControl: true
                             detailActionId: "SystemContent.barDetails"
                             detailName: "Bar settings"
@@ -1628,6 +1637,7 @@ FocusScope {
                             })
                             title: root.frameVisible ? "Frame visible" : "Frame hidden"
                             actionId: "SystemContent.frame"
+                            primaryName: "Toggle desktop frame"
                             switchControl: true
                             detailActionId: "SystemContent.frameDetails"
                             detailName: "Frame settings"
@@ -1648,6 +1658,7 @@ FocusScope {
                             })
                             title: root.motion.enabled ? "Animations" : "Reduced motion"
                             actionId: "SystemContent.motion"
+                            primaryName: "Toggle animations"
                             switchControl: true
                             detailActionId: "SystemContent.motionDetails"
                             detailName: "Motion settings"
@@ -1668,6 +1679,7 @@ FocusScope {
                             })
                             title: root.nightLight.supported ? "Night " + root.nightLight.temperature + " K" : "Night unavailable"
                             actionId: "SystemContent.nightLight"
+                            primaryName: "Toggle Night Light"
                             switchControl: true
                             primaryAvailable: root.nightLight.supported && !root.nightLight.busy
                             foregroundBusy: root.dashboardExposed && root.nightLightBusy
