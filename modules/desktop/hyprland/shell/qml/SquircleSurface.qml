@@ -77,7 +77,8 @@ Item {
         // Observe the dimensions even before the geometry helper completes.
         // Its completion explicitly invalidates a provisional empty contour.
         const dimensionsValid = [width, height, inset, cornerRadius, exponent].every(Number.isFinite);
-        if (!dimensionsValid || !geometryReady)
+        // A geometry helper can be in teardown even after it completed.
+        if (!dimensionsValid || !geometryReady || typeof geometry.cornerPoint !== "function")
             return "";
         const innerWidth = width - inset * 2;
         const innerHeight = height - inset * 2;
