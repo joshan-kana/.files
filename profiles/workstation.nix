@@ -13,7 +13,7 @@ lib.recursiveUpdate (import ./default.nix { inherit lib moduleRegistry; }) {
     };
     desktopApps = {
       enable = true;
-      kdeConnect.enable = false;
+      kdeconnect.enable = false;
       kodi.enable = false;
       librespot.enable = false;
     };
