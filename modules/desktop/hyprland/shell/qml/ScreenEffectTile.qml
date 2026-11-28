@@ -14,6 +14,9 @@ QuickSettingChip {
     actionId: "SystemContent." + mode + "Toggle"
     detailActionId: "SystemContent." + mode + "Details"
     active: appearance.screenEffectEnabled(mode)
+    checked: appearance.screenEffectsEnabled[mode] === true
+    switchControl: true
+    primaryName: "Toggle " + title
     activeColor: theme.roleColor("reactive")
     onActivated: appearance.setScreenEffect(mode)
 }

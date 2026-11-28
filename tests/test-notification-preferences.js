@@ -111,6 +111,81 @@ test("quiet overrides obey current field constraints and preserve explicit false
   assert.equal(fixture.quietValue("endMinute"), 420);
 });
 
+test("quiet-hour field reset preserves only explicit overrides", () => {
+  assert.match(
+    source,
+    /quietOverrides: settings\.has\("quiet"\) \? settings\.overrides\.quiet/,
+  );
+  const body = source.match(
+    / {4}function resetQuietField\(key: string\): void \{([\s\S]*?)\n {4}\}/,
+  )[1];
+  const stored = [];
+  const fixture = vm.createContext({
+    quietOverrides: { enabled: false, startMinute: 1155 },
+    settings: {
+      set: (key, value) => stored.push({ key, value }),
+      reset: (key) => stored.push({ reset: key }),
+    },
+    clockMs: 0,
+    quietPauseUntil: 1,
+    Date,
+  });
+  vm.runInContext("function resetQuietField(key) {" + body + "}", fixture);
+  fixture.resetQuietField("startMinute");
+  assert.deepEqual(JSON.parse(JSON.stringify(stored[0])), {
+    key: "quiet",
+    value: { enabled: false },
+  });
+  fixture.quietOverrides = { startMinute: 1155 };
+  fixture.resetQuietField("startMinute");
+  assert.deepEqual(stored[1], { reset: "quiet" });
+});
+
+test("per-application field reset preserves sibling preferences and inheritance", () => {
+  const body = source.match(
+    / {4}function resetApplicationField\(notification, field: string\): void \{([\s\S]*?)\n {4}\}/,
+  )[1];
+  const calls = [];
+  const preferences = {
+    applications: {
+      "desktop:reader": { name: "Reader", popups: false, history: true },
+    },
+  };
+  const fixture = vm.createContext({
+    Policy: {
+      applicationFields: () => [{ key: "popups" }, { key: "history" }],
+    },
+    settings: {
+      overrides: preferences,
+      has: (key) => Object.hasOwn(preferences, key),
+      set: (key, value) => {
+        preferences[key] = value;
+        calls.push({ key, value });
+      },
+      reset: (key) => {
+        delete preferences[key];
+        calls.push({ reset: key });
+      },
+    },
+    applicationKey: (key) => key,
+    applicationFieldOverridden: (key, field) =>
+      Object.hasOwn(preferences.applications?.[key] || {}, field),
+    hideApplicationPopups: () => {},
+  });
+  vm.runInContext(
+    "function resetApplicationField(notification, field) {" + body + "}",
+    fixture,
+  );
+  fixture.resetApplicationField("desktop:reader", "popups");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {
+    key: "applications",
+    value: { "desktop:reader": { name: "Reader", history: true } },
+  });
+  fixture.resetApplicationField("desktop:reader", "history");
+  assert.deepEqual(calls[1], { reset: "applications" });
+  assert.equal(preferences.applications, undefined);
+});
+
 test("inheriting notification history policy does not delete archived records", () => {
   assert.doesNotMatch(source, /onHistoryEnabledChanged\s*:/);
   assert.match(source, /journal = Journal\.restore\(archiveFile\.text\(\)\)/);
