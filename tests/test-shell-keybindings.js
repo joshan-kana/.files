@@ -376,28 +376,63 @@ test("compact detail open actions follow remapped keys in labels and dispatch", 
   }
 });
 
-test("reactive action uses a positional letter while unassigned details remain accessible", () => {
-  assert.equal(f.hint(registry, "SystemContent.musicReactive"), "SHIFT+U");
+test("reactive and scene actions have direct positional shortcuts", () => {
+  assert.equal(f.hint(registry, "SystemContent.musicReactive"), "6");
+  assert.equal(
+    f.hint(registry, "SystemContent.musicReactiveDetails"),
+    "SHIFT+6",
+  );
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.musicReactive", 54, 0, Qt),
+    true,
+  );
   assert.equal(
     f.matchesHint(
       registry,
       "SystemContent.musicReactive",
-      85,
+      54,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    false,
+  );
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "SystemContent.musicReactiveDetails",
+      54,
       Qt.ShiftModifier,
       Qt,
     ),
     true,
   );
   assert.equal(
-    f.matchesHint(registry, "SystemContent.musicReactive", 85, 0, Qt),
+    f.matchesHint(
+      registry,
+      "SystemContent.musicReactiveDetails",
+      94,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.musicReactiveDetails", 54, 0, Qt),
     false,
   );
-  assert.equal(f.hint(registry, "SystemContent.musicReactiveDetails"), "");
-  assert.equal(f.hint(registry, "SystemContent.scenes"), "");
+  assert.equal(f.hint(registry, "SystemContent.scenes"), "0");
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.scenes", 48, 0, Qt),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.scenes", 48, Qt.ShiftModifier, Qt),
+    false,
+  );
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
 });
 
-test("dashboard direct actions use collision-free letters and Shift-letters", () => {
+test("dashboard keys use ordinary positions without collisions or modifier fallthrough", () => {
   const actions = [
     "bar",
     "frame",
@@ -424,6 +459,7 @@ test("dashboard direct actions use collision-free letters and Shift-letters", ()
     "displays",
     "motion",
     "musicReactive",
+    "musicReactiveDetails",
     "session",
     "scenes",
     "network",
@@ -435,6 +471,10 @@ test("dashboard direct actions use collision-free letters and Shift-letters", ()
     "themes",
     "wallpaper",
     "windowTransparency",
+    ...["crt", "hologram", "glitch", "film", "monochrome"].flatMap((mode) => [
+      mode + "Toggle",
+      mode + "Details",
+    ]),
   ]
     .map((name) => "SystemContent." + name)
     .concat([
@@ -454,17 +494,114 @@ test("dashboard direct actions use collision-free letters and Shift-letters", ()
   );
   for (const action of actions) {
     const key = f.hint(registry, action);
-    if (!key) {
-      assert.equal(action, "SystemContent.scenes");
-      continue;
-    }
-    assert.match(key, /^(?:SHIFT\+)?[A-Z]$/, action);
+    assert.match(key, /^(?:SHIFT\+)?[A-Z0-9]$/, action);
     assert.ok(!seen.has(key), action + " collides with " + seen.get(key));
     seen.set(key, action);
   }
-  for (const mode of ["crt", "hologram", "glitch", "film", "monochrome"]) {
-    assert.equal(f.hint(registry, "SystemContent." + mode + "Toggle"), "");
-    assert.equal(f.hint(registry, "SystemContent." + mode + "Details"), "");
+  const modes = Array.from(
+    vm.runInNewContext(
+      fs.readFileSync(path.join(qmlDir, "ScreenEffects.js"), "utf8") +
+        "\n({modes})",
+    ).modes,
+  );
+  for (const [index, mode] of modes.entries()) {
+    const digit = String(index + 1);
+    const toggle = "SystemContent." + mode + "Toggle";
+    const details = "SystemContent." + mode + "Details";
+    const shiftedGlyph = "!@#$%"[index];
+    assert.equal(f.hint(registry, toggle), digit, mode);
+    assert.equal(f.hint(registry, details), "SHIFT+" + digit, mode);
+    assert.equal(f.matchesHint(registry, toggle, 49 + index, 0, Qt), true);
+    assert.equal(
+      f.matchesHint(registry, toggle, 49 + index, Qt.ShiftModifier, Qt),
+      false,
+    );
+    assert.equal(
+      f.matchesHint(registry, details, 49 + index, Qt.ShiftModifier, Qt),
+      true,
+    );
+    assert.equal(
+      f.matchesHint(
+        registry,
+        details,
+        shiftedGlyph.charCodeAt(0),
+        Qt.ShiftModifier,
+        Qt,
+      ),
+      true,
+    );
+    assert.equal(f.matchesHint(registry, details, 49 + index, 0, Qt), false);
+    assert.equal(
+      f.matchesHint(
+        registry,
+        details,
+        49 + index,
+        Qt.ShiftModifier | Qt.AltModifier,
+        Qt,
+      ),
+      false,
+    );
+    assert.equal(
+      f.matchesHint(registry, details, 49 + index, Qt.MetaModifier, Qt),
+      false,
+    );
+  }
+});
+
+test("every declared Controls tile action has a live direct shortcut", () => {
+  const controls = fs.readFileSync(
+    path.join(qmlDir, "SystemContent.qml"),
+    "utf8",
+  );
+  const dashboard = controls
+    .split("id: controlsHeading")[1]
+    .split("id: mediaMatrix")[0];
+  const declared = Array.from(
+    dashboard.matchAll(
+      /(?:actionId|detailActionId): "(SystemContent\.[A-Za-z]+)"/g,
+    ),
+    ([, action]) => action,
+  );
+  const modes = Array.from(
+    vm.runInNewContext(
+      fs.readFileSync(path.join(qmlDir, "ScreenEffects.js"), "utf8") +
+        "\n({modes})",
+    ).modes,
+  );
+  for (const mode of modes) {
+    declared.push("SystemContent." + mode + "Toggle");
+    declared.push("SystemContent." + mode + "Details");
+  }
+  for (const action of declared) {
+    const binding = f.hint(registry, action);
+    assert.ok(binding, action + " has no direct shortcut");
+    const key = binding.replace(/^SHIFT\+/, "");
+    assert.match(key, /^[A-Z0-9]$/, action);
+    const modifiers = binding.startsWith("SHIFT+") ? Qt.ShiftModifier : 0;
+    assert.equal(
+      f.matchesHint(registry, action, key.charCodeAt(0), modifiers, Qt),
+      true,
+      action + " must dispatch through the canonical registry",
+    );
+  }
+});
+
+test("paired Controls actions retain their spatial key relationships", () => {
+  for (const [primary, details, key] of [
+    ["alerts", "alertsDetails", "A"],
+    ["stayAwake", "stayDetails", "S"],
+    ["powerProfile", "powerDetails", "V"],
+    ["network", "networkDetails", "F"],
+    ["bluetooth", "bluetoothDetails", "G"],
+    ["nightLight", "nightLightDetails", "T"],
+    ["musicReactive", "musicReactiveDetails", "6"],
+  ]) {
+    assert.equal(f.hint(registry, "SystemContent." + primary), key, primary);
+    assert.equal(
+      f.hint(registry, "SystemContent." + details),
+      "SHIFT+" + key,
+      details,
+    );
   }
 });
 
