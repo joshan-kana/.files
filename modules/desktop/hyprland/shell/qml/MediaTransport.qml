@@ -133,7 +133,8 @@ Item {
                 required property int index
                 width: Math.max(implicitWidth, root.minimal ? (modelData.action === "play" ? 58 : 48) : (modelData.action === "play" ? 86 : 70))
                 height: Math.max(!root.compact && !root.minimal && modelData.action === "play" ? 58 : 46, implicitHeight)
-                anchors.verticalCenter: parent.verticalCenter
+                // Delegate parenting can be briefly unset during Row teardown.
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 runtime: root.runtime
                 theme: root.theme
                 motion: root.motion
