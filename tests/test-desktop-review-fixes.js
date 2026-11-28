@@ -382,9 +382,24 @@ test("spectrum surface reset clears only the owned presentation fields", () => {
 test("compound state switches distinguish saved intent from effective conditions", () => {
   const controls = source("SystemContent.qml");
   const effects = source("ScreenEffectTile.qml");
-  assert.match(controls, /active: root\.notificationState\.silent\s+checked: root\.notificationState\.manualSilent/);
-  assert.match(controls, /active: root\.nightLight\.active\s+checked: root\.nightLight\.mode !== "off"/);
-  assert.match(controls, /connected: root\.system\.networkConnected\s+checked: root\.system\.wifiEnabled/);
-  assert.match(controls, /active: root\.appearance\.vhsEnabled\s+checked: root\.appearance\.screenEffectsEnabled\.vhs === true/);
-  assert.match(effects, /checked: appearance\.screenEffectsEnabled\[mode\] === true/);
+  assert.match(
+    controls,
+    /active: root\.notificationState\.silent\s+checked: root\.notificationState\.manualSilent/,
+  );
+  assert.match(
+    controls,
+    /active: root\.nightLight\.active\s+checked: root\.nightLight\.mode !== "off"/,
+  );
+  assert.match(
+    controls,
+    /connected: root\.system\.networkConnected\s+checked: root\.system\.wifiEnabled/,
+  );
+  assert.match(
+    controls,
+    /active: root\.appearance\.vhsEnabled\s+checked: root\.appearance\.screenEffectsEnabled\.vhs === true/,
+  );
+  assert.match(
+    effects,
+    /checked: appearance\.screenEffectsEnabled\[mode\] === true/,
+  );
 });
