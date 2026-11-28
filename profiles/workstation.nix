@@ -13,15 +13,5 @@
     desktopApps
     backups
     ;
-  my.scopes = {
-    desktop = {
-      gnome.enable = false;
-      mediaSession.enable = false;
-    };
-    desktopApps = {
-      kdeconnect.enable = false;
-      kodi.enable = false;
-      librespot.enable = false;
-    };
-  };
+  my.scopes.desktop.gnome.enable = false;
 }
