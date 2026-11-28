@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "NotificationPolicy.js" as Policy
+import "DesktopIcons.js" as DesktopIcons
 
 Item {
     id: panel
@@ -78,23 +79,44 @@ Item {
                     spacing: panel.theme.spacing2
                     Repeater {
                         model: Policy.applicationFields()
-                        delegate: ShellAction {
-                            id: fieldAction
+                        delegate: Row {
+                            id: fieldPair
                             required property var modelData
-                            width: implicitWidth
-                            height: Math.max(40, implicitHeight)
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            horizontalCompact: true
-                            switchControl: true
-                            title: modelData.title
-                            active: modelData.inverted ? entry.prefs[modelData.key] !== false : entry.prefs[modelData.key] === true
-                            shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint(modelData.action) : ""
-                            onActivated: {
-                                panel.selectedIndex = entry.index;
-                                panel.notificationState.setApplicationPreference(entry.modelData.key, modelData.key, !active);
+                            spacing: panel.theme.spacing1
+                            ShellAction {
+                                id: fieldAction
+                                width: implicitWidth
+                                height: Math.max(40, implicitHeight)
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                switchControl: true
+                                title: fieldPair.modelData.title
+                                active: fieldPair.modelData.inverted ? entry.prefs[fieldPair.modelData.key] !== false : entry.prefs[fieldPair.modelData.key] === true
+                                shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint(fieldPair.modelData.action) : ""
+                                onActivated: {
+                                    panel.selectedIndex = entry.index;
+                                    panel.notificationState.setApplicationPreference(entry.modelData.key, fieldPair.modelData.key, !active);
+                                }
+                            }
+                            Item {
+                                id: resetSlot
+                                width: panel.theme.minActionTarget
+                                height: fieldAction.height
+                                ShellUtilityAction {
+                                    anchors.centerIn: parent
+                                    visible: panel.notificationState.applicationFieldOverridden(entry.modelData.key, fieldPair.modelData.key)
+                                    width: visible ? implicitWidth : 0
+                                    height: visible ? implicitHeight : 0
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    motion: panel.motion
+                                    icon: DesktopIcons.actionGlyph("reset")
+                                    title: "Restore declared " + fieldPair.modelData.title.toLowerCase() + " for " + entry.modelData.name
+                                    onActivated: panel.notificationState.resetApplicationField(entry.modelData.key, fieldPair.modelData.key)
+                                }
                             }
                         }
                     }

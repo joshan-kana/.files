@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "DesktopIcons.js" as DesktopIcons
 
 Column {
     id: detail
@@ -85,21 +86,42 @@ Column {
                 spacing: detail.theme.spacing1
                 previewAction: previewButton
                 modeChoices: modeRepeater
-                ShellAction {
-                    id: previewButton
+                Row {
                     width: parent.width
-                    height: implicitHeight
-                    runtime: detail.runtime
-                    theme: detail.theme
-                    motion: detail.motion
-                    horizontalCompact: true
-                    compact: true
-                    quietAction: true
-                    active: detail.previewIndex === row.index
-                    title: row.modelData.title
-                    shortcut: detail.runtime.shellChoiceHint(row.index)
-                    Accessible.description: "Preview " + row.modelData.title.toLowerCase()
-                    onActivated: detail.previewIndex = row.index
+                    spacing: detail.theme.spacing2
+                    ShellAction {
+                        id: previewButton
+                        width: Math.max(1, parent.width - resetSlot.width - parent.spacing)
+                        height: implicitHeight
+                        runtime: detail.runtime
+                        theme: detail.theme
+                        motion: detail.motion
+                        horizontalCompact: true
+                        compact: true
+                        quietAction: true
+                        active: detail.previewIndex === row.index
+                        title: row.modelData.title
+                        shortcut: detail.runtime.shellChoiceHint(row.index)
+                        Accessible.description: "Preview " + row.modelData.title.toLowerCase()
+                        onActivated: detail.previewIndex = row.index
+                    }
+                    Item {
+                        id: resetSlot
+                        width: detail.theme.minActionTarget
+                        height: previewButton.height
+                        ShellUtilityAction {
+                            anchors.centerIn: parent
+                            visible: detail.appearance.spectrumPresentationOverridden(row.modelData.key)
+                            width: visible ? implicitWidth : 0
+                            height: visible ? implicitHeight : 0
+                            runtime: detail.runtime
+                            theme: detail.theme
+                            motion: detail.motion
+                            icon: DesktopIcons.actionGlyph("reset")
+                            title: "Restore declared " + row.modelData.title.toLowerCase() + " visualiser"
+                            onActivated: detail.appearance.resetSpectrumPresentation(row.modelData.key)
+                        }
+                    }
                 }
                 Row {
                     width: parent.width

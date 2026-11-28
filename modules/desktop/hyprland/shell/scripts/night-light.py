@@ -178,6 +178,7 @@ def status(now, config, saved):
         "effectiveTemperature": applied.get("effectiveTemperature", target) if running else 6500,
         "nextTransition": int(next_change),
         "override": override,
+        "overrideFields": [key for key in saved if key in DEFAULTS and key not in ("latitude", "longitude")],
         "until": int(saved.get("until", 0)) if override else 0,
         "solarAvailable": solar_available(config),
         "supported": True,
@@ -234,7 +235,7 @@ def main(argv):
         if command == "reset":
             saved = {}
         elif command == "reset-field":
-            if argv[1] not in ("temperature", "startMinute", "endMinute", "transitionMinutes"):
+            if argv[1] not in ("mode", "temperature", "startMinute", "endMinute", "transitionMinutes"):
                 raise ValueError("Invalid Night Light parameter")
             saved.pop(argv[1], None)
         elif command == "mode":

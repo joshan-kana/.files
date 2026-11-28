@@ -14,12 +14,33 @@ Item {
     property string shortcut: actionId.length > 0 ? runtime.shellHint(actionId) : ""
     property string detailActionId: ""
     property string detailShortcut: detailActionId.length > 0 ? runtime.shellHint(detailActionId) : ""
-    property string detailName: "Open details"
+    property string detailName: "Open " + title + " details"
     readonly property bool hasDetails: detailActionId.length > 0
     signal detailsRequested
     property bool primaryAvailable: true
     property bool active: false
+    property bool switchControl: false
+    property bool checked: active
+    property string primaryName: switchControl ? "Toggle " + title : title
     property color activeColor: theme.commandColor
+
+    // A direct action retains its shortcut even when the keycap cannot fit.
+    // The owning Controls footer renders only the omitted keycaps.
+    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing3)
+    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing3)
+    readonly property var overflowHints: [...(shortcut.length > 0 && !primaryHintFits ? [
+                {
+                    shortcut: shortcut,
+                    label: primaryName,
+                    available: primaryAvailable
+                }
+            ] : []), ...(detailShortcut.length > 0 && !detailHintFits ? [
+                {
+                    shortcut: detailShortcut,
+                    label: detailName,
+                    available: true
+                }
+            ] : [])]
 
     property bool foregroundBusy: false
     property color foregroundColor: theme.progressColor
@@ -41,7 +62,7 @@ Item {
         press.trigger();
     }
 
-    implicitWidth: Math.max(140 * theme.textScale, labelMetrics.advanceWidth + theme.spacing2 * 2, primaryHint.implicitWidth + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
+    implicitWidth: Math.max(140 * theme.textScale, labelMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
     implicitHeight: Math.max(72, tileContent.implicitHeight + theme.spacing3 + 3 + theme.spacing2)
     TextMetrics {
         id: labelMetrics
@@ -116,23 +137,51 @@ Item {
                 font.weight: chip.active ? Font.DemiBold : Font.Medium
             }
         }
-        // Primary action: always in the top-left, even when focused or active.
-        TileKeyHint {
-            id: primaryHint
-            primary: true
+        // The switch and the chord are one action. Neither is an extra
+        // button; the outer quick-action hit target owns their activation.
+        Item {
+            id: primaryAffordance
             visible: chip.shortcut.length > 0
-            shortcut: chip.shortcut
-            compact: true
-            runtime: chip.runtime
-            motion: chip.motion
-            theme: chip.theme
-            available: chip.primaryAvailable
-            emphasized: chip.active || quickAction.pointerHovered || quickAction.visualPressed
-            emphasisColor: chip.activeColor
+            width: Math.max(chip.switchControl ? switchVisual.width : 0, primaryHint.implicitWidth)
+            height: (chip.switchControl ? switchVisual.height + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
+            anchors {
+                top: parent.top
+                left: parent.left
+                topMargin: chip.theme.spacing1
+                leftMargin: chip.theme.spacing2
+            }
+
+            ShellSwitch {
+                id: switchVisual
+                visible: chip.switchControl
+                x: (parent.width - width) / 2
+                width: Math.max(42, chip.theme.fontSize(42))
+                height: Math.max(24, chip.theme.fontSize(24))
+                runtime: chip.runtime
+                theme: chip.theme
+                motion: chip.motion
+                checked: chip.checked
+                accentColor: chip.activeColor
+            }
+            KeyHint {
+                id: primaryHint
+                x: (parent.width - width) / 2
+                y: chip.switchControl ? switchVisual.height + chip.theme.spacing1 : 0
+                visible: chip.primaryHintFits
+                width: implicitWidth
+                height: implicitHeight
+                shortcut: chip.shortcut
+                compact: true
+                runtime: chip.runtime
+                theme: chip.theme
+                available: chip.primaryAvailable
+                emphasized: chip.active || quickAction.pointerHovered || quickAction.visualPressed
+                emphasisColor: chip.activeColor
+            }
         }
         TileKeyHint {
             id: detailHint
-            visible: chip.detailShortcut.length > 0
+            visible: chip.detailHintFits
             shortcut: chip.detailShortcut
             compact: true
             runtime: chip.runtime
@@ -167,13 +216,14 @@ Item {
 
     TileQuickAction {
         id: quickAction
-        hint: primaryHint
+        hint: primaryAffordance
         runtime: chip.runtime
         theme: chip.theme
         motion: chip.motion
         shortcut: chip.hasDetails ? chip.shortcut : ""
-        actionName: "Activate " + chip.title
-        selected: chip.active
+        actionName: chip.primaryName
+        switchControl: chip.switchControl
+        selected: chip.checked
         available: chip.primaryAvailable
         emphasisColor: chip.activeColor
         onActivated: chip.activated()

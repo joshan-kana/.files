@@ -28,6 +28,15 @@ QtObject {
             syncWallpaperMotion();
         }
     }
+    readonly property bool enabledOverridden: sceneEnabled === null && qmlPreferences.has("animationsEnabled")
+    readonly property bool durationOverridden: qmlPreferences.has("durationMultiplier")
+    function resetEnabled(): void {
+        if (sceneEnabled === null) {
+            qmlPreferences.reset("animationsEnabled");
+            syncCompositorMotion();
+            syncWallpaperMotion();
+        }
+    }
     readonly property real durationMultiplier: qmlPreferences.value("durationMultiplier")
     function setDurationMultiplier(value: real): void {
         qmlPreferences.set("durationMultiplier", runtime.bounded("motion", "durationMultiplier", value));

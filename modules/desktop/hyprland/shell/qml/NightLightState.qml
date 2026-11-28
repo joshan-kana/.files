@@ -24,6 +24,11 @@ QtObject {
     property bool solarAvailable: false
     property double nextTransition: 0
     property string temporaryOverride: ""
+    property var overrideFields: []
+    readonly property bool modeOverridden: overrideFields.includes("mode")
+    function resetMode(): void {
+        change("reset-field", "mode");
+    }
     property double overrideUntil: 0
     readonly property string scheduleLabel: mode === "custom" ? "Custom schedule" : mode === "solar" ? "Sunset to sunrise" : mode === "manual" ? "Manual" : "Off"
     readonly property string statusLabel: error.length > 0 ? error : scheduleLabel + (active ? " · " + effectiveTemperature + " K" : " · neutral") + (temporaryOverride.length > 0 ? " · temporary " + temporaryOverride : "") + (nextTransition > 0 ? " · next " + Qt.formatDate(new Date(nextTransition * 1000), "ddd") + ", " + ClockFormatting.wallClock(new Date(nextTransition * 1000)) : "")
@@ -99,6 +104,7 @@ QtObject {
                 root.solarAvailable = data.solarAvailable;
                 root.nextTransition = data.nextTransition;
                 root.temporaryOverride = data.override;
+                root.overrideFields = Array.isArray(data.overrideFields) ? data.overrideFields : [];
                 root.overrideUntil = data.until;
                 root.active = data.active;
                 root.supported = data.supported;

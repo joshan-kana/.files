@@ -22,8 +22,13 @@ QtObject {
     readonly property bool popupVisible: popups.count > 0 && !locked
     property var sceneDelivery: null
     readonly property bool manualSilent: sceneDelivery === null ? settings.value("silent") : sceneDelivery.silent
+    readonly property bool manualSilentOverridden: sceneDelivery === null && settings.has("silent")
+    function resetManualSilent(): void {
+        if (sceneDelivery === null)
+            settings.reset("silent");
+    }
     readonly property var quietDefaults: runtime.notificationQuietHours
-    readonly property var quietOverrides: settings.value("quiet")
+    readonly property var quietOverrides: settings.has("quiet") ? settings.overrides.quiet : ({})
     readonly property bool quietEnabled: quietValue("enabled")
     readonly property int quietStart: quietValue("startMinute")
     readonly property int quietEnd: quietValue("endMinute")
@@ -186,7 +191,10 @@ QtObject {
     function resetQuietField(key: string): void {
         const next = Object.assign({}, quietOverrides);
         delete next[key];
-        settings.set("quiet", next);
+        if (Object.keys(next).length > 0)
+            settings.set("quiet", next);
+        else
+            settings.reset("quiet");
         quietPauseUntil = 0;
         clockMs = Date.now();
     }
@@ -210,6 +218,15 @@ QtObject {
         settings.set("historyEnabled", !historyEnabled);
     }
 
+    function resetPresentation(): void {
+        if (sceneDelivery === null)
+            settings.reset("presentation");
+    }
+
+    function resetHistory(): void {
+        settings.reset("historyEnabled");
+    }
+
     readonly property var managedApplications: {
         const overrides = settings.value("applications");
         const declared = runtime.notificationApplications;
@@ -229,18 +246,46 @@ QtObject {
         return Object.assign({}, runtime.notificationApplications[key] || {}, all[key] || {});
     }
 
+    function applicationFieldOverridden(notification, field: string): bool {
+        const key = applicationKey(notification);
+        const all = settings.has("applications") ? settings.overrides.applications : {};
+        return Object.prototype.hasOwnProperty.call(all[key] || {}, field);
+    }
+
+    function resetApplicationField(notification, field: string): void {
+        if (!Policy.applicationFields().some(entry => entry.key === field) || !applicationFieldOverridden(notification, field))
+            return;
+        const all = Object.assign({}, settings.overrides.applications);
+        const key = applicationKey(notification);
+        const next = Object.assign({}, all[key]);
+        delete next[field];
+        if (Object.keys(next).some(name => name !== "name"))
+            all[key] = next;
+        else
+            delete all[key];
+        if (Object.keys(all).length > 0)
+            settings.set("applications", all);
+        else
+            settings.reset("applications");
+        if (field === "popups" || field === "silent")
+            hideApplicationPopups(key);
+    }
+
     function resetApplicationPreferences(notification): void {
-        const all = Object.assign({}, settings.value("applications"));
+        const all = Object.assign({}, settings.has("applications") ? settings.overrides.applications : {});
         const key = applicationKey(notification);
         delete all[key];
-        settings.set("applications", all);
+        if (Object.keys(all).length > 0)
+            settings.set("applications", all);
+        else
+            settings.reset("applications");
         hideApplicationPopups(key);
     }
 
     function setApplicationPreference(notification, field: string, value: bool): void {
         if (!Policy.applicationFields().some(entry => entry.key === field))
             return;
-        const all = Object.assign({}, settings.value("applications"));
+        const all = Object.assign({}, settings.has("applications") ? settings.overrides.applications : {});
         const key = applicationKey(notification);
         const updated = Object.assign({}, all[key] || {});
         updated[field] = value;
