@@ -182,7 +182,7 @@ test("wallpaper owns all seven atmospheres while fullscreen effects stay in Visu
   assert.match(read("keybindings.nix"), /"WallpaperAtmosphere.backdrop" = "G"/);
 });
 
-test("fullscreen effects stay accessible without consuming dashboard letter slots", () => {
+test("fullscreen effects expose direct positional toggles and details", () => {
   const controls = read("qml/SystemContent.qml");
   const tile = read("qml/ScreenEffectTile.qml");
   const chip = read("qml/QuickSettingChip.qml");
@@ -190,17 +190,11 @@ test("fullscreen effects stay accessible without consuming dashboard letter slot
   const visual = controls
     .split("id: visualTiles")[1]
     .split("id: mediaMatrix")[0];
-  for (const mode of ["crt", "hologram", "glitch", "film", "monochrome"]) {
+  for (const mode of ["crt", "hologram", "glitch", "film", "monochrome"])
     assert.ok(visual.includes('mode: "' + mode + '"'), mode);
-    assert.ok(
-      !read("keybindings.nix").includes('"SystemContent.' + mode + 'Toggle"'),
-    );
-    assert.ok(
-      !read("keybindings.nix").includes('"SystemContent.' + mode + 'Details"'),
-    );
-  }
+  assert.match(tile, /actionId: "SystemContent\." \+ mode \+ "Toggle"/);
   assert.match(tile, /detailActionId: "SystemContent\." \+ mode \+ "Details"/);
-  assert.doesNotMatch(tile, /actionId:/);
+  assert.match(tile, /onActivated: appearance\.setScreenEffect\(mode\)/);
   assert.match(
     visual,
     /onDetailsRequested: root\.openSetting\("screen\." \+ mode\)/,
