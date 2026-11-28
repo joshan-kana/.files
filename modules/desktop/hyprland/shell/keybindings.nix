@@ -100,6 +100,22 @@
     "SystemContent.vhsTune" = "SHIFT+P";
     "SystemContent.vhsToggle" = "SHIFT+Z";
 
+    # Fullscreen effects follow their left-to-right tile order. Shift opens
+    # the corresponding detail without introducing another navigation bank.
+    "SystemContent.crtToggle" = "1";
+    "SystemContent.crtDetails" = "SHIFT+1";
+    "SystemContent.hologramToggle" = "2";
+    "SystemContent.hologramDetails" = "SHIFT+2";
+    "SystemContent.glitchToggle" = "3";
+    "SystemContent.glitchDetails" = "SHIFT+3";
+    "SystemContent.filmToggle" = "4";
+    "SystemContent.filmDetails" = "SHIFT+4";
+    "SystemContent.monochromeToggle" = "5";
+    "SystemContent.monochromeDetails" = "SHIFT+5";
+    "SystemContent.musicReactive" = "6";
+    "SystemContent.musicReactiveDetails" = "SHIFT+6";
+    "SystemContent.scenes" = "0";
+
     "SystemContent.networkDetails" = "SHIFT+F";
     "SystemContent.bluetoothDetails" = "SHIFT+G";
     "SystemContent.brightnessFocus" = "SHIFT+B";
@@ -496,7 +512,6 @@
             ];
           };
           "SystemContent.motion" = "SHIFT+E";
-          "SystemContent.musicReactive" = "SHIFT+U";
           "SystemContent.network" = "F";
           "SystemContent.powerProfile" = "V";
           "SystemContent.reset" = "SHIFT+C";
