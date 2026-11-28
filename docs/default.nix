@@ -522,7 +522,6 @@ let
       export SYSTEM=${lib.escapeShellArg host.pkgs.stdenv.hostPlatform.system}
       export PROFILE=${lib.escapeShellArg config.my.profile.name}
       export CONFIG_REPO=${lib.escapeShellArg config.my.paths.repoPath}
-      export CONFIG_REPO_REMOTE=${lib.escapeShellArg config.my.paths.repoUrl}
       export PRIMARY_USER=${lib.escapeShellArg primaryUser.name}
       export PRIMARY_HOME=${lib.escapeShellArg "${primaryUser.homeRoot}/${primaryUser.name}"}
       ${lib.optionalString
@@ -853,7 +852,6 @@ let
       export SYSTEM=${lib.escapeShellArg host.pkgs.stdenv.hostPlatform.system}
       export PROFILE=${lib.escapeShellArg config.my.profile.name}
       export CONFIG_REPO=${lib.escapeShellArg config.my.paths.repoPath}
-      export CONFIG_REPO_REMOTE=${lib.escapeShellArg config.my.paths.repoUrl}
       export PRIMARY_USER=${lib.escapeShellArg primary.name}
       export PRIMARY_HOME=${lib.escapeShellArg "${primary.homeRoot}/${primary.name}"}
       export USER_SECRETS_DIR=${lib.escapeShellArg config.my.secretsDir}
