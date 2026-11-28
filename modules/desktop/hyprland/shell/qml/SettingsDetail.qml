@@ -87,6 +87,30 @@ Item {
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
     readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || ["bar", "frame", "motion"].includes(kind)
+    readonly property bool masterOverridden: {
+        if (screenTuning)
+            return appearance.screenEffectEnabledOverridden(screenKind);
+        switch (kind) {
+        case "windows":
+            return appearance.hasOverride("windowTransparencyEnabled");
+        case "glass":
+            return appearance.hasOverride("shellGlassEnabled");
+        case "reactive":
+            return appearance.hasOverride("musicReactiveEnabled");
+        case "bar":
+            return appearance.hasOverride("barVisible");
+        case "frame":
+            return appearance.hasOverride("frameVisible");
+        case "motion":
+            return motion.enabledOverridden;
+        case "nightLight":
+            return nightLight.modeOverridden;
+        case "alerts":
+            return notifications.manualSilentOverridden;
+        default:
+            return false;
+        }
+    }
     readonly property string titleText: screenTuning ? (ScreenEffects.descriptor(screenKind)?.title || "Screen effect") : ({
             windows: "Window transparency",
             glass: "Frosted glass",
@@ -126,9 +150,9 @@ Item {
         case "glass":
             return appearance.shellGlassEnabled;
         case "nightLight":
-            return nightLight.active;
+            return nightLight.mode !== "off";
         case "alerts":
-            return !notifications.silent;
+            return !notifications.manualSilent;
         case "stay":
             return system.idleInhibited;
         case "reactive":
@@ -416,8 +440,56 @@ Item {
         }
     }
 
+    function parameterOverridden(key: string): bool {
+        if (kind === "nightLight") {
+            const field = ({
+                    temperature: "temperature",
+                    nightStart: "startMinute",
+                    nightEnd: "endMinute",
+                    nightTransition: "transitionMinutes"
+                })[key];
+            return field !== undefined && nightLight.overrideFields.includes(field);
+        }
+        if (kind === "alerts")
+            return Object.prototype.hasOwnProperty.call(notifications.quietOverrides || {}, key === "quietStart" ? "startMinute" : "endMinute");
+        if (screenTuning)
+            return appearance.screenEffectParameterOverridden(screenKind, key.split(".")[2]);
+        if (key === "motionDuration")
+            return motion.durationOverridden;
+        return appearance.hasOverride(key);
+    }
+
+    function resetMaster(): void {
+        if (!masterOverridden)
+            return;
+        if (screenTuning)
+            appearance.resetScreenEffectEnabled(screenKind);
+        else if (kind === "motion")
+            motion.resetEnabled();
+        else if (kind === "nightLight")
+            nightLight.resetMode();
+        else if (kind === "alerts")
+            notifications.resetManualSilent();
+        else {
+            const key = ({
+                    windows: "windowTransparencyEnabled",
+                    glass: "shellGlassEnabled",
+                    reactive: "musicReactiveEnabled",
+                    bar: "barVisible",
+                    frame: "frameVisible"
+                })[kind];
+            if (key) {
+                appearance.clearOverride(key);
+                if (kind === "windows")
+                    appearance.applyWindowTransparency();
+                else if (kind === "glass")
+                    appearance.applyShellGlass();
+            }
+        }
+    }
+
     function resetParameter(): void {
-        if (!parameters.length)
+        if (!parameters.length || !parameterOverridden(parameters[selectedIndex].key))
             return;
         const key = parameters[selectedIndex].key;
         if (kind === "nightLight") {
@@ -447,6 +519,7 @@ Item {
     function resetAppearance(): void {
         if (screenTuning) {
             appearance.resetScreenEffect(screenKind);
+            appearance.resetScreenEffectEnabled(screenKind);
             return;
         }
         if (kind === "bar" || kind === "frame") {
@@ -586,7 +659,7 @@ Item {
             blurSwitch.trigger();
             return true;
         }
-        if (runtime.shellMatchesHint("SettingsDetail.resetParameter", key, modifiers) && parameters.length > 1) {
+        if (runtime.shellMatchesHint("SettingsDetail.resetParameter", key, modifiers) && parameters.length > 0) {
             (parameterRepeater.itemAt(selectedIndex) as ParameterCard)?.triggerReset();
             return true;
         }
@@ -692,6 +765,17 @@ Item {
                     onActivated: panel.toggleMaster()
                 },
                 ShellUtilityAction {
+                    visible: panel.hasMaster && panel.masterOverridden
+                    width: visible ? implicitWidth : 0
+                    height: visible ? implicitHeight : 0
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("reset")
+                    title: "Restore declared " + panel.titleText.toLowerCase() + " state"
+                    onActivated: panel.resetMaster()
+                },
+                ShellUtilityAction {
                     id: appearanceReset
                     visible: panel.hasReset
                     width: visible ? implicitWidth : 0
@@ -778,7 +862,7 @@ Item {
             spacing: panel.theme.spacing2
             ShellText {
                 id: blurLabel
-                width: Math.max(1, parent.width - blurSwitch.width - parent.spacing)
+                width: Math.max(1, parent.width - blurSwitch.width - blurResetSlot.width - parent.spacing * 2)
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: panel.runtime
                 theme: panel.theme
@@ -800,6 +884,28 @@ Item {
                 active: panel.appearance.blurEnabled
                 shortcut: panel.runtime.shellHint("SettingsDetail.blur")
                 onActivated: panel.appearance.toggleBlur()
+            }
+            Item {
+                id: blurResetSlot
+                width: panel.theme.minActionTarget
+                height: blurSwitch.height
+                ShellUtilityAction {
+                    anchors.centerIn: parent
+                    visible: panel.appearance.hasOverride("blurEnabled")
+                    width: visible ? implicitWidth : 0
+                    height: visible ? implicitHeight : 0
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("reset")
+                    title: "Restore declared compositor blur state"
+                    onActivated: {
+                        panel.appearance.clearOverride("blurEnabled");
+                        panel.appearance.applyBlurSize();
+                        panel.appearance.applyWindowTransparency();
+                        panel.appearance.applyShellGlass();
+                    }
+                }
             }
         }
 
@@ -973,13 +1079,38 @@ Item {
                 }
             }
 
-            ShellText {
+            Row {
                 visible: panel.reactiveTuning
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Frequency emphasis"
-                color: panel.theme.textMuted
-                font.pixelSize: panel.theme.fontSize(10)
+                width: parent.width
+                height: visible ? Math.max(panel.theme.minActionTarget, emphasisLabel.implicitHeight) : 0
+                spacing: panel.theme.spacing2
+                ShellText {
+                    id: emphasisLabel
+                    width: Math.max(1, parent.width - emphasisResetSlot.width - parent.spacing)
+                    anchors.verticalCenter: parent.verticalCenter
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Frequency emphasis"
+                    color: panel.theme.textMuted
+                    font.pixelSize: panel.theme.fontSize(10)
+                }
+                Item {
+                    id: emphasisResetSlot
+                    width: panel.theme.minActionTarget
+                    height: parent.height
+                    ShellUtilityAction {
+                        anchors.centerIn: parent
+                        visible: panel.appearance.hasOverride("musicReactiveEmphasis")
+                        width: visible ? implicitWidth : 0
+                        height: visible ? implicitHeight : 0
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: DesktopIcons.actionGlyph("reset")
+                        title: "Restore declared frequency emphasis"
+                        onActivated: panel.appearance.clearOverride("musicReactiveEmphasis")
+                    }
+                }
             }
 
             Row {
@@ -1052,7 +1183,8 @@ Item {
                     selectedParameter: panel.selectedIndex === index
                     adjustable: panel.kind !== "nightLight" || panel.nightLight.supported
                     adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
-                    resetShortcut: panel.parameters.length > 1 ? panel.runtime.shellHint("SettingsDetail.resetParameter") : ""
+                    resetShortcut: panel.parameters.length > 0 ? panel.runtime.shellHint("SettingsDetail.resetParameter") : ""
+                    resetAvailable: panel.parameterOverridden(modelData.key)
                     onSelectedRequested: panel.selectParameter(index)
                     onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
                     onResetRequested: panel.resetParameter()
@@ -1546,7 +1678,7 @@ Item {
                     width: parent.width
                     spacing: panel.theme.spacing2
                     ShellText {
-                        width: Math.max(1, parent.width - quietHoursSwitch.width - parent.spacing)
+                        width: Math.max(1, parent.width - quietHoursSwitch.width - quietHoursSwitchResetSlot.width - parent.spacing * 2)
                         anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
@@ -1569,6 +1701,48 @@ Item {
                         enabled: true
                         shortcut: panel.runtime.shellHint("SettingsDetail.quietHours")
                         onActivated: panel.notifications.setQuietPreference("enabled", !panel.notifications.quietEnabled)
+                    }
+                    Item {
+                        id: quietHoursSwitchResetSlot
+                        width: panel.theme.minActionTarget
+                        height: quietHoursSwitch.height
+                        ShellUtilityAction {
+                            anchors.centerIn: parent
+                            visible: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "enabled")
+                            width: visible ? implicitWidth : 0
+                            height: visible ? implicitHeight : 0
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            icon: DesktopIcons.actionGlyph("reset")
+                            title: "Restore declared quiet hours"
+                            onActivated: panel.notifications.resetQuietField("enabled")
+                        }
+                    }
+                }
+                Row {
+                    visible: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days")
+                    width: parent.width
+                    height: visible ? panel.theme.minActionTarget : 0
+                    spacing: panel.theme.spacing2
+                    ShellText {
+                        width: Math.max(1, parent.width - quietDaysReset.width - parent.spacing)
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "Active days · custom"
+                        textRole: ShellText.Supporting
+                    }
+                    ShellUtilityAction {
+                        id: quietDaysReset
+                        width: implicitWidth
+                        height: implicitHeight
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: DesktopIcons.actionGlyph("reset")
+                        title: "Restore declared quiet days"
+                        onActivated: panel.notifications.resetQuietField("days")
                     }
                 }
                 Row {
@@ -1620,7 +1794,7 @@ Item {
                     width: parent.width
                     spacing: panel.theme.spacing2
                     ShellText {
-                        width: Math.max(1, parent.width - presentationSwitch.width - parent.spacing)
+                        width: Math.max(1, parent.width - presentationSwitch.width - presentationSwitchResetSlot.width - parent.spacing * 2)
                         anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
@@ -1644,12 +1818,29 @@ Item {
                         shortcut: panel.runtime.shellHint("SettingsDetail.presentation")
                         onActivated: panel.notifications.togglePresentation()
                     }
+                    Item {
+                        id: presentationSwitchResetSlot
+                        width: panel.theme.minActionTarget
+                        height: presentationSwitch.height
+                        ShellUtilityAction {
+                            anchors.centerIn: parent
+                            visible: panel.notifications.sceneDelivery === null && panel.notifications.preferences.has("presentation")
+                            width: visible ? implicitWidth : 0
+                            height: visible ? implicitHeight : 0
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            icon: DesktopIcons.actionGlyph("reset")
+                            title: "Restore declared presentation mode"
+                            onActivated: panel.notifications.resetPresentation()
+                        }
+                    }
                 }
                 Row {
                     width: parent.width
                     spacing: panel.theme.spacing2
                     ShellText {
-                        width: Math.max(1, parent.width - historySwitch.width - parent.spacing)
+                        width: Math.max(1, parent.width - historySwitch.width - historySwitchResetSlot.width - parent.spacing * 2)
                         anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
@@ -1673,12 +1864,29 @@ Item {
                         shortcut: panel.runtime.shellHint("SettingsDetail.history")
                         onActivated: panel.notifications.toggleHistory()
                     }
+                    Item {
+                        id: historySwitchResetSlot
+                        width: panel.theme.minActionTarget
+                        height: historySwitch.height
+                        ShellUtilityAction {
+                            anchors.centerIn: parent
+                            visible: panel.notifications.preferences.has("historyEnabled")
+                            width: visible ? implicitWidth : 0
+                            height: visible ? implicitHeight : 0
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            icon: DesktopIcons.actionGlyph("reset")
+                            title: "Restore declared notification history"
+                            onActivated: panel.notifications.resetHistory()
+                        }
+                    }
                 }
             }
         }
 
         KeyHintStrip {
-            visible: panel.parameters.length > 1
+            visible: panel.parameters.length > 0
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme

@@ -932,7 +932,7 @@ PanelWindow {
                 opacity: shellSurface.contentReveal
                 x: hubFooter.x + (hubFooter.width - width) / 2
                 y: hubFooter.y - host.theme.spacing2
-                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0) + host.theme.spacing4 * 2))
+                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0, widgetOverflow.visible ? widgetOverflow.width : 0) + host.theme.spacing4 * 2))
                 height: hubFooter.height + host.theme.spacing2 * 2
                 radius: host.theme.radiusMedium
                 color: host.theme.expressiveSurface
@@ -957,8 +957,20 @@ PanelWindow {
 
                 // Global navigation lives here; local widget hints remain
                 // next to their controls in each view.
-                readonly property real scrollBudget: Math.max(1, host.viewportHeight - tabs.implicitHeight - host.theme.spacing4 * 2 - host.theme.spacing3 * 3 - host.footerBottomClearance - footerHints.implicitHeight)
+                readonly property real scrollBudget: Math.max(1, host.viewportHeight - tabs.implicitHeight - host.theme.spacing4 * 2 - host.theme.spacing3 * 3 - host.footerBottomClearance - footerHints.implicitHeight - (widgetOverflow.visible ? widgetOverflow.implicitHeight + hubFooter.spacing : 0))
                 readonly property bool scrollHintsVisible: host.hostPageShortcutsEnabled && host.loadedContent && host.loadedContent.implicitHeight > scrollBudget
+
+                // Direct-action hints normally stay on their tile. When a
+                // compact layout cannot fit one, this view-local strip owns
+                // only the omitted chords, never a duplicate.
+                KeyHintStrip {
+                    id: widgetOverflow
+                    visible: host.systemContent !== null && host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && hints.length > 0
+                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
+                    runtime: host.runtime
+                    theme: host.theme
+                    hints: host.systemContent?.dashboardOverflowHints || []
+                }
 
                 Row {
                     id: footerHints

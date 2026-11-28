@@ -260,36 +260,14 @@ Item {
                 width: root.symbolWidth
                 height: root.symbolHeight
                 anchors.verticalCenter: parent.verticalCenter
-                Rectangle {
+                ShellSwitch {
                     anchors.fill: parent
                     visible: root.switchControl
-                    radius: height / 2
-                    color: root.active ? root.theme.choiceFill(root.activeColor) : root.theme.controlBase
-                    border.color: root.active ? root.theme.contrastColor(root.activeColor, root.theme.choiceFill(root.activeColor), 3) : root.theme.subtleBorder
-                    border.width: root.theme.borderThin
-                    Rectangle {
-                        id: switchThumb
-                        width: parent.height - root.theme.spacing1 * 2
-                        height: width
-                        radius: width / 2
-                        x: root.active ? parent.width - width - root.theme.spacing1 : root.theme.spacing1
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: root.active ? root.theme.contrastColor(root.activeColor, root.theme.choiceFill(root.activeColor), 3) : root.theme.textMuted
-                        Behavior on x {
-                            Anim {
-                                motion: root.motion
-                                type: Anim.FastSpatial
-                            }
-                        }
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.active ? "✓" : "−"
-                            color: root.theme.onColor(switchThumb.color)
-                            font.family: root.runtime.fontSans
-                            font.pixelSize: root.theme.fontUtility
-                            font.weight: Font.DemiBold
-                        }
-                    }
+                    runtime: root.runtime
+                    theme: root.theme
+                    motion: root.motion
+                    checked: root.active
+                    accentColor: root.activeColor
                 }
                 Text {
                     visible: !root.switchControl

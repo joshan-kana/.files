@@ -252,6 +252,19 @@ QtObject {
         }
     }
 
+    function spectrumPresentationOverridden(key: string): bool {
+        const surface = spectrumSurfaces.find(entry => entry.key === key);
+        return !!surface && (hasOverride(key) || hasOverride(surface.enabledKey));
+    }
+
+    function resetSpectrumPresentation(key: string): void {
+        const surface = spectrumSurfaces.find(entry => entry.key === key);
+        if (!surface)
+            return;
+        clearOverride(surface.key);
+        clearOverride(surface.enabledKey);
+    }
+
     function toggleSpectrumMode(key: string): void {
         if (!spectrumSurfaces.some(surface => surface.key === key))
             return;
@@ -400,10 +413,31 @@ QtObject {
     function setScreenEffect(mode: string): void {
         if (!screenEffectKinds.includes(mode))
             return;
-        const enabled = Object.assign({}, screenEffectsEnabled, {
+        const enabled = Object.assign({}, hasOverride("screenEffectsEnabled") ? saved.overrides.screenEffectsEnabled : {}, {
             [mode]: screenEffectsSuspended ? true : !screenEffectsEnabled[mode]
         });
         storeOverride("screenEffectsEnabled", enabled);
+        vhsApply.stop();
+        applyVhs(true);
+    }
+
+    function screenEffectEnabledOverridden(mode: string): bool {
+        return hasOverride("screenEffectsEnabled") && Object.prototype.hasOwnProperty.call(saved.overrides.screenEffectsEnabled || {}, mode);
+    }
+
+    function screenEffectParameterOverridden(mode: string, key: string): bool {
+        return hasOverride("screenEffectTuning") && Object.prototype.hasOwnProperty.call(saved.overrides.screenEffectTuning?.[mode] || {}, key);
+    }
+
+    function resetScreenEffectEnabled(mode: string): void {
+        if (!screenEffectKinds.includes(mode) || !screenEffectEnabledOverridden(mode))
+            return;
+        const enabled = Object.assign({}, saved.overrides.screenEffectsEnabled);
+        delete enabled[mode];
+        if (Object.keys(enabled).length > 0)
+            storeOverride("screenEffectsEnabled", enabled);
+        else
+            clearOverride("screenEffectsEnabled");
         vhsApply.stop();
         applyVhs(true);
     }

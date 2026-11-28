@@ -107,7 +107,7 @@ test("Activity's app policies remain actionable without notification rows", () =
   assert.match(editor, /model: Policy.applicationFields\(\)/);
   assert.match(
     editor,
-    /setApplicationPreference\(entry.modelData.key, modelData.key, !active\)/,
+    /setApplicationPreference\(entry.modelData.key, fieldPair.modelData.key, !active\)/,
   );
   assert.match(
     source("NotificationCard.qml"),
@@ -148,26 +148,30 @@ test("app history and global clear are separate, and clearing requires confirmat
   assert.match(ui, /History is off; popups may still appear/);
 });
 
-test("small tile hit targets paint hover and press feedback inside the existing keycap", () => {
+test("tile quick actions share the switch visual and one independent hit target", () => {
   const quick = source("TileQuickAction.qml");
-  assert.match(quick, /width: Math.max\(36, hint.implicitWidth/);
-  assert.match(quick, /height: Math.max\(36, hint.implicitHeight/);
+  const switchVisual = source("ShellSwitch.qml");
+  const chip = source("QuickSettingChip.qml");
+  const connectivity = source("ConnectivityTile.qml");
+
+  assert.match(quick, /width: Math.max\(36, hint.width/);
+  assert.match(quick, /height: Math.max\(36, hint.height/);
   assert.match(quick, /feedbackParent: action.hint/);
-  assert.match(quick, /cornerRadius: Math.min\(9, action.hint.height \/ 3\)/);
-  assert.match(quick, /hoverOpacity: 0.14/);
-  assert.match(quick, /pressOpacity: 0.24/);
-  assert.doesNotMatch(quick, /showHover: false|localFeedback/);
-  for (const [name, expression] of [
-    [
-      "QuickSettingChip.qml",
-      /emphasized: chip.active \|\| quickAction.pointerHovered \|\| quickAction.visualPressed/,
-    ],
-    [
-      "ConnectivityTile.qml",
-      /emphasized: tile.connected \|\| quickAction.pointerHovered \|\| quickAction.visualPressed/,
-    ],
-  ])
-    assert.match(source(name), expression);
+  assert.match(quick, /onActivated: if \(action.available\)/);
+  assert.match(
+    quick,
+    /Accessible.role: action.switchControl \? Accessible.CheckBox/,
+  );
+
+  assert.match(switchVisual, /checked: false/);
+  assert.match(switchVisual, /Behavior on x \{/);
+  assert.match(source("ShellAction.qml"), /ShellSwitch \{/);
+  assert.match(chip, /ShellSwitch \{/);
+  assert.match(connectivity, /ShellSwitch \{/);
+  assert.match(chip, /hint: primaryAffordance/);
+  assert.match(connectivity, /hint: primaryAffordance/);
+  assert.match(chip, /onActivated: chip.activated\(\)/);
+  assert.match(connectivity, /onActivated: tile.activated\(\)/);
 });
 
 test("desktop scenes are owned by Visual Modes, not Power & Session", () => {
@@ -306,4 +310,81 @@ test("Visual Modes uses the same section heading primitive as Quick Actions", ()
   assert.match(controls, /ShellSection \{\s*id: quickActionsSection/);
   assert.match(controls, /title: "Visual Modes"/);
   assert.doesNotMatch(controls, /text: "VISUAL MODES"/);
+});
+
+test("dashboard Help and fallback footer follow the same live tile actions", () => {
+  const controls = source("SystemContent.qml");
+  const overflowSource = controls
+    .split("readonly property var dashboardOverflowHints: {")[1]
+    .split("\n    }")[0];
+  const helpSource = controls
+    .split("readonly property var dashboardHelpBindings: {")[1]
+    .split("\n    }")[0];
+  const fixture = vm.createContext({
+    dashboardTiles: [
+      {
+        shortcut: "1",
+        detailShortcut: "SHIFT+1",
+        primaryName: "Toggle CRT",
+        detailName: "CRT settings",
+        overflowHints: [{ shortcut: "SHIFT+1", label: "CRT settings" }],
+      },
+      {
+        shortcut: "",
+        detailShortcut: "R",
+        detailName: "Resource monitor",
+        overflowHints: [],
+      },
+    ],
+  });
+  vm.runInContext(
+    "function hints() {" +
+      overflowSource +
+      "} function help() {" +
+      helpSource +
+      "}",
+    fixture,
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(fixture.hints())), [
+    { shortcut: "SHIFT+1", label: "CRT settings" },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(fixture.help())), [
+    { key: "1", action: "Toggle CRT" },
+    { key: "SHIFT+1", action: "CRT settings" },
+    { key: "R", action: "Resource monitor" },
+  ]);
+});
+
+test("spectrum surface reset clears only the owned presentation fields", () => {
+  const calls = [];
+  const fixture = vm.createContext({
+    spectrumSurfaces: [
+      { key: "mediaVisualizerMode", enabledKey: "mediaSpectrumEnabled" },
+      {
+        key: "wallpaperVisualizerMode",
+        enabledKey: "wallpaperSpectrumEnabled",
+      },
+    ],
+    clearOverride: (key) => calls.push(key),
+  });
+  vm.runInContext(
+    "function resetSpectrumPresentation(key) {" +
+      body(source("AppearancePreferences.qml"), "resetSpectrumPresentation") +
+      "}",
+    fixture,
+  );
+  fixture.resetSpectrumPresentation("mediaVisualizerMode");
+  assert.deepEqual(calls, ["mediaVisualizerMode", "mediaSpectrumEnabled"]);
+  fixture.resetSpectrumPresentation("notRegistered");
+  assert.deepEqual(calls, ["mediaVisualizerMode", "mediaSpectrumEnabled"]);
+});
+
+test("compound state switches distinguish saved intent from effective conditions", () => {
+  const controls = source("SystemContent.qml");
+  const effects = source("ScreenEffectTile.qml");
+  assert.match(controls, /active: root\.notificationState\.silent\s+checked: root\.notificationState\.manualSilent/);
+  assert.match(controls, /active: root\.nightLight\.active\s+checked: root\.nightLight\.mode !== "off"/);
+  assert.match(controls, /connected: root\.system\.networkConnected\s+checked: root\.system\.wifiEnabled/);
+  assert.match(controls, /active: root\.appearance\.vhsEnabled\s+checked: root\.appearance\.screenEffectsEnabled\.vhs === true/);
+  assert.match(effects, /checked: appearance\.screenEffectsEnabled\[mode\] === true/);
 });
