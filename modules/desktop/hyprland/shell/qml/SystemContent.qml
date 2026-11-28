@@ -149,6 +149,33 @@ FocusScope {
     // viewport when their measured content exceeds the monitor budget.
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
     readonly property bool recordingsOpen: recordingsPanel.open
+    // Read the rendered tiles instead of maintaining another shortcut catalog.
+    // A keycap omitted for lack of space remains actionable and moves to the
+    // contextual hint strip, while Help continues to enumerate every action.
+    readonly property var dashboardTiles: [...connectionTiles.children, ...actionTiles.children, ...visualTiles.children].filter(tile => tile && tile.visible && (tile.actionId || tile.detailActionId))
+    readonly property var dashboardOverflowHints: {
+        const hints = [];
+        for (let index = 0; index < dashboardTiles.length; index++)
+            hints.push(...(dashboardTiles[index].overflowHints || []));
+        return hints;
+    }
+    readonly property var dashboardHelpBindings: {
+        const entries = [];
+        for (let index = 0; index < dashboardTiles.length; index++) {
+            const tile = dashboardTiles[index];
+            if (tile.shortcut?.length > 0)
+                entries.push({
+                    key: tile.shortcut,
+                    action: tile.primaryName || tile.title
+                });
+            if (tile.detailShortcut?.length > 0)
+                entries.push({
+                    key: tile.detailShortcut,
+                    action: tile.detailName || ("Open " + tile.title + " details")
+                });
+        }
+        return entries;
+    }
     readonly property string helpTitle: settingsPanel.open ? "Settings" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
     readonly property var helpBindings: settingsPanel.open ? [
         {
@@ -579,10 +606,6 @@ FocusScope {
                             action: "Now Playing / application mixer"
                         },
                         {
-                            key: root.runtime.shellHint("SystemContent.legend.alerts_stay_awake_power_profile"),
-                            action: "Alerts / stay awake / power profile"
-                        },
-                        {
                             key: [root.runtime.shellHint("MediaTransport.playCompact"), root.runtime.shellHint("MediaTransport.previousCompact"), root.runtime.shellHint("MediaTransport.nextCompact")].join(" / "),
                             action: "Play / pause · previous / next track"
                         },
@@ -594,18 +617,7 @@ FocusScope {
                             key: [root.runtime.shellHint("MediaTransport.backCompact"), root.runtime.shellHint("MediaTransport.forwardCompact")].join(" / "),
                             action: "Seek backward / forward " + root.media.seekSeconds + " seconds"
                         },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.spectrum_reactive_windows_glass_bar_frame_motion"),
-                            action: "Spectrum / reactive / windows / glass / bar / frame / motion"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.restore_defaults_then_confirm"),
-                            action: "Restore defaults, then confirm"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.night_light_warmer_cooler"),
-                            action: "Night Light toggle / details"
-                        },
+                        ...root.dashboardHelpBindings,
                         {
                             key: root.runtime.shellHint("SystemContent.legend.hardware_display_brightness_and_volume_style_osd"),
                             action: "Hardware display brightness and volume-style OSD"
@@ -1167,7 +1179,9 @@ FocusScope {
                     Grid {
                         id: connectionTiles
                         width: parent.width
-                        columns: width < 380 || root.theme.textScale >= 1.5 ? 1 : 2
+                        // Keep fixed capability names readable beside the
+                        // switch, status glyph and independently owned detail.
+                        columns: width < root.theme.fontSize(480) ? 1 : 2
                         columnSpacing: root.theme.spacing3
                         rowSpacing: root.theme.spacing3
                         readonly property real cellWidth: (width - columnSpacing * (columns - 1)) / columns
@@ -1189,6 +1203,7 @@ FocusScope {
                             foregroundBusy: root.dashboardExposed && networkPanel.foregroundBusy
                             detailActionId: "SystemContent.networkDetails"
                             connected: root.system.networkConnected
+                            checked: root.system.wifiEnabled
                             primaryAvailable: root.system.wifiAvailable
                             pending: networkPanel.open && (networkPanel.profileActionRunning || networkPanel.pendingNetwork !== null)
                             failed: networkPanel.open && networkPanel.statusError
@@ -1216,6 +1231,7 @@ FocusScope {
                             foregroundBusy: root.dashboardExposed && bluetoothPanel.foregroundBusy
                             detailActionId: "SystemContent.bluetoothDetails"
                             connected: root.system.bluetoothEnabled
+                            checked: root.system.bluetoothEnabled
                             scanning: root.system.bluetoothDiscovering
                             pending: root.system.bluetoothDevices.some(device => device && device.pairing)
                             failed: bluetoothPanel.open && bluetoothPanel.statusError
@@ -1260,9 +1276,11 @@ FocusScope {
                             })
                             title: root.notificationState.silent ? "Silent" : "Alerts"
                             actionId: "SystemContent.alerts"
+                            switchControl: true
                             detailActionId: "SystemContent.alertsDetails"
                             onDetailsRequested: root.openSetting("alerts")
                             active: root.notificationState.silent
+                            checked: root.notificationState.manualSilent
                             activeColor: root.notificationState.silent ? root.theme.roleColor("warning") : root.theme.roleColor("attention")
                             onActivated: root.notificationState.toggleSilent()
                         }
@@ -1278,6 +1296,7 @@ FocusScope {
                             })
                             title: root.system.idleInhibited ? "Stay awake" : "Idle allowed"
                             actionId: "SystemContent.stayAwake"
+                            switchControl: true
                             detailActionId: "SystemContent.stayDetails"
                             onDetailsRequested: root.openSetting("stay")
                             active: root.system.idleInhibited
@@ -1462,6 +1481,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("audioMixer")
                             title: root.musicReactiveEnabled ? "Audio reactive" : "Reactive off"
                             actionId: "SystemContent.musicReactive"
+                            switchControl: true
                             detailActionId: "SystemContent.musicReactiveDetails"
                             detailName: "Reactive audio tuning"
                             onDetailsRequested: root.openSetting("reactive")
@@ -1479,6 +1499,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("windows")
                             title: "Windows " + Math.round(root.appearance.windowOpacity * 100) + "%"
                             actionId: "SystemContent.windowTransparency"
+                            switchControl: true
                             detailActionId: "SystemContent.windowsDetails"
                             detailName: "Window transparency details"
                             active: root.windowTransparencyEnabled
@@ -1496,6 +1517,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("glass")
                             title: "Glass " + Math.round(root.appearance.glassOpacity * 100) + "%"
                             actionId: "SystemContent.shellGlass"
+                            switchControl: true
                             detailActionId: "SystemContent.glassDetails"
                             detailName: "Frosted glass details"
                             active: root.shellGlassEnabled
@@ -1513,9 +1535,11 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("vhs")
                             title: "VHS " + Math.round(root.appearance.vhsIntensity * 100) + "%"
                             actionId: "SystemContent.vhsToggle"
+                            switchControl: true
                             detailActionId: "SystemContent.vhsTune"
                             detailName: "VHS tuning"
                             active: root.appearance.vhsEnabled
+                            checked: root.appearance.screenEffectsEnabled.vhs === true
                             activeColor: root.theme.roleColor("reactive")
                             onActivated: root.appearance.toggleVhs()
                             onDetailsRequested: root.openVhs()
@@ -1585,6 +1609,7 @@ FocusScope {
                             icon: DesktopIcons.glyphFor("bar")
                             title: root.barVisible ? "Bar visible" : "Bar hidden"
                             actionId: "SystemContent.bar"
+                            switchControl: true
                             detailActionId: "SystemContent.barDetails"
                             detailName: "Bar settings"
                             onDetailsRequested: root.openSetting("bar")
@@ -1603,6 +1628,7 @@ FocusScope {
                             })
                             title: root.frameVisible ? "Frame visible" : "Frame hidden"
                             actionId: "SystemContent.frame"
+                            switchControl: true
                             detailActionId: "SystemContent.frameDetails"
                             detailName: "Frame settings"
                             onDetailsRequested: root.openSetting("frame")
@@ -1622,6 +1648,7 @@ FocusScope {
                             })
                             title: root.motion.enabled ? "Animations" : "Reduced motion"
                             actionId: "SystemContent.motion"
+                            switchControl: true
                             detailActionId: "SystemContent.motionDetails"
                             detailName: "Motion settings"
                             onDetailsRequested: root.openSetting("motion")
@@ -1641,11 +1668,13 @@ FocusScope {
                             })
                             title: root.nightLight.supported ? "Night " + root.nightLight.temperature + " K" : "Night unavailable"
                             actionId: "SystemContent.nightLight"
+                            switchControl: true
                             primaryAvailable: root.nightLight.supported && !root.nightLight.busy
                             foregroundBusy: root.dashboardExposed && root.nightLightBusy
                             detailActionId: "SystemContent.nightLightDetails"
                             detailName: "Night Light details"
                             active: root.nightLight.active
+                            checked: root.nightLight.mode !== "off"
                             activeColor: root.theme.roleColor("warmth")
                             onActivated: if (root.nightLight.supported && !root.nightLight.busy)
                                 root.nightLight.toggle()

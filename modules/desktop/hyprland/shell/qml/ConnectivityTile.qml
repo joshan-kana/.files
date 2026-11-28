@@ -20,6 +20,24 @@ Item {
     property string detailShortcut: detailActionId.length > 0 ? runtime.shellHint(detailActionId) : ""
     signal detailsRequested
     property bool connected: false
+    property bool checked: connected
+    property string primaryName: "Toggle " + title
+    property string detailName: "Open " + title + " controls"
+    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), shortcutHint.implicitWidth) + detailAction.implicitWidth + theme.spacing3)
+    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), shortcutHint.implicitWidth) + detailAction.implicitWidth + theme.spacing3)
+    readonly property var overflowHints: [...(shortcut.length > 0 && !primaryHintFits ? [
+                {
+                    shortcut: shortcut,
+                    label: primaryName,
+                    available: primaryAvailable && !pending
+                }
+            ] : []), ...(detailShortcut.length > 0 && !detailHintFits ? [
+                {
+                    shortcut: detailShortcut,
+                    label: "Open " + title,
+                    available: true
+                }
+            ] : [])]
     property bool pending: false
     property bool scanning: false
     property bool failed: false
@@ -75,7 +93,7 @@ Item {
             height: 47
             anchors {
                 left: parent.left
-                leftMargin: Math.max(tile.theme.spacing4, tile.theme.spacing2 + shortcutHint.implicitWidth + tile.theme.spacing3)
+                leftMargin: Math.max(tile.theme.spacing4, tile.theme.spacing2 + primaryAffordance.width + tile.theme.spacing3)
                 verticalCenter: parent.verticalCenter
             }
             theme: tile.theme
@@ -135,22 +153,46 @@ Item {
             }
         }
 
-        TileKeyHint {
-            id: shortcutHint
-            primary: true
+        Item {
+            id: primaryAffordance
             visible: tile.shortcut.length > 0
-            motion: tile.motion
-            shortcut: tile.shortcut
-            compact: true
-            runtime: tile.runtime
-            theme: tile.theme
-            emphasized: tile.connected || quickAction.pointerHovered || quickAction.visualPressed
-            emphasisColor: tile.signalColor
-            available: tile.primaryAvailable && !tile.pending
+            width: Math.max(switchVisual.width, shortcutHint.implicitWidth)
+            height: switchVisual.height + tile.theme.spacing1 + (tile.primaryHintFits ? shortcutHint.implicitHeight : 0)
+            anchors {
+                top: parent.top
+                left: parent.left
+                topMargin: tile.theme.spacing2
+                leftMargin: tile.theme.spacing2
+            }
+            ShellSwitch {
+                id: switchVisual
+                x: (parent.width - width) / 2
+                width: Math.max(42, tile.theme.fontSize(42))
+                height: Math.max(24, tile.theme.fontSize(24))
+                runtime: tile.runtime
+                theme: tile.theme
+                motion: tile.motion
+                checked: tile.checked
+                accentColor: tile.theme.roleColor("connectivity")
+                opacity: tile.primaryAvailable && !tile.pending ? 1 : 0.5
+            }
+            KeyHint {
+                id: shortcutHint
+                x: (parent.width - width) / 2
+                y: switchVisual.height + tile.theme.spacing1
+                visible: tile.primaryHintFits
+                shortcut: tile.shortcut
+                compact: true
+                runtime: tile.runtime
+                theme: tile.theme
+                emphasized: tile.checked || quickAction.pointerHovered || quickAction.visualPressed
+                emphasisColor: tile.signalColor
+                available: tile.primaryAvailable && !tile.pending
+            }
         }
         TileKeyHint {
             id: detailAction
-            visible: tile.detailShortcut.length > 0
+            visible: tile.detailHintFits
             shortcut: tile.detailShortcut
             compact: true
             runtime: tile.runtime
@@ -167,7 +209,7 @@ Item {
         effectScaleY: tileBody.scale
         theme: tile.theme
         motion: tile.motion
-        selected: tile.connected
+        selected: tile.checked
         disabled: false
         manualPress: quickAction.visualPressed
         manualHover: quickAction.pointerHovered
@@ -181,12 +223,13 @@ Item {
 
     TileQuickAction {
         id: quickAction
-        hint: shortcutHint
+        hint: primaryAffordance
         runtime: tile.runtime
         theme: tile.theme
         motion: tile.motion
         shortcut: tile.shortcut
-        actionName: "Toggle " + tile.title
+        actionName: tile.primaryName
+        switchControl: true
         available: tile.primaryAvailable && !tile.pending
         selected: tile.connected
         emphasisColor: tile.signalColor

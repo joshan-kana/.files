@@ -1,0 +1,48 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+// Visual switch shared by actions and compound tiles. Input remains with
+// the owning StateLayer, so the track never becomes a competing hit target.
+Item {
+    id: control
+    required property RuntimeConfig runtime
+    required property Theme theme
+    required property Motion motion
+    property bool checked: false
+    property color accentColor: theme.toggleColor
+
+    implicitWidth: Math.max(42, theme.fontSize(42))
+    implicitHeight: Math.max(24, theme.fontSize(24))
+
+    Rectangle {
+        anchors.fill: parent
+        radius: height / 2
+        color: control.checked ? control.theme.choiceFill(control.accentColor) : control.theme.controlBase
+        border.color: control.checked ? control.theme.contrastColor(control.accentColor, color, 3) : control.theme.subtleBorder
+        border.width: control.theme.borderThin
+
+        Rectangle {
+            id: thumb
+            width: parent.height - control.theme.spacing1 * 2
+            height: width
+            radius: width / 2
+            x: control.checked ? parent.width - width - control.theme.spacing1 : control.theme.spacing1
+            anchors.verticalCenter: parent.verticalCenter
+            color: control.checked ? control.theme.contrastColor(control.accentColor, parent.color, 3) : control.theme.textMuted
+            Behavior on x {
+                Anim {
+                    motion: control.motion
+                    type: Anim.FastSpatial
+                }
+            }
+            Text {
+                anchors.centerIn: parent
+                text: control.checked ? "✓" : "−"
+                color: control.theme.onColor(thumb.color)
+                font.family: control.runtime.fontSans
+                font.pixelSize: control.theme.fontUtility
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+}

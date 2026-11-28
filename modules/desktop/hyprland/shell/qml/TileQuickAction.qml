@@ -14,6 +14,7 @@ Item {
     readonly property bool pointerHovered: interaction.pointerHovered
     property string actionName: "Toggle"
     property bool selected: false
+    property bool switchControl: false
     property bool available: true
     property color emphasisColor: theme.toggleColor
     signal activated
@@ -25,14 +26,14 @@ Item {
     }
 
     visible: shortcut.length > 0
-    width: Math.max(36, hint.implicitWidth + theme.spacing1 * 2)
-    height: Math.max(36, hint.implicitHeight + theme.spacing1 * 2)
+    width: Math.max(36, hint.width + theme.spacing1 * 2)
+    height: Math.max(36, hint.height + theme.spacing1 * 2)
 
     anchors {
         top: parent.top
         left: parent.left
-        topMargin: Math.max(0, theme.spacing2 - (height - hint.implicitHeight) / 2)
-        leftMargin: Math.max(0, theme.spacing2 - (width - hint.implicitWidth) / 2)
+        topMargin: Math.max(0, theme.spacing2 - (height - hint.height) / 2)
+        leftMargin: Math.max(0, theme.spacing2 - (width - hint.width) / 2)
     }
 
     StateLayer {
@@ -42,13 +43,15 @@ Item {
         feedbackParent: action.hint
         theme: action.theme
         motion: action.motion
-        cornerRadius: Math.min(9, action.hint.height / 3)
+        cornerRadius: Math.min(11, action.hint.height / 3)
         hoverOpacity: 0.14
         pressOpacity: 0.24
         stateColor: action.emphasisColor
         selected: action.selected
         disabled: !action.available
-        Accessible.role: Accessible.Button
+        Accessible.role: action.switchControl ? Accessible.CheckBox : Accessible.Button
+        Accessible.checkable: action.switchControl
+        Accessible.checked: action.switchControl && action.selected
         Accessible.name: action.available ? action.actionName : action.actionName + " unavailable"
         Accessible.onPressAction: action.trigger()
         onActivated: if (action.available)
