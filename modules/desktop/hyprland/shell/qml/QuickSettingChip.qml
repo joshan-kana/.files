@@ -175,7 +175,7 @@ Item {
                 runtime: chip.runtime
                 theme: chip.theme
                 available: chip.primaryAvailable
-                emphasized: chip.active || quickAction.pointerHovered || quickAction.visualPressed
+                emphasized: !chip.switchControl && (chip.active || quickAction.pointerHovered || quickAction.visualPressed)
                 emphasisColor: chip.activeColor
             }
         }

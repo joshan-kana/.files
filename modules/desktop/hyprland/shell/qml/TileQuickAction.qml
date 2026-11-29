@@ -38,9 +38,10 @@ Item {
 
     StateLayer {
         id: interaction
-        // The hit target stays large, but the feedback is painted inside
-        // the existing keycap contour rather than around its hit rectangle.
-        feedbackParent: action.hint
+        // The switch owns its visual state. Other actions retain feedback
+        // inside the keycap contour rather than around the hit region.
+        feedbackParent: action.switchControl ? null : action.hint
+        showHover: !action.switchControl
         theme: action.theme
         motion: action.motion
         cornerRadius: Math.min(11, action.hint.height / 3)
