@@ -185,8 +185,6 @@ Item {
                 compact: true
                 runtime: tile.runtime
                 theme: tile.theme
-                emphasized: tile.checked || quickAction.pointerHovered || quickAction.visualPressed
-                emphasisColor: tile.signalColor
                 available: tile.primaryAvailable && !tile.pending
             }
         }
