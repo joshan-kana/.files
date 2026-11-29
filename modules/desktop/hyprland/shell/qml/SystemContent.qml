@@ -1275,9 +1275,9 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("alerts", {
                                 active: !root.notificationState.silent
                             })
-                            title: root.notificationState.silent ? "Silent" : "Alerts"
+                            title: root.notificationState.manualSilent ? "Silent" : root.notificationState.temporarilySilent ? "Timed quiet" : root.notificationState.silent ? "Scheduled quiet" : "Alerts"
                             actionId: "SystemContent.alerts"
-                            primaryName: "Toggle notification silence"
+                            primaryName: "Toggle manual notification silence"
                             switchControl: true
                             detailActionId: "SystemContent.alertsDetails"
                             onDetailsRequested: root.openSetting("alerts")
