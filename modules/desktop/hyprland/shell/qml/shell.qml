@@ -131,6 +131,7 @@ ShellRoot {
             engaged: qmlExpansionState.currentName === "media"
             returnToControls: qmlExpansionState.backDestination === "controls"
             onCloseRequested: qmlExpansionState.back()
+            onPlayerWindowActivated: qmlExpansionState.close()
         }
     }
 
