@@ -24,5 +24,19 @@ test("opening a player follows native CanRaise and shared key-down action", () =
   assert.match(read("MediaState.qml"), /if \(canRaise\)\s*player.raise\(\)/);
   const content = read("MediaContent.qml");
   assert.match(content, /visible: content.media.canRaise/);
+  assert.match(content, /window.wayland.activate\(\)/);
+  assert.match(
+    read("shell.qml"),
+    /onPlayerWindowActivated: qmlExpansionState.close\(\)/,
+  );
+  assert.match(
+    content,
+    /playerWindowLookup.command = \[runtime.mediaPlayerWindow, media.player.dbusName\]/,
+  );
+  assert.match(
+    content,
+    /if \(exitCode === 0 && content.activatePlayerWindow\(playerWindowOutput.text.trim\(\)\)\)/,
+  );
+  assert.match(content, /content.media.raisePlayer\(\)/);
   assert.match(content, /if \(!event.isAutoRepeat\)\s*raiseAction.trigger\(\)/);
 });
