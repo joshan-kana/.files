@@ -156,7 +156,11 @@ test("tile quick actions share the switch visual and one independent hit target"
 
   assert.match(quick, /width: Math.max\(36, hint.width/);
   assert.match(quick, /height: Math.max\(36, hint.height/);
-  assert.match(quick, /feedbackParent: action.hint/);
+  assert.match(
+    quick,
+    /feedbackParent: action.switchControl \? null : action.hint/,
+  );
+  assert.match(quick, /showHover: !action.switchControl/);
   assert.match(quick, /onActivated: if \(action.available\)/);
   assert.match(
     quick,
@@ -169,7 +173,9 @@ test("tile quick actions share the switch visual and one independent hit target"
   assert.match(chip, /ShellSwitch \{/);
   assert.match(connectivity, /ShellSwitch \{/);
   assert.match(chip, /hint: primaryAffordance/);
+  assert.match(chip, /emphasized: !chip.switchControl &&/);
   assert.match(connectivity, /hint: primaryAffordance/);
+  assert.doesNotMatch(connectivity, /emphasized: tile.checked/);
   assert.match(chip, /onActivated: chip.activated\(\)/);
   assert.match(connectivity, /onActivated: tile.activated\(\)/);
 });
