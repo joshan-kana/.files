@@ -48,7 +48,7 @@ test("Now Playing recovers the active focus scope after Controls disengages", ()
   );
 });
 
-test("player preference uses one action and keeps reset alongside the other header utility", () => {
+test("player preference and launch controls live together below transport", () => {
   const source = qml("MediaContent.qml");
   const state = qml("MediaState.qml");
   assert.match(source, /id: preferredAction/);
@@ -71,16 +71,19 @@ test("player preference uses one action and keeps reset alongside the other head
     /id: preferenceChoices|model: \["Auto", "Prefer app"\]/,
   );
   assert.ok(
-    source.indexOf("id: resetPreferredAction") <
-      source.indexOf("id: spectrumSlot"),
+    source.indexOf("id: resetPreferredAction") >
+      source.indexOf("id: mediaActions"),
   );
   assert.ok(
-    source.indexOf("id: resetPreferredAction") <
+    source.indexOf("id: resetPreferredAction") >
       source.indexOf("id: preferredAction"),
   );
-  assert.match(
-    source,
-    /width: Math\.max\(1, parent\.width - resetPreferredAction\.width/,
+  assert.ok(
+    source.indexOf("id: raiseAction") > source.indexOf("id: mediaActions"),
+  );
+  assert.doesNotMatch(
+    source.slice(0, source.indexOf("id: spectrumSlot")),
+    /id: raiseAction|id: resetPreferredAction/,
   );
   assert.match(state, /function togglePreferredPlayer\(\): void/);
 });
