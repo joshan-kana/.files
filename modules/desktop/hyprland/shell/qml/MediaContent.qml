@@ -1,5 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell.Hyprland
+import Quickshell.Io
 import "DesktopIcons.js" as DesktopIcons
 
 FocusScope {
@@ -75,6 +77,7 @@ FocusScope {
 
     signal helpScrollRequested(int steps)
     signal closeRequested
+    signal playerWindowActivated
 
     implicitWidth: 920
     // Keep every action reachable without paging away from its controls on
@@ -102,6 +105,36 @@ FocusScope {
         repeat: true
         running: content.engaged && content.media.playing && content.media.available
         onTriggered: content.media.refreshPosition()
+    }
+
+    function openPlayer(): void {
+        if (!media.canRaise || playerWindowLookup.running)
+            return;
+        playerWindowLookup.command = [runtime.mediaPlayerWindow, media.player.dbusName];
+        playerWindowLookup.running = true;
+    }
+
+    function activatePlayerWindow(address: string): bool {
+        const window = Hyprland.toplevels.values.find(toplevel => toplevel && toplevel.lastIpcObject && toplevel.lastIpcObject.address === address);
+        if (!window || !window.wayland)
+            return false;
+        playerWindowActivated();
+        window.wayland.activate();
+        return true;
+    }
+
+    StdioCollector {
+        id: playerWindowOutput
+    }
+
+    Process {
+        id: playerWindowLookup
+        stdout: playerWindowOutput
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0 && content.activatePlayerWindow(playerWindowOutput.text.trim()))
+                return;
+            content.media.raisePlayer();
+        }
     }
 
     function toggleVisualizer(): void {
@@ -204,48 +237,14 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: content.theme.spacing2
 
-                Row {
+                Text {
                     width: parent.width
-                    spacing: content.theme.spacing2
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - resetPreferredAction.width - parent.spacing - (raiseAction.visible ? raiseAction.width + parent.spacing : 0))
-                        text: content.media.available ? "Now playing" : "Media"
-                        color: content.theme.readableRoleColor("media")
-                        font.family: content.runtime.fontSans
-                        font.pixelSize: content.theme.fontSize(12)
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-                    ShellAction {
-                        id: raiseAction
-                        visible: content.media.canRaise
-                        enabled: visible
-                        width: implicitWidth
-                        height: implicitHeight
-                        runtime: content.runtime
-                        theme: content.theme
-                        motion: content.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: "Open player"
-                        shortcut: content.runtime.shellHint("MediaContent.raise")
-                        onActivated: {
-                            content.media.raisePlayer();
-                            content.closeRequested();
-                        }
-                    }
-                    ShellUtilityAction {
-                        id: resetPreferredAction
-                        width: implicitWidth
-                        runtime: content.runtime
-                        theme: content.theme
-                        motion: content.motion
-                        title: "Restore default player"
-                        icon: DesktopIcons.actionGlyph("reset")
-                        shortcut: content.runtime.shellHint("MediaContent.preferReset")
-                        onActivated: content.media.resetPreferredPlayer()
-                    }
+                    text: content.media.available ? "Now playing" : "Media"
+                    color: content.theme.readableRoleColor("media")
+                    font.family: content.runtime.fontSans
+                    font.pixelSize: content.theme.fontSize(12)
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
                 }
 
                 MarqueeText {
@@ -610,6 +609,32 @@ FocusScope {
                     activeColor: theme.toggleColor
                     enabled: content.media.available || content.media.persistentPreference !== ""
                     onActivated: content.media.togglePreferredPlayer()
+                }
+                ShellUtilityAction {
+                    id: resetPreferredAction
+                    width: implicitWidth
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    title: "Restore default player"
+                    icon: DesktopIcons.actionGlyph("reset")
+                    shortcut: content.runtime.shellHint("MediaContent.preferReset")
+                    onActivated: content.media.resetPreferredPlayer()
+                }
+                ShellAction {
+                    id: raiseAction
+                    visible: content.media.canRaise
+                    enabled: visible && !playerWindowLookup.running
+                    width: implicitWidth
+                    height: Math.max(40, implicitHeight)
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Open player"
+                    shortcut: content.runtime.shellHint("MediaContent.raise")
+                    onActivated: content.openPlayer()
                 }
                 ShellStepper {
                     id: speedStepper

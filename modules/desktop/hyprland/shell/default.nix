@@ -1390,6 +1390,16 @@ in
     }:
     let
       productionShellPath = ./qml;
+      mediaPlayerWindow = pkgs.writeShellApplication {
+        name = "desktop-shell-media-player-window";
+        runtimeInputs = [
+          pkgs.jq
+          pkgs.systemd
+          osConfig.programs.hyprland.package
+        ];
+        text = builtins.readFile ./scripts/media-player-window.sh;
+      };
+
       developmentShellPath = "${osConfig.dotfiles.paths.repoPath}/modules/desktop/hyprland/shell/qml";
       json = pkgs.formats.json { };
 
@@ -1691,6 +1701,7 @@ in
           wpctl = lib.getExe' pkgs.wireplumber "wpctl";
           timeout = lib.getExe' pkgs.coreutils "timeout";
           busctl = lib.getExe' pkgs.systemd "busctl";
+          mediaPlayerWindow = lib.getExe mediaPlayerWindow;
           bluetoothctl = lib.getExe' pkgs.bluez "bluetoothctl";
           weatherCurl = lib.getExe pkgs.curl;
           agendaQuery = lib.getExe agendaQuery;
