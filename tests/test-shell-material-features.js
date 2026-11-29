@@ -70,7 +70,8 @@ test("split tile hit targets keep quick and detail actions independently keyboar
   const connectivity = qml("ConnectivityTile.qml");
   const chip = qml("QuickSettingChip.qml");
   const controls = qml("SystemContent.qml");
-  assert.match(quick, /anchors \{[\s\S]*?left: parent\.left/);
+  assert.match(quick, /control.mapToItem\(parent, 0, 0\)/);
+  assert.match(quick, /height: control.height/);
   assert.match(quick, /actionName: "Toggle"/);
   assert.match(connectivity, /onActivated: tile\.detailsRequested\(\)/);
   assert.match(
