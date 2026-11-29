@@ -154,11 +154,11 @@ test("tile quick actions share the switch visual and one independent hit target"
   const chip = source("QuickSettingChip.qml");
   const connectivity = source("ConnectivityTile.qml");
 
-  assert.match(quick, /width: Math.max\(36, hint.width/);
-  assert.match(quick, /height: Math.max\(36, hint.height/);
+  assert.match(quick, /width: control.width/);
+  assert.match(quick, /height: control.height/);
   assert.match(
     quick,
-    /feedbackParent: action.switchControl \? null : action.hint/,
+    /feedbackParent: action.switchControl \? null : action.control/,
   );
   assert.match(quick, /showHover: !action.switchControl/);
   assert.match(quick, /onActivated: if \(action.available\)/);
@@ -172,9 +172,18 @@ test("tile quick actions share the switch visual and one independent hit target"
   assert.match(source("ShellAction.qml"), /ShellSwitch \{/);
   assert.match(chip, /ShellSwitch \{/);
   assert.match(connectivity, /ShellSwitch \{/);
-  assert.match(chip, /hint: primaryAffordance/);
-  assert.match(chip, /emphasized: !chip.switchControl &&/);
-  assert.match(connectivity, /hint: primaryAffordance/);
+  assert.match(
+    chip,
+    /control: chip.switchControl \? switchVisual : cycleVisual/,
+  );
+  assert.match(chip, /id: cycleVisual/);
+  assert.match(chip, /visible: !chip.switchControl && chip.hasDetails/);
+  assert.doesNotMatch(
+    chip,
+    /emphasized: chip.active|emphasized: !chip.switchControl/,
+  );
+  assert.match(connectivity, /control: switchVisual/);
+  assert.match(quick, /control.mapToItem\(parent, 0, 0\)/);
   assert.doesNotMatch(connectivity, /emphasized: tile.checked/);
   assert.match(chip, /onActivated: chip.activated\(\)/);
   assert.match(connectivity, /onActivated: tile.activated\(\)/);
