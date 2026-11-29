@@ -221,7 +221,7 @@ Item {
 
     TileQuickAction {
         id: quickAction
-        hint: primaryAffordance
+        control: switchVisual
         runtime: tile.runtime
         theme: tile.theme
         motion: tile.motion

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "DesktopIcons.js" as DesktopIcons
 
 // Compact, live-state action for the Controls strip. The caller owns the action.
 Item {
@@ -137,13 +138,13 @@ Item {
                 font.weight: chip.active ? Font.DemiBold : Font.Medium
             }
         }
-        // The switch and the chord are one action. Neither is an extra
-        // button; the outer quick-action hit target owns their activation.
+        // Shortcut hints identify keys, not pointer targets. The switch or
+        // cycle control owns the action; the remaining tile opens details.
         Item {
             id: primaryAffordance
             visible: chip.shortcut.length > 0
-            width: Math.max(chip.switchControl ? switchVisual.width : 0, primaryHint.implicitWidth)
-            height: (chip.switchControl ? switchVisual.height + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
+            width: Math.max(chip.hasDetails ? Math.max(switchVisual.width, cycleVisual.width) : 0, primaryHint.implicitWidth)
+            height: (chip.hasDetails ? Math.max(switchVisual.height, cycleVisual.height) + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
             anchors {
                 top: parent.top
                 left: parent.left
@@ -163,10 +164,30 @@ Item {
                 checked: chip.checked
                 accentColor: chip.activeColor
             }
+            ShellSurface {
+                id: cycleVisual
+                visible: !chip.switchControl && chip.hasDetails
+                x: (parent.width - width) / 2
+                width: Math.max(42, chip.theme.fontSize(42))
+                height: Math.max(24, chip.theme.fontSize(24))
+                theme: chip.theme
+                motion: chip.motion
+                surfaceLayer: ShellSurface.Control
+                cornerRadius: chip.theme.radiusSmall
+                fillColor: chip.theme.expressiveSurfaceStrong
+
+                Text {
+                    anchors.centerIn: parent
+                    text: DesktopIcons.actionGlyph("refresh")
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: chip.theme.fontSize(16)
+                    color: chip.theme.readableColor(chip.activeColor, cycleVisual.fillColor)
+                }
+            }
             KeyHint {
                 id: primaryHint
                 x: (parent.width - width) / 2
-                y: chip.switchControl ? switchVisual.height + chip.theme.spacing1 : 0
+                y: chip.hasDetails ? Math.max(switchVisual.height, cycleVisual.height) + chip.theme.spacing1 : 0
                 visible: chip.primaryHintFits
                 width: implicitWidth
                 height: implicitHeight
@@ -175,8 +196,6 @@ Item {
                 runtime: chip.runtime
                 theme: chip.theme
                 available: chip.primaryAvailable
-                emphasized: !chip.switchControl && (chip.active || quickAction.pointerHovered || quickAction.visualPressed)
-                emphasisColor: chip.activeColor
             }
         }
         TileKeyHint {
@@ -216,7 +235,7 @@ Item {
 
     TileQuickAction {
         id: quickAction
-        hint: primaryAffordance
+        control: chip.switchControl ? switchVisual : cycleVisual
         runtime: chip.runtime
         theme: chip.theme
         motion: chip.motion

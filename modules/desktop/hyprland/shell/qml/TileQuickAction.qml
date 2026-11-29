@@ -9,7 +9,7 @@ Item {
     required property Theme theme
     required property Motion motion
     required property string shortcut
-    required property Item hint
+    required property Item control
     readonly property bool visualPressed: interaction.visualPressed
     readonly property bool pointerHovered: interaction.pointerHovered
     property string actionName: "Toggle"
@@ -26,25 +26,21 @@ Item {
     }
 
     visible: shortcut.length > 0
-    width: Math.max(36, hint.width + theme.spacing1 * 2)
-    height: Math.max(36, hint.height + theme.spacing1 * 2)
-
-    anchors {
-        top: parent.top
-        left: parent.left
-        topMargin: Math.max(0, theme.spacing2 - (height - hint.height) / 2)
-        leftMargin: Math.max(0, theme.spacing2 - (width - hint.width) / 2)
-    }
+    readonly property point controlPosition: control.mapToItem(parent, 0, 0)
+    width: control.width
+    height: control.height
+    x: controlPosition.x - (width - control.width) / 2
+    y: controlPosition.y - (height - control.height) / 2
 
     StateLayer {
         id: interaction
-        // The switch owns its visual state. Other actions retain feedback
-        // inside the keycap contour rather than around the hit region.
-        feedbackParent: action.switchControl ? null : action.hint
+        // Only the visible switch or cycle control receives pointer input.
+        // Its shortcut hint stays outside this hit target.
+        feedbackParent: action.switchControl ? null : action.control
         showHover: !action.switchControl
         theme: action.theme
         motion: action.motion
-        cornerRadius: Math.min(11, action.hint.height / 3)
+        cornerRadius: Math.min(11, action.control.height / 3)
         hoverOpacity: 0.14
         pressOpacity: 0.24
         stateColor: action.emphasisColor
