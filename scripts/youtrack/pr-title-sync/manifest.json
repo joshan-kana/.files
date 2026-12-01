@@ -3,5 +3,6 @@
   "title": "Technical PR title synchronization",
   "description": "Keep open GitHub technical review titles aligned with Infrastructure work items.",
   "version": "1.0.0",
-  "minYouTrackVersion": "2026.2.0"
+  "minYouTrackVersion": "2026.2.0",
+  "$schema": "https://json.schemastore.org/youtrack-app.json"
 }
