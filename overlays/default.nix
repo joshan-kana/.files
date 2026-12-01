@@ -39,6 +39,7 @@ _: {
     ./jellyfin-mpv-shim
     ./linear
     ./libreoffice
+    ./onlyoffice
     ./notion
     ./open-webui-desktop
     ./open-webui-computer

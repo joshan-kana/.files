@@ -399,13 +399,11 @@ in
       };
     };
 
-  onlyoffice =
-    _:
-    lib.optionalAttrs (isLinux && isx86_64) {
-      home = _: {
-        home.packages = [ pkgs.onlyoffice-desktopeditors ];
-      };
+  onlyoffice = _: {
+    home = _: {
+      home.packages = [ pkgs.onlyoffice-desktopeditors ];
     };
+  };
 
   beeperMatrixClient = _: {
     home = _: {
