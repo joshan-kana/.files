@@ -62,6 +62,9 @@ in
             "x86_64-linux"
           ])
           {
+            # Gotenberg needs the upstream unwrapped layout for headless conversion.
+            libreoffice-unwrapped = prev.libreoffice-stable.unwrapped;
+
             libreoffice = prev.stdenv.mkDerivation {
               inherit pname version passthru;
 
