@@ -223,10 +223,10 @@ Reload the evaluated target exports. Git authentication is independent of servic
 As the primary user, clone the configuration if it is not already present:
 
 ```sh
-if [ ! -d "$DOTFILES_REPO/.git" ]; then
-  git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$DOTFILES_REPO" || exit 1
+if [ ! -d "$CONFIG_REPO/.git" ]; then
+  git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$CONFIG_REPO" || exit 1
 fi
-cd "$DOTFILES_REPO"
+cd "$CONFIG_REPO"
 git fetch
 nix eval --raw ".#nixosConfigurations.$HOST_NAME.config.system.build.toplevel.drvPath"
 ```

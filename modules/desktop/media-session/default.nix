@@ -53,7 +53,7 @@ in
     settings = {
       initial_session = {
         command = "${session}";
-        user = config.dotfiles.users.primary.name;
+        user = config.my.users.primary.name;
       };
       default_session.command = "${pkgs.greetd}/bin/agreety --cmd ${session}";
     };
@@ -64,7 +64,7 @@ in
     let
       launcher = pkgs.flex-launcher;
       icons = "${launcher}/share/flex-launcher/assets/icons";
-      browser = osConfig.dotfiles.defaults.browser;
+      browser = osConfig.my.defaults.browser;
       hasProgram =
         name: lib.any (package: (package.meta.mainProgram or null) == name) config.home.packages;
       entries =
