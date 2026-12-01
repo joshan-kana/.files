@@ -404,8 +404,32 @@ in
 
       tuicr = _: {
         home = { config, ... }: {
-          home.packages = [ pkgs.tuicr ];
-          home.shellAliases.tre = "tuicr -r origin/HEAD..HEAD -w";
+          home.packages = [
+            pkgs.tuicr
+            (pkgs.writeShellApplication {
+              name = "tre";
+              runtimeInputs = [
+                pkgs.gh
+                pkgs.git
+                pkgs.tuicr
+              ];
+              text = ''
+                if [ "$#" -eq 0 ]; then
+                  if pr="$(gh pr view --json url,headRefOid,state --jq 'select(.state == "OPEN") | [.url,.headRefOid] | join(" ")' 2>/dev/null)" && [ -n "$pr" ]; then
+                    if git diff --quiet && git diff --cached --quiet; then
+                      read -r pr_url pr_head <<< "$pr"
+                      if [ "$(git rev-parse HEAD)" != "$pr_head" ]; then
+                        echo "tre: reviewing the published PR; local HEAD differs" >&2
+                      fi
+                      exec tuicr pr "$pr_url"
+                    fi
+                    echo "tre: uncommitted changes present; using a separate local review" >&2
+                  fi
+                fi
+                exec tuicr -r origin/HEAD..HEAD -w "$@"
+              '';
+            })
+          ];
           programs.git.settings.alias.review = "!tuicr -w";
           xdg.configFile."tuicr/config.toml".source = (pkgs.formats.toml { }).generate "tuicr-config.toml" (
             {
