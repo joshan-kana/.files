@@ -9,11 +9,11 @@
 lib.recursiveUpdate (import ../../profiles/media.nix { inherit lib moduleRegistry; }) {
   hardware = import ./hardware.nix;
 
-  dotfiles.scopes.system.boot.loader.enable = false;
+  my.scopes.system.boot.loader.enable = false;
 
   system = editScope moduleRegistry.system {
     identity = { config, ... }: {
-      users.users.${config.dotfiles.users.primary.name}.uid = 1000;
+      users.users.${config.my.users.primary.name}.uid = 1000;
     };
     privilegeSshAgent = _: {
       systemd.tmpfiles.rules = [
@@ -31,7 +31,7 @@ lib.recursiveUpdate (import ../../profiles/media.nix { inherit lib moduleRegistr
 
   networking = editScope moduleRegistry.networking {
     ssh = { config, ... }: {
-      users.users.${config.dotfiles.users.primary.name}.openssh.authorizedKeys.keys = [
+      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com"
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBU9mnHy1HP+StbXl3HmTSpOVJ1VETv9DYWUj1YmzDKc chatgpt-shell-nixos-pi"
       ];
