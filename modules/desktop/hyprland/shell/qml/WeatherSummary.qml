@@ -58,6 +58,24 @@ Item {
             font.pixelSize: summary.theme.fontSize(124)
             color: summary.theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay)
             opacity: 0.19
+            // Ambient motion is visible-only. Forecast updates still own
+            // colour changes; no weather polling or extra renderer is needed.
+            SequentialAnimation on opacity {
+                running: summary.presentationActive && summary.weather.available && summary.motion.enabled
+                loops: Animation.Infinite
+                NumberAnimation {
+                    from: 0.15
+                    to: 0.24
+                    duration: Math.max(1400, summary.motion.spatialSlow * 10)
+                    easing.type: Easing.InOutSine
+                }
+                NumberAnimation {
+                    from: 0.24
+                    to: 0.15
+                    duration: Math.max(1400, summary.motion.spatialSlow * 10)
+                    easing.type: Easing.InOutSine
+                }
+            }
             Behavior on color {
                 ColorAnimation {
                     duration: summary.motion.effectsSlow
