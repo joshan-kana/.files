@@ -1,19 +1,18 @@
 name: Nix build cache
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      auto_merge_system_update:
-        description: Merge an up-to-date system-update PR after every fleet build succeeds
+      ref:
+        type: string
         required: false
-        default: false
-        type: boolean
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nix-build-cache-${{ github.ref }}
+  group: nix-build-cache-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,29 +20,15 @@ jobs:
     name: Discover fleet configurations
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      statuses: write
     outputs:
       matrix: ${{ steps.configurations.outputs.matrix }}
 
     steps:
-      - name: Mark system update build check pending
-        if: inputs.auto_merge_system_update && github.ref_name == 'system-update'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          gh api --method POST \
-            "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
-            -f state=pending \
-            -f context="Nix build cache" \
-            -f description="Building and publishing all fleet configurations" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            >/dev/null
-
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -127,6 +112,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       - name: Expand Nix store
         if: runner.os == 'Linux'
@@ -224,144 +212,3 @@ jobs:
           name: built-path-${{ matrix.profile }}
           path: ${{ runner.temp }}/built-paths.txt
           if-no-files-found: ignore
-
-  report-system-update:
-    name: Report system update build check
-    needs:
-      - discover
-      - build
-    if: always() && inputs.auto_merge_system_update && github.ref_name == 'system-update'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      statuses: write
-      pull-requests: write
-
-    steps:
-      - name: Complete PR build check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          state=failure
-          description="One or more fleet builds or Attic publications failed"
-          if [[ "${{ needs.discover.result }}" == success && "${{ needs.build.result }}" == success ]]; then
-            state=success
-            description="All fleet builds and Attic publications passed"
-          fi
-
-          gh api --method POST \
-            "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
-            -f state="$state" \
-            -f context="Nix build cache" \
-            -f description="$description" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            >/dev/null
-
-          if [[ "$state" == failure && "$GITHUB_ACTOR" == 'github-actions[bot]' && "$TRIGGERING_ACTOR" == 'github-actions[bot]' ]]; then
-            pr_number="$(
-              gh pr list \
-                --repo "$GITHUB_REPOSITORY" \
-                --base main \
-                --head system-update \
-                --state open \
-                --json number \
-                --jq '.[0].number // empty'
-            )"
-            if [[ -n "$pr_number" ]]; then
-              gh pr comment "$pr_number" \
-                --repo "$GITHUB_REPOSITORY" \
-                --body "@${GITHUB_REPOSITORY_OWNER} Nix build cache failed. [View the failed run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
-            fi
-          fi
-
-          [[ "$state" == success ]]
-
-  merge-system-update:
-    name: Enable system update auto-merge
-    needs: report-system-update
-    if: inputs.auto_merge_system_update && github.ref_name == 'system-update'
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-      contents: write
-      pull-requests: write
-
-    steps:
-      - name: Merge validated update
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          pr_url="$(
-            gh pr list \
-              --repo "$REPOSITORY" \
-              --base main \
-              --head system-update \
-              --state open \
-              --json url \
-              --jq '.[0].url // empty'
-          )"
-          [[ -n "$pr_url" ]] || {
-            echo "error: no open system-update -> main PR found" >&2
-            exit 1
-          }
-
-          dispatch_validation() {
-            gh workflow run system-update.yml \
-              --repo "$REPOSITORY" \
-              --ref system-update \
-              -f validate_only=true
-          }
-
-          refresh_and_revalidate() {
-            local old_head new_head
-            old_head="$(gh pr view "$pr_url" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
-            gh pr update-branch "$pr_url" --repo "$REPOSITORY"
-
-            new_head="$old_head"
-            for _ in {1..30}; do
-              new_head="$(gh pr view "$pr_url" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
-              [[ "$new_head" != "$old_head" ]] && break
-              sleep 2
-            done
-            [[ "$new_head" != "$old_head" ]] || {
-              echo "error: GitHub did not update system-update to current main" >&2
-              exit 1
-            }
-
-            dispatch_validation
-            echo "Updated system-update from main and dispatched fresh evaluation before rebuilding."
-          }
-
-          head_sha="$(gh pr view "$pr_url" --repo "$REPOSITORY" --json headRefOid --jq .headRefOid)"
-          base_sha="$(gh api "repos/$REPOSITORY/branches/main" --jq .commit.sha)"
-          relation="$(gh api "repos/$REPOSITORY/compare/$base_sha...$head_sha" --jq .status)"
-
-          if [[ "$relation" != "ahead" && "$relation" != "identical" ]]; then
-            echo "system-update is not based on current main ($relation); updating it first."
-            refresh_and_revalidate
-            exit 0
-          fi
-
-          # Re-read main immediately before merging. If it moved since the comparison,
-          # update the PR and validate the new combined head instead of merging stale CI.
-          latest_base="$(gh api "repos/$REPOSITORY/branches/main" --jq .commit.sha)"
-          if [[ "$latest_base" != "$base_sha" ]]; then
-            echo "main moved during the merge check; refreshing system-update first."
-            refresh_and_revalidate
-            exit 0
-          fi
-
-          gh pr merge "$pr_url" \
-            --repo "$REPOSITORY" \
-            --auto \
-            --squash \
-            --delete-branch \
-            --match-head-commit "$head_sha"

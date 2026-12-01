@@ -1,0 +1,132 @@
+name: PR Nix validation
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to validate
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-nix-validation-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select validation
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      sha: ${{ steps.selection.outputs.sha }}
+      repository: ${{ steps.selection.outputs.repository }}
+      check: ${{ steps.selection.outputs.check }}
+      build: ${{ steps.selection.outputs.build }}
+      trusted: ${{ steps.selection.outputs.trusted }}
+    steps:
+      - name: Read PR labels and mark validation pending
+        id: selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          [[ "$(jq -r .state <<<"$pr")" == open ]] || {
+            echo "::error::Pull request #$PR_NUMBER is not open"
+            exit 1
+          }
+
+          sha="$(jq -r .head.sha <<<"$pr")"
+          repository="$(jq -r .head.repo.full_name <<<"$pr")"
+          check="$(jq -r '[.labels[].name] | any(. == "ci:check" or . == "ci:build")' <<<"$pr")"
+          build="$(jq -r '[.labels[].name] | any(. == "ci:build")' <<<"$pr")"
+          trusted=false
+          [[ "$repository" == "$GITHUB_REPOSITORY" ]] && trusted=true
+
+          {
+            echo "sha=$sha"
+            echo "repository=$repository"
+            echo "check=$check"
+            echo "build=$build"
+            echo "trusted=$trusted"
+          } >> "$GITHUB_OUTPUT"
+
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f state=pending \
+            -f context="Nix validation" \
+            -f description="Evaluating selected PR validation" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            >/dev/null
+
+  check:
+    name: Check flake
+    needs: select
+    if: needs.select.outputs.check == 'true'
+    uses: ./.github/workflows/nix-flake-check.yml
+    with:
+      ref: ${{ needs.select.outputs.sha }}
+      repository: ${{ needs.select.outputs.repository }}
+
+  build:
+    name: Build fleet
+    needs: [select, check]
+    if: >-
+      needs.select.outputs.build == 'true' &&
+      needs.select.outputs.trusted == 'true' &&
+      needs.check.result == 'success'
+    uses: ./.github/workflows/nix-build-cache.yml
+    with:
+      ref: ${{ needs.select.outputs.sha }}
+    secrets: inherit
+
+  report:
+    name: Report PR validation
+    needs: [select, check, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Publish required status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.select.outputs.sha }}
+          SELECT_RESULT: ${{ needs.select.result }}
+          CHECK_REQUESTED: ${{ needs.select.outputs.check }}
+          CHECK_RESULT: ${{ needs.check.result }}
+          BUILD_REQUESTED: ${{ needs.select.outputs.build }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          TRUSTED: ${{ needs.select.outputs.trusted }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$SHA" ]] || {
+            echo "::error::Validation could not identify a PR revision"
+            exit 1
+          }
+
+          state=failure
+          if [[ "$SELECT_RESULT" == success &&
+                ( "$CHECK_REQUESTED" != true || "$CHECK_RESULT" == success ) &&
+                ( "$BUILD_REQUESTED" != true || ( "$TRUSTED" == true && "$BUILD_RESULT" == success ) ) ]]; then
+            state=success
+          fi
+
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" \
+            -f context="Nix validation" \
+            -f description="Selected PR validation $state" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            >/dev/null
+          [[ "$state" == success ]]

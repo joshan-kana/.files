@@ -177,7 +177,7 @@ jobs:
           path: ${{ runner.temp }}/system-update-report.md
           if-no-files-found: ignore
 
-      - name: Check flake and start native builds
+      - name: Validate and enable auto-merge
         if: >-
           github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
@@ -185,34 +185,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
+          pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$default_branch" --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          [[ -n "$pr_number" ]] || exit 0
 
-          head_sha="$(git rev-parse HEAD)"
-          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-
-          report_status() {
-            local state="$1"
-            local description="$2"
-            gh api --method POST \
-              "repos/$GITHUB_REPOSITORY/statuses/$head_sha" \
-              -f state="$state" \
-              -f context="Nix flake check" \
-              -f description="$description" \
-              -f target_url="$run_url" \
-              >/dev/null
-          }
-
-          report_status pending "Validating system update"
-          trap 'report_status failure "Flake validation or build dispatch failed"' ERR
           if [[ "${{ steps.prepare.outputs.update_failed }}" == true ]]; then
-            report_status failure "Update failed; inspect the saved pull request"
-            echo "::error::System update failed; changes were preserved on $UPDATE_BRANCH." >&2
+            echo "::error::System update failed; changes were preserved on $UPDATE_BRANCH."
             exit 1
           fi
-          nix flake check --no-update-lock-file
-          nix flake check --all-systems --no-build --no-update-lock-file
-          gh workflow run nix-build-cache.yml \
-            --repo "$GITHUB_REPOSITORY" \
-            --ref "$UPDATE_BRANCH" \
-            -f auto_merge_system_update=true
-          trap - ERR
-          report_status success "Flake check passed; native builds dispatched"
+
+          gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --add-label ci:build
+          gh workflow run pr-nix-validation.yml --repo "$GITHUB_REPOSITORY" -f pr="$pr_number"
+          gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch
