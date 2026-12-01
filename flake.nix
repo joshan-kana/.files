@@ -1197,13 +1197,13 @@
           theme-set = {
             type = "app";
             program = lib.getExe (
-              import ./modules/theme/package.nix {
+              import ./modules/theme/theme-set-package.nix {
                 inherit lib pkgs;
                 repoPath = self.outPath;
                 allowedHosts = lib.attrNames (lib.filterAttrs (_: spec: spec.system == system) hostSpecs);
               }
             );
-            meta.description = "Select and activate registered system themes";
+            meta.description = "Select and activate NixOS or Darwin themes";
           };
           theme-warm = {
             type = "app";
