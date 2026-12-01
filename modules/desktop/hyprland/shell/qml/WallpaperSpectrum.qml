@@ -5,8 +5,8 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 
 // One bottom-layer surface keeps the spectrum above the atmosphere regardless
-// of which effect was enabled first. With atmosphere off, retain the small
-// spectrum region instead of allocating a screen-sized transparent buffer.
+// of which effect was enabled first. With atmosphere off, allocate only the
+// measured linear or radial spectrum bounds rather than the whole screen.
 Variants {
     id: visuals
 

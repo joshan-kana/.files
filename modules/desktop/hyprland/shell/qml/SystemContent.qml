@@ -2156,9 +2156,8 @@ FocusScope {
             anchors.fill: parent
             focus: root.engaged
 
-            // Parameter editing owns Tab while selected. Otherwise leave
-            // native Tab and Shift+Tab focus traversal to Qt for unbound
-            // dashboard tile actions.
+            // Parameter editing owns focus traversal while selected. Otherwise
+            // unassigned dashboard navigation remains native to Qt.
             Keys.onShortcutOverride: event => {
                 if (((root.sliderNavigationEnabled && root.selectedSlider.length > 0) || root.mixerOpen || vhsPanel.open || settingsPanel.open) && (event.key === root.runtime.shellKeyCode("controls", "Tab") || event.key === root.runtime.shellKeyCode("controls", "Backtab")))
                     event.accepted = true;
@@ -2631,9 +2630,8 @@ FocusScope {
                 const shifted = !!(root.runtime.shellModifier("controls", "Shift", event.modifiers));
                 if (!dashboardAction && event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
                     return;
-                // Shift release/press is not a command. Previously pressing
-                // Shift by itself cleared selectedSlider, so the next Backtab
-                // restarted selection at the final (Night Light) slider.
+                // Modifier-only events do not end slider selection or change
+                // which control receives subsequent focus traversal.
                 if (event.key === root.runtime.shellKeyCode("controls", "Shift") || event.key === root.runtime.shellKeyCode("controls", "Control") || event.key === root.runtime.shellKeyCode("controls", "Alt") || event.key === root.runtime.shellKeyCode("controls", "Meta") || event.key === root.runtime.shellKeyCode("controls", "AltGr")) {
                     event.accepted = true;
                     return;

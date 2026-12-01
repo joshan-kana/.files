@@ -514,3 +514,47 @@ test("preference validity and inheritance follow changing declared constraints",
     false,
   );
 });
+
+test("empty launcher suggestions prefer declared favourites, recent use, and open windows", () => {
+  const palette = read("qml/CommandPalette.qml");
+  const expression = palette.match(
+    /return commandItems\.concat\(applicationItems, indexedQuicklinks, indexedWindows\)\.filter\([^\n]+?\.slice\(0, 9\)/,
+  )?.[0];
+  assert.ok(expression, "empty query uses existing launcher and window state");
+  const application = (name) => ({ kind: "application", name });
+  const apps = [
+    application("Unrelated app"),
+    application("Recent app"),
+    application("Favourite app"),
+  ];
+  const window = { kind: "window", name: "Open window" };
+  const ids = new Map(apps.map((app) => [app, app.name]));
+  ids.set(window, "Open window");
+  const favourites = (item) => item.name === "Favourite app";
+  const recents = ["Recent app"];
+  const lookup = (item) => ids.get(item);
+  // Identity resolution is provided by the palette owner.
+  const source = expression.replaceAll("identity(", "lookup(");
+  const evaluate = new Function(
+    "commandItems",
+    "applicationItems",
+    "indexedQuicklinks",
+    "indexedWindows",
+    "isFavourite",
+    "recentKeys",
+    "lookup",
+    source,
+  );
+  const choose = (favorite, recent) =>
+    evaluate([], apps, [], [window], favorite, recent, lookup);
+  assert.deepEqual(
+    choose(() => false, []),
+    [window],
+  );
+  assert.deepEqual(choose(favourites, recents), [apps[2], apps[1], window]);
+  assert.deepEqual(
+    evaluate([], apps, [], [], () => false, [], lookup),
+    [],
+  );
+  assert.match(palette, /Type to search applications and desktop actions/);
+});

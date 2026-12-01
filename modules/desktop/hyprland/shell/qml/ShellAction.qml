@@ -63,6 +63,12 @@ Item {
             root.trigger();
     }
     opacity: enabled ? 1 : 0.42
+    Behavior on opacity {
+        Anim {
+            motion: root.motion
+            type: Anim.FastEffects
+        }
+    }
     // Keep the pointer/keyboard target fixed; deform the painted body only.
     // Choice controls supply their own resting shape, while retaining the
     // fixed hit region and the common press/hover implementation.
