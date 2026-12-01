@@ -210,7 +210,6 @@
           "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
         };
         controls = {
-          "AdjustableSetting.level" = "NAV_HORIZONTAL";
           "AudioDeviceControl.chooser" = "P";
           "AudioDeviceControl.mute" = "M";
           "AudioDeviceControl.muteMicrophone" = "X";
@@ -248,7 +247,6 @@
           "NetworkPanel.saved" = "P";
           "NetworkPanel.select" = "NAV_VERTICAL";
           "NetworkPanel.toggleWifi" = "W";
-          "OpacitySetting.level" = "NAV_HORIZONTAL";
           "RecordingLibrary.choose" = "NAV_VERTICAL";
           "RecordingLibrary.copy" = "C";
           "RecordingLibrary.delete" = "D";

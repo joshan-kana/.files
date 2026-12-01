@@ -117,6 +117,5 @@ test("bounds are inclusive and the displayed percentage is opacity, not transpar
     [3, 1],
   ])
     assert.equal(clamp(value), expected);
-  const qmlSource = qml("OpacitySetting.qml");
-  assert.doesNotMatch(qmlSource, /1 - setting\.opacityValue/);
+  assert.doesNotMatch(qml("SettingsDetail.qml"), /1 - panel\.appearance\.windowOpacity/);
 });
