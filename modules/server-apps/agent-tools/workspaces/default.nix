@@ -6,7 +6,7 @@
 }:
 
 let
-  inherit (config.dotfiles.server.storage) appData;
+  inherit (config.my.server.storage) appData;
   worker = "agent-workspaces";
   stateRoot = "${appData.root}/${worker}";
   runtimeRoot = "/run/${worker}";
