@@ -110,12 +110,6 @@ mkdir -p "$cache_dir" "$value_cache_dir"
 
 default_host_file="${NIX_OPTIONS_FZF_DEFAULT_HOST_FILE:-$(git rev-parse --git-path nix-options-fzf-default-host 2>/dev/null || printf '%s/default-host\n' "$cache_dir")}"
 mkdir -p "$(dirname "$default_host_file")"
-if [ -z "${NIX_OPTIONS_FZF_DEFAULT_HOST_FILE:-}" ]; then
-  previous_host_file="$(git rev-parse --git-path dotfiles-options-default-host 2>/dev/null || true)"
-  if [ -n "$previous_host_file" ] && [ -f "$previous_host_file" ] && [ ! -e "$default_host_file" ]; then
-    mv -- "$previous_host_file" "$default_host_file"
-  fi
-fi
 
 value_cache_host_dir() {
   local cache_host="$1"

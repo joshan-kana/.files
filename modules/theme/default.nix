@@ -381,14 +381,10 @@ in
     {
       config,
       lib,
-      pkgs,
       ...
     }:
     {
       home.activation.themeWarmCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        ${pkgs.bash}/bin/bash ${../../scripts/migrate-theme-cache.sh} \
-          ${lib.escapeShellArg "${config.xdg.stateHome}/dotfiles/theme-cache/${configurationName}"} \
-          ${lib.escapeShellArg "${config.xdg.stateHome}/nix-theme-warm/${configurationName}"}
         cacheDir=${lib.escapeShellArg "${config.xdg.stateHome}/nix-theme-warm/${configurationName}"}
         if [ -d "$cacheDir" ] && [ "$(cat "$cacheDir/.revision" 2>/dev/null)" != ${lib.escapeShellArg (toString inputs.self.outPath)} ]; then
           find "$cacheDir" -maxdepth 1 -type l -delete

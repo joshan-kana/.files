@@ -33,10 +33,6 @@ let
 
         system.activationScripts.postActivation.text = lib.mkAfter ''
           state=/var/db/nix-karabiner-elements
-          if [[ ! -v DRY_RUN ]] && [[ -f /var/db/.files/karabiner-elements ]] && [[ ! -e "$state" ]]; then
-            /bin/mv /var/db/.files/karabiner-elements "$state"
-            /bin/rmdir /var/db/.files 2>/dev/null || true
-          fi
           installedVersion=$(/usr/sbin/pkgutil --pkg-info org.pqrs.Karabiner-Elements 2>/dev/null | /usr/bin/awk '/^version:/ { print $2 }' || true)
           if [[ ! -f "$state" ]] ||
              [[ "$(/bin/cat "$state")" != "${cfg.package}" ]] ||

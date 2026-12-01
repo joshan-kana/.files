@@ -974,8 +974,6 @@
               esac
 
               cacheDir="''${XDG_STATE_HOME:-$HOME/.local/state}/nix-theme-warm/$host"
-              ${pkgs.bash}/bin/bash ${./scripts/migrate-theme-cache.sh} \
-                "''${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/theme-cache/$host" "$cacheDir"
               mkdir -p "$cacheDir"
               if [ "$background" = true ]; then
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
