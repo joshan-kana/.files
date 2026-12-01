@@ -558,3 +558,52 @@ test("empty launcher suggestions prefer declared favourites, recent use, and ope
   );
   assert.match(palette, /Type to search applications and desktop actions/);
 });
+
+test("palette height follows suggestion count without growing beyond its viewport", () => {
+  const palette = read("qml/CommandPalette.qml");
+  const expression = palette.match(
+    /height: (Math\.min\(palette\.height - 120, theme\.fontSize\(675\),[^\n]+)\n {8}Behavior on height/,
+  )?.[1];
+  assert.ok(expression, "the panel uses a measured, bounded height");
+  const measure = new Function(
+    "palette",
+    "theme",
+    "paletteIntro",
+    "searchBox",
+    "footer",
+    "displayedModel",
+    `return ${expression}`,
+  );
+  const defaults = {
+    palette: { height: 1080 },
+    theme: {
+      fontSize: (value) => value,
+      spacing1: 4,
+      spacing3: 12,
+      spacing5: 20,
+    },
+    paletteIntro: { implicitHeight: 110 },
+    searchBox: { height: 60 },
+    footer: { implicitHeight: 30 },
+  };
+  const heightFor = (count, availableHeight = 1080) =>
+    measure(
+      { height: availableHeight },
+      defaults.theme,
+      defaults.paletteIntro,
+      defaults.searchBox,
+      defaults.footer,
+      { values: Array(count).fill(null) },
+    );
+  assert.equal(heightFor(0), 350);
+  assert.equal(heightFor(1), 350);
+  assert.ok(heightFor(3) > heightFor(1));
+  assert.ok(heightFor(9) > heightFor(3));
+  assert.equal(heightFor(50), heightFor(9));
+  assert.ok(heightFor(50) <= 675);
+  assert.ok(heightFor(50, 600) <= 480);
+  assert.match(
+    palette,
+    /Behavior on height\s*\{\s*enabled: palette\.open && palette\.motion\.enabled/,
+  );
+});

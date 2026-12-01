@@ -1285,7 +1285,16 @@ Item {
                 type: Anim.FastSpatial
             }
         }
-        height: Math.min(palette.height - 120, 675)
+        // The opening palette fits actual suggestions; typed searches grow
+        // the same surface rather than leaving a mostly empty fixed panel.
+        height: Math.min(palette.height - 120, theme.fontSize(675), Math.max(theme.fontSize(350), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
+        Behavior on height {
+            enabled: palette.open && palette.motion.enabled
+            Anim {
+                motion: palette.motion
+                type: Anim.FastSpatial
+            }
+        }
         anchors {
             horizontalCenter: parent.horizontalCenter
             top: parent.top
