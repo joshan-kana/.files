@@ -152,16 +152,11 @@ def stop_timer():
         command("systemctl", "--user", "stop", TIMER)
 
 
-def changes(transaction):
-    """Accept an in-flight single-output preview from the previous version."""
-    return transaction.get("changes", [transaction])
-
-
 def rollback(transaction):
     """Restore live values without modifying the saved layout."""
     if digest(config_text()) == transaction["digest"]:
         try:
-            for change in changes(transaction):
+            for change in transaction["changes"]:
                 apply_rule(change["original"])
         except (ValueError, subprocess.SubprocessError):
             command("hyprctl", "reload")
@@ -370,7 +365,7 @@ def confirm(transaction):
     try:
         if "topology" in transaction and sorted(identity(monitor) for monitor in read_monitors()) != transaction["topology"]:
             raise ValueError("Connected displays changed during preview")
-        for change in changes(transaction):
+        for change in transaction["changes"]:
             verify_target(change["name"], change["target"])
             previous = generated_rules(text).get(change["name"])
             if not previous or text.count(previous) != 1:
