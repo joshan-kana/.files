@@ -89,7 +89,7 @@ let
     )
     && builtins.all (name: builtins.hasAttr name hostOptions) (builtins.attrNames host.options);
   fleetOptions = semanticScopeOptions.nixdFleetOptions configurations configurations;
-  fleetScopes = visibleOptions (fleetOptions.dotfiles.scopes.type.getSubOptions [ ]);
+  fleetScopes = visibleOptions (fleetOptions.my.scopes.type.getSubOptions [ ]);
   fleetHomeOptions = semanticScopeOptions.nixdFleetHomeOptions configurations;
   privateHost = {
     options = { };
