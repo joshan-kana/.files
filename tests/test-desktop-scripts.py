@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -579,6 +580,7 @@ exit 1
         operation = self.state / "desktop-shell/theme-operation"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
+        (operation / "target").write_text("carbon\n")
         (operation / "output.log").touch()
         marker = self.home / "nh-called"
         self.executable(
@@ -622,6 +624,104 @@ fi
         self.assertNotIn("--scope", invocation)
         self.assertEqual(invocation[-3:], ["switch", "carbon", "--worker"])
 
+    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
+    def test_theme_pending_launch_blocks_overlapping_requests(self):
+        """The persisted request must serialize launches before its worker appears."""
+        for platform in ("os", "darwin"):
+            with self.subTest(platform=platform):
+                operation = self.state / platform
+                source = self.theme_runner(operation, platform)
+                launch_log = self.home / f"{platform}-launches"
+                self.env["THEME_LAUNCH_LOG"] = str(launch_log)
+                self.executable("systemctl", "exit 1\n")
+                self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
+                self.executable(
+                    "launchctl",
+                    """
+case "$1" in
+  list) printf 'PID\tStatus\tLabel\n' ;;
+  submit) printf 'launch\n' >> "$THEME_LAUNCH_LOG" ;;
+  remove) exit 0 ;;
+esac
+""",
+                )
+                first = self.run_script(source, "switch", "carbon")
+                self.assertEqual(first.returncode, 0, first.stderr)
+                second = self.run_script(source, "switch", "macos-light")
+                self.assertEqual(second.returncode, 1, second.stderr)
+                self.assertEqual(launch_log.read_text().splitlines(), ["launch"])
+                self.assertEqual((operation / "target").read_text().strip(), "carbon")
+                self.assertEqual((operation / "phase").read_text().strip(), "preparing")
+                status = json.loads(self.run_script(source, "status").stdout)
+                self.assertTrue(status["running"], "pending requests remain visible to UI")
+                self.assertEqual(status["phase"], "preparing")
+
+                cancelled = self.run_script(source, "cancel")
+                self.assertEqual(cancelled.returncode, 0, cancelled.stderr)
+                self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
+                resumed = self.run_script(source, "switch", "macos-light")
+                self.assertEqual(resumed.returncode, 0, resumed.stderr)
+                self.assertEqual(launch_log.read_text().splitlines(), ["launch", "launch"])
+                self.assertEqual((operation / "target").read_text().strip(), "macos-light")
+
+    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
+    def test_theme_pending_wait_allows_cancellation(self):
+        """Waiting must release the launch lock so cancellation can finish."""
+        operation = self.state / "theme-operation"
+        source = self.theme_runner(operation)
+        self.executable("systemctl", "exit 1\n")
+        self.executable("systemd-run", "exit 0\n")
+        with subprocess.Popen(
+            ["bash", str(source), "switch", "carbon", "--wait"],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as waiting:
+            deadline = time.monotonic() + 3
+            while not (operation / "phase").exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue((operation / "phase").exists())
+            cancelled = self.run_script(source, "cancel")
+            self.assertEqual(cancelled.returncode, 0, cancelled.stderr)
+            stdout, stderr = waiting.communicate(timeout=5)
+            self.assertEqual(waiting.returncode, 130, (stdout, stderr))
+        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
+
+    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
+    def test_theme_abandoned_launch_fails_and_can_be_retried(self):
+        """--wait reconciles an absent worker rather than leaving a locked request."""
+        operation = self.state / "theme-operation"
+        source = self.theme_runner(operation)
+        self.executable("systemctl", "exit 1\n")
+        self.executable("sleep", "exit 0\n")
+        marker = self.home / "launch-count"
+        self.env["THEME_LAUNCH_LOG"] = str(marker)
+        self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
+        failed = self.run_script(source, "switch", "carbon", "--wait")
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual((operation / "phase").read_text().strip(), "failed")
+        retry = self.run_script(source, "switch", "macos-light")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
+
+    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
+    def test_theme_worker_rejects_finished_or_superseded_operation(self):
+        """Late workers may never activate or overwrite terminal outcomes."""
+        operation = self.state / "theme-operation"
+        operation.mkdir(parents=True)
+        source = self.theme_runner(operation)
+        self.executable("nh", 'touch "$NH_MARKER"\n')
+        marker = self.home / "unwanted-activation"
+        self.env["NH_MARKER"] = str(marker)
+        (operation / "target").write_text("carbon\n")
+        for phase in ("completed", "failed", "cancelled"):
+            with self.subTest(phase=phase):
+                (operation / "phase").write_text(phase + "\n")
+                result = self.run_script(source, "switch", "carbon", "--worker")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(marker.exists())
+                self.assertEqual((operation / "phase").read_text().strip(), phase)
+
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme cancellation")
     def test_theme_cancel_publishes_state_before_stopping_service(self):
         """The worker observes cancellation before systemd stops its service."""
@@ -646,6 +746,7 @@ fi
         operation = self.state / "desktop-shell/theme-operation"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
+        (operation / "target").write_text("carbon\n")
         (operation / "output.log").touch()
         self.executable("jq", "exit 0\n")
         self.executable("nh", 'if [ "$2" = build ]; then exit 42; fi\ntouch "$NH_MARKER"\n')
@@ -734,6 +835,7 @@ printf 'macos-light\tmacOS Light\tlight\n'
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
+        (operation / "target").write_text("macos-light\n")
         source = self.theme_runner(operation, "darwin")
         calls = self.home / "nh-calls"
         self.env["NH_MARKER"] = str(calls)
@@ -754,6 +856,7 @@ printf 'macos-light\tmacOS Light\tlight\n'
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
+        (operation / "target").write_text("carbon\n")
         source = self.theme_runner(operation, "darwin")
         marker = self.home / "activated"
         self.env["NH_MARKER"] = str(marker)
@@ -793,7 +896,7 @@ esac
         self.assertIn("-l\ntheme-set-apply", marker.read_text())
         status = json.loads(self.run_script(source, "status").stdout)
         self.assertEqual(status["target"], "macos-light")
-        self.assertFalse(status["running"])
+        self.assertTrue(status["running"])
         result = self.run_script(source, "cancel")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
