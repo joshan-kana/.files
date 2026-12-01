@@ -3,7 +3,7 @@ import QtCore
 import Quickshell
 
 // Persist only explicit overrides. Each feature supplies its own baseline
-// and migrates its existing category without moving unrelated runtime state.
+// while leaving runtime state outside the persistent configuration.
 QtObject {
     id: store
     required property string category
@@ -17,7 +17,6 @@ QtObject {
         category: store.category
         property string overridesJson: ""
     }
-    readonly property bool uninitialized: persisted.overridesJson === ""
     readonly property var overrides: objectFromJson(persisted.overridesJson)
 
     function objectFromJson(raw: string): var {
@@ -54,31 +53,6 @@ QtObject {
         return has(key) ? overrides[key] : defaults[key];
     }
 
-    function legacy(key: string, fallback: var): var {
-        return coerceLegacy(backend.value(key, null), fallback);
-    }
-
-    function coerceLegacy(old: var, fallback: var): var {
-        if (old === null || old === undefined)
-            return undefined;
-        if (typeof fallback === "boolean") {
-            if (old === true || old === "true" || old === 1 || old === "1")
-                return true;
-            if (old === false || old === "false" || old === 0 || old === "0")
-                return false;
-            return undefined;
-        }
-        if (typeof fallback === "number") {
-            const number = Number(old);
-            return Number.isFinite(number) ? number : undefined;
-        }
-        return typeof old === "string" ? old : undefined;
-    }
-
-    function legacyMarked(key: string, marker: string): var {
-        return backend.value(marker, "") === "default" ? undefined : legacy(key, defaults[key]);
-    }
-
     function write(next: var): void {
         const serialized = JSON.stringify(next);
         if (serialized === persisted.overridesJson)
@@ -86,16 +60,6 @@ QtObject {
         persisted.overridesJson = serialized;
         backend.setValue("overridesJson", persisted.overridesJson);
         backend.sync();
-    }
-
-    function initialize(old: var): void {
-        if (persisted.overridesJson === "") {
-            const next = {};
-            for (const key of Object.keys(old))
-                if (valid(key, old[key]))
-                    next[key] = old[key];
-            write(next);
-        }
     }
 
     function setMany(values: var): void {

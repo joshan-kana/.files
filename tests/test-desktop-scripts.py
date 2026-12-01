@@ -150,7 +150,7 @@ class DesktopScriptTests(unittest.TestCase):
         source.chmod(0o700)
         return source
 
-    def test_night_light_schedule_and_migration(self):
+    def test_night_light_schedule_and_state_validation(self):
         """Night Light inherits defaults, honours overnight days and temporary overrides."""
         spec = importlib.util.spec_from_file_location("night_light", SCRIPTS / "night-light.py")
         night = importlib.util.module_from_spec(spec)
@@ -172,9 +172,9 @@ class DesktopScriptTests(unittest.TestCase):
         state = self.state / "night-light"
         state.write_text("off 4300\n")
         with mock.patch.object(night, "STATE", state):
-            self.assertEqual(night.read_overrides(monday), {"mode": "off", "temperature": 4300})
+            self.assertEqual(night.read_overrides(), {})
             state.write_text(json.dumps({"mode": "custom", "temperature": 9999, "days": 62}))
-            self.assertEqual(night.read_overrides(monday), {"mode": "custom", "days": 62})
+            self.assertEqual(night.read_overrides(), {"mode": "custom", "days": 62})
 
     def test_night_light_service_controls(self):
         """Check real adapter transitions through an isolated mock systemd/Hyprland."""

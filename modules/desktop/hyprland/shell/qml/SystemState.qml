@@ -17,9 +17,6 @@ QtObject {
             })
     }
     readonly property bool restoreWindowsOnExit: sessionPreferences.value("restoreWindowsOnExit")
-    Component.onCompleted: sessionPreferences.initialize({
-        restoreWindowsOnExit: sessionPreferences.legacyMarked("restoreWindowsOnExit", "preferenceSource")
-    })
 
     function resetSessionPreferences(): void {
         sessionPreferences.resetAll();

@@ -28,10 +28,6 @@ class HttpsRedirects(urllib.request.HTTPRedirectHandler):
 def private_sources(home):
     """Discover subscribed feeds without moving their URLs into Nix or logs."""
     private_root = home / ".secrets"
-    legacy = private_root / "calendar-ical-url"
-    if legacy.exists() or legacy.is_symlink():
-        yield hashlib.sha256(b"legacy").hexdigest()[:24], legacy
-
     directory = private_root / "calendar-icals"
     if not directory.exists() and not directory.is_symlink():
         return
@@ -115,7 +111,7 @@ def sync_source(identity, source, data_home, state_home, runtime):
 
 
 def main():
-    """Activate new vdir subscriptions only after all feeds have synced."""
+    """Publish subscription readiness only after all feeds synchronize."""
     home = Path.home()
     data_home = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"))
     state_home = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state"))
@@ -142,8 +138,8 @@ def main():
         return 0
 
     try:
-        # The previous khal vdir is retained as a rollback source. Agenda
-        # queries suppress its subscription copies after vdir activation.
+        # The agenda reads subscription collections only after a complete
+        # synchronization, avoiding partially populated calendar views.
         marker = state_home / "desktop-shell" / "ical-vdir-ready"
         marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary = marker.with_suffix(".tmp")
@@ -151,7 +147,7 @@ def main():
         temporary.chmod(0o600)
         os.replace(temporary, marker)
     except Exception:
-        print("Calendar migration incomplete; existing data retained", file=sys.stderr)
+        print("Calendar subscription readiness could not be saved", file=sys.stderr)
         return 1
     return 0
 

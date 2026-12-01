@@ -489,47 +489,6 @@ test("background and audio sync are global, independent of the chosen atmosphere
   );
 });
 
-test("legacy per-style presentation switches migrate without clobbering global overrides", () => {
-  const extract = (signature, args = []) => {
-    const body = appearance.split(signature + " {")[1].split("\n    }")[0];
-    return new Function("ctx", ...args, "with(ctx) {" + body + "}");
-  };
-  const migrate = extract(
-    "function migrateAtmosphereOverrides(values: var): var",
-    ["values"],
-  );
-  const ctx = { runtime: { appearanceDefaults: { atmosphereMode: "aurora" } } };
-  const legacy = {
-    atmosphereMode: "liquid",
-    atmosphereTuning: {
-      aurora: { audio: true, backdrop: false, opacity: 0.9 },
-      liquid: { audio: false, backdrop: true, speed: 1.3 },
-      prism: { backdrop: false },
-    },
-  };
-  const next = migrate(ctx, legacy);
-  assert.deepEqual(next.atmosphereTuning, {
-    aurora: { opacity: 0.9 },
-    liquid: { speed: 1.3 },
-  });
-  assert.equal(next.atmosphereAudioEnabled, false);
-  assert.equal(next.atmosphereBackdrop, true);
-  assert.equal(next.atmosphereMode, "liquid");
-  assert.equal(legacy.atmosphereTuning.liquid.backdrop, true);
-  assert.equal(migrate(ctx, next), next, "migration must be idempotent");
-  const explicit = migrate(ctx, { ...legacy, atmosphereBackdrop: false });
-  assert.equal(
-    explicit.atmosphereBackdrop,
-    false,
-    "global override wins over legacy style",
-  );
-  const nix = read("default.nix")
-    .split("atmosphereTuning = lib.mkOption {")[1]
-    .split("atmosphereEnabled = lib.mkOption {")[0];
-  assert.doesNotMatch(nix, /\baudio = lib.mkOption|\bbackdrop = lib.mkOption/);
-  assert.match(appearance, /saved\.write\(migratedAtmosphere\)/);
-});
-
 test("tuning an inactive fullscreen effect never enables that effect or reapplies another one", () => {
   const extract = (signature, args = []) => {
     const body = appearance.split(signature + " {")[1].split("\n    }")[0];
