@@ -313,7 +313,9 @@ private:
     auto *vertices = geometry->vertexDataAsColoredPoint2D();
     const float cx = width() * 0.5f, cy = height() * 0.5f;
     const float radius = std::min(cx, cy) * 0.94f;
-    const float inner = radius * 0.43f;
+    // The quiet-level ring should fill the canvas, while leaving room for
+    // the peaks to extend without clipping against its outer edge.
+    const float inner = radius * 0.68f;
     const float step = 3.14159265358979323846f / count;
     if (radialDirections_.size() != size_t(2 * count)) {
       radialDirections_.resize(2 * count);
