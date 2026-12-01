@@ -13,7 +13,7 @@
   );
 
   userAccess = _: {
-    users.users.${config.dotfiles.users.primary.name}.extraGroups = [ "docker" ];
+    users.users.${config.my.users.primary.name}.extraGroups = [ "docker" ];
   };
 
   # The option-schema hook is statically registered by hosts that use image

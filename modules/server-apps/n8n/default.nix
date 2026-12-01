@@ -1,7 +1,7 @@
 { config, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   hostPort = 5678;
   n8nSecret = "${server.secretsDir}/n8n.env";
 in

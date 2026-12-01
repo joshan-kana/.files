@@ -52,5 +52,5 @@
     };
   };
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.webhook.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.webhook.enable = lib.mkForce false;
 }

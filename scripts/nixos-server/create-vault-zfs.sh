@@ -55,9 +55,9 @@ nix_value() {
   nix eval --raw "${flake_ref}#${nixos_config}.${option}"
 }
 
-pool_name="$(nix_value dotfiles.server.storage.dataRoot.poolName)"
-data_root="$(nix_value dotfiles.server.storage.dataRoot.path)"
-data_group="$(nix_value dotfiles.server.storage.dataRoot.group.name)"
+pool_name="$(nix_value my.server.storage.dataRoot.poolName)"
+data_root="$(nix_value my.server.storage.dataRoot.path)"
+data_group="$(nix_value my.server.storage.dataRoot.group.name)"
 
 if [ -z "$pool_name" ]; then
   echo "ERROR: Nix evaluated an empty ZFS pool name." >&2

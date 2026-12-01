@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
 
   service = {
     ip = server.lan.serverIp;
@@ -18,7 +18,7 @@ in
     enable = true;
 
     settings = {
-      "base-url" = config.dotfiles.services.ntfy.url;
+      "base-url" = config.my.services.ntfy.url;
       "listen-http" = "${service.ip}:${toString service.port}";
       "auth-file" = "${service.stateDir}/user.db";
       "auth-default-access" = "deny-all";
@@ -54,7 +54,7 @@ in
     ];
   };
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.ntfy.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.ntfy.enable = lib.mkForce false;
 
   comin = import ./comin.nix;
 }

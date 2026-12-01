@@ -10,10 +10,10 @@
 
 let
   inherit (lib.systems.elaborate system) isDarwin isLinux;
-  inherit (config) dotfiles;
-  inherit (dotfiles.defaults) editor;
-  inherit (dotfiles.users) primary;
-  repoPath = dotfiles.paths.repoPath;
+  inherit (config) my;
+  inherit (my.defaults) editor;
+  inherit (my.users) primary;
+  repoPath = my.paths.repoPath;
   gitSettings = {
     user = {
       name = primary.fullName;
@@ -38,7 +38,7 @@ let
   };
 
   sessionVariables = {
-    DOTFILES = repoPath;
+    CONFIG_REPO = repoPath;
     EDITOR = editor;
     VISUAL = editor;
     FLK_PROFILE = configurationOutputName;
@@ -47,8 +47,8 @@ let
         repoPath
       else
         "${repoPath}/${configurationFlakeSubdirectory}";
-    OLLAMA_URL = dotfiles.services.ollama.url;
-    NIXOS_REBUILD_FLAGS = dotfiles.rebuild.flags;
+    OLLAMA_URL = my.services.ollama.url;
+    NIXOS_REBUILD_FLAGS = my.rebuild.flags;
   };
 in
 {
@@ -64,7 +64,7 @@ in
     _:
     let
       commands = {
-        cd = "cd $DOTFILES";
+        cd = "cd $CONFIG_REPO";
         systemUpdate = "nix run ${repoPath}#system-update --";
       }
       // lib.optionalAttrs isDarwin {
@@ -77,9 +77,9 @@ in
         name = "edit-config";
         text = ''
           if command -v code >/dev/null 2>&1; then
-            code "$DOTFILES"
+            code "$CONFIG_REPO"
           else
-            "''${EDITOR:-${editor}}" "$DOTFILES"
+            "''${EDITOR:-${editor}}" "$CONFIG_REPO"
           fi
         '';
       };
@@ -891,7 +891,7 @@ in
           client_id_command = {
             command = "cat";
             args = [
-              "${dotfiles.secretsDir}/spotify-client-id"
+              "${my.secretsDir}/spotify-client-id"
             ];
           };
           device.volume = 100;

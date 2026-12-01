@@ -7,7 +7,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData dataRoot;
   mediaRoot = "${dataRoot.path}/media";
   transmissionCredentials = "${server.secretsDir}/transmission.json";
@@ -574,5 +574,5 @@ in
     "d ${mediaRoot}/transcode 2770 root ${dataRoot.group.name} - -"
   ];
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.servarr.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.servarr.enable = lib.mkForce false;
 }

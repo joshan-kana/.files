@@ -17,7 +17,7 @@ let
     mapAttrs
     ;
 
-  enabled = config.dotfiles.resolvedScopes.virtualisation.containers.imageLocking.enable;
+  enabled = config.my.resolvedScopes.virtualisation.containers.imageLocking.enable;
 
   parsedLocks = builtins.fromJSON (builtins.readFile lockFile);
   locks = if builtins.isAttrs parsedLocks then parsedLocks else { };
@@ -62,7 +62,7 @@ let
   ) registryContainers;
 in
 {
-  options.dotfiles.containerImageLockFile = lib.mkOption {
+  options.my.containerImageLockFile = lib.mkOption {
     type = lib.types.nullOr lib.types.str;
     default = null;
     internal = true;
@@ -73,7 +73,7 @@ in
     apply = applyLocks;
   };
 
-  config.dotfiles.containerImageLockFile = lib.mkIf enabled (
+  config.my.containerImageLockFile = lib.mkIf enabled (
     lib.removePrefix "${inputs.self.outPath}/" (toString lockFile)
   );
 

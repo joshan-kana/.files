@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo="$(git rev-parse --show-toplevel)"
-work="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-docs.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/configuration-docs.XXXXXX")"
 book="$work/book"
 watch_pid=""
 

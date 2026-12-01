@@ -102,13 +102,13 @@ flake="path:$repo"
 nix_bin="${NIX_BIN:-nix}"
 
 repo_cache_key="$(printf '%s\0' "$repo" | sha256sum | awk '{print substr($1, 1, 16)}')"
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-options/$repo_cache_key"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/nix-options-fzf/$repo_cache_key"
 preview_script="$cache_dir/preview-option"
 hosts_cache="$cache_dir/hosts-v4.json"
 value_cache_dir="$cache_dir/values-v3"
 mkdir -p "$cache_dir" "$value_cache_dir"
 
-default_host_file="${NIX_OPTIONS_FZF_DEFAULT_HOST_FILE:-$(git rev-parse --git-path dotfiles-options-default-host 2>/dev/null || printf '%s/default-host\n' "$cache_dir")}"
+default_host_file="${NIX_OPTIONS_FZF_DEFAULT_HOST_FILE:-$(git rev-parse --git-path nix-options-fzf-default-host 2>/dev/null || printf '%s/default-host\n' "$cache_dir")}"
 mkdir -p "$(dirname "$default_host_file")"
 
 value_cache_host_dir() {
@@ -633,13 +633,13 @@ fi
 
 if [[ "$name" == */ ]]; then
   group="${name%/}"
-  count="$(jq -r --arg p "$group" --arg scope "${DOTFILES_OPTIONS_SCOPE_FILTER:-}" '
+  count="$(jq -r --arg p "$group" --arg scope "${NIX_OPTIONS_FZF_SCOPE_FILTER:-}" '
     [.[]
       | select($scope == "" or .scope == $scope)
       | .name
       | select(. == $p or startswith($p + "."))
     ] | length
-  ' "$DOTFILES_OPTIONS_CACHE")"
+  ' "$NIX_OPTIONS_FZF_CACHE")"
   printf '%b# %s/%b\n\n' "$BOLD$CYAN" "$group" "$RESET"
   label "group/module"
   printf '  %s concrete options below this prefix\n\n' "$count"
@@ -655,7 +655,7 @@ doc_json="$(
     type: (.type // "unknown"),
     description: (.description // ""),
     declarations: (.declarations // [])
-  }' "$DOTFILES_OPTIONS_CACHE"
+  }' "$NIX_OPTIONS_FZF_CACHE"
 )"
 
 if [ -z "$doc_json" ]; then
@@ -693,7 +693,7 @@ fi
 print_declared_default() {
   echo
   label "declared default"
-  if declared_default="$("$DOTFILES_OPTIONS_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" --default "$name" 2>/dev/null)"; then
+  if declared_default="$("$NIX_OPTIONS_FZF_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" --default "$name" 2>/dev/null)"; then
     printf '  %b%s%b\n' "$GREEN" "$declared_default" "$RESET"
   else
     printf '  %b<unavailable>%b\n' "$DIM" "$RESET"
@@ -703,7 +703,7 @@ print_declared_default() {
 print_defined_by() {
   echo
   label "defined by"
-  if definitions="$("$DOTFILES_OPTIONS_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" --definitions "$name" 2>/dev/null)"; then
+  if definitions="$("$NIX_OPTIONS_FZF_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" --definitions "$name" 2>/dev/null)"; then
     if [ -n "$definitions" ]; then
       printf '%s\n' "$definitions" | sed 's/^/  /'
     else
@@ -759,7 +759,7 @@ case "$mode" in
 
     start="$(date +%s 2>/dev/null || printf 0)"
 
-    if output="$("$DOTFILES_OPTIONS_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" "$flag" "$name" 2>&1)"; then
+    if output="$("$NIX_OPTIONS_FZF_REPO/scripts/nix-options-fzf.sh" "$host" --scope "$scope" "$flag" "$name" 2>&1)"; then
       end="$(date +%s 2>/dev/null || printf "$start")"
       elapsed=$((end - start))
       printf '%belapsed%b: %ss\n\n' "$DIM" "$RESET" "$elapsed"
@@ -1913,9 +1913,9 @@ if [ -n "$definition_item_name" ]; then
   exit 0
 fi
 
-export DOTFILES_OPTIONS_CACHE="$cache"
-export DOTFILES_OPTIONS_REPO="$repo"
-export DOTFILES_OPTIONS_SCOPE_FILTER="$requested_scope"
+export NIX_OPTIONS_FZF_CACHE="$cache"
+export NIX_OPTIONS_FZF_REPO="$repo"
+export NIX_OPTIONS_FZF_SCOPE_FILTER="$requested_scope"
 
 list_entries() {
   local current_prefix="$1"

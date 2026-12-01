@@ -48,17 +48,17 @@ let
     ]
     ++ nested;
 
-  unknownScopes = unknownScopePaths [ ] config.dotfiles.scopes config.dotfiles.resolvedScopes;
+  unknownScopes = unknownScopePaths [ ] config.my.scopes config.my.resolvedScopes;
   leafChildDefaults = lib.concatMap (
     name:
-    if builtins.hasAttr name config.dotfiles.resolvedScopes then
-      leafChildDefaultPaths [ name ] config.dotfiles.scopes.${name} config.dotfiles.resolvedScopes.${name}
+    if builtins.hasAttr name config.my.resolvedScopes then
+      leafChildDefaultPaths [ name ] config.my.scopes.${name} config.my.resolvedScopes.${name}
     else
       [ ]
-  ) (builtins.attrNames config.dotfiles.scopes);
+  ) (builtins.attrNames config.my.scopes);
 in
 {
-  options.dotfiles = {
+  options.my = {
     profile.name = mkOption {
       type = types.str;
       default = configurationName;
@@ -67,14 +67,14 @@ in
 
     secretsDir = mkOption {
       type = types.str;
-      default = "${config.dotfiles.users.primary.homeRoot}/${config.dotfiles.users.primary.name}/.secrets";
+      default = "${config.my.users.primary.homeRoot}/${config.my.users.primary.name}/.secrets";
       description = "Absolute directory containing primary-user secrets.";
     };
 
     backups.secrets = {
       repository = mkOption {
         type = types.str;
-        default = "rclone:dropbox:Archives/Backups/secrets/${config.dotfiles.profile.name}";
+        default = "rclone:dropbox:Archives/Backups/secrets/${config.my.profile.name}";
         description = "Encrypted repository holding this host's private secrets.";
       };
 
@@ -82,7 +82,7 @@ in
         type = types.str;
         default =
           if (lib.systems.elaborate system).isDarwin then
-            "${config.dotfiles.users.primary.homeRoot}/${config.dotfiles.users.primary.name}/Library/Application Support/SecretsBackup"
+            "${config.my.users.primary.homeRoot}/${config.my.users.primary.name}/Library/Application Support/SecretsBackup"
           else if (lib.systems.elaborate system).isLinux then
             "/var/lib/backup-credentials"
           else
@@ -92,13 +92,13 @@ in
 
       rcloneConfigFile = mkOption {
         type = types.str;
-        default = "${config.dotfiles.backups.secrets.credentialsDir}/rclone.conf";
+        default = "${config.my.backups.secrets.credentialsDir}/rclone.conf";
         description = "Runtime path for the backup transport configuration.";
       };
 
       passwordFile = mkOption {
         type = types.str;
-        default = "${config.dotfiles.backups.secrets.credentialsDir}/secrets-restic-password";
+        default = "${config.my.backups.secrets.credentialsDir}/secrets-restic-password";
         description = "Runtime path for the encrypted repository password.";
       };
     };
@@ -156,15 +156,9 @@ in
     };
 
     paths = {
-      repoName = mkOption {
-        type = types.str;
-        default = ".files";
-        description = "Repository directory name under the primary user's home.";
-      };
-
       repoPath = mkOption {
         type = types.str;
-        default = "${config.dotfiles.users.primary.homeRoot}/${config.dotfiles.users.primary.name}/${config.dotfiles.paths.repoName}";
+        default = "${config.my.users.primary.homeRoot}/${config.my.users.primary.name}/.files";
         description = "Absolute path to the repository.";
       };
     };
@@ -223,13 +217,13 @@ in
     {
       assertion = unknownScopes == [ ];
       message = "Unknown semantic scope overrides: ${
-        lib.concatStringsSep ", " (map (path: "dotfiles.scopes.${path}") unknownScopes)
+        lib.concatStringsSep ", " (map (path: "my.scopes.${path}") unknownScopes)
       }";
     }
     {
       assertion = leafChildDefaults == [ ];
       message = "Semantic child defaults require child scopes: ${
-        lib.concatStringsSep ", " (map (path: "dotfiles.scopes.${path}") leafChildDefaults)
+        lib.concatStringsSep ", " (map (path: "my.scopes.${path}") leafChildDefaults)
       }";
     }
   ];

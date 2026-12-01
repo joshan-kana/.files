@@ -30,7 +30,7 @@ in
 
       programs.virt-manager.enable = true;
 
-      users.users.${config.dotfiles.users.primary.name}.extraGroups = [ "libvirtd" ];
+      users.users.${config.my.users.primary.name}.extraGroups = [ "libvirtd" ];
     };
 
   /**

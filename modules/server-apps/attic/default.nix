@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   cacheRoot = "/var/lib/atticd";
   cachePort = 8080;
   atticSecret = "${server.secretsDir}/attic.env";

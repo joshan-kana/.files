@@ -53,7 +53,7 @@ let
       set -euo pipefail
       umask 077
       export PATH=${lib.makeBinPath [ pkgs.coreutils ]}:/usr/bin:/bin
-      state=/var/db/.files/maintenance
+      state=/var/db/nix-maintenance
       mkdir -p "$state"
       exec 9>"$state/lock"
       /usr/bin/lockf -s 9

@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData dataRoot;
   dataDir = "${appData.root}/paperless";
 in
@@ -73,5 +73,5 @@ in
     lib.optionals config.services.paperless.enable
       [ config.services.paperless.port ];
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.paperless.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.paperless.enable = lib.mkForce false;
 }

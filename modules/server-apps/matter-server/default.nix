@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 let
-  inherit (config.dotfiles.server.storage) appData;
+  inherit (config.my.server.storage) appData;
   matterStateDir = "${appData.root}/matter-server";
 in
 {

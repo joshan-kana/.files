@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   settings = {
     config = {
       adminAddr = "127.0.0.1:15000";
@@ -143,7 +143,7 @@ in
         "github-authorization:${server.secretsDir}/agentgateway/github-authorization"
         "youtrack-authorization:${server.secretsDir}/agentgateway/youtrack-authorization"
         "n8n-authorization:${server.secretsDir}/agentgateway/n8n-authorization"
-        "dropbox-rclone:${config.dotfiles.backups.secrets.rcloneConfigFile}"
+        "dropbox-rclone:${config.my.backups.secrets.rcloneConfigFile}"
       ];
       Restart = "always";
       RestartSec = "2s";

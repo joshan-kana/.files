@@ -6,8 +6,8 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
-  inherit (config.dotfiles.users) primary;
+  inherit (config.my) server;
+  inherit (config.my.users) primary;
   hermesUser = "hermes";
   hermesSecret = "${server.secretsDir}/hermes.env";
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";

@@ -6,11 +6,11 @@
 }:
 
 let
-  inherit (config.dotfiles.users) primary;
+  inherit (config.my.users) primary;
   inherit (lib.systems.elaborate system) isDarwin isLinux;
 in
 {
-  networking.hostName = lib.mkDefault config.dotfiles.profile.name;
+  networking.hostName = lib.mkDefault config.my.profile.name;
 
   home-manager.useGlobalPkgs = true;
   home-manager.useUserPackages = true;

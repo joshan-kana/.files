@@ -6,8 +6,8 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
-  gatewayEnabled = config.dotfiles.resolvedScopes.serverApps.agentTools.mcpGateway.enable;
+  inherit (config.my) server;
+  gatewayEnabled = config.my.resolvedScopes.serverApps.agentTools.mcpGateway.enable;
 
   tunnelSecret = "${server.secretsDir}/chatgpt-shared-tools.env";
   start = pkgs.writeShellScript "chatgpt-shared-tools-start" ''

@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData;
 
   bridgeUser = "matrix-bridge";

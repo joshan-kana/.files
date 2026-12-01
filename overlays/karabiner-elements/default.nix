@@ -32,7 +32,7 @@ let
         environment.systemPackages = [ cfg.package ];
 
         system.activationScripts.postActivation.text = lib.mkAfter ''
-          state=/var/db/.files/karabiner-elements
+          state=/var/db/nix-karabiner-elements
           installedVersion=$(/usr/sbin/pkgutil --pkg-info org.pqrs.Karabiner-Elements 2>/dev/null | /usr/bin/awk '/^version:/ { print $2 }' || true)
           if [[ ! -f "$state" ]] ||
              [[ "$(/bin/cat "$state")" != "${cfg.package}" ]] ||
@@ -43,7 +43,6 @@ let
               echo "Would install Karabiner-Elements ${cfg.package.version}"
             else
               /usr/sbin/installer -pkg "${cfg.package}/share/karabiner-elements/Karabiner-Elements.pkg" -target /
-              /bin/mkdir -p /var/db/.files
               /usr/bin/printf '%s\n' "${cfg.package}" > "$state"
             fi
           fi

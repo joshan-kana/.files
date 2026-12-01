@@ -6,7 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 state=$(nix eval --no-update-lock-file --json .#nixosConfigurations --apply '
   configs: builtins.mapAttrs (_: cfg:
     let
-      lockFile = cfg.config.dotfiles.containerImageLockFile or null;
+      lockFile = cfg.config.my.containerImageLockFile or null;
       containers = cfg.pkgs.lib.filterAttrs (_: x: x.imageFile == null && x.imageStream == null)
         cfg.config.virtualisation.oci-containers.containers;
     in if lockFile == null then null else {

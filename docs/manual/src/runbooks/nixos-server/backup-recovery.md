@@ -134,7 +134,7 @@ A whole-tree undo is substantially more destructive because unrelated applicatio
 
 ```sh
 run0 snapper -c apps undochange <old>..<new> "$APP_DATA_ROOT"
-run0 nixos-rebuild switch --flake "$DOTFILES_REPO#$HOST_NAME"
+run0 nixos-rebuild switch --flake "$CONFIG_REPO#$HOST_NAME"
 ```
 
 ## PostgreSQL-backed applications

@@ -6,8 +6,8 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
-  inherit (config.dotfiles.users) primary;
+  inherit (config.my) server;
+  inherit (config.my.users) primary;
   gatewayPort = 18789;
   internalTlsDir = "${server.secretsDir}/internal-tls";
   openclawTlsCert = "${internalTlsDir}/nixos-server.home.crt";

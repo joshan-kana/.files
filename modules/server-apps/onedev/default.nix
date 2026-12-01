@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   webPort = 6610;
   sshPort = 6611;
 in

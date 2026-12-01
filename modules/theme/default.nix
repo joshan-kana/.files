@@ -385,7 +385,7 @@ in
     }:
     {
       home.activation.themeWarmCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        cacheDir=${lib.escapeShellArg "${config.xdg.stateHome}/dotfiles/theme-cache/${configurationName}"}
+        cacheDir=${lib.escapeShellArg "${config.xdg.stateHome}/nix-theme-warm/${configurationName}"}
         if [ -d "$cacheDir" ] && [ "$(cat "$cacheDir/.revision" 2>/dev/null)" != ${lib.escapeShellArg (toString inputs.self.outPath)} ]; then
           find "$cacheDir" -maxdepth 1 -type l -delete
           rm -f -- "$cacheDir/.revision"

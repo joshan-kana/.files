@@ -13,5 +13,5 @@
     desktopApps
     backups
     ;
-  dotfiles.scopes.desktop.gnome.enable = false;
+  my.scopes.desktop.gnome.enable = false;
 }

@@ -115,15 +115,15 @@ let
       hostConfig =
         if context == "system" then
           args.config
-        else if builtins.isAttrs osConfig && osConfig ? dotfiles.scopes then
+        else if builtins.isAttrs osConfig && osConfig ? my.scopes then
           osConfig
         else
           args.config;
     in
-    if path == [ ] || !(hostConfig ? dotfiles.scopes) then
+    if path == [ ] || !(hostConfig ? my.scopes) then
       null
     else
-      lib.attrByPath (path ++ suffix) null hostConfig.dotfiles.scopes;
+      lib.attrByPath (path ++ suffix) null hostConfig.my.scopes;
 
   scopeConfig =
     context: projectHomeBranches: parentEnabled: parentChildEnabled: path: scopeModule: args: edits:
@@ -261,9 +261,9 @@ let
         )
       ) children;
       stateConfig =
-        lib.optionalAttrs (path != [ ] && lib.hasAttrByPath [ "dotfiles" "resolvedScopes" ] args.options)
+        lib.optionalAttrs (path != [ ] && lib.hasAttrByPath [ "my" "resolvedScopes" ] args.options)
           {
-            dotfiles.resolvedScopes = lib.setAttrByPath path {
+            my.resolvedScopes = lib.setAttrByPath path {
               enable = enabled;
               scopeOptions = scope.scopeOptions or { };
             };

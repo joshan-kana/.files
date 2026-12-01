@@ -67,7 +67,7 @@ Now that the repository is available, derive the app-backup settings directly
 from the target configuration instead of copying them into this guide:
 
 ```sh
-cd "/mnt$DOTFILES_REPO"
+cd "/mnt$CONFIG_REPO"
 
 nix_eval() {
   sudo nix --extra-experimental-features "nix-command flakes" eval --raw \
@@ -77,7 +77,7 @@ nix_eval() {
 export APPS_REPOSITORY="$(nix_eval config.services.restic.backups.apps.repository)"
 export APPS_PASSWORD_FILE="/mnt$(nix_eval config.services.restic.backups.apps.passwordFile)"
 export RCLONE_CONFIG="/mnt$(nix_eval config.services.restic.backups.apps.rcloneConfigFile)"
-export APP_DATA_ROOT="$(nix_eval config.dotfiles.server.storage.appData.root)"
+export APP_DATA_ROOT="$(nix_eval config.my.server.storage.appData.root)"
 
 sudo env RCLONE_CONFIG="$RCLONE_CONFIG" \
   nix --extra-experimental-features "nix-command flakes" shell \
@@ -109,7 +109,7 @@ cat /mnt/etc/nixos/hardware-configuration.nix
 Derive the bootstrap binary-cache settings from the target configuration:
 
 ```sh
-cd "/mnt$DOTFILES_REPO"
+cd "/mnt$CONFIG_REPO"
 
 substituters="$(
   sudo nix --extra-experimental-features "nix-command flakes" eval --raw \

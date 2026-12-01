@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData;
 
   openWebuiPort = 8081;
@@ -14,7 +14,7 @@ let
   searxPort = 8888;
 in
 {
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.openWebui.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.openWebui.enable = lib.mkForce false;
 
   users.users.open-webui = {
     isSystemUser = true;
@@ -67,8 +67,8 @@ in
       ...
     }:
     let
-      inherit (config.dotfiles) server;
-      inherit (config.dotfiles.users) primary;
+      inherit (config.my) server;
+      inherit (config.my.users) primary;
       inherit (server.storage) appData;
 
       computerUser = "open-webui-computer";
@@ -79,7 +79,7 @@ in
       computerGithubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
       primaryHome = "${primary.homeRoot}/${primary.name}";
       computerMappedHome = "/run/open-webui-computer-home";
-      searxEnabled = config.dotfiles.resolvedScopes.serverApps.openWebui.searx.enable;
+      searxEnabled = config.my.resolvedScopes.serverApps.openWebui.searx.enable;
 
       computerStart = pkgs.writeShellScript "open-webui-computer-start" ''
         set -euo pipefail
@@ -188,7 +188,7 @@ in
   searx =
     { config, ... }:
     let
-      inherit (config.dotfiles) server;
+      inherit (config.my) server;
 
       searxSecret = "${server.secretsDir}/searxng.env";
     in

@@ -7,13 +7,13 @@
 }:
 
 let
-  atticCache = "dotfiles";
+  atticCache = "nix-cache";
   atticEndpoint = "http://nixos-server.home:8080";
   inherit (lib.systems.elaborate system) isDarwin isLinux;
   settings = {
     trusted-users = [
       "root"
-      config.dotfiles.users.primary.name
+      config.my.users.primary.name
     ];
     experimental-features = [
       "nix-command"
@@ -32,14 +32,14 @@ let
       "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
-      "dotfiles:U1NE7k5WM7I0l3losIw3VhG4eUGZAxsSvkw6br7p2iA="
+      "${atticCache}:y4my04iv4TfFW7Rva6KwYBlMaVH9wnLVYTTkB05Va/o="
     ];
     require-sigs = true;
     fallback = true;
     builders-use-substitutes = true;
   };
 
-  nixBuilderSecret = "${config.dotfiles.server.secretsDir or config.dotfiles.secretsDir}/nix-builder";
+  nixBuilderSecret = "${config.my.server.secretsDir or config.my.secretsDir}/nix-builder";
 in
 {
   nixpkgs.config.allowUnfree = true;
@@ -55,7 +55,7 @@ in
         lib.optional isLinux {
           hostName = "mac.home";
           protocol = "ssh-ng";
-          sshUser = config.dotfiles.users.primary.name;
+          sshUser = config.my.users.primary.name;
           sshKey = nixBuilderSecret;
           publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
           system = "aarch64-darwin";
@@ -65,7 +65,7 @@ in
           {
             hostName = "mac.home:32223";
             protocol = "ssh-ng";
-            sshUser = config.dotfiles.users.primary.name;
+            sshUser = config.my.users.primary.name;
             sshKey = nixBuilderSecret;
             publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
             system = "aarch64-linux";
@@ -75,7 +75,7 @@ in
           {
             hostName = "nixos-server.home";
             protocol = "ssh-ng";
-            sshUser = config.dotfiles.users.primary.name;
+            sshUser = config.my.users.primary.name;
             sshKey = nixBuilderSecret;
             publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
             systems = [
@@ -95,7 +95,7 @@ in
         default-server = "attic";
         servers.attic = {
           endpoint = atticEndpoint;
-          token-file = "${config.dotfiles.secretsDir}/attic-token";
+          token-file = "${config.my.secretsDir}/attic-token";
         };
       };
       watchStore = lib.optionals isLinux [ atticCache ];

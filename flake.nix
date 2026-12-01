@@ -973,16 +973,16 @@
                 *) printf 'Unknown host for ${system}: %s\n' "$host" >&2; exit 2 ;;
               esac
 
-              cacheDir="''${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/theme-cache/$host"
+              cacheDir="''${XDG_STATE_HOME:-$HOME/.local/state}/nix-theme-warm/$host"
               mkdir -p "$cacheDir"
               if [ "$background" = true ]; then
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-                  exec systemd-run --user --collect --unit=dotfiles-theme-warm \
+                  exec systemd-run --user --collect --unit=nix-theme-warm \
                     --property=Nice=10 --property=IOSchedulingClass=idle \
                     -- "$0" --max-configs "$maxConfigs" "$host" "$@"
                 ''}
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
-                  exec launchctl submit -l dotfiles.theme-warm \
+                  exec launchctl submit -l nix-theme-warm \
                     -o "$cacheDir/warm.log" -e "$cacheDir/warm.err" \
                     -- "$0" --max-configs "$maxConfigs" "$host" "$@"
                 ''}

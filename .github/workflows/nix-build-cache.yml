@@ -156,7 +156,7 @@ jobs:
           sudo networksetup -setdnsservers Ethernet Empty
           sudo networksetup -setsearchdomains Ethernet Empty
           echo "$(tailscale ip -4 nixos-server) nixos-server" | sudo tee -a /etc/hosts >/dev/null
-          curl --fail --silent --show-error "$ATTIC_ENDPOINT/dotfiles/nix-cache-info" >/dev/null
+          curl --fail --silent --show-error "$ATTIC_ENDPOINT/nix-cache/nix-cache-info" >/dev/null
 
       - name: Configure fleet binary caches
         shell: bash
@@ -206,7 +206,7 @@ jobs:
         run: |
           sudo install -d -m 1777 /nix/attic-tmp
           for attempt in 1 2 3; do
-            if TMPDIR=/nix/attic-tmp nix run --inputs-from . nixpkgs#attic-client -- push --jobs 5 ci:dotfiles --stdin < "$RUNNER_TEMP/built-paths.txt"; then
+            if TMPDIR=/nix/attic-tmp nix run --inputs-from . nixpkgs#attic-client -- push --jobs 5 ci:nix-cache --stdin < "$RUNNER_TEMP/built-paths.txt"; then
               break
             fi
             if (( attempt == 3 )); then
