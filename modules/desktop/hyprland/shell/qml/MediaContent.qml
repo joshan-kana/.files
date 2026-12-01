@@ -171,6 +171,7 @@ FocusScope {
         anchors.fill: parent
 
         ShellSurface {
+            id: mediaCanvas
             anchors {
                 top: parent.top
                 left: parent.left
@@ -187,6 +188,21 @@ FocusScope {
             luminous: true
             luminousColor: content.theme.roleColor("media")
             fillColor: content.theme.surface
+        }
+
+        // The radial mode uses the complete media canvas instead of the
+        // shallow linear spectrum lane. Keep the surrounding controls above it.
+        SpectrumVisualizer {
+            anchors.centerIn: mediaCanvas
+            width: Math.max(1, Math.min(mediaCanvas.width, mediaCanvas.height) - 2 * content.theme.spacing4)
+            height: width
+            visible: content.visualizerMode === "radial"
+            enabled: content.engaged
+            spectrum: content.spectrum
+            theme: content.theme
+            motion: content.motion
+            surfaceKey: "mediaVisualizerMode"
+            drivesDemand: content.media.playing
         }
 
         Row {
@@ -324,6 +340,7 @@ FocusScope {
                         rightMargin: theme.spacing3
                         leftMargin: theme.spacing3
                     }
+                    visible: content.visualizerMode !== "radial"
                     enabled: content.engaged
                     spectrum: content.spectrum
                     theme: content.theme
@@ -354,7 +371,7 @@ FocusScope {
                     id: frequencyLabels
 
                     height: 18
-                    visible: content.visualizerMode !== "off"
+                    visible: content.visualizerMode !== "off" && content.visualizerMode !== "radial"
                     z: 1
                     anchors {
                         right: parent.right
