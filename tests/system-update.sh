@@ -24,6 +24,25 @@ case "$*" in
   printf '%s' '{"locks":{"root":"root","nodes":{"root":{"inputs":{"example":"example"}}}}}'
   ;;
 'eval --raw --impure --expr builtins.currentSystem') printf '%s' test-system ;;
+'eval --raw --impure --expr '*) printf '%s' /nix/store/nixpkgs ;;
+'eval --impure --json --expr '*) printf '%s' '{"test-system":{"package":{"group":null,"flakeSource":false}}}' ;;
+'eval --raw --apply package: if builtins.isAttrs package.src then package.src.outPath else package.src .#packages.test-system.package') printf '%s' /nix/store/test-source ;;
+'eval --raw --apply package: package.passthru.updateFilename .#packages.test-system.package')
+  [[ $MODE == package-script || $MODE == package-null-script || $MODE == package-no-src ]] || exit 1
+  printf '%s' 'overlays/example/default.nix' ;;
+'eval --json --apply package: package.passthru.updateSource or true .#packages.test-system.package')
+  [[ $MODE == package-no-src ]] && printf '%s' false || printf '%s' true ;;
+'eval --json --apply package: package.passthru.updateScript .#packages.test-system.package')
+  [[ $MODE == package-script || $MODE == package-null-script || $MODE == package-no-src ]] || exit 94
+  if [[ $MODE == package-null-script || $MODE == package-no-src ]]; then
+    printf '%s' null
+  else
+    printf '%s' '["/nix/store/something/bin/custom-updater","example"]'
+  fi ;;
+'eval --raw --apply package: package.passthru.updateMode .#packages.test-system.package' | \
+'eval --raw --apply package: package.passthru.updateUrl .#packages.test-system.package' | \
+'eval --json --apply package: package.passthru.updateGithubReleases .#packages.test-system.package' | \
+'eval --raw --apply package: package.passthru.updateRegex .#packages.test-system.package') exit 1 ;;
 'eval --json .#lib.routinePackageUpdates')
   case "$MODE" in
   failure) exit 23 ;;
@@ -62,6 +81,10 @@ no-selection) exit 1 ;;
 picker-error) exit 2 ;;
 *) exit 99 ;;
 esac
+STUB
+printf '#!%s\n' "$(command -v bash)" >"$work/bin/nix-update"
+cat >>"$work/bin/nix-update" <<'STUB'
+printf 'nix-update %s\n' "$*" >>"$CALLS"
 STUB
 chmod +x "$work/bin/"*
 
@@ -108,3 +131,24 @@ for MODE in package-discovery input-discovery container-discovery schema-discove
   esac
 done
 printf '%s\n' 'Interactive update discovery tests passed.'
+
+for MODE in package-direct package-script package-null-script package-no-src; do
+  export MODE
+  : >"$CALLS"
+  bash "$update" --package package --system test-system
+  case "$MODE" in
+  package-direct)
+    grep -Fxq 'nix-update --flake --system test-system --version stable package' "$CALLS"
+    ;;
+  package-script)
+    grep -Fxq 'nix-update --flake --system test-system --use-update-script package' "$CALLS"
+    ;;
+  package-null-script)
+    grep -Fxq 'nix-update --flake --system test-system --override-filename overlays/example/default.nix --version stable package' "$CALLS"
+    ;;
+  package-no-src)
+    grep -Fxq 'nix-update --flake --system test-system --override-filename overlays/example/default.nix --no-src --version stable package' "$CALLS"
+    ;;
+  esac
+done
+printf '%s\n' 'Manual package update dispatch tests passed.'

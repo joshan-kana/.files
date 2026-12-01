@@ -54,24 +54,28 @@ update_package() {
     export NIX_PATH="nixpkgs=$nixpkgs_path${NIX_PATH:+:$NIX_PATH}"
   fi
 
-  source_before="$(nix eval --raw ".#packages.$system.$1.src.outPath")"
+  source_before="$(nix eval --raw --apply 'package: if builtins.isAttrs package.src then package.src.outPath else package.src' ".#packages.$system.$1")"
   diff_before="$(git diff --binary -- overlays)"
-  mode="$(nix eval --raw ".#packages.$system.$1.passthru.updateMode" 2>/dev/null || echo stable)"
+  mode="$(nix eval --raw --apply 'package: package.passthru.updateMode' ".#packages.$system.$1" 2>/dev/null || echo stable)"
   source_args=()
   if [[ "$(jq -r --arg system "$system" --arg name "$1" '.[$system][$name].flakeSource' <<<"$package_metadata")" == true ]]; then
     mode=skip
     source_args=(--no-src)
+  elif [[ "$(nix eval --json --apply 'package: package.passthru.updateSource or true' ".#packages.$system.$1")" == false ]]; then
+    source_args=(--no-src)
   fi
-  url="$(nix eval --raw ".#packages.$system.$1.passthru.updateUrl" 2>/dev/null || true)"
+  url="$(nix eval --raw --apply 'package: package.passthru.updateUrl' ".#packages.$system.$1" 2>/dev/null || true)"
   url_args=()
   [[ -z $url ]] || url_args=(--url "$url")
   release_args=()
-  if [[ "$(nix eval --json ".#packages.$system.$1.passthru.updateGithubReleases" 2>/dev/null || true)" == true ]]; then
+  if [[ "$(nix eval --json --apply 'package: package.passthru.updateGithubReleases' ".#packages.$system.$1" 2>/dev/null || true)" == true ]]; then
     release_args=(--use-github-releases)
   fi
-  regex="$(nix eval --raw ".#packages.$system.$1.passthru.updateRegex" 2>/dev/null || true)"
+  regex="$(nix eval --raw --apply 'package: package.passthru.updateRegex' ".#packages.$system.$1" 2>/dev/null || true)"
   [[ -z $regex ]] || release_args+=(--version-regex "$regex")
-  if recipe="$(nix eval --json ".#packages.$system.$1.passthru.updateScript" 2>/dev/null)"; then
+  filename="$(nix eval --raw --apply 'package: package.passthru.updateFilename' ".#packages.$system.$1" 2>/dev/null || true)"
+  recipe=
+  if [[ -n $filename ]] && recipe="$(nix eval --json --apply 'package: package.passthru.updateScript' ".#packages.$system.$1" 2>/dev/null)" && [[ $recipe != null ]]; then
     if [[ $system == "$native" ]]; then
       nix-update --flake --system "$system" --use-update-script "$1"
     else
@@ -90,19 +94,18 @@ update_package() {
       "$executable" "${command[@]:1}"
     fi
   else
-    filename="$(nix eval --raw ".#packages.$system.$1.passthru.updateFilename" 2>/dev/null || true)"
     filename_args=()
     [[ -z $filename ]] || filename_args=(--override-filename "$filename")
     nix-update --flake --system "$system" "${filename_args[@]}" "${url_args[@]}" "${release_args[@]}" "${source_args[@]}" --version "$mode" "$1"
   fi
-  source_after="$(nix eval --raw ".#packages.$system.$1.src.outPath")"
+  source_after="$(nix eval --raw --apply 'package: if builtins.isAttrs package.src then package.src.outPath else package.src' ".#packages.$system.$1")"
   group="$(jq -r --arg system "$system" --arg name "$1" '.[$system][$name].group // empty' <<<"$package_metadata")"
   if [[ -n $group && $source_before != "$source_after" ]]; then
     # One upstream release can publish different archives and hashes per platform.
     while IFS=$'\t' read -r sibling_system sibling; do
       # Update scripts may change a shared version without rehashing this platform.
       [[ "$sibling_system/$sibling" == "$system/$1" && -z ${recipe:-} ]] && continue
-      sibling_filename="$(nix eval --raw ".#packages.$sibling_system.$sibling.passthru.updateFilename" 2>/dev/null || true)"
+      sibling_filename="$(nix eval --raw --apply 'package: package.passthru.updateFilename' ".#packages.$sibling_system.$sibling" 2>/dev/null || true)"
       sibling_args=()
       [[ -z $sibling_filename ]] || sibling_args=(--override-filename "$sibling_filename")
       nix-update --flake --system "$sibling_system" "${sibling_args[@]}" --version skip "$sibling"
