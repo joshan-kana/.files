@@ -20,6 +20,20 @@ Item {
         color: control.checked ? control.theme.choiceFill(control.accentColor) : control.theme.controlBase
         border.color: control.checked ? control.theme.contrastColor(control.accentColor, color, 3) : control.theme.subtleBorder
         border.width: control.theme.borderThin
+        Behavior on color {
+            ColorAnimation {
+                duration: control.motion.effectsFast
+                easing.type: control.motion.effectsType
+                easing.bezierCurve: control.motion.effectsCurve
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: control.motion.effectsFast
+                easing.type: control.motion.effectsType
+                easing.bezierCurve: control.motion.effectsCurve
+            }
+        }
 
         Rectangle {
             id: thumb
@@ -29,6 +43,13 @@ Item {
             x: control.checked ? parent.width - width - control.theme.spacing1 : control.theme.spacing1
             anchors.verticalCenter: parent.verticalCenter
             color: control.checked ? control.theme.contrastColor(control.accentColor, parent.color, 3) : control.theme.textMuted
+            Behavior on color {
+                ColorAnimation {
+                    duration: control.motion.effectsFast
+                    easing.type: control.motion.effectsType
+                    easing.bezierCurve: control.motion.effectsCurve
+                }
+            }
             Behavior on x {
                 Anim {
                     motion: control.motion

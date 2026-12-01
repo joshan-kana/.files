@@ -18,8 +18,26 @@ Item {
     function scrollHints(rows: int): void {
         if (!open)
             return;
+        // Scroll between actual row boundaries: a wrapped shortcut or caption
+        // must not turn one key press into a fractional row.
+        const positions = [];
+        const first = hintRepeater.itemAt(0);
+        if (!first)
+            return;
+        for (let index = 0; index < hintRepeater.count; index++) {
+            const item = hintRepeater.itemAt(index);
+            if (item)
+                positions.push(item.y - first.y);
+        }
+        let current = 0;
+        for (let index = 1; index < positions.length; index++) {
+            if (positions[index] > hintsViewport.contentY + 1)
+                break;
+            current = index;
+        }
+        const next = Math.max(0, Math.min(positions.length - 1, current + rows));
         const limit = Math.max(0, hintsViewport.contentHeight - hintsViewport.height);
-        hintsViewport.contentY = Math.max(0, Math.min(limit, hintsViewport.contentY + rows * (30 + theme.spacing3)));
+        hintsViewport.contentY = Math.max(0, Math.min(limit, positions[next]));
     }
 
     onOpenChanged: {
@@ -109,34 +127,31 @@ Item {
                 }
 
                 Repeater {
+                    id: hintRepeater
                     model: help.bindings
 
-                    delegate: Row {
+                    delegate: Item {
                         id: helpBinding
                         required property var modelData
 
                         width: content.width
-                        spacing: help.theme.spacing3
+                        readonly property bool stacked: shortcutHint.implicitWidth > width * 0.48
+                        height: stacked ? shortcutHint.implicitHeight + help.theme.spacing1 + description.implicitHeight : Math.max(help.theme.fontSize(34), description.implicitHeight, shortcutHint.implicitHeight)
 
-                        Item {
-                            id: shortcutCell
-                            width: Math.min(helpBinding.width * 0.48, Math.max(help.theme.fontSize(100), shortcutHint.implicitWidth))
-                            height: Math.max(help.theme.fontSize(34), description.implicitHeight, shortcutHint.implicitHeight)
-
-                            KeyHint {
-                                id: shortcutHint
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                runtime: help.runtime
-                                theme: help.theme
-                                shortcut: helpBinding.modelData.key
-                            }
+                        KeyHint {
+                            id: shortcutHint
+                            x: 0
+                            y: helpBinding.stacked ? 0 : (helpBinding.height - height) / 2
+                            runtime: help.runtime
+                            theme: help.theme
+                            shortcut: helpBinding.modelData.key
                         }
 
                         Text {
                             id: description
-                            width: Math.max(1, parent.width - shortcutCell.width - parent.spacing)
-                            anchors.verticalCenter: shortcutCell.verticalCenter
+                            x: helpBinding.stacked ? 0 : Math.min(helpBinding.width * 0.48, Math.max(help.theme.fontSize(100), shortcutHint.implicitWidth)) + help.theme.spacing3
+                            y: helpBinding.stacked ? shortcutHint.implicitHeight + help.theme.spacing1 : (helpBinding.height - height) / 2
+                            width: Math.max(1, parent.width - x)
                             text: helpBinding.modelData.action
                             color: help.theme.text
                             font.family: help.runtime.fontSans
