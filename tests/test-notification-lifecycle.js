@@ -96,21 +96,6 @@ test("durable history is bounded by age, count and bytes", () => {
   );
 });
 
-test("closing a toast preserves notification before invalidating the model row", () => {
-  const popup = fs.readFileSync(
-    path.join(root, "NotificationState.qml"),
-    "utf8",
-  );
-  assert.match(
-    popup,
-    /const notification = item\.notification;\s*const expire = notification/,
-  );
-  assert.match(
-    popup,
-    /root\.popups\.remove\(i\);\s*if \(expire && root\.isLive\(notification\)\)\s*notification\.expire\(\);/,
-  );
-});
-
 test("history shortcut is handled before ordinary H navigation", () => {
   const content = fs.readFileSync(
     path.join(root, "NotificationContent.qml"),

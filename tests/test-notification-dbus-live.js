@@ -294,3 +294,54 @@ test(
     }
   },
 );
+
+test(
+  "actionable notifications outlive the toast timeout until explicitly closed",
+  { skip: !live },
+  async () => {
+    const monitor = spawn(
+      "dbus-monitor",
+      ["--session", "type='signal',interface='org.freedesktop.Notifications'"],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let output = "";
+    monitor.stdout.setEncoding("utf8");
+    monitor.stdout.on("data", (data) => {
+      output += data;
+    });
+    let id;
+    try {
+      await settle(300);
+      id = notify({
+        app: "Integration Sender",
+        summary: `Action lifetime QA ${process.pid}`,
+        actions: ["default", "Open", "inspect", "Inspect"],
+        timeout: 350,
+      });
+      await settle(1200);
+      assert.doesNotMatch(
+        output,
+        new RegExp(`member=NotificationClosed\\s+uint32 ${id}\\s+uint32`),
+        "toast expiry must not destroy an actionable Activity entry",
+      );
+      bus("CloseNotification", "u", id);
+      await waitUntil(() =>
+        new RegExp(
+          `member=NotificationClosed\\s+uint32 ${id}\\s+uint32 3`,
+        ).test(output),
+      );
+    } finally {
+      if (
+        id &&
+        !new RegExp(`member=NotificationClosed\\s+uint32 ${id}\\s+uint32`).test(
+          output,
+        )
+      ) {
+        try {
+          bus("CloseNotification", "u", id);
+        } catch (_) {}
+      }
+      monitor.kill("SIGTERM");
+    }
+  },
+);

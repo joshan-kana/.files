@@ -21,10 +21,11 @@ SquircleSurface {
     property bool dismissing: false
     property string replyDraft: ""
     readonly property var safeActions: notificationState.explicitActions(notification)
+    readonly property var defaultAction: notificationState.defaultAction(notification)
 
     Accessible.role: Accessible.ListItem
     Accessible.name: (notification ? (notification.appName || "SYSTEM") + ": " + (notification.summary || "") : "Notification") + (read ? ", read" : ", unread") + (groupCount > 1 ? ", collapsed stack of " + groupCount : "")
-    Accessible.description: (notification ? (notification.body || "") : "") + (safeActions.length > 0 ? ", " + safeActions.length + " actions available" : "") + (notification && notification.hasInlineReply ? ", reply available" : "")
+    Accessible.description: (notification ? (notification.body || "") : "") + (safeActions.length + (defaultAction ? 1 : 0) > 0 ? ", " + (safeActions.length + (defaultAction ? 1 : 0)) + " actions available" : "") + (notification && notification.hasInlineReply ? ", reply available" : "")
 
     signal activated
     signal policyRequested
@@ -307,7 +308,21 @@ SquircleSurface {
             id: actionButtons
             width: parent.width
             spacing: card.theme.spacing2
-            visible: card.safeActions.length > 0
+            visible: card.defaultAction !== null || card.safeActions.length > 0
+
+            ShellAction {
+                visible: card.defaultAction !== null
+                runtime: card.runtime
+                theme: card.theme
+                motion: card.motion
+                compact: true
+                horizontalCompact: true
+                title: card.defaultAction ? card.defaultAction.text || "Open" : "Open"
+                icon: "󰅂"
+                shortcut: card.selected ? card.runtime.shellHint("NotificationCard.open") : ""
+                width: Math.min(actionButtons.width, implicitWidth)
+                onActivated: card.defaultRequested()
+            }
 
             Repeater {
                 model: card.expanded ? card.safeActions : card.safeActions.slice(0, 2)

@@ -39,6 +39,34 @@ test("inline replies are not misrepresented as ordinary action buttons", () => {
   );
 });
 
+test("toast timeout retains only live, recorded notifications with callable actions", () => {
+  const notify = (actions, other = {}) => ({ actions, ...other });
+  const open = { identifier: "default", text: "Open" };
+  const copy = { identifier: "copy", text: "Copy" };
+  const inline = { identifier: "inline-reply", text: "Reply" };
+  assert.equal(ctx.retainActionsForActivity(notify([open]), true), true);
+  assert.equal(ctx.retainActionsForActivity(notify([copy]), true), true);
+  assert.equal(
+    ctx.retainActionsForActivity(
+      notify([inline], { hasInlineReply: true }),
+      true,
+    ),
+    true,
+  );
+  assert.equal(ctx.retainActionsForActivity(notify([inline]), true), false);
+  assert.equal(ctx.retainActionsForActivity(notify([]), true), false);
+  assert.equal(ctx.retainActionsForActivity(notify([copy]), false), false);
+  assert.equal(
+    ctx.retainActionsForActivity(notify([copy], { transient: true }), true),
+    false,
+  );
+  assert.equal(
+    ctx.retainActionsForActivity(notify([copy], { historical: true }), true),
+    false,
+  );
+  assert.equal(ctx.retainActionsForActivity(null, true), false);
+});
+
 test("timeout policy honors native millisecond intervals and urgency fallbacks", () => {
   assert.equal(ctx.timeoutMs(0, 1, 2, 0), 0);
   assert.equal(ctx.timeoutMs(8250, 2, 2, 0), 8250);
@@ -113,7 +141,6 @@ test("notification direct actions own their canonical on-control keyhints", () =
     /shortcut: card\.selected && index < 9 \? card\.runtime\.shellChoiceHint\(index\) : ""/,
   );
   assert.match(card, /onActivated: card\.replyFocusRequested\(\)/);
-  assert.match(card, /visible: card\.safeActions\.length > 0/);
   assert.match(
     card,
     /model: card\.expanded \? card\.safeActions : card\.safeActions\.slice\(0, 2\)/,
