@@ -122,6 +122,12 @@ Item {
     property string operationPhase: "idle"
     property string operationTarget: ""
     property string operationLog: ""
+    // A completed request remains in history after a later system activation.
+    readonly property string presentedStatusText: {
+        if (operationRunning || operationPhase !== "completed" || statusText !== "THEME ACTIVATED")
+            return statusText;
+        return operationTarget.length > 0 && currentTheme.length > 0 && operationTarget !== currentTheme ? "" : statusText;
+    }
 
     Connections {
         target: panel.runtime
@@ -505,10 +511,10 @@ Item {
         runtime: panel.runtime
         theme: panel.theme
         motion: panel.motion
-        message: panel.statusText
+        message: panel.presentedStatusText
         detail: panel.operationRunning || panel.operationPhase === "failed" ? panel.operationLog.split("\n").slice(-1)[0] : ""
         idleMessage: "Choose a theme to preview or apply"
-        phase: panel.operationRunning ? "busy" : panel.statusText.length === 0 ? "idle" : panel.statusError || panel.operationPhase === "failed" ? "error" : panel.operationPhase === "cancelled" ? "warning" : panel.operationPhase === "completed" ? "success" : "idle"
+        phase: panel.operationRunning ? "busy" : panel.presentedStatusText.length === 0 ? "idle" : panel.statusError || panel.operationPhase === "failed" ? "error" : panel.operationPhase === "cancelled" ? "warning" : panel.operationPhase === "completed" ? "success" : "idle"
         cancellable: panel.operationRunning && (panel.operationPhase === "building" || panel.operationPhase === "preparing")
         cancelShortcut: panel.runtime.shellHint("ThemePanel.cancel")
         cancelLabel: "Cancel build"
