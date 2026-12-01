@@ -21,13 +21,13 @@ function editableFields(kind) {
   if (kind === "802-11-wireless" || kind === "802-3-ethernet") {
     for (const family of ["ipv4", "ipv6"]) {
       fields.push({
-        key: family + ".ignore-auto-dns",
-        label: family.toUpperCase() + " ignore automatic DNS",
+        key: `${family}.ignore-auto-dns`,
+        label: `${family.toUpperCase()} ignore automatic DNS`,
         choices: ["yes", "no"],
       });
       fields.push({
-        key: family + ".dns",
-        label: family.toUpperCase() + " DNS servers",
+        key: `${family}.dns`,
+        label: `${family.toUpperCase()} DNS servers`,
       });
     }
   }
@@ -77,16 +77,21 @@ function modification(uuid, fields, original, draft) {
     const value = String(draft[field.key] ?? "");
     if (value === String(original[field.key] ?? "")) continue;
     if (field.choices && !field.choices.includes(value))
-      throw new Error("Invalid " + field.label);
+      throw new Error(`Invalid ${field.label}`);
     if (
       field.minimum !== undefined &&
       (!/^-?\d+$/.test(value) ||
         Number(value) < field.minimum ||
         Number(value) > field.maximum)
     )
-      throw new Error("Invalid " + field.label);
-    if (value.length > 512 || /[\r\n\x00]/.test(value))
-      throw new Error("Invalid " + field.label);
+      throw new Error(`Invalid ${field.label}`);
+    if (
+      value.length > 512 ||
+      value.includes("\r") ||
+      value.includes("\n") ||
+      value.includes("\0")
+    )
+      throw new Error(`Invalid ${field.label}`);
     args.push(field.key, value);
   }
   return args;

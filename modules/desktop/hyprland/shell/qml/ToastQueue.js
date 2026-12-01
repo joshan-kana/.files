@@ -44,8 +44,9 @@ function layoutByOutput(
   });
   const result = Array(entries.length);
   for (const [output, group] of groups) {
-    const capacity =
-      capacities && capacities[output] ? capacities[output] : defaultCapacity;
+    const capacity = capacities?.[output]
+      ? capacities[output]
+      : defaultCapacity;
     const arranged = layout(
       group.map(({ entry }) => entry),
       capacity,
