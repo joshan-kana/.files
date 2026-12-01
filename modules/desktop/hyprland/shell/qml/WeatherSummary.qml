@@ -31,6 +31,7 @@ Item {
         scale: forecastHit.defaultEffectScale
         clip: true
         ShellSurface {
+            id: weatherSurface
             z: -1
             anchors.fill: parent
             foregroundBusy: summary.presentationActive && summary.weather.loading && summary.weather.foregroundLoading
@@ -39,9 +40,9 @@ Item {
             surfaceLayer: ShellSurface.Group
             luminous: true
             hovered: forecastHit.pointerHovered || forecastHit.activeFocus
-            luminousColor: theme.textStrong
-            lightIntensity: 1.35
-            fillColor: theme.blend(theme.groupBase, theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay), theme.dark ? 0.15 : 0.08)
+            luminousColor: summary.theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay)
+            lightIntensity: summary.weather.available ? (summary.weather.isDay ? 1.45 : 1.15) : 0.85
+            fillColor: summary.theme.blend(summary.theme.groupBase, summary.theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay), summary.weather.available ? (summary.weather.isDay ? 0.21 : 0.16) : 0.08)
             cornerRadius: theme.radiusLarge
         }
         Text {
@@ -57,6 +58,13 @@ Item {
             font.pixelSize: summary.theme.fontSize(124)
             color: summary.theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay)
             opacity: 0.19
+            Behavior on color {
+                ColorAnimation {
+                    duration: summary.motion.effectsSlow
+                    easing.type: summary.motion.effectsType
+                    easing.bezierCurve: summary.motion.effectsCurve
+                }
+            }
         }
 
         Column {
@@ -75,8 +83,14 @@ Item {
                     width: Math.max(1, parent.width - forecastHint.width - parent.spacing)
                     anchors.verticalCenter: parent.verticalCenter
                     text: (summary.weather.city || "Your location") + " · Weather"
-                    color: summary.theme.readableRoleColor("weather")
-                    opacity: 0.89
+                    color: summary.theme.readableColor(summary.theme.weatherColor(summary.weather.weatherCode, summary.weather.isDay), weatherSurface.fillColor)
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: summary.motion.effectsSlow
+                            easing.type: summary.motion.effectsType
+                            easing.bezierCurve: summary.motion.effectsCurve
+                        }
+                    }
                     font.family: summary.theme.runtime.fontSans
                     font.pixelSize: summary.theme.fontPanelEyebrow
                     font.weight: Font.DemiBold

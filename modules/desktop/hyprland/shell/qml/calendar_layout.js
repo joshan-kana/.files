@@ -1,5 +1,5 @@
 const weekDays = [
-  // MONDAY IS THE FIRST DAY OF THE WEEK :HESRIGHTYOUKNOW:
+  // Week columns start on Monday.
   { day: "Mo", today: 0 },
   { day: "Tu", today: 0 },
   { day: "We", today: 0 },

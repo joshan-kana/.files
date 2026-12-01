@@ -187,7 +187,10 @@ FocusScope {
             cornerRadius: content.theme.radiusLarge
             luminous: true
             luminousColor: content.theme.roleColor("media")
-            fillColor: content.theme.surface
+            // Signal-driven light is scoped to the existing visible spectrum;
+            // a disconnected player never creates a decorative polling loop.
+            lightIntensity: content.media.playing && content.spectrum.active ? 1 + Math.min(0.65, content.spectrum.rms * 1.5) : 1
+            fillColor: content.theme.blend(content.theme.surface, content.theme.roleColor("media"), content.media.playing ? 0.17 : content.media.available ? 0.09 : 0.035)
         }
 
         // The radial mode uses the complete media canvas instead of the
@@ -203,6 +206,41 @@ FocusScope {
             motion: content.motion
             surfaceKey: "mediaVisualizerMode"
             drivesDemand: content.media.playing
+        }
+
+        // The transport stays discoverable without a player, while the
+        // spacious media canvas explains why the spectrum is silent.
+        Column {
+            anchors.centerIn: mediaCanvas
+            anchors.verticalCenterOffset: content.theme.spacing5
+            width: Math.max(1, mediaCanvas.width - content.theme.spacing5 * 2)
+            spacing: content.theme.spacing2
+            visible: opacity > 0.01
+            opacity: !content.media.available && spectrumSlot.visible ? 1 : 0
+            Behavior on opacity {
+                Anim {
+                    motion: content.motion
+                    type: Anim.DefaultEffects
+                }
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "Nothing playing"
+                color: content.theme.textStrong
+                font.family: content.runtime.fontSans
+                font.pixelSize: content.theme.fontDetailTitle
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: "Play something in a media app to see its spectrum and lyrics"
+                color: content.theme.textMuted
+                font.family: content.runtime.fontSans
+                font.pixelSize: content.theme.fontSupporting
+            }
         }
 
         Row {

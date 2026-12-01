@@ -618,8 +618,8 @@ PanelWindow {
         onActivated: host.recordingStopRequested()
     }
 
-    // The Controls root keeps U/D half-page navigation as well as PageUp/Down.
-    // Never intercept D in the captures detail, where it requests deletion.
+    // Root Controls scrolling yields to foreground details, which own their
+    // own navigation and action assignments.
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageUp")
         context: Qt.ApplicationShortcut

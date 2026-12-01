@@ -105,8 +105,8 @@ case "$action" in
 list)
   if [ -d "$library" ]; then
     # The personal library can be a directory symlink into a
-    # mounted share (e.g. Parallels' Dropbox mapping). Follow
-    # only the supplied root symlink, not arbitrary nested links.
+    # mounted share. Follow only the supplied root symlink, not
+    # arbitrary nested links.
     find -H "$library" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.gif' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' \) -print | LC_ALL=C sort | jq -Rsc '[split("\n")[] | select(length > 0)]'
   else
     printf '[]\n'
