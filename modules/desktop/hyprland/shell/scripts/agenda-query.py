@@ -14,13 +14,9 @@ from pathlib import Path
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(HOME / ".config")))
 DATA = Path(os.environ.get("XDG_DATA_HOME", str(HOME / ".local/share")))
-STATE = Path(os.environ.get("XDG_STATE_HOME", str(HOME / ".local/state")))
-VDIR_READY = STATE / "desktop-shell/ical-vdir-ready"
 SUBSCRIPTIONS = DATA / "calendars/subscriptions"
 SOURCES = HOME / ".secrets/calendar-icals"
-CACHE = DATA / "calendars/personal"
 SETTINGS = CONFIG / "desktop-shell/calendar-visibility.json"
-EVENT_FILENAME = re.compile(r"^google-ical-([a-f0-9]{24})--([a-f0-9]{64})\.ics$")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
@@ -66,35 +62,10 @@ def set_enabled(source, enabled):
         Path(temporary).unlink(missing_ok=True)
 
 
-def read_index():
-    """Map cached event identifiers to their source namespaces."""
-    # The importer namespaces each file by source and hashes its UID.
-    # Resolve khal's recurring instances without reparsing every ICS.
-    index = {}
-    if CACHE.is_dir():
-        for path in CACHE.glob("google-ical-*.ics"):
-            match = EVENT_FILENAME.fullmatch(path.name)
-            if match:
-                index.setdefault(match.group(2), set()).add(match.group(1))
-    return index
-
-
-def subscriptions_ready(feeds):
-    """Use the new view only when all current subscriptions have a vdir."""
-    return (
-        VDIR_READY.is_file()
-        and not VDIR_READY.is_symlink()
-        and all((SUBSCRIPTIONS / feed["id"]).is_dir() and not (SUBSCRIPTIONS / feed["id"]).is_symlink() for feed in feeds)
-    )
-
-
 @contextlib.contextmanager
 def khal_config(feeds):
     """Add standard vdir collections without modifying the user's khal config."""
     original = CONFIG / "khal/config"
-    if not subscriptions_ready(feeds):
-        yield original
-        return
     text = original.read_text(encoding="utf-8")
     if "[calendars]" not in text:
         raise ValueError("khal calendar configuration missing")
@@ -152,30 +123,20 @@ def agenda(start):
             text=True,
             check=True,
         ).stdout
-    native = subscriptions_ready(feeds)
-    index = read_index()
     known = {feed["id"]: feed["name"] for feed in feeds}
     events = []
     for line in output.splitlines():
         if not line.strip():
             continue
         for event in json.loads(line):
-            uid_hash = hashlib.sha256(str(event.get("uid", "")).encode()).hexdigest()
-            origins = index.get(uid_hash, set())
-            if native:
-                calendar = str(event.get("calendar", ""))
-                identity = calendar.removeprefix("subscription-") if calendar.startswith("subscription-") else ""
-                if identity and (identity not in known or identity in disabled):
+            calendar = str(event.get("calendar", ""))
+            if calendar.startswith("subscription-"):
+                identity = calendar.removeprefix("subscription-")
+                if identity not in known or identity in disabled:
                     continue
-                # Historical imported entries can coexist with subscribed
-                # collections in the personal calendar; show each event once.
-                if calendar == "personal" and origins:
-                    continue
-                source = known.get(identity, calendar if calendar != "personal" else "Local")
+                source = known[identity]
             else:
-                if origins and not any(source in known and source not in disabled for source in origins):
-                    continue
-                source = next((known[item] for item in sorted(origins) if item in known), "Local")
+                source = "Local" if calendar == "personal" else calendar
             event_start = event.get("start-date", "")
             event_end = event.get("end-date", "")
             if event_start > end:

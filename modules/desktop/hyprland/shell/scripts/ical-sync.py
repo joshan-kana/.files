@@ -134,21 +134,6 @@ def main():
             file=sys.stderr,
         )
         return 1
-    if not feeds:
-        return 0
-
-    try:
-        # The agenda reads subscription collections only after a complete
-        # synchronization, avoiding partially populated calendar views.
-        marker = state_home / "desktop-shell" / "ical-vdir-ready"
-        marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        temporary = marker.with_suffix(".tmp")
-        temporary.write_text("1\n", encoding="utf-8")
-        temporary.chmod(0o600)
-        os.replace(temporary, marker)
-    except Exception:
-        print("Calendar subscription readiness could not be saved", file=sys.stderr)
-        return 1
     return 0
 
 
