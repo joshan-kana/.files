@@ -548,6 +548,14 @@ test("wallpaper audio response has a separate envelope and independent controls"
 test("radial spectrum uses the media canvas and centers across display sizes", () => {
   const media = read("qml/MediaContent.qml");
   const wallpaper = read("qml/WallpaperSpectrum.qml");
+  const native = read("visuals/plugin.cpp");
+  const innerFraction = Number(
+    native.match(/const float inner = radius \* ([\d.]+)f;/)?.[1],
+  );
+  assert.ok(
+    innerFraction >= 0.65 && innerFraction < 0.8,
+    "the radial baseline must fill most of its canvas without crowding peaks",
+  );
 
   const mediaRadial = media
     .split("anchors.centerIn: mediaCanvas")[1]
