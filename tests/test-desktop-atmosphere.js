@@ -544,3 +544,104 @@ test("wallpaper audio response has a separate envelope and independent controls"
   assert.match(source, /atmosphereReactive: Object.assign/);
   assert.doesNotMatch(source, /migrateScreenEffects|migrateEffectOverrides/);
 });
+
+test("radial spectrum uses the media canvas and centers across display sizes", () => {
+  const media = read("qml/MediaContent.qml");
+  const wallpaper = read("qml/WallpaperSpectrum.qml");
+
+  const mediaRadial = media
+    .split("anchors.centerIn: mediaCanvas")[1]
+    ?.split("Row {\n            id: header")[0];
+  assert.ok(mediaRadial, "Now Playing must have a centered radial canvas");
+  assert.match(mediaRadial, /visible: content.visualizerMode === "radial"/);
+  assert.match(mediaRadial, /drivesDemand: content.media.playing/);
+  assert.match(
+    media,
+    /visible: content.visualizerMode !== "radial"\s+enabled: content.engaged/,
+  );
+  assert.match(
+    media,
+    /id: frequencyLabels[\s\S]*?visible: content.visualizerMode !== "off" && content.visualizerMode !== "radial"/,
+  );
+
+  const radialWidth = mediaRadial.match(/width: ([^\n]+)/)?.[1];
+  assert.ok(radialWidth, "radial canvas must be sized from its media surface");
+  const mediaWidth = new Function(
+    "mediaCanvas",
+    "content",
+    "Math",
+    `return ${radialWidth}`,
+  );
+  for (const size of [
+    [920, 430],
+    [700, 310],
+    [480, 250],
+  ]) {
+    const width = mediaWidth(
+      { width: size[0], height: size[1] },
+      { theme: { spacing4: 16 } },
+      Math,
+    );
+    assert.equal(width, Math.min(...size) - 32);
+    assert.ok(width > 0);
+  }
+
+  assert.match(
+    wallpaper,
+    /radialMode: visuals.appearance.spectrumPresentation\("wallpaperVisualizerMode"\) === "radial"/,
+  );
+  assert.match(
+    wallpaper,
+    /anchors.verticalCenter: wallpaperLayer.radialMode \? parent.verticalCenter : undefined/,
+  );
+  assert.match(
+    wallpaper,
+    /anchors.bottom: wallpaperLayer.radialMode \? undefined : parent.bottom/,
+  );
+
+  function geometry(screen, radialMode) {
+    const evaluate = (name, context) => {
+      const expression = wallpaper.match(
+        new RegExp(`readonly property int ${name}: ([^\\n]+)`),
+      )?.[1];
+      assert.ok(expression, name);
+      return new Function(...Object.keys(context), `return ${expression}`)(
+        ...Object.values(context),
+      );
+    };
+    const spectrumWidth = evaluate("spectrumWidth", { screen, radialMode });
+    const spectrumHeight = evaluate("spectrumHeight", {
+      screen,
+      radialMode,
+      spectrumWidth,
+    });
+    const spectrumBottom = evaluate("spectrumBottom", {
+      screen,
+      radialMode,
+      spectrumHeight,
+    });
+    return { spectrumWidth, spectrumHeight, spectrumBottom };
+  }
+
+  for (const [width, height] of [
+    [1280, 720],
+    [1728, 1080],
+    [3840, 2160],
+    [3440, 1440],
+    [900, 1600],
+  ]) {
+    const g = geometry({ width, height }, true);
+    assert.equal(g.spectrumWidth, g.spectrumHeight);
+    assert.ok(g.spectrumWidth >= Math.min(width, height) * 0.9);
+    const left = (width - g.spectrumWidth) / 2;
+    assert.ok(Math.abs(left + g.spectrumWidth / 2 - width / 2) < 1);
+    assert.ok(
+      Math.abs(height - g.spectrumBottom - g.spectrumHeight / 2 - height / 2) <
+        1,
+    );
+  }
+  const linear = geometry({ width: 1920, height: 1080 }, false);
+  assert.equal(linear.spectrumWidth, 1920 * 0.88);
+  assert.equal(linear.spectrumHeight, Math.min(1080 * 0.38, 560));
+  assert.equal(linear.spectrumBottom, Math.max(50, 1080 * 0.065));
+});
