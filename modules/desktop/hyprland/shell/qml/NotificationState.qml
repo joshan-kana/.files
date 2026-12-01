@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
-import QtCore
 import Quickshell.Io
 import "NotificationJournal.js" as Journal
 import "NotificationPolicy.js" as Policy
