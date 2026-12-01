@@ -240,9 +240,12 @@
               nixfmt.priority = 2;
               clang-format.priority = 1;
               prettier.priority = 1;
+              qmlformat.priority = 1;
+              biome.priority = 2;
               quick-lint-js = {
                 command = lib.getExe pkgs.quick-lint-js;
                 includes = javascriptIncludes;
+                options = [ "--exit-fail-on=all" ];
                 priority = 2;
               };
 
@@ -335,6 +338,8 @@
                 options = [
                   "--library=qt"
                   "--enable=warning,style,performance,portability"
+                  "--check-level=exhaustive"
+                  "--inconclusive"
                   "--error-exitcode=1"
                   "--quiet"
                 ];
