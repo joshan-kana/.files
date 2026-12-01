@@ -128,6 +128,94 @@ const mockCatalog = [
     page: "apps",
   },
 ];
+// The alternate household exercises capabilities and room assignments
+// without using the names, models, or entity mix of the initial fixture.
+if (process.env.HAVEN_SMOKE_FIXTURE === "capabilities") {
+  entities.splice(
+    0,
+    entities.length,
+    {
+      entity_id: "climate.atrium",
+      state: "cool",
+      attributes: {
+        friendly_name: "Air conditioning",
+        current_temperature: 24.5,
+        temperature: 23,
+        min_temp: 16,
+        max_temp: 31,
+        target_temp_step: 1.5,
+        supported_features: 1,
+      },
+    },
+    {
+      entity_id: "cover.patio",
+      state: "open",
+      attributes: {
+        friendly_name: "Patio shade",
+        current_position: 42,
+        supported_features: 3,
+      },
+    },
+    {
+      entity_id: "switch.pump",
+      state: "on",
+      attributes: { friendly_name: "Irrigation", device_class: "switch" },
+    },
+    {
+      entity_id: "light.gate",
+      state: "on",
+      attributes: {
+        friendly_name: "Gate light",
+        brightness: 210,
+        supported_color_modes: ["color_temp"],
+        color_temp_kelvin: 3000,
+        min_color_temp_kelvin: 2000,
+        max_color_temp_kelvin: 6500,
+      },
+    },
+    {
+      entity_id: "sensor.energy",
+      state: "8.2",
+      attributes: { friendly_name: "Solar today", unit_of_measurement: "kWh" },
+    },
+    {
+      entity_id: "sensor.humidity",
+      state: "63",
+      attributes: { friendly_name: "Humidity", unit_of_measurement: "%" },
+    },
+    {
+      entity_id: "media_player.speakers",
+      state: "playing",
+      attributes: { friendly_name: "Speakers" },
+    },
+    {
+      entity_id: "scene.evening",
+      state: "scening",
+      attributes: { friendly_name: "Evening" },
+    },
+  );
+  const groups = {
+    "climate.atrium": ["atrium-unit", "Atrium", "Air conditioning"],
+    "cover.patio": ["patio-shade", "Terrace", "Patio shade"],
+    "switch.pump": ["pump", "Garden", "Irrigation"],
+    "light.gate": ["gate", "Garden", "Gate light"],
+    "sensor.energy": ["solar", "Garden", "Solar today"],
+    "sensor.humidity": ["climate-sensor", "Atrium", "Humidity"],
+    "media_player.speakers": ["speakers", "Atrium", "Speakers"],
+    "scene.evening": ["scene", "Terrace", "Evening"],
+  };
+  metadata.areas = {};
+  metadata.devices = {};
+  metadata.roomIcons = {
+    Atrium: "mdi:home",
+    Terrace: "mdi:balcony",
+    Garden: "mdi:walk",
+  };
+  for (const [entity, [id, room, name]] of Object.entries(groups)) {
+    metadata.areas[entity] = room;
+    metadata.devices[entity] = { id, room, name, model: "" };
+  }
+}
 if (process.env.HAVEN_SMOKE_STRESS) {
   for (let index = 0; index < 250; index++) {
     const entityID = "switch.simulated_" + String(index).padStart(3, "0");
@@ -159,6 +247,21 @@ const server = http.createServer((req, res) => {
   if (p === "/api/session" || p === "/api/catalog") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(p === "/api/session" ? session : mockCatalog));
+    return;
+  }
+  if (p === "/api/users") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify([
+        { name: "sim", enabled: true, admin: true, pages: session.pages },
+        {
+          name: "visitor",
+          enabled: true,
+          admin: false,
+          pages: { overview: true, home: true },
+        },
+      ]),
+    );
     return;
   }
   if (p === "/api/profile/apps") {
@@ -284,7 +387,7 @@ const server = http.createServer((req, res) => {
     if (name === "app.js")
       res.end(
         fs.readFileSync(path.join(root, name), "utf8") +
-          "\nwindow.__havenSim={state,move,homeDevices};" +
+          "\nwindow.__havenSim={state,move,homeDevices,auth};" +
           "\nconst __originalTile=homeTile;window.__tileRenders=0;homeTile=function(device){window.__tileRenders++;return __originalTile(device);};" +
           "\nconst __originalRender=renderHomeEvent;window.__renderDurations=[];renderHomeEvent=function(...args){const start=performance.now();const result=__originalRender(...args);window.__renderDurations.push(performance.now()-start);return result;};",
       );
@@ -360,6 +463,24 @@ try {
   };
   await call("Page.enable");
   await call("Runtime.enable");
+  // Headless Linux exposes no fine pointer even at desktop widths.
+  // Model a mouse when the simulator switches to a desktop viewport.
+  await call("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query) => {
+        const actual = original(query);
+        if (!/pointer: *fine/.test(query)) return actual;
+        return new Proxy(actual, {
+          get(target, key) {
+            if (key === "matches") return window.innerWidth >= 900;
+            const value = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+        });
+      };
+    })();`,
+  });
   await call("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -379,250 +500,435 @@ try {
     await sleep(100);
   }
   await sleep(120);
-  const first = await evaljs(
-    '(()=>{const cards=[...document.querySelectorAll("#home-grid [data-card-id]")];const fan=cards.find(c=>c.textContent.includes("Bedroom fan"));window.__unchangedCard=cards.find(c=>c.textContent.includes("Lounge fan"));window.__shell=document.querySelector(".sidebar");fan?.querySelectorAll("button[data-ha-percentage]")[1]?.focus();return {page:window.__havenSim.state.page,cards:cards.length,fanOff:fan?.querySelectorAll("[data-ha-percentage]").length,selected:fan?.querySelector("[data-ha-percentage].active")?.dataset.haPercentage,renders:window.__tileRenders,overflow:document.documentElement.scrollWidth>innerWidth}})()',
-  );
-  if (
-    first.page !== "home" ||
-    first.cards < 3 ||
-    first.fanOff !== 4 ||
-    first.selected !== "33" ||
-    first.overflow
-  )
-    throw Error(
-      "initial mobile/home fan controls invalid " + JSON.stringify(first),
+  if (process.env.HAVEN_SMOKE_FIXTURE === "capabilities") {
+    await sleep(300);
+    const variety = await evaljs(
+      '({rooms:[...document.querySelectorAll(".room-pill")].map(x=>x.textContent.trim()),kinds:[...document.querySelectorAll("#home-grid [data-card-id]")].map(x=>[...x.classList].find(c=>c.startsWith("control-card--"))),tiles:document.querySelectorAll("#home-grid [data-card-id]").length,overflow:document.documentElement.scrollWidth>innerWidth,readings:document.querySelectorAll(".context-reading").length,roomInfo:document.querySelector(".room-intro p")?.textContent})',
     );
-  if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
-    const shot = await call("Page.captureScreenshot", {
-      format: "jpeg",
-      quality: 45,
-    });
-    fs.writeFileSync(
-      path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "home-mobile.jpg"),
-      Buffer.from(shot.data, "base64"),
-    );
-  }
-  await sleep(1300);
-  const second = await evaljs(
-    '(()=>{const card=[...document.querySelectorAll("#home-grid [data-card-id]")].find(c=>c.textContent.includes("Bedroom fan"));return {changed:window.__havenSim.state.entities.find(x=>x.entity_id==="fan.bedroom").attributes.percentage,unchanged:window.__unchangedCard?.isConnected,identical:window.__unchangedCard===[...document.querySelectorAll("#home-grid [data-card-id]")].find(c=>c.textContent.includes("Lounge fan")),shellSame:window.__shell===document.querySelector(".sidebar"),focused:document.activeElement?.dataset.haPercentage,renders:window.__tileRenders,renderMs:window.__renderDurations.at(-1),overflow:document.documentElement.scrollWidth>innerWidth}})()',
-  );
-  if (
-    second.changed !== 66 ||
-    !second.identical ||
-    !second.shellSame ||
-    second.focused !== "33" ||
-    second.renders - first.renders > 2 ||
-    second.overflow
-  )
-    throw Error("targeted update failed " + JSON.stringify(second));
-  const focus = await evaljs(
-    '(()=>{const c=[...document.querySelectorAll("#home-grid [data-card-id]")].find(x=>x.textContent.includes("Bedroom fan"));const b=c.querySelectorAll("[data-ha-percentage]")[0];b.click();return {label:b.getAttribute("aria-label"),offCount:[...c.querySelectorAll("[data-ha-percentage]")].filter(x=>x.dataset.haPercentage==="0").length,powerCount:c.querySelectorAll(".tile-power").length}})()',
-  );
-  if (focus.offCount !== 1 || focus.powerCount !== 0)
-    throw Error("fan has redundant power control " + JSON.stringify(focus));
-  await sleep(200);
-  if (
-    !logs.actions.some(
-      (a) =>
-        a.action === "percentage" &&
-        a.percentage === 0 &&
-        a.entity === "fan.bedroom",
+    for (const room of ["Atrium", "Garden", "Terrace"])
+      if (!variety.rooms.some((label) => label.includes(room)))
+        throw Error("Missing generic room " + room);
+    for (const kind of [
+      "control-card--fan",
+      "control-card--cover",
+      "control-card--light",
+      "control-card--switch",
+      "control-card--sensor",
+      "control-card--media",
+    ])
+      if (!variety.kinds.includes(kind))
+        throw Error("Missing capability surface " + kind);
+    if (
+      variety.overflow ||
+      variety.tiles !== 8 ||
+      variety.readings < 2 ||
+      variety.roomInfo !== "3 rooms"
     )
-  )
-    throw Error("fan Off did not issue zero percentage command");
-  await evaljs('window.__havenSim.move("media")');
-  await sleep(350);
-  await evaljs('document.querySelector("[data-media-filter]")?.focus()');
-  await sleep(800);
-  const media = await evaljs(
-    "({page:window.__havenSim.state.page,sonarr:window.__havenSim.state.arr.sonarr?.records?.[0]?.status,radarr:window.__havenSim.state.arr.radarr?.records?.[0]?.status,focused:document.activeElement?.dataset.mediaFilter,overflow:document.documentElement.scrollWidth>innerWidth})",
-  );
-  if (
-    media.page !== "media" ||
-    media.sonarr !== "downloading" ||
-    media.radarr !== "downloading" ||
-    media.focused !== "All" ||
-    media.overflow
-  )
-    throw Error("media push/focus invalid " + JSON.stringify(media));
-  if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
-    const shot = await call("Page.captureScreenshot", {
-      format: "jpeg",
-      quality: 45,
-    });
-    fs.writeFileSync(
-      path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "media-mobile.jpg"),
-      Buffer.from(shot.data, "base64"),
-    );
-  }
-  await call("Emulation.setDeviceMetricsOverride", {
-    width: 320,
-    height: 740,
-    deviceScaleFactor: 1,
-    mobile: true,
-    screenWidth: 320,
-    screenHeight: 740,
-  });
-  await sleep(180);
-  const narrow = await evaljs(
-    "({width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth})",
-  );
-  if (narrow.overflow) throw Error("mobile overflow at 320px");
-  await evaljs('window.__havenSim.move("apps")');
-  await sleep(180);
-  if (logs.closed.sonarr < 1 || logs.closed.radarr < 1)
-    throw Error("media stream still open away from media");
-  await call("Emulation.setDeviceMetricsOverride", {
-    width: 1366,
-    height: 850,
-    deviceScaleFactor: 1,
-    mobile: false,
-    screenWidth: 1366,
-    screenHeight: 850,
-  });
-  await evaljs('window.__havenSim.move("home")');
-  await sleep(450);
-  const desktop = await evaljs(
-    '({width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth,rooms:document.querySelectorAll(".room-pill").length,tiles:document.querySelectorAll("#home-grid [data-card-id]").length})',
-  );
-  if (desktop.width !== 1366 || desktop.overflow || desktop.tiles < 3)
-    throw Error("desktop layout failed " + JSON.stringify(desktop));
-  const keyboardEnabled = await evaljs(
-    'window.matchMedia("(pointer: fine)").matches',
-  );
-  if (!keyboardEnabled) throw Error("desktop keyboard mode did not activate");
-  const press = async (key, code, virtual) => {
-    await call("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key,
-      code,
-      windowsVirtualKeyCode: virtual,
-      nativeVirtualKeyCode: virtual,
-      text: key.length === 1 ? key : "",
-    });
-    await call("Input.dispatchKeyEvent", {
-      type: "keyUp",
-      key,
-      code,
-      windowsVirtualKeyCode: virtual,
-      nativeVirtualKeyCode: virtual,
-    });
-  };
-  await press("4", "Digit4", 52);
-  await sleep(90);
-  if ((await evaljs("window.__havenSim.state.page")) !== "apps")
-    throw Error("desktop page shortcut 4 did not open Applications");
-  await press("2", "Digit2", 50);
-  await sleep(90);
-  if ((await evaljs("window.__havenSim.state.page")) !== "home")
-    throw Error("desktop page shortcut 2 did not open Smart Home");
-  await press("/", "Slash", 191);
-  await sleep(60);
-  if ((await evaljs("document.activeElement?.id")) !== "home-search")
-    throw Error("desktop search shortcut did not focus device search");
-  await press("Escape", "Escape", 27);
-  await evaljs("document.activeElement?.blur()");
-  const opened = await evaljs(
-    '(()=>{const opener=document.querySelector(".home-tile .tile-open");opener?.click();return {open:!!document.querySelector(".overlay [role=dialog]"),focused:document.querySelector(".overlay [role=dialog]")?.contains(document.activeElement)}})()',
-  );
-  if (!opened.open || !opened.focused)
-    throw Error("device details did not focus the modal dialog");
-  await press("Escape", "Escape", 27);
-  const returned = await evaljs(
-    '({closed:!document.querySelector(".overlay"),focused:document.activeElement?.matches(".home-tile .tile-open")})',
-  );
-  if (!returned.closed || !returned.focused)
-    throw Error("Escape did not restore focus to the device tile");
-
-  if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
-    const shot = await call("Page.captureScreenshot", {
-      format: "jpeg",
-      quality: 55,
-    });
-    fs.writeFileSync(
-      path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "home-desktop.jpg"),
-      Buffer.from(shot.data, "base64"),
-    );
-  }
-  await evaljs('window.__havenSim.move("apps")');
-  await evaljs(
-    'document.querySelector("[data-app-favorite=paperless]")?.click()',
-  );
-  await sleep(100);
-  const appFav = await evaljs(
-    '({favorite:window.__havenSim.state.me.app_favorites.includes("paperless"),first:document.querySelector("#apps-results [data-app-launch]")?.dataset.appLaunch})',
-  );
-  if (!appFav.favorite || appFav.first !== "paperless")
-    throw Error("app favourite sorting failed: " + JSON.stringify(appFav));
-  await evaljs(
-    '(()=>{const link=document.querySelector("[data-app-launch=immich]");link.addEventListener("click",e=>e.preventDefault(),{once:true});link.click()})()',
-  );
-  await sleep(90);
-  await evaljs('window.__havenSim.move("overview")');
-  const appOverview = await evaljs(
-    '({first:document.querySelector("#page-content [data-app-launch]")?.dataset.appLaunch,visit:window.__havenSim.state.me.app_visits.immich})',
-  );
-  if (appOverview.first !== "paperless" || appOverview.visit !== 1)
-    throw Error(
-      "overview app activity sorting failed: " + JSON.stringify(appOverview),
-    );
-  await call("Emulation.setDeviceMetricsOverride", {
-    width: 390,
-    height: 844,
-    deviceScaleFactor: 1,
-    mobile: true,
-    screenWidth: 390,
-    screenHeight: 844,
-  });
-  await evaljs('window.__havenSim.move("settings")');
-  await evaljs('document.querySelectorAll("button[data-hand]")[1].click()');
-  await sleep(100);
-  await evaljs('window.__havenSim.move("home")');
-  await sleep(250);
-  const oneHand = await evaljs(
-    '(()=>{const rect=document.querySelector(".home-thumb-dock")?.getBoundingClientRect();return {hand:document.documentElement.dataset.hand,left:rect?.left,overflow:document.documentElement.scrollWidth>innerWidth}})()',
-  );
-  if (oneHand.hand !== "left" || oneHand.left >= 195 || oneHand.overflow)
-    throw Error(
-      "left-hand thumb controls unusable: " + JSON.stringify(oneHand),
-    );
-  for (const p of [
-    "/api/ha/areas",
-    "/api/ha/devices",
-    "/api/ha/room-icons",
-    "/api/ha/entities",
-    "/api/arr/sonarr",
-    "/api/arr/radarr",
-  ])
-    if (logs.requests[p])
+      throw Error("Capability fixture failed: " + JSON.stringify(variety));
+    const capabilityChecks = await evaljs(`(() => {
+      const cover = document.querySelector('[data-card-id="patio-shade"]');
+      const climate = document.querySelector('[data-card-id="atrium-unit"]');
+      const scene = document.querySelector('[data-card-id="scene"]');
+      return {
+        cover: [...cover.querySelectorAll("[data-ha-action]")].map(x => x.dataset.haAction),
+        temperatures: [...climate.querySelectorAll("[data-ha-temp]")].map(x => Number(x.dataset.haTemp)),
+        scene: !!scene.querySelector('[data-ha-action="turn_on"]'),
+      };
+    })()`);
+    if (
+      JSON.stringify(capabilityChecks.cover) !==
+        JSON.stringify(["open_cover", "close_cover"]) ||
+      JSON.stringify(capabilityChecks.temperatures) !==
+        JSON.stringify([21.5, 24.5]) ||
+      !capabilityChecks.scene
+    )
       throw Error(
-        "unexpected polling/obsolete API: " + p + " " + logs.requests[p],
+        "Unsupported capability shown or controls missing: " +
+          JSON.stringify(capabilityChecks),
       );
-  if (exceptions.length)
-    throw Error("JS exception " + JSON.stringify(exceptions));
-  console.log(
-    JSON.stringify(
-      {
-        passed: true,
-        first,
-        second,
-        focus,
-        media,
-        narrow,
-        desktop,
-        oneHand,
-        appFav,
-        appOverview,
-        requests: logs.requests,
-        opened: logs.streams,
-        closed: logs.closed,
-        actions: logs.actions,
-        exceptions: 0,
-      },
-      null,
-      2,
-    ),
-  );
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 55,
+      });
+      fs.writeFileSync(
+        path.join(
+          process.env.HAVEN_SMOKE_SCREENSHOTS,
+          "capabilities-mobile.jpg",
+        ),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 1366,
+      height: 850,
+      deviceScaleFactor: 1,
+      mobile: false,
+      screenWidth: 1366,
+      screenHeight: 850,
+    });
+    await evaljs('window.__havenSim.move("home")');
+    await sleep(170);
+    const desktopVariety = await evaljs(
+      '({overflow:document.documentElement.scrollWidth>innerWidth,tiles:document.querySelectorAll("#home-grid [data-card-id]").length})',
+    );
+    if (desktopVariety.overflow || desktopVariety.tiles !== 8)
+      throw Error("Desktop capability fixture failed");
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 55,
+      });
+      fs.writeFileSync(
+        path.join(
+          process.env.HAVEN_SMOKE_SCREENSHOTS,
+          "capabilities-desktop.jpg",
+        ),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    if (exceptions.length)
+      throw Error("JS exception " + JSON.stringify(exceptions));
+    console.log(
+      JSON.stringify(
+        {
+          passed: true,
+          fixture: "capabilities",
+          mobile: variety,
+          desktop: desktopVariety,
+          exceptions: 0,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    const first = await evaljs(
+      '(()=>{const cards=[...document.querySelectorAll("#home-grid [data-card-id]")];const fan=cards.find(c=>c.textContent.includes("Bedroom fan"));window.__unchangedCard=cards.find(c=>c.textContent.includes("Lounge fan"));window.__shell=document.querySelector(".sidebar");fan?.querySelectorAll("button[data-ha-percentage]")[1]?.focus();return {page:window.__havenSim.state.page,cards:cards.length,fanOff:fan?.querySelectorAll("[data-ha-percentage]").length,selected:fan?.querySelector("[data-ha-percentage].active")?.dataset.haPercentage,renders:window.__tileRenders,overflow:document.documentElement.scrollWidth>innerWidth}})()',
+    );
+    if (
+      first.page !== "home" ||
+      first.cards < 3 ||
+      first.fanOff !== 4 ||
+      first.selected !== "33" ||
+      first.overflow
+    )
+      throw Error(
+        "initial mobile/home fan controls invalid " + JSON.stringify(first),
+      );
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 45,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "home-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await sleep(1300);
+    const second = await evaljs(
+      '(()=>{const card=[...document.querySelectorAll("#home-grid [data-card-id]")].find(c=>c.textContent.includes("Bedroom fan"));return {changed:window.__havenSim.state.entities.find(x=>x.entity_id==="fan.bedroom").attributes.percentage,unchanged:window.__unchangedCard?.isConnected,identical:window.__unchangedCard===[...document.querySelectorAll("#home-grid [data-card-id]")].find(c=>c.textContent.includes("Lounge fan")),shellSame:window.__shell===document.querySelector(".sidebar"),focused:document.activeElement?.dataset.haPercentage,renders:window.__tileRenders,renderMs:window.__renderDurations.at(-1),overflow:document.documentElement.scrollWidth>innerWidth}})()',
+    );
+    if (
+      second.changed !== 66 ||
+      !second.identical ||
+      !second.shellSame ||
+      second.focused !== "33" ||
+      second.renders - first.renders > 2 ||
+      second.overflow
+    )
+      throw Error("targeted update failed " + JSON.stringify(second));
+    const focus = await evaljs(
+      '(()=>{const c=[...document.querySelectorAll("#home-grid [data-card-id]")].find(x=>x.textContent.includes("Bedroom fan"));const b=c.querySelectorAll("[data-ha-percentage]")[0];b.click();return {label:b.getAttribute("aria-label"),offCount:[...c.querySelectorAll("[data-ha-percentage]")].filter(x=>x.dataset.haPercentage==="0").length,powerCount:c.querySelectorAll(".tile-power").length}})()',
+    );
+    if (focus.offCount !== 1 || focus.powerCount !== 0)
+      throw Error("fan has redundant power control " + JSON.stringify(focus));
+    await sleep(200);
+    if (
+      !logs.actions.some(
+        (a) =>
+          a.action === "percentage" &&
+          a.percentage === 0 &&
+          a.entity === "fan.bedroom",
+      )
+    )
+      throw Error("fan Off did not issue zero percentage command");
+    await evaljs('window.__havenSim.move("media")');
+    await sleep(350);
+    await evaljs('document.querySelector("[data-media-filter]")?.focus()');
+    await sleep(800);
+    const media = await evaljs(
+      "({page:window.__havenSim.state.page,sonarr:window.__havenSim.state.arr.sonarr?.records?.[0]?.status,radarr:window.__havenSim.state.arr.radarr?.records?.[0]?.status,focused:document.activeElement?.dataset.mediaFilter,overflow:document.documentElement.scrollWidth>innerWidth})",
+    );
+    if (
+      media.page !== "media" ||
+      media.sonarr !== "downloading" ||
+      media.radarr !== "downloading" ||
+      media.focused !== "All" ||
+      media.overflow
+    )
+      throw Error("media push/focus invalid " + JSON.stringify(media));
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 45,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "media-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 320,
+      height: 740,
+      deviceScaleFactor: 1,
+      mobile: true,
+      screenWidth: 320,
+      screenHeight: 740,
+    });
+    await sleep(180);
+    const narrow = await evaljs(
+      "({width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth})",
+    );
+    if (narrow.overflow) throw Error("mobile overflow at 320px");
+    await evaljs('window.__havenSim.move("apps")');
+    await sleep(180);
+    if (logs.closed.sonarr < 1 || logs.closed.radarr < 1)
+      throw Error("media stream still open away from media");
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 1366,
+      height: 850,
+      deviceScaleFactor: 1,
+      mobile: false,
+      screenWidth: 1366,
+      screenHeight: 850,
+    });
+    await call("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "pointer", value: "fine" },
+        { name: "hover", value: "hover" },
+      ],
+    });
+    await evaljs('window.__havenSim.move("home")');
+    await sleep(450);
+    const desktop = await evaljs(
+      '({width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth,rooms:document.querySelectorAll(".room-pill").length,tiles:document.querySelectorAll("#home-grid [data-card-id]").length})',
+    );
+    if (desktop.width !== 1366 || desktop.overflow || desktop.tiles < 3)
+      throw Error("desktop layout failed " + JSON.stringify(desktop));
+    const keyboardEnabled = await evaljs(
+      'window.matchMedia("(pointer: fine)").matches',
+    );
+    if (!keyboardEnabled) throw Error("desktop keyboard mode did not activate");
+    const press = async (key, code, virtual) => {
+      await call("Input.dispatchKeyEvent", {
+        type: "keyDown",
+        key,
+        code,
+        windowsVirtualKeyCode: virtual,
+        nativeVirtualKeyCode: virtual,
+        text: key.length === 1 ? key : "",
+      });
+      await call("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        key,
+        code,
+        windowsVirtualKeyCode: virtual,
+        nativeVirtualKeyCode: virtual,
+      });
+    };
+    await press("4", "Digit4", 52);
+    await sleep(90);
+    if ((await evaljs("window.__havenSim.state.page")) !== "apps")
+      throw Error("desktop page shortcut 4 did not open Applications");
+    await press("2", "Digit2", 50);
+    await sleep(90);
+    if ((await evaljs("window.__havenSim.state.page")) !== "home")
+      throw Error("desktop page shortcut 2 did not open Smart Home");
+    await press("/", "Slash", 191);
+    await sleep(60);
+    if ((await evaljs("document.activeElement?.id")) !== "home-search")
+      throw Error("desktop search shortcut did not focus device search");
+    await press("Escape", "Escape", 27);
+    await evaljs("document.activeElement?.blur()");
+    const opened = await evaljs(
+      '(()=>{const opener=document.querySelector(".home-tile .tile-open");opener?.click();return {open:!!document.querySelector(".overlay [role=dialog]"),focused:document.querySelector(".overlay [role=dialog]")?.contains(document.activeElement)}})()',
+    );
+    if (!opened.open || !opened.focused)
+      throw Error("device details did not focus the modal dialog");
+    await press("Escape", "Escape", 27);
+    const returned = await evaljs(
+      '({closed:!document.querySelector(".overlay"),focused:document.activeElement?.matches(".home-tile .tile-open")})',
+    );
+    if (!returned.closed || !returned.focused)
+      throw Error("Escape did not restore focus to the device tile");
+
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 55,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "home-desktop.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('window.__havenSim.move("apps")');
+    await evaljs(
+      'document.querySelector("[data-app-favorite=paperless]")?.click()',
+    );
+    await sleep(100);
+    const appFav = await evaljs(
+      '({favorite:window.__havenSim.state.me.app_favorites.includes("paperless"),first:document.querySelector("#apps-results [data-app-launch]")?.dataset.appLaunch})',
+    );
+    if (!appFav.favorite || appFav.first !== "paperless")
+      throw Error("app favourite sorting failed: " + JSON.stringify(appFav));
+    await evaljs(
+      '(()=>{const link=document.querySelector("[data-app-launch=immich]");link.addEventListener("click",e=>e.preventDefault(),{once:true});link.click()})()',
+    );
+    await sleep(90);
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 50,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "apps-desktop.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('window.__havenSim.move("overview")');
+    const appOverview = await evaljs(
+      '({first:document.querySelector("#page-content [data-app-launch]")?.dataset.appLaunch,visit:window.__havenSim.state.me.app_visits.immich})',
+    );
+    if (appOverview.first !== "paperless" || appOverview.visit !== 1)
+      throw Error(
+        "overview app activity sorting failed: " + JSON.stringify(appOverview),
+      );
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 50,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "overview-desktop.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+      screenWidth: 390,
+      screenHeight: 844,
+    });
+    await evaljs('window.__havenSim.move("settings")');
+    const settingsLayout = await evaljs(
+      '({forms:document.querySelectorAll(".panel").length,connections:document.querySelectorAll(".cred-card").length,overflow:document.documentElement.scrollWidth>innerWidth})',
+    );
+    if (
+      settingsLayout.forms < 4 ||
+      settingsLayout.connections !== 3 ||
+      settingsLayout.overflow
+    )
+      throw Error("Settings layout failed: " + JSON.stringify(settingsLayout));
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 52,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "settings-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('window.__havenSim.move("admin")');
+    await sleep(130);
+    const adminLayout = await evaljs(
+      '({form:!!document.getElementById("create-user"),accounts:document.querySelectorAll(".user-row").length,overflow:document.documentElement.scrollWidth>innerWidth})',
+    );
+    if (!adminLayout.form || adminLayout.accounts !== 2 || adminLayout.overflow)
+      throw Error(
+        "Account administration layout failed: " + JSON.stringify(adminLayout),
+      );
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 52,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "accounts-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('window.__havenSim.move("settings")');
+    await evaljs('document.querySelectorAll("button[data-hand]")[1].click()');
+    await sleep(100);
+    await evaljs('window.__havenSim.move("home")');
+    await sleep(250);
+    const oneHand = await evaljs(
+      '(()=>{const rect=document.querySelector(".home-thumb-dock")?.getBoundingClientRect();return {hand:document.documentElement.dataset.hand,left:rect?.left,overflow:document.documentElement.scrollWidth>innerWidth}})()',
+    );
+    if (oneHand.hand !== "left" || oneHand.left >= 195 || oneHand.overflow)
+      throw Error(
+        "left-hand thumb controls unusable: " + JSON.stringify(oneHand),
+      );
+    for (const p of [
+      "/api/ha/areas",
+      "/api/ha/devices",
+      "/api/ha/room-icons",
+      "/api/ha/entities",
+      "/api/arr/sonarr",
+      "/api/arr/radarr",
+    ])
+      if (logs.requests[p])
+        throw Error(
+          "unexpected polling/obsolete API: " + p + " " + logs.requests[p],
+        );
+    if (exceptions.length)
+      throw Error("JS exception " + JSON.stringify(exceptions));
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      await evaljs("window.__havenSim.auth()");
+      const authLayout = await evaljs(
+        '({form:!!document.getElementById("auth-form"),brand:!!document.querySelector(".auth-brand .brand-name"),overflow:document.documentElement.scrollWidth>innerWidth})',
+      );
+      if (!authLayout.form || !authLayout.brand || authLayout.overflow)
+        throw Error("Sign-in layout failed: " + JSON.stringify(authLayout));
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 52,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "sign-in-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    console.log(
+      JSON.stringify(
+        {
+          passed: true,
+          first,
+          second,
+          focus,
+          media,
+          narrow,
+          desktop,
+          oneHand,
+          appFav,
+          appOverview,
+          requests: logs.requests,
+          opened: logs.streams,
+          closed: logs.closed,
+          actions: logs.actions,
+          exceptions: 0,
+        },
+        null,
+        2,
+      ),
+    );
+  }
 } catch (error) {
   console.error("SIM FAILURE", error.stack);
   process.exitCode = 1;
