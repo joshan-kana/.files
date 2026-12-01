@@ -1,23 +1,12 @@
 name: Mirror PR discussion to YouTrack
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/youtrack-review-activity.yml
-      - .github/scripts/youtrack-review-activity.py
   issue_comment:
     types: [created, edited, deleted]
   pull_request_review:
     types: [submitted, edited, dismissed]
   pull_request_review_comment:
     types: [created, edited, deleted]
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: "Optional PR number; leave blank to reconcile every open PR"
-        type: string
-        required: false
   workflow_run:
     workflows: [Nix build cache, System update]
     types: [completed]
@@ -29,7 +18,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: youtrack-discussion-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || inputs.pr_number || github.run_id }}
+  group: youtrack-discussion-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:

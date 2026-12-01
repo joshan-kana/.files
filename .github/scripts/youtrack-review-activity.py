@@ -49,7 +49,7 @@ def youtrack(path, method="GET", payload=None):
         method=method,
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response) if method != "DELETE" else None
+        return json.load(response)
 
 
 def issue_for_pr(number):
@@ -202,34 +202,6 @@ def sync_ci(event, comments, issue, number):
     update_comment(issue, source, note, comments)
 
 
-def pages(path):
-    """Enumerate GitHub results without relying on the REST default page size."""
-    page = 1
-    while True:
-        separator = "&" if "?" in path else "?"
-        batch = github(f"{path}{separator}per_page=100&page={page}")
-        yield from batch
-        if len(batch) < 100:
-            return
-        page += 1
-
-
-def backfill(number):
-    issue = issue_for_pr(number)
-    if not issue:
-        return
-    comments = existing_comments(issue)
-    for comment in pages(f"issues/{number}/comments"):
-        source, text = original_comment({"action": "created", "comment": comment}, number, "conversation")
-        update_comment(issue, source, text, comments)
-    for review in pages(f"pulls/{number}/reviews"):
-        if review.get("state", "").upper() == "PENDING":
-            continue
-        source, text = original_comment({"action": "submitted", "review": review}, number, "review")
-        update_comment(issue, source, text, comments)
-    sync_threads(issue, number, existing_comments(issue))
-
-
 def handle(event_name, event):
     if event_name == "issue_comment":
         if "pull_request" not in (event.get("issue") or {}):
@@ -239,16 +211,6 @@ def handle(event_name, event):
     elif event_name in ("pull_request_review", "pull_request_review_comment"):
         number = event["pull_request"]["number"]
         kind = "review" if event_name == "pull_request_review" else "threads"
-    elif event_name in ("workflow_dispatch", "push"):
-        requested = (event.get("inputs") or {}).get("pr_number") or ""
-        if requested:
-            if not requested.isdecimal() or int(requested) < 1:
-                raise ValueError("Expected a pull request number")
-            backfill(int(requested))
-        else:
-            for pr in pages("pulls?state=open"):
-                backfill(pr["number"])
-        return
     elif event_name == "workflow_run":
         run = event.get("workflow_run") or {}
         linked = run.get("pull_requests") or []
@@ -284,18 +246,10 @@ def handle(event_name, event):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--event")
-    parser.add_argument("--payload")
-    parser.add_argument("--backfill-pr", type=int)
+    parser.add_argument("--event", required=True)
+    parser.add_argument("--payload", required=True)
     args = parser.parse_args()
     if os.environ.get("GITHUB_REPOSITORY") != REPO or not os.environ.get("YOUTRACK_TOKEN"):
         raise SystemExit("Expected repository and YouTrack credentials are required")
-    if args.backfill_pr is not None:
-        if args.backfill_pr < 1:
-            parser.error("Expected a positive pull request number")
-        backfill(args.backfill_pr)
-    elif args.event and args.payload:
-        with open(args.payload, encoding="utf-8") as source:
-            handle(args.event, json.load(source))
-    else:
-        parser.error("Expected an event and payload, or a pull request to reconcile")
+    with open(args.payload, encoding="utf-8") as source:
+        handle(args.event, json.load(source))
