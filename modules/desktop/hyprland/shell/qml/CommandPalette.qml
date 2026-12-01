@@ -732,13 +732,27 @@ Item {
         const applicationItems = indexedApplications;
 
         const items = searchScope === "apps" ? applicationItems : searchScope === "actions" ? commandItems.concat(indexedQuicklinks, indexedSnippets) : commandItems.concat(applicationItems, indexedQuicklinks, indexedSnippets, indexedWindows, indexedWorkspaces);
-        // Empty search is a personal launch surface, not a display of
-        // whichever installed desktop files happened to be enumerated first.
-        // Keep running windows discoverable even before usage history exists.
+        // Prefer personalised and active destinations without hiding any
+        // commands, applications, quicklinks or workspaces. The ListView
+        // virtualises the complete list and remains scrollable with no query.
         if (query.length === 0) {
             if (searchScope !== "unified")
                 return items;
-            return commandItems.concat(applicationItems, indexedQuicklinks, indexedWindows).filter(entry => isFavourite(entry) || recentKeys.includes(identity(entry)) || entry.kind === "window").sort((a, b) => Number(isFavourite(b)) - Number(isFavourite(a)) || (recentKeys.indexOf(identity(a)) < 0 ? 1000 : recentKeys.indexOf(identity(a))) - (recentKeys.indexOf(identity(b)) < 0 ? 1000 : recentKeys.indexOf(identity(b))) || (a.kind === "window" ? 0 : 1) - (b.kind === "window" ? 0 : 1)).slice(0, 9);
+            const kindRank = {
+                window: 0,
+                command: 1,
+                quicklink: 2,
+                application: 3,
+                snippet: 4,
+                workspace: 5
+            };
+            function priority(entry) {
+                if (isFavourite(entry))
+                    return 0;
+                const recent = recentKeys.indexOf(identity(entry));
+                return recent >= 0 ? 1 + recent : 100 + (kindRank[entry.kind] ?? 6);
+            }
+            return items.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name));
         }
 
         const matches = items.map(item => ({

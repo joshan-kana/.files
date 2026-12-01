@@ -515,46 +515,67 @@ test("preference validity and inheritance follow changing declared constraints",
   );
 });
 
-test("empty launcher suggestions prefer declared favourites, recent use, and open windows", () => {
+test("empty Unified search ranks without filtering any launchable actions", () => {
   const palette = read("qml/CommandPalette.qml");
-  const expression = palette.match(
-    /return commandItems\.concat\(applicationItems, indexedQuicklinks, indexedWindows\)\.filter\([^\n]+?\.slice\(0, 9\)/,
-  )?.[0];
-  assert.ok(expression, "empty query uses existing launcher and window state");
-  const application = (name) => ({ kind: "application", name });
-  const apps = [
-    application("Unrelated app"),
-    application("Recent app"),
-    application("Favourite app"),
+  const body = palette
+    .split("if (query.length === 0) {")[1]
+    ?.split("\n        }")[0];
+  assert.ok(body, "Unified empty-search branch exists");
+  assert.doesNotMatch(body, /\.filter\(|\.slice\(/);
+  const items = [
+    { kind: "application", name: "Unrelated app" },
+    { kind: "command", name: "Open Settings" },
+    { kind: "command", name: "Toggle Night Light" },
+    { kind: "application", name: "Favourite app" },
+    { kind: "window", name: "Open window" },
+    { kind: "workspace", name: "Workspace 2" },
   ];
-  const window = { kind: "window", name: "Open window" };
-  const ids = new Map(apps.map((app) => [app, app.name]));
-  ids.set(window, "Open window");
-  const favourites = (item) => item.name === "Favourite app";
-  const recents = ["Recent app"];
-  const lookup = (item) => ids.get(item);
-  // Identity resolution is provided by the palette owner.
-  const source = expression.replaceAll("identity(", "lookup(");
   const evaluate = new Function(
-    "commandItems",
-    "applicationItems",
-    "indexedQuicklinks",
-    "indexedWindows",
+    "items",
+    "searchScope",
     "isFavourite",
     "recentKeys",
-    "lookup",
-    source,
+    "identity",
+    "if (true) {" + body + "\n}",
   );
-  const choose = (favorite, recent) =>
-    evaluate([], apps, [], [window], favorite, recent, lookup);
+  const identity = (entry) => entry.name;
+  const rank = () =>
+    evaluate(
+      items.slice(),
+      "unified",
+      (entry) => entry.name === "Favourite app",
+      ["Toggle Night Light"],
+      identity,
+    );
+  const ordered = rank();
+  assert.equal(ordered.length, items.length);
   assert.deepEqual(
-    choose(() => false, []),
-    [window],
+    ordered.map((entry) => entry.name),
+    [
+      "Favourite app",
+      "Toggle Night Light",
+      "Open window",
+      "Open Settings",
+      "Unrelated app",
+      "Workspace 2",
+    ],
   );
-  assert.deepEqual(choose(favourites, recents), [apps[2], apps[1], window]);
   assert.deepEqual(
-    evaluate([], apps, [], [], () => false, [], lookup),
-    [],
+    evaluate(items.slice(), "actions", () => false, [], identity),
+    items,
+  );
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    kind: "command",
+    name: "Action " + String(index).padStart(2, "0"),
+  }));
+  assert.equal(
+    evaluate(many, "unified", () => false, [], identity).length,
+    60,
+    "the last action must remain reachable after a long scroll",
+  );
+  assert.match(
+    palette,
+    /ListView \{\s*id: results[\s\S]*?model: displayedModel/,
   );
   assert.match(palette, /Type to search applications and desktop actions/);
 });
