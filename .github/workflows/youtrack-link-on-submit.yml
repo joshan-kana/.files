@@ -2,7 +2,7 @@ name: Link technical pull request
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened]
+    types: [opened, edited, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -28,5 +28,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           YOUTRACK_TOKEN: ${{ secrets.YOUTRACK_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
         run: |
-          python3 .github/scripts/youtrack-pr.py "$PR_NUMBER"
+          if [[ "$PR_ACTION" == ready_for_review || "$PR_ACTION" == converted_to_draft ]]; then
+            python3 .github/scripts/youtrack-pr.py "$PR_NUMBER" --review-event "$PR_ACTION"
+          else
+            python3 .github/scripts/youtrack-pr.py "$PR_NUMBER"
+          fi

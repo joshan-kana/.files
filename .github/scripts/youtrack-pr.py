@@ -78,12 +78,39 @@ def link_review(issue_id, number, source):
              {"description": description})
 
 
-def link(number, complete=False, suggested_summary=None):
+def sync_review_status(issue_id, source, event):
+    transitions = {
+        "ready_for_review": ("In Progress", "Review"),
+        "converted_to_draft": ("Review", "In Progress"),
+    }
+    if event not in transitions:
+        return
+
+    issue = youtrack(f"/api/issues/{issue_id}?fields=description,customFields(name,value(name))")
+    if not re.search(r"^Source PR: " + re.escape(source) + r"$",
+                     issue.get("description") or "", re.M):
+        return
+
+    current, target = transitions[event]
+    if not any(field["name"] == "Status" and
+               (field.get("value") or {}).get("name") == current
+               for field in issue.get("customFields") or []):
+        return
+
+    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {
+        "customFields": [{
+            "name": "Status", "$type": "StateIssueCustomField",
+            "value": {"name": target},
+        }],
+    })
+
+
+def link(number, complete=False, suggested_summary=None, review_event=None):
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url")
     source = pr["url"]
     body = pr.get("body") or ""
-    linked = LINK.search(body)
+    linked = LINK.fullmatch(body.strip())
     titled = TITLE.match(pr["title"])
     issue_id = (linked.group(1) if linked else None) or (
         titled.group(1) if titled else None
@@ -111,7 +138,13 @@ def link(number, complete=False, suggested_summary=None):
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source)
-    title = (issue_id + ": " + " ".join(issue["summary"].split()))[:256]
+    sync_review_status(issue_id, source, review_event)
+    title = issue_id + ": " + " ".join(issue["summary"].split())
+    if titled and titled.group(1).lower() == issue_id.lower():
+        _, separator, subtitle = pr["title"].partition(" · ")
+        if separator and not title.endswith(" · " + subtitle):
+            title += separator + subtitle
+    title = title[:256]
     url = ISSUE_URL + issue_id
     changes = []
     if pr["title"] != title:
@@ -134,7 +167,8 @@ if __name__ == "__main__":
     parser.add_argument("number", type=int)
     parser.add_argument("--complete-on-merge", action="store_true")
     parser.add_argument("--summary")
+    parser.add_argument("--review-event", choices=("ready_for_review", "converted_to_draft"))
     args = parser.parse_args()
     if not os.environ.get("YOUTRACK_TOKEN"):
         raise SystemExit("YOUTRACK_TOKEN is not configured")
-    link(args.number, args.complete_on_merge, args.summary)
+    link(args.number, args.complete_on_merge, args.summary, args.review_event)
