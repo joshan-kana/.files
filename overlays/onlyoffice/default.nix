@@ -84,6 +84,7 @@ in
                         prev.libudev0-shim
                       ]
                     }" \
+                    --add-flags "--system-title-bar" \
                     --set QT_QPA_PLATFORM xcb \
                     --set QT_XKB_CONFIG_ROOT "${prev.xkeyboard_config}/share/X11/xkb" \
                     --set QTCOMPOSE "${prev.libx11.out}/share/X11/locale"
