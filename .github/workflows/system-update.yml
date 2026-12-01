@@ -146,12 +146,14 @@ jobs:
           echo "update_failed=$update_failed" >> "$GITHUB_OUTPUT"
           echo "validate=true" >> "$GITHUB_OUTPUT"
 
-      - name: Refresh update PR package report
+      - name: Publish update report and link work item
         if: >-
           github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
           steps.prepare.outputs.validate == 'true'
         shell: bash
+        env:
+          YOUTRACK_TOKEN: ${{ secrets.YOUTRACK_TOKEN }}
         run: |
           set -euo pipefail
           default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
@@ -159,10 +161,21 @@ jobs:
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$default_branch" --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')"
           [[ -n "$pr_number" ]] || exit 0
 
-          report="$(mktemp)"
-          trap 'rm -f "$report"' EXIT
+          report="$RUNNER_TEMP/system-update-report.md"
           nix run .#system-diff -- --base "origin/$default_branch" > "$report"
-          gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/youtrack-pr.py "$pr_number" --complete-on-merge --summary "Update system dependencies"
+
+      - name: Upload update report
+        if: >-
+          github.event_name == 'push' ||
+          (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
+          steps.prepare.outputs.validate == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-update-report
+          path: ${{ runner.temp }}/system-update-report.md
+          if-no-files-found: ignore
 
       - name: Check flake and start native builds
         if: >-
