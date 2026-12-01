@@ -683,6 +683,11 @@ test("weather and media surfaces react to owned state without independent timers
     /reactiveGradientStrength: musicActive \? theme\.musicReactiveWash : 0/,
   );
   assert.doesNotMatch(weather, /FrameAnimation|\bTimer\s*\{/);
+  assert.match(
+    weather,
+    /running: summary\.presentationActive && summary\.weather\.available && summary\.motion\.enabled/,
+  );
+  assert.match(weather, /SequentialAnimation on opacity/);
 });
 
 test("shared controls animate meaningful changes through the active motion owner", () => {
