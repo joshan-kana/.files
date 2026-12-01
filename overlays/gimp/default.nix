@@ -17,8 +17,16 @@ in
         pname = "gimp";
         homepage = "https://www.gimp.org";
         license = prev.lib.licenses.gpl3Plus;
-        passthru = {
-          autoUpdate = false;
+        passthru = rec {
+          autoUpdate = true;
+          updateUrl = "https://formulae.brew.sh/api/cask/gimp.json";
+          updateRegex = ''"version"\s*:\s*"([^"]+)"'';
+          updateScript = [
+            "${prev.python3}/bin/python3"
+            "${../../scripts/update-version.py}"
+            updateFilename
+            prev.stdenv.hostPlatform.system
+          ];
           updateGroup = pname;
           updateFilename = "overlays/gimp/default.nix";
         };
