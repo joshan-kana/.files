@@ -253,9 +253,12 @@
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
               };
               prettier.priority = 1;
+              qmlformat.priority = 1;
+              biome.priority = 2;
               quick-lint-js = {
                 command = lib.getExe pkgs.quick-lint-js;
                 includes = javascriptIncludes;
+                options = [ "--exit-fail-on=all" ];
                 priority = 2;
               };
 
