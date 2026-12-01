@@ -4,6 +4,8 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import pty
+import pwd
 import shutil
 import subprocess
 import sys
@@ -137,14 +139,28 @@ class DesktopScriptTests(unittest.TestCase):
             timeout=8,
         )
 
-    def theme_runner(self, operation):
+    def theme_runner(self, operation, platform="os"):
         """Wrap the real theme script with strict shell settings and mock inputs."""
         source = self.home / "theme.sh"
+        manifest = self.home / "themes.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "default": "carbon",
+                    "themes": [
+                        {"name": "carbon", "label": "Carbon", "polarity": "dark"},
+                        {"name": "macos-light", "label": "macOS Light", "polarity": "light"},
+                    ],
+                }
+            )
+        )
         source.write_text(
             "set -euo pipefail\n"
             "configuredTheme=carbon\nrepoPath=/tmp/theme\n"
-            "themeFlakeRef=path:/tmp/theme\nmanifest=/tmp/unused\n"
-            "expectedUser=fixture\nconfigurationName=fixture\n"
+            f"themeFlakeRef=path:/tmp/theme\nmanifest={manifest}\n"
+            f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}\n"
+            "configurationName=fixture\nallowedHosts=()\n"
+            f"platform={platform}\noperationLabel=theme-set-apply\n"
             f"operationDir={operation}\noperationUnit=desktop-shell-theme-apply.service\n" + THEME.read_text()
         )
         source.chmod(0o700)
@@ -640,6 +656,167 @@ fi
         self.assertEqual(result.returncode, 42)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse((self.home / "activated").exists())
+
+    def test_theme_cli_reads_registry_and_rejects_nonterminal_picker(self):
+        """The machine-readable interface must not depend on a terminal or fzf."""
+        source = self.theme_runner(self.state / "theme-set")
+        self.assertEqual(self.run_script(source, "--help").returncode, 0)
+        result = self.run_script(source, "list")
+        self.assertEqual(result.stdout.splitlines(), ["carbon", "macos-light"])
+        data = json.loads(self.run_script(source, "list", "--json").stdout)
+        self.assertEqual(data["default"], "carbon")
+        self.assertEqual(self.run_script(source, "current").stdout.strip(), "carbon")
+        self.assertIn("macOS Light", self.run_script(source, "preview", "macos-light").stdout)
+        self.assertEqual(self.run_script(source).returncode, 2)
+        self.assertNotEqual(self.run_script(source, "list", "--unknown").returncode, 0)
+        self.assertNotEqual(self.run_script(source, "switch", "unknown-theme").returncode, 0)
+
+    def test_theme_flake_app_reads_the_active_installed_theme(self):
+        """The flake app must not mistake its source theme for the active generation."""
+        source = self.theme_runner(self.state / "theme-set")
+        script = source.read_text().replace(f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}", "expectedUser=")
+        source.write_text(script)
+        self.executable("theme-set", 'test "$1" = current && printf "macos-light\n"\n')
+        result = self.run_script(source, "current")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "macos-light")
+
+    @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
+    def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
+        """The picker delegates selection to fzf without duplicating registry state."""
+        operation = self.state / "desktop-shell/theme-operation"
+        source = self.theme_runner(operation)
+        marker = self.home / "fzf-args"
+        self.env["FZF_MARKER"] = str(marker)
+        self.executable(
+            "fzf",
+            """
+printf '%s\n' "$@" > "$FZF_MARKER"
+printf 'macos-light\tmacOS Light\tlight\n'
+""",
+        )
+        self.executable("systemctl", "exit 1\n")
+        self.executable(
+            "systemd-run",
+            f"printf 'completed\n' > '{operation}/phase'\n",
+        )
+        master, slave = pty.openpty()
+        try:
+            result = subprocess.run(
+                ["bash", str(source)],
+                env=self.env,
+                stdin=slave,
+                stdout=slave,
+                stderr=subprocess.PIPE,
+                capture_output=False,
+                check=False,
+                timeout=8,
+            )
+        finally:
+            os.close(master)
+            os.close(slave)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        args = marker.read_text().splitlines()
+        for option in (
+            "--layout=reverse",
+            "--border",
+            "--height=85%",
+            "--with-nth=2,3",
+            "--nth=2",
+            "--preview-window=right:50%:wrap,border-left",
+        ):
+            self.assertIn(option, args)
+        self.assertIn("macos-light", (operation / "target").read_text())
+
+    def test_theme_darwin_worker_builds_before_activation(self):
+        """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
+        operation = self.state / "theme-set"
+        operation.mkdir(parents=True)
+        (operation / "phase").write_text("preparing\n")
+        source = self.theme_runner(operation, "darwin")
+        calls = self.home / "nh-calls"
+        self.env["NH_MARKER"] = str(calls)
+        self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
+        result = self.run_script(source, "switch", "macos-light", "--worker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            calls.read_text().splitlines(),
+            [
+                "darwin build path:/tmp/theme --hostname fixture-macos-light --diff never",
+                "darwin switch path:/tmp/theme --hostname fixture-macos-light --diff never",
+            ],
+        )
+        self.assertEqual((operation / "phase").read_text().strip(), "completed")
+
+    def test_theme_darwin_failed_build_never_activates(self):
+        """A failed Darwin build must not advance to the privileged switch."""
+        operation = self.state / "theme-set"
+        operation.mkdir(parents=True)
+        (operation / "phase").write_text("preparing\n")
+        source = self.theme_runner(operation, "darwin")
+        marker = self.home / "activated"
+        self.env["NH_MARKER"] = str(marker)
+        self.executable("nh", 'if [ "$2" = build ]; then exit 41; fi\ntouch "$NH_MARKER"\n')
+        result = self.run_script(source, "switch", "carbon", "--worker")
+        self.assertEqual(result.returncode, 41)
+        self.assertEqual((operation / "phase").read_text().strip(), "failed")
+        self.assertFalse(marker.exists())
+
+    def test_theme_darwin_launcher_and_cancel(self):
+        """Launchctl owns the asynchronous Darwin job and its cancellation."""
+        operation = self.state / "theme-set"
+        source = self.theme_runner(operation, "darwin")
+        marker = self.home / "launchctl-arguments"
+        self.env["LAUNCHCTL_ARGUMENTS"] = str(marker)
+        self.env["THEME_OPERATION_DIR"] = str(operation)
+        self.executable(
+            "launchctl",
+            """
+case "$1" in
+  list) printf 'PID\tStatus\tLabel\n' ;;
+  submit) printf '%s\n' "$@" > "$LAUNCHCTL_ARGUMENTS" ;;
+  remove)
+    test "$(cat "$THEME_OPERATION_DIR/phase")" != building || exit 5
+    printf '%s\n' "$@" > "$LAUNCHCTL_ARGUMENTS"
+    ;;
+esac
+""",
+        )
+        result = self.run_script(source, "switch", "macos-light")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((operation / "phase").read_text().strip(), "preparing")
+        self.assertEqual(
+            marker.read_text().splitlines()[-3:],
+            ["switch", "macos-light", "--worker"],
+        )
+        self.assertIn("-l\ntheme-set-apply", marker.read_text())
+        status = json.loads(self.run_script(source, "status").stdout)
+        self.assertEqual(status["target"], "macos-light")
+        self.assertFalse(status["running"])
+        result = self.run_script(source, "cancel")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
+        self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
+
+    def test_theme_wait_reports_terminal_result(self):
+        """Waiting is synchronous and does not confuse scheduling with success."""
+        operation = self.state / "desktop-shell/theme-operation"
+        source = self.theme_runner(operation)
+        self.executable("systemctl", "exit 1\n")
+        self.executable(
+            "systemd-run",
+            f"printf 'completed\n' > '{operation}/phase'\n",
+        )
+        result = self.run_script(source, "switch", "carbon", "--wait")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Activated carbon", result.stdout)
+        self.executable(
+            "systemd-run",
+            f"printf 'failed\n' > '{operation}/phase'\n",
+        )
+        result = self.run_script(source, "switch", "carbon", "--wait")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("failed", result.stderr)
 
     def test_screenshot_copy_failure_does_not_report_success(self):
         """Clipboard failure leaves the frozen capture retryable."""
