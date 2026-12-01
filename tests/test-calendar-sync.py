@@ -93,8 +93,8 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertEqual(actions, ["discover", "sync"])
         self.assertTrue((self.data / "calendars/subscriptions" / ("a" * 24)).is_dir())
 
-    def test_legacy_import_files_remain_available_for_rollback(self):
-        """Retain preexisting cached calendar files when enabling vdirs."""
+    def test_subscription_sync_does_not_modify_existing_local_calendar(self):
+        """Preserve existing local calendar files when synchronizing subscriptions."""
         original = self.data / "calendars/personal"
         original.mkdir(parents=True)
         filename = "google-ical-" + "a" * 24 + "--" + "b" * 64 + ".ics"
@@ -118,8 +118,8 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertTrue((original / "local.ics").exists())
         self.assertTrue((self.state / "desktop-shell/ical-vdir-ready").exists())
 
-    def test_sync_is_repeatable_and_keeps_legacy_cache(self):
-        """Resynchronize unchanged feeds without disturbing legacy events."""
+    def test_sync_is_repeatable_and_preserves_local_calendar(self):
+        """Resynchronize unchanged feeds without disturbing existing events."""
         folder = self.home / ".secrets/calendar-icals"
         folder.mkdir(mode=0o700, parents=True)
         source = folder / "Work.url"
@@ -128,7 +128,7 @@ class CalendarSyncTests(unittest.TestCase):
         original = self.data / "calendars/personal"
         original.mkdir(parents=True)
         old = original / ("google-ical-" + "a" * 24 + "--" + "b" * 64 + ".ics")
-        old.write_text("legacy event")
+        old.write_text("existing event")
         sample = (
             b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
             b"PRODID:-//Example//Calendar//EN\r\n"
@@ -147,16 +147,16 @@ class CalendarSyncTests(unittest.TestCase):
             len(list((self.data / "calendars/subscriptions" / identity).glob("*.ics"))),
             1,
         )
-        self.assertEqual(old.read_text(), "legacy event")
+        self.assertEqual(old.read_text(), "existing event")
 
-    def test_legacy_duplicate_suppression_preserves_local_events(self):
+    def test_subscription_duplicate_suppression_preserves_local_events(self):
         """Avoid duplicated subscriptions without hiding locally owned events."""
         identity = "b" * 24
-        legacy_uid = "subscribed-event"
+        subscription_uid = "subscribed-event"
         local_uid = "local-event"
         original = self.data / "calendars/personal"
         original.mkdir(parents=True)
-        (original / ("google-ical-" + identity + "--" + query.hashlib.sha256(legacy_uid.encode()).hexdigest() + ".ics")).touch()
+        (original / ("google-ical-" + identity + "--" + query.hashlib.sha256(subscription_uid.encode()).hexdigest() + ".ics")).touch()
         marker = self.state / "desktop-shell/ical-vdir-ready"
         marker.parent.mkdir(parents=True)
         marker.touch()
@@ -170,8 +170,8 @@ class CalendarSyncTests(unittest.TestCase):
             "title": "Event",
         }
         events = [
-            {**base, "uid": legacy_uid, "calendar": "personal"},
-            {**base, "uid": legacy_uid, "calendar": "subscription-" + identity},
+            {**base, "uid": subscription_uid, "calendar": "personal"},
+            {**base, "uid": subscription_uid, "calendar": "subscription-" + identity},
             {**base, "uid": local_uid, "calendar": "personal"},
         ]
         fake = mock.Mock(stdout=__import__("json").dumps(events))
@@ -191,8 +191,8 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertEqual(len(agenda["events"]), 2)
         self.assertEqual({event["calendar"] for event in agenda["events"]}, {"Work", "Local"})
 
-    def test_missing_new_collection_uses_legacy_khal_view(self):
-        """Keep the old data view available after an incomplete migration."""
+    def test_missing_subscription_collection_preserves_original_khal_configuration(self):
+        """Keep local calendars usable when a subscription has not synchronized."""
         marker = self.state / "desktop-shell/ical-vdir-ready"
         marker.parent.mkdir(parents=True)
         marker.touch()

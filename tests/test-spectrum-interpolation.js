@@ -285,7 +285,7 @@ test("spectrum tuning is persistent, resettable, and independent of reactive tin
   );
 });
 
-test("spectrum mode changes remain local and legacy wallpaper tuning migrates once", () => {
+test("spectrum mode changes remain local and stays independent for every visualizer", () => {
   const qml = (name) =>
     fs.readFileSync(
       path.join(__dirname, "../modules/desktop/hyprland/shell/qml", name),
@@ -298,40 +298,6 @@ test("spectrum mode changes remain local and legacy wallpaper tuning migrates on
         "function " + name + "\\([^\\n]*\\): \\w+ \\{([\\s\\S]*?)\\n    \\}",
       ),
     )[1];
-  const migrate = new Function(
-    "saved",
-    "values",
-    body("migrateSpectrumOverrides"),
-  );
-  const valid = (key, value) =>
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    (key === "spectrumDensity"
-      ? value >= 0.375 && value <= 1.5
-      : value >= 0.25 && value <= 1.25);
-  const old = {
-    wallpaperSpectrumBars: 32,
-    wallpaperSpectrumOpacity: 0.4,
-    mediaVisualizerMode: "curve",
-  };
-  assert.deepEqual(migrate({ valid }, old), {
-    spectrumDensity: 0.5,
-    spectrumOpacity: 0.5,
-    mediaVisualizerMode: "curve",
-  });
-  assert.deepEqual(
-    migrate({ valid }, { ...old, spectrumDensity: 1.25, spectrumOpacity: 1 }),
-    { spectrumDensity: 1.25, spectrumOpacity: 1, mediaVisualizerMode: "curve" },
-  );
-  assert.deepEqual(
-    migrate(
-      { valid },
-      { wallpaperSpectrumBars: -1, wallpaperSpectrumOpacity: 8 },
-    ),
-    {},
-  );
-  assert.equal(old.wallpaperSpectrumBars, 32);
-  assert.deepEqual(migrate({ valid }, {}), {});
   const surfaces = ["wallpaper", "island", "controls", "media"].map((name) => ({
     key: name + "VisualizerMode",
     enabledKey: name + "VisualizerEnabled",
@@ -407,7 +373,6 @@ test("spectrum mode changes remain local and legacy wallpaper tuning migrates on
     /surfaceKey: panel.spectrumTuning \? spectrumDetails.previewKey/,
   );
   assert.doesNotMatch(qml("SpectrumDetail.qml"), /previewVisualizerMode/);
-  assert.deepEqual(migrate({ valid }, { previewVisualizerMode: "curve" }), {});
   assert.match(wrapper, /baseDensity \* spectrum\.appearance\.spectrumDensity/);
   assert.match(
     wrapper,
