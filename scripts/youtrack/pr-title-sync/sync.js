@@ -5,6 +5,7 @@ exports.rule = entities.Issue.onChange({
   title: 'Synchronize technical review titles',
   guard: (ctx) => ctx.issue.isReported && ctx.issue.isChanged('summary'),
   action: (ctx) => {
+    ctx.store('previousSummary', ctx.issue.oldValue('summary') || '');
     ctx.invokeAsync('syncTitles', 0, ctx.issue.idReadable);
   },
   asyncFunctions: {
@@ -15,6 +16,9 @@ exports.rule = entities.Issue.onChange({
     connection.addHeader('Accept', 'application/vnd.github+json');
     connection.addHeader('Content-Type', 'application/json');
 
+    const prefix = issue.idReadable + ': ';
+    const previousSummary = (ctx.load('previousSummary') || '').replace(/\s+/g, ' ').trim();
+    const previousTitle = prefix + previousSummary;
     const query = 'repo:joshan-kana/.files is:pr is:open ' + issue.idReadable;
     const response = connection.getSync('/search/issues', [
       { name: 'q', value: query },
@@ -25,14 +29,19 @@ exports.rule = entities.Issue.onChange({
       return;
     }
 
-    const title = (issue.idReadable + ': ' + issue.summary.replace(/\s+/g, ' ').trim()).slice(0, 256);
+    const summary = issue.summary.replace(/\s+/g, ' ').trim();
     const workItem = 'https://infrastructure.youtrack.cloud/issue/' + issue.idReadable;
     const results = JSON.parse(response.response).items || [];
     results.forEach((review) => {
       if (!review.pull_request ||
           (review.body || '').trim() !== workItem ||
-          !review.title.startsWith(issue.idReadable + ': ') ||
-          review.title === title) {
+          !review.title.startsWith(prefix)) {
+        return;
+      }
+      const suffix = previousSummary && review.title.startsWith(previousTitle)
+        ? review.title.slice(previousTitle.length) : '';
+      const title = (prefix + summary + suffix).slice(0, 256);
+      if (review.title === title) {
         return;
       }
       const updated = connection.patchSync(

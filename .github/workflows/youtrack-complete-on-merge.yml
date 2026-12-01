@@ -19,6 +19,7 @@ jobs:
           YOUTRACK_TOKEN: ${{ secrets.YOUTRACK_TOKEN }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          CLOSED_PAYLOAD: '{"customFields":[{"name":"Status","$type":"StateIssueCustomField","value":{"name":"Closed"}}]}'
         shell: bash
         run: |
           set -euo pipefail
@@ -53,6 +54,6 @@ jobs:
             --request POST \
             -H "$auth" \
             -H 'Content-Type: application/json' \
-            --data '{"customFields":[{"name":"Status","$type":"StateIssueCustomField","value":{"name":"Closed"}}]}' \
+            --data "$CLOSED_PAYLOAD" \
             "$endpoint?fields=idReadable" >/dev/null
           echo "$issue marked Closed"
