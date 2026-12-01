@@ -22,7 +22,6 @@ _: {
                 autoUpdate = true;
                 updateUrl = "https://formulae.brew.sh/api/cask/arc.json";
                 updateRegex = ''"version"\s*:\s*"(?P<version>[0-9.]+),(?P<build>[0-9]+)"'';
-                updateFields = [ "build" ];
                 updateFilename = "overlays/arc/default.nix";
                 updateScript = [
                   "${prev.python3}/bin/python3"
