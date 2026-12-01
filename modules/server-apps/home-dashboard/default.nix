@@ -6,7 +6,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   appData = server.storage.appData;
   stateDir = "${appData.root}/home-dashboard";
   pkg = pkgs.callPackage ./package.nix { };
