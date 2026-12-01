@@ -692,6 +692,7 @@ fi
             "fzf",
             """
 printf '%s\n' "$@" > "$FZF_MARKER"
+cat >/dev/null
 printf 'macos-light\tmacOS Light\tlight\n'
 """,
         )
