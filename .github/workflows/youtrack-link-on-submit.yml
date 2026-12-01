@@ -13,8 +13,8 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action == 'opened' ||
-       startsWith(github.event.pull_request.title, 'INFRA-') ||
-       contains(github.event.pull_request.body, 'https://infrastructure.youtrack.cloud/issue/INFRA-'))
+       startsWith(github.event.pull_request.title, 'infra-') ||
+       contains(github.event.pull_request.body, 'https://infrastructure.youtrack.cloud/issue/infra-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

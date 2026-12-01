@@ -22,21 +22,22 @@ class LinkingTests(unittest.TestCase):
 
     def test_existing_issue_updates_title_without_closing(self):
         pr = {
-            "title": "INFRA-450: Old title",
-            "body": "https://infrastructure.youtrack.cloud/issue/INFRA-450",
+            "title": "infra-450: Old title",
+            "body": "https://infrastructure.youtrack.cloud/issue/infra-450",
             "url": "https://github.com/joshan-kana/.files/pull/831",
             "isDraft": False,
         }
         with (
             mock.patch.object(subject, "github", return_value=pr),
             mock.patch.object(subject, "youtrack", return_value={
-                "idReadable": "INFRA-450", "summary": "Current title",
+                "idReadable": "infra-450", "summary": "Current title",
             }),
+            mock.patch.object(subject, "link_review"),
             mock.patch.object(subject.subprocess, "run") as edit,
         ):
             subject.link(831)
             arguments = edit.call_args.args[0]
-            self.assertIn("INFRA-450: Current title", arguments)
+            self.assertIn("infra-450: Current title", arguments)
             self.assertNotIn("--body", arguments)
             self.assertNotIn("--add-label", arguments)
 
@@ -54,20 +55,61 @@ class LinkingTests(unittest.TestCase):
                 return []
             if method == "POST":
                 created.append(data)
-                return {"idReadable": "INFRA-900"}
-            return {"idReadable": "INFRA-900", "summary": pr["title"]}
+                return {"idReadable": "infra-900"}
+            return {"idReadable": "infra-900", "summary": pr["title"]}
 
         with (
             mock.patch.object(subject, "github", return_value=pr),
             mock.patch.object(subject, "youtrack", side_effect=youtrack),
+            mock.patch.object(subject, "link_review"),
             mock.patch.object(subject.subprocess, "run") as edit,
         ):
             subject.link(900)
             self.assertEqual(len(created), 1)
             self.assertIn("Source PR:", created[0]["description"])
             self.assertEqual(created[0]["customFields"][0]["value"]["name"], "In Progress")
-            self.assertIn("https://infrastructure.youtrack.cloud/issue/INFRA-900",
+            self.assertIn("https://infrastructure.youtrack.cloud/issue/infra-900",
                           edit.call_args.args[0])
+
+    def test_old_uppercase_alias_uses_canonical_issue_id(self):
+        pr = {
+            "title": "INFRA-450: Retire Gerrit",
+            "body": "https://infrastructure.youtrack.cloud/issue/INFRA-450",
+            "url": "https://github.com/joshan-kana/.files/pull/831",
+            "isDraft": False,
+        }
+        with (
+            mock.patch.object(subject, "github", return_value=pr),
+            mock.patch.object(subject, "youtrack", return_value={
+                "idReadable": "infra-450", "summary": "Retire Gerrit",
+            }),
+            mock.patch.object(subject, "link_review"),
+            mock.patch.object(subject.subprocess, "run") as edit,
+        ):
+            subject.link(831)
+            args = edit.call_args.args[0]
+            self.assertIn("infra-450: Retire Gerrit", args)
+            self.assertIn("https://infrastructure.youtrack.cloud/issue/infra-450", args)
+
+    def test_backlink_is_added_only_once(self):
+        issue_id = "infra-450"
+        source = "https://github.com/joshan-kana/.files/pull/831"
+        initial = {"description": "Existing acceptance criteria"}
+        updates = []
+
+        def youtrack(path, method="GET", data=None):
+            if method == "POST":
+                updates.append(data["description"])
+                initial["description"] = data["description"]
+                return {"idReadable": issue_id}
+            return initial
+
+        with mock.patch.object(subject, "youtrack", side_effect=youtrack):
+            subject.link_review(issue_id, 831, source)
+            subject.link_review(issue_id, 831, source)
+        self.assertEqual(len(updates), 1)
+        self.assertIn(f"- [PR #831]({source})", updates[0])
+        self.assertIn("Existing acceptance criteria", updates[0])
 
     def test_legacy_pr_reuses_migrated_issue(self):
         pr = {
@@ -79,17 +121,18 @@ class LinkingTests(unittest.TestCase):
 
         def youtrack(path, method="GET", data=None):
             if path.startswith("/api/issues?query="):
-                return [{"idReadable": "INFRA-363", "description": "Source PR: " + pr["url"]}]
-            return {"idReadable": "INFRA-363", "summary": "Update system dependencies"}
+                return [{"idReadable": "infra-363", "description": "Source PR: " + pr["url"]}]
+            return {"idReadable": "infra-363", "summary": "Update system dependencies"}
 
         with (
             mock.patch.object(subject, "github", return_value=pr),
             mock.patch.object(subject, "youtrack", side_effect=youtrack),
+            mock.patch.object(subject, "link_review"),
             mock.patch.object(subject.subprocess, "run") as edit,
         ):
             subject.link(830, complete=True)
             args = edit.call_args.args[0]
-            self.assertIn("INFRA-363: Update system dependencies", args)
+            self.assertIn("infra-363: Update system dependencies", args)
             self.assertIn("--add-label", args)
             self.assertIn("complete-issue-on-merge", args)
 

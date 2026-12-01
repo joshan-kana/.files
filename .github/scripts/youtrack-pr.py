@@ -11,8 +11,8 @@ import urllib.request
 
 BASE = "https://infrastructure.youtrack.cloud"
 ISSUE_URL = BASE + "/issue/"
-LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(INFRA-[1-9][0-9]*)\b")
-TITLE = re.compile(r"^(INFRA-[1-9][0-9]*): ")
+LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.I)
+TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.I)
 
 
 def github(*args):
@@ -41,7 +41,7 @@ def existing_issue(source):
     offset = 0
     while True:
         query = urllib.parse.urlencode({
-            "query": "project: INFRA", "fields": "idReadable,description",
+            "query": "project: infra", "fields": "idReadable,description",
             "$top": 100, "$skip": offset,
         })
         issues = youtrack("/api/issues?" + query)
@@ -55,7 +55,7 @@ def existing_issue(source):
 
 
 def preserve_description(issue_id, source, original):
-    content = original.replace(ISSUE_URL + issue_id, "").strip()
+    content = LINK.sub("", original).strip()
     if not content:
         return
     marker = "Original PR description from " + source
@@ -64,6 +64,18 @@ def preserve_description(issue_id, source, original):
     if not any(marker in (comment.get("text") or "") for comment in comments):
         youtrack(f"/api/issues/{issue_id}/comments?fields=id", "POST",
                  {"text": marker + "\n\n" + content})
+
+
+def link_review(issue_id, number, source):
+    issue = youtrack(f"/api/issues/{issue_id}?fields=description")
+    description = issue.get("description") or ""
+    backlink = f"- [PR #{number}]({source})"
+    if backlink in description:
+        return
+    section = "" if "Code reviews\n" in description else "Code reviews\n\n"
+    description = description.rstrip() + "\n\n" + section + backlink
+    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST",
+             {"description": description})
 
 
 def link(number, complete=False, suggested_summary=None):
@@ -94,9 +106,11 @@ def link(number, complete=False, suggested_summary=None):
         body = ""
 
     issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary")
-    if issue["idReadable"] != issue_id:
+    if issue["idReadable"].lower() != issue_id.lower():
         raise ValueError("Work item identity mismatch")
+    issue_id = issue["idReadable"]
 
+    link_review(issue_id, number, source)
     title = (issue_id + ": " + " ".join(issue["summary"].split()))[:256]
     url = ISSUE_URL + issue_id
     changes = []
