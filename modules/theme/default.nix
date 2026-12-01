@@ -458,7 +458,7 @@ in
                     lib.removePrefix "${configurationName}-" configurationOutputName
                   else
                     themeRegistry.default;
-                themeManifest = pkgs.writeText "dotfiles-theme-registry.json" (
+                themeManifest = pkgs.writeText "nix-theme-registry.json" (
                   builtins.toJSON {
                     inherit (themeRegistry) default;
                     themes = lib.mapAttrsToList (
@@ -503,10 +503,10 @@ in
                   ];
                   text = ''
                     configuredTheme=${lib.escapeShellArg configuredTheme}
-                    repoPath=${lib.escapeShellArg osConfig.dotfiles.paths.repoPath}
+                    repoPath=${lib.escapeShellArg osConfig.my.paths.repoPath}
                     themeFlakeRef="path:$repoPath?dir=${themeFlakeSubdirectory}"
                     manifest=${lib.escapeShellArg (toString themeManifest)}
-                    expectedUser=${lib.escapeShellArg osConfig.dotfiles.users.primary.name}
+                    expectedUser=${lib.escapeShellArg osConfig.my.users.primary.name}
                     configurationName=${lib.escapeShellArg configurationName}
                     operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/desktop-shell/theme-operation"
                     operationUnit=desktop-shell-theme-apply.service
