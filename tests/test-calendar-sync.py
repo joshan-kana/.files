@@ -1,6 +1,7 @@
 """Safety boundaries for private iCalendar vdir subscriptions."""
 
 import importlib.util
+import json
 import os
 import pathlib
 import tempfile
@@ -23,7 +24,7 @@ query = module("calendar_query", "agenda-query.py")
 
 
 class CalendarSyncTests(unittest.TestCase):
-    """Protect private calendar source isolation and vdir compatibility."""
+    """Protect private calendar sources, subscription views, and local events."""
 
     def setUp(self):
         """Create isolated XDG and runtime directories for each test."""
@@ -93,15 +94,13 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertEqual(actions, ["discover", "sync"])
         self.assertTrue((self.data / "calendars/subscriptions" / ("a" * 24)).is_dir())
 
-    def test_subscription_sync_does_not_modify_existing_local_calendar(self):
-        """Preserve existing local calendar files when synchronizing subscriptions."""
+    def test_subscription_sync_preserves_local_calendar(self):
+        """Synchronizing subscriptions never changes locally owned events."""
         original = self.data / "calendars/personal"
         original.mkdir(parents=True)
-        filename = "google-ical-" + "a" * 24 + "--" + "b" * 64 + ".ics"
-        (original / filename).write_text("private subscription event")
         (original / "local.ics").write_text("private local event")
         with (
-            mock.patch.object(sync, "private_sources", return_value=[("a" * 24, original / filename)]),
+            mock.patch.object(sync, "private_sources", return_value=[("a" * 24, self.home / "feed.url")]),
             mock.patch.object(sync, "sync_source", return_value=None),
             mock.patch.object(sync.Path, "home", return_value=self.home),
             mock.patch.dict(
@@ -114,9 +113,8 @@ class CalendarSyncTests(unittest.TestCase):
             ),
         ):
             self.assertEqual(sync.main(), 0)
-        self.assertTrue((original / filename).exists())
-        self.assertTrue((original / "local.ics").exists())
-        self.assertTrue((self.state / "desktop-shell/ical-vdir-ready").exists())
+        self.assertEqual((original / "local.ics").read_text(), "private local event")
+        self.assertFalse(self.state.exists())
 
     def test_sync_is_repeatable_and_preserves_local_calendar(self):
         """Resynchronize unchanged feeds without disturbing existing events."""
@@ -127,8 +125,8 @@ class CalendarSyncTests(unittest.TestCase):
         source.chmod(0o600)
         original = self.data / "calendars/personal"
         original.mkdir(parents=True)
-        old = original / ("google-ical-" + "a" * 24 + "--" + "b" * 64 + ".ics")
-        old.write_text("existing event")
+        local = original / "local.ics"
+        local.write_text("existing event")
         sample = (
             b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
             b"PRODID:-//Example//Calendar//EN\r\n"
@@ -147,20 +145,12 @@ class CalendarSyncTests(unittest.TestCase):
             len(list((self.data / "calendars/subscriptions" / identity).glob("*.ics"))),
             1,
         )
-        self.assertEqual(old.read_text(), "existing event")
+        self.assertEqual(local.read_text(), "existing event")
 
-    def test_subscription_duplicate_suppression_preserves_local_events(self):
-        """Avoid duplicated subscriptions without hiding locally owned events."""
-        identity = "b" * 24
-        subscription_uid = "subscribed-event"
-        local_uid = "local-event"
-        original = self.data / "calendars/personal"
-        original.mkdir(parents=True)
-        (original / ("google-ical-" + identity + "--" + query.hashlib.sha256(subscription_uid.encode()).hexdigest() + ".ics")).touch()
-        marker = self.state / "desktop-shell/ical-vdir-ready"
-        marker.parent.mkdir(parents=True)
-        marker.touch()
-        (self.data / "calendars/subscriptions" / identity).mkdir(parents=True)
+    def test_calendar_selection_filters_unknown_and_disabled_sources(self):
+        """Read current subscription events without hiding locally owned events."""
+        known_identity = "b" * 24
+        hidden_identity = "c" * 24
         base = {
             "start-date": "2026-11-14",
             "end-date": "2026-11-14",
@@ -170,20 +160,24 @@ class CalendarSyncTests(unittest.TestCase):
             "title": "Event",
         }
         events = [
-            {**base, "uid": subscription_uid, "calendar": "personal"},
-            {**base, "uid": subscription_uid, "calendar": "subscription-" + identity},
-            {**base, "uid": local_uid, "calendar": "personal"},
+            {**base, "calendar": "subscription-" + known_identity},
+            {**base, "calendar": "subscription-" + hidden_identity},
+            {**base, "calendar": "subscription-" + "d" * 24},
+            {**base, "calendar": "personal"},
         ]
-        fake = mock.Mock(stdout=__import__("json").dumps(events))
+        fake = mock.Mock(stdout=json.dumps(events))
         with (
             mock.patch.object(query, "CONFIG", self.config),
-            mock.patch.object(query, "DATA", self.data),
-            mock.patch.object(query, "STATE", self.state),
-            mock.patch.object(query, "VDIR_READY", marker),
-            mock.patch.object(query, "CACHE", original),
             mock.patch.object(query, "SUBSCRIPTIONS", self.data / "calendars/subscriptions"),
-            mock.patch.object(query, "calendars", return_value=[{"id": identity, "name": "Work"}]),
-            mock.patch.object(query, "disabled_ids", return_value=set()),
+            mock.patch.object(
+                query,
+                "calendars",
+                return_value=[
+                    {"id": known_identity, "name": "Work"},
+                    {"id": hidden_identity, "name": "Personal subscription"},
+                ],
+            ),
+            mock.patch.object(query, "disabled_ids", return_value={hidden_identity}),
             mock.patch.object(query.subprocess, "run", return_value=fake),
             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}),
         ):
@@ -191,33 +185,36 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertEqual(len(agenda["events"]), 2)
         self.assertEqual({event["calendar"] for event in agenda["events"]}, {"Work", "Local"})
 
-    def test_missing_subscription_collection_preserves_original_khal_configuration(self):
-        """Keep local calendars usable when a subscription has not synchronized."""
-        marker = self.state / "desktop-shell/ical-vdir-ready"
-        marker.parent.mkdir(parents=True)
-        marker.touch()
-        identity = "c" * 24
+    def test_missing_subscription_collection_keeps_other_calendars_available(self):
+        """A missing subscription does not prevent reading local or synchronized events."""
+        available = "b" * 24
+        pending = "c" * 24
+        (self.data / "calendars/subscriptions" / available).mkdir(parents=True)
+        original = (self.config / "khal/config").read_text()
         with (
-            mock.patch.object(query, "VDIR_READY", marker),
             mock.patch.object(query, "SUBSCRIPTIONS", self.data / "calendars/subscriptions"),
             mock.patch.object(query, "CONFIG", self.config),
-            query.khal_config([{"id": identity, "name": "Work"}]) as config,
+            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}),
+            query.khal_config(
+                [
+                    {"id": available, "name": "Work"},
+                    {"id": pending, "name": "Pending"},
+                ]
+            ) as path,
         ):
-            self.assertEqual(config, self.config / "khal/config")
-            self.assertFalse(query.subscriptions_ready([{"id": identity}]))
+            text = path.read_text()
+            self.assertIn("[[personal]]", text)
+            self.assertIn("[[subscription-" + available + "]]", text)
+            self.assertNotIn("[[subscription-" + pending + "]]", text)
+        self.assertEqual(original, (self.config / "khal/config").read_text())
 
     def test_khal_uses_native_calendar_collections_without_user_config_changes(self):
         """Expose new vdirs without rewriting user-owned khal preferences."""
         original = (self.config / "khal/config").read_text()
         identity = "b" * 24
         (self.data / "calendars/subscriptions" / identity).mkdir(parents=True)
-        marker = self.state / "desktop-shell/ical-vdir-ready"
-        marker.parent.mkdir(parents=True)
-        marker.touch()
         with (
             mock.patch.object(query, "CONFIG", self.config),
-            mock.patch.object(query, "STATE", self.state),
-            mock.patch.object(query, "VDIR_READY", marker),
             mock.patch.object(query, "SUBSCRIPTIONS", self.data / "calendars/subscriptions"),
             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}),
             query.khal_config([{"id": identity, "name": "Work"}]) as path,
