@@ -216,6 +216,137 @@ if (process.env.HAVEN_SMOKE_FIXTURE === "capabilities") {
     metadata.devices[entity] = { id, room, name, model: "" };
   }
 }
+if (process.env.HAVEN_SMOKE_FIXTURE === "details") {
+  entities.splice(
+    0,
+    entities.length,
+    {
+      entity_id: "fan.ventilation",
+      state: "on",
+      attributes: {
+        friendly_name: "Ventilation",
+        percentage: 67,
+        percentage_step: 33,
+        preset_mode: "Normal",
+        preset_modes: [
+          "Normal",
+          "Breeze 1",
+          "Breeze 2",
+          "Breeze 3",
+          "Quiet",
+          "Strong",
+          "Extra long custom natural airflow mode",
+        ],
+        oscillating: false,
+        supported_features: 11,
+      },
+    },
+    {
+      entity_id: "switch.ventilation_aux",
+      state: "off",
+      attributes: { friendly_name: "Vertical movement" },
+    },
+    {
+      entity_id: "select.ventilation_profile",
+      state: "Auto",
+      attributes: {
+        friendly_name: "Operating profile",
+        options: ["Auto", "Eco", "Sleep", "Performance"],
+      },
+    },
+    {
+      entity_id: "switch.garden",
+      state: "on",
+      attributes: { friendly_name: "Outdoor lights" },
+    },
+    {
+      entity_id: "fan.continuous",
+      state: "on",
+      attributes: {
+        friendly_name: "Continuous ventilation",
+        percentage: 51,
+        supported_features: 1,
+      },
+    },
+  );
+  metadata.areas = {};
+  metadata.devices = {};
+  metadata.roomIcons = {};
+  const attach = (id, device, room, name) => {
+    metadata.areas[id] = room;
+    metadata.devices[id] = { id: device, room, name, model: "" };
+  };
+  for (const entity of entities)
+    attach(
+      entity.entity_id,
+      entity.entity_id === "switch.garden"
+        ? "garden-light"
+        : entity.entity_id === "fan.continuous"
+          ? "continuous-fan"
+          : "ventilation-system",
+      entity.entity_id === "switch.garden" ? "Garden" : "North room",
+      entity.entity_id === "switch.garden"
+        ? "Outdoor lights"
+        : entity.entity_id === "fan.continuous"
+          ? "Continuous ventilation"
+          : "Ventilation",
+    );
+  const readings = [
+    ["status", "Indoor Atmosphere Indoor Atmosphere Status", "on", ""],
+    [
+      "ambient_light",
+      "Indoor Atmosphere Indoor Atmosphere Ambient Light",
+      "0.19999998807907104",
+      "lx",
+    ],
+    [
+      "voltage",
+      "Indoor Atmosphere Ambient Light Voltage",
+      "0.08799999952316284",
+      "V",
+    ],
+    ["co2", "Indoor Atmosphere CO2", "1495.6666259765625", "ppm"],
+    [
+      "ssid",
+      "Indoor Atmosphere Connected SSID",
+      "Long-Network-Name-With-Extra-Details-And-Special-Chars",
+      "",
+    ],
+    ["particulates", "Indoor Atmosphere Dust PM2.5", "34.0000000001", "µg/m³"],
+    ["air_quality", "Indoor Atmosphere Air quality", "good", ""],
+    ["humidity", "Indoor Atmosphere Humidity", "62.599999999", "%"],
+    [
+      "temperature",
+      "Indoor Atmosphere Temperature",
+      "23.100000381469727",
+      "°C",
+    ],
+    ["battery", "Indoor Atmosphere Battery", "99.999999999", "%"],
+    ["fine", "Indoor Atmosphere Fine reading", "0.000000001", "A"],
+    ["pressure", "Indoor Atmosphere Pressure", "1013.299999999", "hPa"],
+    ["voc", "Indoor Atmosphere VOC index", "125.499999999", ""],
+    [
+      "last_seen",
+      "Indoor Atmosphere Last seen",
+      "A-long-non-numeric-string-without-spaces",
+      "",
+    ],
+    ["signal", "Indoor Atmosphere Signal", "-60.499999999", "dBm"],
+    ["small", "Indoor Atmosphere Very small measurement", "0.00007821234", ""],
+  ];
+  for (const [id, name, state, unit] of readings) {
+    const entityId = "sensor." + id;
+    entities.push({
+      entity_id: entityId,
+      state,
+      attributes: {
+        friendly_name: name,
+        ...(unit ? { unit_of_measurement: unit } : {}),
+      },
+    });
+    attach(entityId, "environment-monitor", "North room", "Indoor Atmosphere");
+  }
+}
 if (process.env.HAVEN_SMOKE_STRESS) {
   for (let index = 0; index < 250; index++) {
     const entityID = "switch.simulated_" + String(index).padStart(3, "0");
@@ -387,7 +518,7 @@ const server = http.createServer((req, res) => {
     if (name === "app.js")
       res.end(
         fs.readFileSync(path.join(root, name), "utf8") +
-          "\nwindow.__havenSim={state,move,homeDevices,auth};" +
+          "\nwindow.__havenSim={state,move,homeDevices,auth,sensorValue};" +
           "\nconst __originalTile=homeTile;window.__tileRenders=0;homeTile=function(device){window.__tileRenders++;return __originalTile(device);};" +
           "\nconst __originalRender=renderHomeEvent;window.__renderDurations=[];renderHomeEvent=function(...args){const start=performance.now();const result=__originalRender(...args);window.__renderDurations.push(performance.now()-start);return result;};",
       );
@@ -500,7 +631,243 @@ try {
     await sleep(100);
   }
   await sleep(120);
-  if (process.env.HAVEN_SMOKE_FIXTURE === "capabilities") {
+  if (process.env.HAVEN_SMOKE_FIXTURE === "details") {
+    await sleep(260);
+    const check = async (label) => {
+      const layout = await evaljs(`(() => {
+        const sheet=document.querySelector(".device-sheet");
+        if(!sheet) return null;
+        const rect=sheet.getBoundingClientRect();
+        const nodes=[...sheet.querySelectorAll(".reading-value,.reading-label,.fan-preset,.fan-oscillation,.fan-oscillation-toggle")];
+        return {
+          width:innerWidth,
+          sheetWidth:rect.width,
+          overflow:document.documentElement.scrollWidth>innerWidth,
+          escaped:nodes.filter(node=>node.getBoundingClientRect().right>rect.right+2||
+            node.getBoundingClientRect().left<rect.left-2).map(x=>x.className),
+          textClipped:nodes.filter(node=>node.scrollWidth>node.clientWidth+2).map(x=>x.className),
+          grid:getComputedStyle(document.querySelector(".readings-grid")||sheet).gridTemplateColumns,
+          visibleReadings:sheet.querySelectorAll(".reading").length,
+        };
+      })()`);
+      if (
+        !layout ||
+        layout.overflow ||
+        layout.escaped.length ||
+        layout.textClipped.length
+      )
+        throw Error(label + " overflow: " + JSON.stringify(layout));
+      return layout;
+    };
+    await evaljs(
+      "document.querySelector('[data-card-id=\"environment-monitor\"] .tile-open').click()",
+    );
+    await sleep(80);
+    const sensor = await evaljs(`(() => {
+      const labels=[...document.querySelectorAll(".reading-label")].map(x=>x.textContent);
+      const numbers=[...document.querySelectorAll(".reading-value")].map(x=>x.textContent.trim());
+      return {labels,numbers, count:document.querySelectorAll(".reading").length,
+        header:document.querySelector(".device-sheet-identity h2")?.textContent,
+        sheetWidth:document.querySelector(".device-sheet").getBoundingClientRect().width};
+    })()`);
+    if (
+      sensor.count !== 6 ||
+      sensor.header !== "Indoor Atmosphere" ||
+      sensor.labels.some((x) => x.includes("Indoor Atmosphere")) ||
+      !sensor.numbers.includes("0.2lx") ||
+      !sensor.numbers.some((x) => x.includes("1,495.667"))
+    )
+      throw Error("Sensor labels and numbers: " + JSON.stringify(sensor));
+    const preservedIdentifier = await evaljs(
+      'window.__havenSim.sensorValue({state:"00042",attributes:{}}).value',
+    );
+    if (preservedIdentifier !== "00042")
+      throw Error("Numeric-looking identifier lost its leading zeroes");
+    const mobileSensor = await check("sensor 390px");
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 72,
+      });
+      fs.writeFileSync(
+        path.join(
+          process.env.HAVEN_SMOKE_SCREENSHOTS,
+          "detail-sensor-mobile.jpg",
+        ),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('document.querySelector("[data-expand-readings]").click()');
+    await sleep(50);
+    const expanded = await evaljs(`({
+      count:document.querySelectorAll(".reading").length,
+      values:[...document.querySelectorAll(".reading-value")].map(x=>x.textContent.trim()),
+      expanded:document.querySelector("[data-expand-readings]")?.getAttribute("aria-expanded"),
+      focused:document.activeElement?.dataset.expandReadings==="true",
+    })`);
+    if (
+      expanded.count !== 16 ||
+      expanded.expanded !== "true" ||
+      !expanded.focused ||
+      !expanded.values.some((x) => x.includes("Long-Network-Name")) ||
+      !expanded.values.some((x) => x.includes("0.088"))
+    )
+      throw Error("Expanded readings broken: " + JSON.stringify(expanded));
+    await check("expanded sensor");
+    const metadataDetails = await evaljs(`(() => {
+      const details=document.querySelector(".device-organisation");
+      details.querySelector("summary").click();
+      return {expanded:details.open,room:!!document.getElementById("room-name"),
+        save:!!details.querySelector("[data-save-room]")};
+    })()`);
+    if (
+      !metadataDetails.expanded ||
+      !metadataDetails.room ||
+      !metadataDetails.save
+    )
+      throw Error("Organise view not accessible");
+    await evaljs('document.querySelector("[data-close]").click()');
+    await evaljs(
+      "document.querySelector('[data-card-id=\"ventilation-system\"] .tile-open').click()",
+    );
+    await sleep(60);
+    const fan = await evaljs(`(() => {
+      const modes=[...document.querySelectorAll(".fan-preset")];
+      const osc=document.querySelector(".fan-oscillation");
+      const rect=osc?.getBoundingClientRect();
+      return {modes:modes.length,
+        active:modes.filter(x=>x.getAttribute("aria-pressed")==="true").length,
+        styled:modes.every(x=>getComputedStyle(x).backgroundColor!=="rgba(0, 0, 0, 0)"),
+        oscillationWidth:rect?.width,
+        oscillationHeight:rect?.height,
+        oscillationText:osc?.textContent.trim(),
+        overflow:document.documentElement.scrollWidth>innerWidth,
+      };
+    })()`);
+    if (
+      fan.modes !== 7 ||
+      fan.active !== 1 ||
+      !fan.styled ||
+      fan.oscillationWidth < 240 ||
+      fan.oscillationHeight < 50 ||
+      fan.overflow
+    )
+      throw Error("Fan control broken: " + JSON.stringify(fan));
+    await check("fan mobile");
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 72,
+      });
+      fs.writeFileSync(
+        path.join(process.env.HAVEN_SMOKE_SCREENSHOTS, "detail-fan-mobile.jpg"),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs(
+      "document.querySelector('[data-ha-preset=\"Quiet\"]').click()",
+    );
+    await evaljs('document.querySelector("[data-ha-oscillate]").click()');
+    await sleep(100);
+    if (
+      !logs.actions.some(
+        (x) => x.action === "preset_mode" && x.preset_mode === "Quiet",
+      ) ||
+      !logs.actions.some(
+        (x) => x.action === "oscillate" && x.oscillating === true,
+      )
+    )
+      throw Error("Preset or oscillation did not dispatch action");
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 320,
+      height: 740,
+      deviceScaleFactor: 1,
+      mobile: true,
+      screenWidth: 320,
+      screenHeight: 740,
+    });
+    await sleep(90);
+    const narrowFan = await check("fan 320px");
+    await evaljs('document.querySelector("[data-close]").click()');
+    await evaljs(
+      "document.querySelector('[data-card-id=\"continuous-fan\"] .tile-open').click()",
+    );
+    const continuousFan = await evaljs(`({
+      slider:!!document.querySelector('.device-sheet [data-control="fan_percentage"]'),
+      fakeSpeeds:document.querySelectorAll('.device-sheet .fan-speed').length,
+    })`);
+    if (!continuousFan.slider || continuousFan.fakeSpeeds)
+      throw Error(
+        "Continuous fan incorrectly fabricated discrete speed levels",
+      );
+    await check("continuous fan 320px");
+    await evaljs('document.querySelector("[data-close]").click()');
+    await evaljs(
+      "document.querySelector('[data-card-id=\"environment-monitor\"] .tile-open').click()",
+    );
+    const narrowSensor = await check("sensor 320px");
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: 1366,
+      height: 850,
+      deviceScaleFactor: 1,
+      mobile: false,
+      screenWidth: 1366,
+      screenHeight: 850,
+    });
+    await sleep(80);
+    const desktopSensor = await check("sensor desktop");
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 72,
+      });
+      fs.writeFileSync(
+        path.join(
+          process.env.HAVEN_SMOKE_SCREENSHOTS,
+          "detail-sensor-desktop.jpg",
+        ),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    await evaljs('document.querySelector("[data-close]").click()');
+    await evaljs(
+      `document.querySelector('[data-card-id="ventilation-system"] .tile-open').click()`,
+    );
+    await check("fan desktop");
+    if (process.env.HAVEN_SMOKE_SCREENSHOTS) {
+      const shot = await call("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 72,
+      });
+      fs.writeFileSync(
+        path.join(
+          process.env.HAVEN_SMOKE_SCREENSHOTS,
+          "detail-fan-desktop.jpg",
+        ),
+        Buffer.from(shot.data, "base64"),
+      );
+    }
+    if (exceptions.length)
+      throw Error("JavaScript exceptions " + JSON.stringify(exceptions));
+    console.log(
+      JSON.stringify(
+        {
+          passed: true,
+          fixture: "details",
+          sensor,
+          mobileSensor,
+          expanded,
+          fan,
+          narrowFan,
+          narrowSensor,
+          desktopSensor,
+          exceptions: 0,
+        },
+        null,
+        2,
+      ),
+    );
+  } else if (process.env.HAVEN_SMOKE_FIXTURE === "capabilities") {
     await sleep(300);
     const variety = await evaljs(
       '({rooms:[...document.querySelectorAll(".room-pill")].map(x=>x.textContent.trim()),kinds:[...document.querySelectorAll("#home-grid [data-card-id]")].map(x=>[...x.classList].find(c=>c.startsWith("control-card--"))),tiles:document.querySelectorAll("#home-grid [data-card-id]").length,overflow:document.documentElement.scrollWidth>innerWidth,readings:document.querySelectorAll(".context-reading").length,roomInfo:document.querySelector(".room-intro p")?.textContent})',

@@ -750,6 +750,70 @@ function domainIcon(domain) {
     }[domain] || "apps"
   );
 }
+function sensorValue(e) {
+  const raw = String(e.state ?? "");
+  const unit = String(e.attributes?.unit_of_measurement || "");
+  const rawNumber = Number(raw);
+  const isNumber =
+    /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) &&
+    !/^[+-]?0\d/.test(raw) &&
+    Number.isFinite(rawNumber);
+  const requested = Number(e.attributes?.display_precision);
+  const precision =
+    e.attributes?.display_precision != null &&
+    Number.isInteger(requested) &&
+    requested >= 0 &&
+    requested <= 6
+      ? requested
+      : 3;
+  let value = raw === "on" ? "On" : raw === "off" ? "Off" : raw;
+  if (isNumber) {
+    if (rawNumber !== 0 && Math.abs(rawNumber) < 0.000001 && precision === 3)
+      value = rawNumber.toExponential(2);
+    else if (rawNumber !== 0 && Math.abs(rawNumber) < 0.0001 && precision === 3)
+      value = String(Number(rawNumber.toPrecision(3)));
+    else
+      value = new Intl.NumberFormat(undefined, {
+        maximumFractionDigits: precision,
+        minimumFractionDigits:
+          e.attributes?.display_precision != null ? precision : 0,
+      }).format(rawNumber);
+  }
+  return {
+    value,
+    unit,
+    full: raw + (unit && !/^[%°]/.test(unit) ? " " : "") + unit,
+    display: value + (unit && !/^[%°]/.test(unit) ? " " : "") + unit,
+  };
+}
+function readingName(e, device) {
+  let name = label(e).trim();
+  const root = device.name.trim();
+  while (
+    root &&
+    name.toLocaleLowerCase().startsWith(root.toLocaleLowerCase())
+  ) {
+    const next = name.slice(root.length);
+    if (next && !/^[\s:–—_/-]/.test(next)) break;
+    name = next.replace(/^[\s:–—_/-]+/, "").trim();
+  }
+  return name || (domainOf(e) === "binary_sensor" ? "Status" : "Reading");
+}
+function readingRow(e, device) {
+  const value =
+    domainOf(e) === "sensor"
+      ? sensorValue(e)
+      : {
+          display: deviceState(e),
+          full: String(e.state),
+          value: deviceState(e),
+          unit: "",
+        };
+  return `<div class="reading" role="listitem" title="${esc(label(e))}: ${esc(value.full)}">
+    <span class="reading-label" aria-label="${esc(label(e))}">${esc(readingName(e, device))}</span>
+    <span class="reading-value" aria-label="${esc(value.display)}"><strong>${esc(value.value)}</strong>${value.unit ? `<span class="reading-unit">${esc(value.unit)}</span>` : ""}</span>
+  </div>`;
+}
 function deviceState(e) {
   if (e.state === "unavailable" || e.state === "unknown") return "Unavailable";
   const domain = domainOf(e);
@@ -757,8 +821,7 @@ function deviceState(e) {
     return e.attributes?.current_temperature != null
       ? `${e.attributes.current_temperature}° · ${e.state}`
       : e.state;
-  if (domain === "sensor")
-    return `${e.state}${e.attributes?.unit_of_measurement || ""}`;
+  if (domain === "sensor") return sensorValue(e).display;
   if (domain === "scene") return "Run scene";
   if (e.state === "on")
     return domain === "light" && e.attributes?.brightness
@@ -1108,9 +1171,9 @@ function lightColor(e) {
 function fanLevels(e) {
   const step = Number(e.attributes?.percentage_step);
   const count =
-    step > 0 && step <= 100
+    Number.isFinite(step) && step > 0 && step <= 100
       ? Math.min(10, Math.max(1, Math.round(100 / step)))
-      : 3;
+      : 0;
   return Array.from({ length: count }, (_, index) =>
     Math.round(((index + 1) * 100) / count),
   );
@@ -1119,7 +1182,8 @@ function fanHasSpeed(e) {
   return Boolean(Number(e.attributes?.supported_features || 0) & 1);
 }
 function fanDiscrete(e) {
-  return fanHasSpeed(e) && fanLevels(e).length <= 5;
+  const steps = fanLevels(e);
+  return fanHasSpeed(e) && steps.length > 0 && steps.length <= 5;
 }
 function fanSpeedButtons(e, detailed = false) {
   const levels = [0, ...fanLevels(e)];
@@ -1175,37 +1239,55 @@ function reconcileFanFeedback(entities) {
 function fanPanel(e) {
   const id = esc(e.entity_id),
     attrs = fanAttributes(e);
-  const current = Number(attrs.percentage || 0);
+  const current = Number(attrs.percentage ?? 0);
   const modes = Array.isArray(attrs.preset_modes)
-    ? attrs.preset_modes.filter((v) => typeof v === "string")
+    ? attrs.preset_modes.filter((mode) => typeof mode === "string")
     : [];
   const supports = Number(attrs.supported_features || 0);
+  const on = e.state === "on";
+  const off = isUnavailable(e);
   const speed =
     supports & 1
-      ? `<div class="control-block"><div class="control-heading"><strong>Fan speed</strong><span>${current > 0 ? Math.round(current) + "%" : "Off"}</span></div>${
-          fanDiscrete(e)
-            ? `${
-                fanDiscrete(e)
-                  ? `<div class="fan-speeds" role="group" aria-label="Fan speed">${fanSpeedButtons(e, true)}</div>`
-                  : `<input type="range" min="0" max="100" step="${Math.max(1, Number(e.attributes?.percentage_step || 1))}" value="${current}" data-control="fan_percentage" data-entity-id="${id}" aria-label="Fan speed, zero to turn off">`
-              }`
-            : `<input type="range" min="0" max="100" step="${Math.max(1, Number(e.attributes?.percentage_step || 1))}" value="${current}" data-control="fan_percentage" data-entity-id="${id}" aria-label="Fan speed, zero for off">`
-        }</div>`
+      ? `<div class="control-block">
+    <div class="control-heading"><strong>Speed</strong><span>${on ? Math.round(current) + "%" : "Off"}</span></div>
+    ${
+      fanDiscrete(e)
+        ? `<div class="fan-speeds" role="group" aria-label="Fan speed">${fanSpeedButtons(e, true)}</div>`
+        : `<input type="range" min="0" max="100" step="${Math.max(1, Number(attrs.percentage_step || 1))}" value="${current}" data-control="fan_percentage" data-entity-id="${id}" aria-label="Fan speed, zero to turn off" ${off ? "disabled" : ""}>`
+    }
+  </div>`
       : "";
   const presets =
     supports & 8 && modes.length
-      ? `<div class="control-block"><div class="control-heading"><strong>Mode</strong><span>${esc(attrs.preset_mode || "")}</span></div><div class="fan-presets">${modes.map((mode) => `<button class="fan-preset ${attrs.preset_mode === mode ? "active" : ""}" data-ha-preset="${esc(mode)}" data-ha-entity="${id}" aria-pressed="${attrs.preset_mode === mode}">${esc(mode)}</button>`).join("")}</div></div>`
+      ? `<div class="control-block">
+    <div class="control-heading"><strong>Mode</strong></div>
+    <div class="fan-presets" role="group" aria-label="Fan mode">${modes
+      .map(
+        (mode) =>
+          `<button class="fan-preset ${attrs.preset_mode === mode ? "active" : ""}" data-ha-preset="${esc(mode)}" data-ha-entity="${id}"
+         aria-pressed="${attrs.preset_mode === mode}" ${off ? "disabled" : ""}>${esc(mode)}</button>`,
+      )
+      .join("")}</div>
+  </div>`
       : "";
   const oscillation =
     supports & 2
-      ? `<div class="control-block"><div class="control-heading"><strong>Horizontal oscillation</strong><span>${attrs.oscillating ? "On" : "Off"}</span></div><button class="control-switch ${attrs.oscillating ? "on" : ""}" data-ha-oscillate="${!attrs.oscillating}" data-ha-entity="${id}" aria-label="Toggle horizontal oscillation" aria-pressed="${Boolean(attrs.oscillating)}">${svg("sliders")} ${attrs.oscillating ? "Oscillating" : "Start oscillation"}</button></div>`
+      ? `<button class="fan-oscillation" data-ha-oscillate="${!attrs.oscillating}"
+    data-ha-entity="${id}" aria-label="Toggle oscillation" aria-pressed="${Boolean(attrs.oscillating)}" ${off ? "disabled" : ""}>
+    <span class="fan-oscillation-icon">${svg("sliders")}</span>
+    <span class="fan-oscillation-text"><strong>Oscillation</strong><small>Side to side</small></span>
+    <span class="fan-oscillation-state">${attrs.oscillating ? "On" : "Off"}</span>
+    <span class="fan-oscillation-toggle" aria-hidden="true"></span>
+  </button>`
       : "";
-  const on = e.state === "on" && current > 0;
-  return `<div class="capability-panel tone-climate" data-fan-entity="${id}"><div class="fan-hero">
-    <div class="fan-gauge" style="--fan-percent:${on ? current : 0}%"><span>${svg("wind")}</span></div>
-    <div class="fan-state"><strong>${on ? "Fan running" : "Fan off"}</strong><small>${on ? Math.round(current) + "% · " + esc(attrs.preset_mode || "normal") : "Ready to start"}</small></div>
-    ${fanHasSpeed(e) ? "" : `<button class="control-switch ${on ? "on" : ""}" data-entity="${id}" aria-label="Turn fan ${on ? "off" : "on"}" aria-pressed="${on}">${svg("power")}</button>`}
-  </div>${speed}${presets}${oscillation}</div>`;
+  return `<div class="capability-panel tone-climate" data-fan-entity="${id}">
+    <div class="fan-hero"><span class="fan-status-dot ${on ? "is-on" : ""}"></span>
+      <span class="fan-state"><strong>${on ? "Running" : "Off"}</strong>
+      <small>${on && supports & 1 ? Math.round(current) + "%" : on ? "On" : "Stopped"}${on && attrs.preset_mode ? " · " + esc(attrs.preset_mode) : ""}</small></span>
+      ${fanHasSpeed(e) ? "" : `<button class="control-switch ${on ? "on" : ""}" data-entity="${id}" aria-label="Turn fan ${on ? "off" : "on"}" aria-pressed="${on}" ${off ? "disabled" : ""}>${svg("power")}</button>`}
+    </div>
+    ${speed}${presets}${oscillation}
+  </div>`;
 }
 function lightPanel(e) {
   const id = esc(e.entity_id),
@@ -1280,42 +1362,79 @@ function controlRow(e) {
 function deviceSheet() {
   const d = homeDevices().find((item) => item.id === state.device);
   if (!d) return "";
-  const primary = d.primary;
-  const favourites = d.favourite;
-  const readings = d.readings;
   const detailed = d.controls.slice().sort((a, b) => priority(a) - priority(b));
-  const alerts = d.entities.filter(
-    (e) => e.state === "unavailable" || e.state === "unknown",
-  ).length;
+  const readings = d.readings;
+  const alerts = d.entities.filter(isUnavailable).length;
   const extra = d.entities.filter(
     (e) =>
       !isActionable(e) && !["sensor", "binary_sensor"].includes(domainOf(e)),
   ).length;
-  return `<div class="overlay" data-dismiss="true"><section class="sheet device-sheet group-sheet tone-${d.kind}" role="dialog" aria-label="${esc(d.name)}"><div class="sheet-grip"></div>
-    <div class="between"><div class="eyebrow">${esc(d.room)} · ${d.entities.length} entities</div><button class="icon-btn" data-close="true" aria-label="Close">${svg("x")}</button></div>
-    <div class="detail-head"><span class="detail-hero-icon">${svg(d.kind === "mixed" ? "apps" : domainIcon(domainOf(primary)))}</span><div><h2>${esc(d.name)}</h2><p>${esc(d.model || deviceSummaryLine(d))}</p></div></div>
-    <div class="detail-tools"><button data-favorite="${esc(d.key)}" aria-pressed="${favourites}">${svg("spark")} ${favourites ? "Favourited" : "Favourite"}</button><label>Room <input id="room-name" list="home-room-names" value="${esc(d.room === "Unassigned" ? "" : d.room)}" maxlength="48" placeholder="Assign room"></label><datalist id="home-room-names">${homeRooms()
-      .map((r) => `<option value="${esc(r)}"></option>`)
-      .join(
-        "",
-      )}</datalist><button data-save-room="${esc(d.key)}" aria-label="Save room">${svg("check")}</button></div>
-    ${alerts ? `<div class="device-alert">${alerts} entities currently unavailable</div>` : ""}
-    ${detailed.length ? `<div class="device-section-title">Controls <span>${detailed.length}</span></div><div class="controls-stack">${detailed.map(controlRow).join("")}</div>` : ""}
-    ${
-      readings.length
-        ? `<div class="device-section-title">Readings <span>${readings.length}</span></div><div class="readings-grid">${readings
-            .slice(0, state.showReadings ? 100 : 6)
-            .map(
-              (e) =>
-                `<div class="reading"><small>${esc(label(e))}</small><strong>${esc(deviceState(e))}</strong></div>`,
-            )
-            .join(
-              "",
-            )}</div>${readings.length > 6 ? `<button class="show-readings" data-expand-readings="true">${state.showReadings ? "Show fewer" : "Show all " + readings.length + " readings"}</button>` : ""}`
-        : ""
-    }
-    ${extra ? `<p class="device-meta-note">${extra} informational or maintenance entities are available in Home Assistant.</p>` : ""}
-    </section></div>`;
+  const count = state.showReadings
+    ? readings.length
+    : Math.min(readings.length, 6);
+  return `<div class="overlay" data-dismiss="true">
+    <section class="sheet device-sheet group-sheet tone-${d.kind}" role="dialog" aria-label="${esc(d.name)}" aria-modal="true">
+      <header class="device-sheet-header">
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <div class="device-sheet-headline">
+          <span class="detail-hero-icon">${svg(domainIcon(domainOf(d.primary)))}</span>
+          <div class="device-sheet-identity">
+            <div class="device-sheet-room">${esc(d.room)}</div>
+            <h2>${esc(d.name)}</h2>
+          </div>
+          <div class="device-sheet-actions">
+            <button class="device-favourite ${d.favourite ? "is-favourite" : ""}" data-favorite="${esc(d.key)}"
+              aria-pressed="${d.favourite}" aria-label="${d.favourite ? "Remove favourite" : "Add favourite"}" title="Favourite">${svg("spark")}</button>
+            <button class="device-sheet-close" data-close="true" aria-label="Close details">${svg("x")}</button>
+          </div>
+        </div>
+      </header>
+      <div class="device-sheet-body">
+        ${alerts ? `<p class="device-alert" role="status">${alerts} unavailable ${alerts === 1 ? "entity" : "entities"}</p>` : ""}
+        ${
+          detailed.length
+            ? `<section class="device-detail-section" aria-label="Controls">
+          <div class="device-section-title"><h3>Controls</h3><span>${detailed.length}</span></div>
+          <div class="controls-stack">${detailed.map(controlRow).join("")}</div>
+        </section>`
+            : ""
+        }
+        ${
+          readings.length
+            ? `<section class="device-detail-section" aria-label="Readings">
+          <div class="device-section-title"><h3>Readings</h3><span>${readings.length}</span></div>
+          <div class="readings-grid" role="list">${readings
+            .slice(0, count)
+            .map((e) => readingRow(e, d))
+            .join("")}</div>
+          ${
+            readings.length > 6
+              ? `<button class="show-readings" data-expand-readings="true" aria-expanded="${state.showReadings}">
+            ${state.showReadings ? "Show fewer readings" : "Show all " + readings.length + " readings"}${svg("chevron")}
+          </button>`
+              : ""
+          }
+        </section>`
+            : ""
+        }
+        <details class="device-organisation">
+          <summary>Room and organisation${svg("chevron")}</summary>
+          <div class="device-room-editor">
+            ${d.model && d.model !== d.name ? `<div class="device-model"><span>Model</span><strong>${esc(d.model)}</strong></div>` : ""}
+            <label for="room-name">Assign to room</label>
+            <div class="device-room-entry"><input id="room-name" list="home-room-names"
+              value="${esc(d.room === "Unassigned" ? "" : d.room)}" maxlength="48" placeholder="Unassigned">
+              <datalist id="home-room-names">${homeRooms()
+                .map((r) => `<option value="${esc(r)}"></option>`)
+                .join("")}</datalist>
+              <button data-save-room="${esc(d.key)}">Save</button>
+            </div>
+          </div>
+        </details>
+        ${extra ? `<p class="device-meta-note">${extra} additional informational ${extra === 1 ? "entity is" : "entities are"} available in Home Assistant.</p>` : ""}
+      </div>
+    </section>
+  </div>`;
 }
 function roomsSheet() {
   return `<div class="overlay" data-dismiss="true"><section class="sheet rooms-sheet" role="dialog" aria-label="Choose room"><div class="sheet-grip"></div><div class="between"><h2>Choose a room</h2><button class="icon-btn" data-close="true" aria-label="Close">${svg("x")}</button></div><div class="room-choice-list">${["All", "Favorites", ...homeRooms(), "Unassigned", "Sensors"].map((room) => `<button data-room="${esc(room)}">${room === state.room ? svg("check") : room === "All" || room === "Favorites" || room === "Unassigned" || room === "Sensors" ? svg("home") : roomSymbol(room)} ${esc(room)}</button>`).join("")}</div></section></div>`;
@@ -2334,8 +2453,16 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (target.dataset.expandReadings) {
+    const scroll = document.querySelector(".device-sheet")?.scrollTop || 0;
     state.showReadings = !state.showReadings;
     render();
+    const sheet = document.querySelector(".device-sheet");
+    if (sheet) {
+      sheet.scrollTop = scroll;
+      sheet
+        .querySelector("[data-expand-readings]")
+        ?.focus({ preventScroll: true });
+    }
     return;
   }
   if (
