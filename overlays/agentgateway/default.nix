@@ -18,11 +18,11 @@ _: {
               fetchurl,
             }:
             let
-              version = "1.7.0";
+              version = "1.8.0";
               hashes = {
-                aarch64-darwin = "sha256-NL/JYdDkWdD4kQMQDmFzDUtdjiFRyFHTPNA0oSbrK/4=";
-                aarch64-linux = "sha256-hXJKFdyfUXn7bi/YWwui1P6lbdKJq7i/j++tw76ouJ4=";
-                x86_64-linux = "sha256-Gy/AGi3inKETu7Yli1yuex6zxyQHHAnWh6RJEy8vQvg=";
+                aarch64-darwin = "sha256-Bue6p5PQdILpfhe6oiVZWy8ogDdK0oJ10JVbL4Ts4Xs=";
+                aarch64-linux = "sha256-p5fY1091NrqTs2IiCOToaPeS81mZyeH6fKSvCfq5HkI=";
+                x86_64-linux = "sha256-nxD1Ohs3ame9zZzXsEV9Ju/G8KvYzBCLgIK6ppbdZA4=";
               };
               system = stdenvNoCC.hostPlatform.system;
               asset =

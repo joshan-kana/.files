@@ -10,8 +10,8 @@ _: {
             }
             {
               release = {
-                version = "7.44.1";
-                hash = "sha256-/p0ttjnSAudY7Np3OgNnoH4frgOuiF3tGkWOd817L0M=";
+                version = "7.46.0";
+                hash = "sha256-9gA1nyN9oVc0QZunFNZNr+9WA/a5O/DgPtR0Z11zC2A=";
               };
               pname = "notion-app";
               appName = "Notion.app";
