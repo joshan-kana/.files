@@ -35,3 +35,6 @@ jobs:
           else
             python3 .github/scripts/youtrack-pr.py "$PR_NUMBER"
           fi
+          if [[ "$PR_ACTION" == opened || "$PR_ACTION" == reopened ]]; then
+            python3 .github/scripts/youtrack-review-activity.py --backfill-pr "$PR_NUMBER"
+          fi

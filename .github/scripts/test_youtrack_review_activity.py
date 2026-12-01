@@ -1,11 +1,9 @@
-#!/usr/bin/env python3
 """Exercise GitHub discussion synchronization without external credentials."""
 
 import importlib.util
 import pathlib
 import unittest
 from unittest.mock import patch
-
 
 source = pathlib.Path(__file__).with_name("youtrack-review-activity.py")
 spec = importlib.util.spec_from_file_location("youtrack_review_activity", source)
@@ -98,7 +96,8 @@ class ReviewActivityTests(unittest.TestCase):
     def test_only_strictly_linked_same_repo_prs(self):
         for pr in [{**self.pr, "body": "An unlinked PR"},
                    {**self.pr, "title": "infra-999: Wrong"},
-                   {**self.pr, "head": {"repo": {"full_name": "someone/else"}}}]:
+                   {**self.pr, "head": {"repo": {"full_name": "someone/else"}}},
+                   {**self.pr, "head": {"repo": None}}]:
             self.pr = pr
             activity.handle("issue_comment", self.conversation())
             assert not self.comments
@@ -197,6 +196,17 @@ class ReviewActivityTests(unittest.TestCase):
         activity.handle("workflow_run", {"workflow_run": run})
         assert "Failed" in self.comments[0]["text"]
         assert "1002" in self.comments[0]["text"]
+
+    def test_initial_push_reconciles_open_pull_requests(self):
+        with patch.object(activity, "pages", return_value=[{"number": 836}, {"number": 691}]), \
+             patch.object(activity, "backfill") as sync:
+            activity.handle("push", {"ref": "refs/heads/main"})
+        assert [call.args for call in sync.call_args_list] == [(836,), (691,)]
+
+    def test_manual_reconciliation_targets_one_pr(self):
+        with patch.object(activity, "backfill") as sync:
+            activity.handle("workflow_dispatch", {"inputs": {"pr_number": "836"}})
+        sync.assert_called_once_with(836)
 
     def test_ci_workflow_dispatch_associates_exact_source_branch_sha(self):
         original = activity.github

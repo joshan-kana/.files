@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Keep actionable GitHub pull request discussion visible in YouTrack."""
 
 import argparse
@@ -11,8 +10,8 @@ import urllib.request
 
 BASE = "https://infrastructure.youtrack.cloud"
 REPO = "joshan-kana/.files"
-CANONICAL = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)", re.I)
-TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.I)
+CANONICAL = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)", re.IGNORECASE)
+TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.IGNORECASE)
 MARKER = "github-pr-activity:v1"
 
 
@@ -55,7 +54,7 @@ def youtrack(path, method="GET", payload=None):
 
 def issue_for_pr(number):
     pr = github(f"pulls/{number}")
-    if (pr.get("head") or {}).get("repo", {}).get("full_name") != REPO:
+    if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != REPO:
         return None
     match = CANONICAL.fullmatch((pr.get("body") or "").strip())
     title = TITLE.match(pr.get("title") or "")
@@ -240,7 +239,7 @@ def handle(event_name, event):
     elif event_name in ("pull_request_review", "pull_request_review_comment"):
         number = event["pull_request"]["number"]
         kind = "review" if event_name == "pull_request_review" else "threads"
-    elif event_name == "workflow_dispatch":
+    elif event_name in ("workflow_dispatch", "push"):
         requested = (event.get("inputs") or {}).get("pr_number") or ""
         if requested:
             if not requested.isdecimal() or int(requested) < 1:
@@ -285,10 +284,18 @@ def handle(event_name, event):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--event", required=True)
-    parser.add_argument("--payload", required=True)
+    parser.add_argument("--event")
+    parser.add_argument("--payload")
+    parser.add_argument("--backfill-pr", type=int)
     args = parser.parse_args()
     if os.environ.get("GITHUB_REPOSITORY") != REPO or not os.environ.get("YOUTRACK_TOKEN"):
         raise SystemExit("Expected repository and YouTrack credentials are required")
-    with open(args.payload, encoding="utf-8") as source:
-        handle(args.event, json.load(source))
+    if args.backfill_pr is not None:
+        if args.backfill_pr < 1:
+            parser.error("Expected a positive pull request number")
+        backfill(args.backfill_pr)
+    elif args.event and args.payload:
+        with open(args.payload, encoding="utf-8") as source:
+            handle(args.event, json.load(source))
+    else:
+        parser.error("Expected an event and payload, or a pull request to reconcile")

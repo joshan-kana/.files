@@ -1,6 +1,11 @@
 name: Mirror PR discussion to YouTrack
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/youtrack-review-activity.yml
+      - .github/scripts/youtrack-review-activity.py
   issue_comment:
     types: [created, edited, deleted]
   pull_request_review:
