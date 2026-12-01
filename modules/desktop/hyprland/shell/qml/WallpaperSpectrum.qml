@@ -40,8 +40,17 @@ Variants {
                 atmosphereActive: true
             }
         }
+        // Radial and linear modes use distinct window geometry. Remapping
+        // a layer's anchors and margins together can retain stale offsets.
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && visuals.enabled && visuals.spectrum.hasEnergy
+            active: !visuals.appearance.atmosphereEnabled && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
+            component: EffectWindow {
+                screen: output.modelData
+                atmosphereActive: false
+            }
+        }
+        LazyLoader {
+            active: !visuals.appearance.atmosphereEnabled && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
@@ -54,9 +63,10 @@ Variants {
 
         required property bool atmosphereActive
         readonly property bool spectrumActive: visuals.enabled && visuals.spectrum.hasEnergy
-        readonly property int spectrumWidth: Math.max(1, screen ? screen.width * 0.88 : 1)
-        readonly property int spectrumHeight: Math.max(1, screen ? Math.min(screen.height * 0.38, 560) : 1)
-        readonly property int spectrumBottom: screen ? Math.max(50, screen.height * 0.065) : 0
+        readonly property bool radialMode: visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
+        readonly property int spectrumWidth: Math.max(1, screen ? radialMode ? Math.min(screen.width * 0.92, screen.height * 0.92) : screen.width * 0.88 : 1)
+        readonly property int spectrumHeight: Math.max(1, screen ? radialMode ? spectrumWidth : Math.min(screen.height * 0.38, 560) : 1)
+        readonly property int spectrumBottom: screen ? radialMode ? Math.max(0, (screen.height - spectrumHeight) / 2) : Math.max(50, screen.height * 0.065) : 0
         visible: true
         focusable: false
         exclusionMode: ExclusionMode.Ignore
@@ -103,8 +113,9 @@ Variants {
 
         SpectrumVisualizer {
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: wallpaperLayer.atmosphereActive ? wallpaperLayer.spectrumBottom : 0
+            anchors.verticalCenter: wallpaperLayer.radialMode ? parent.verticalCenter : undefined
+            anchors.bottom: wallpaperLayer.radialMode ? undefined : parent.bottom
+            anchors.bottomMargin: wallpaperLayer.atmosphereActive && !wallpaperLayer.radialMode ? wallpaperLayer.spectrumBottom : 0
             width: wallpaperLayer.spectrumWidth
             height: wallpaperLayer.spectrumHeight
             visible: wallpaperLayer.spectrumActive
