@@ -23,8 +23,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          [[ "$PR_TITLE" =~ ^(INFRA-[1-9][0-9]*):[[:space:]] ]] || {
-            echo "::error::Expected an INFRA issue in the PR title"
+          [[ "$PR_TITLE" =~ ^(infra-[1-9][0-9]*):[[:space:]] ]] || {
+            echo "::error::Expected an infra issue in the PR title"
             exit 1
           }
           issue="${BASH_REMATCH[1]}"
