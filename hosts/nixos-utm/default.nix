@@ -10,7 +10,7 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
   hardware = import ./hardware.nix;
 
   # Keep the test guest on the explicitly selected configuration revision.
-  dotfiles.scopes = {
+  my.scopes = {
     system.autoDeploy.enable = false;
     networking.tailscaleClient.enable = false;
     virtualisation.children.enable = false;
@@ -18,7 +18,7 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
 
   networking = editScope moduleRegistry.networking {
     ssh = { config, ... }: {
-      users.users.${config.dotfiles.users.primary.name}.openssh.authorizedKeys.keys = [
+      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com"
       ];
     };
