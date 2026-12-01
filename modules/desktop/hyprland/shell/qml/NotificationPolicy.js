@@ -106,3 +106,28 @@ function applicationFields() {
     },
   ];
 }
+
+// Application identifiers are dynamic; the supported policy fields are not.
+function validApplicationOverrides(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, fields]) => {
+    if (
+      key.length > 264 ||
+      !(key.startsWith("desktop:") || key.startsWith("name:")) ||
+      key.endsWith(":") ||
+      Array.from(key).some(
+        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+      ) ||
+      !fields ||
+      typeof fields !== "object" ||
+      Array.isArray(fields)
+    )
+      return false;
+    return Object.entries(fields).every(([name, fieldValue]) =>
+      name === "name"
+        ? typeof fieldValue === "string" && fieldValue.length <= 256
+        : applicationFields().some((entry) => entry.key === name) &&
+          typeof fieldValue === "boolean",
+    );
+  });
+}

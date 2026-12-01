@@ -24,6 +24,48 @@ test("notifications use sparse preference storage without secondary INI", () => 
   assert.doesNotMatch(delivery, /clearAll|journal =|archiveFile/);
 });
 
+test("application policy overrides accept sparse dynamic application keys with strict fields", () => {
+  const policy = vm.runInNewContext(
+    fs.readFileSync(path.join(dir, "NotificationPolicy.js"), "utf8") +
+      "\n({ validApplicationOverrides })",
+  );
+  const valid = policy.validApplicationOverrides;
+  assert.equal(valid({}), true);
+  assert.equal(
+    valid({
+      "name:spotify_player": { popups: true, history: false },
+      "desktop:org.example.Client": { name: "Client", silent: true },
+    }),
+    true,
+  );
+  for (const invalid of [
+    null,
+    [],
+    { unscoped: { history: false } },
+    { "name:": { popups: false } },
+    { "name:client": { unknown: true } },
+    { "name:client": { history: "false" } },
+    { "name:client": { name: 12 } },
+    { "name:client": [] },
+  ])
+    assert.equal(valid(invalid), false, JSON.stringify(invalid));
+  const preferences = fs.readFileSync(
+    path.join(dir, "PreferenceStore.qml"),
+    "utf8",
+  );
+  assert.match(preferences, /property var validators:/);
+  assert.match(
+    preferences,
+    /typeof validator === "function" \? validator\(value\)/,
+  );
+  assert.match(source, /applications: Policy\.validApplicationOverrides/);
+  assert.match(source, /quiet: root\.runtime\.notificationQuietHours/);
+  assert.match(
+    source,
+    /quiet: root\.runtime\.constraints\.notificationQuietHours/,
+  );
+});
+
 test("quiet overrides obey current field constraints and preserve explicit false", () => {
   const get = (name) =>
     source.match(
