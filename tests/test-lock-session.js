@@ -7,7 +7,10 @@ const { test } = require("node:test");
 
 const root = path.join(__dirname, "../modules/desktop/hyprland/shell");
 const nix = fs.readFileSync(path.join(root, "default.nix"), "utf8");
-const lockCommandPath = path.join(__dirname, "../modules/desktop/hyprland/shell/scripts/lock.sh");
+const lockCommandPath = path.join(
+  __dirname,
+  "../modules/desktop/hyprland/shell/scripts/lock.sh",
+);
 const lockCommand = fs.readFileSync(lockCommandPath, "utf8");
 const session = fs.readFileSync(
   path.join(root, "qml/SessionPanel.qml"),
@@ -362,7 +365,12 @@ test("failed lock launch clears only an unacquired request marker", () => {
     });
     return {
       code: result.status,
-      marker: fs.readFileSync(path.join(runtime, "desktop-shell-session-lock.state"), "utf8").trim(),
+      marker: fs
+        .readFileSync(
+          path.join(runtime, "desktop-shell-session-lock.state"),
+          "utf8",
+        )
+        .trim(),
     };
   };
 
