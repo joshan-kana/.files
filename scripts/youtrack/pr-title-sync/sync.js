@@ -11,8 +11,11 @@ const github = (token) => {
 
 exports.rule = entities.Issue.onChange({
   title: 'Synchronize technical review titles',
-  guard: (ctx) => ctx.issue.isChanged('summary') &&
-    /^infra-\d+$/i.test(ctx.issue.idReadable || ''),
+  guard: (ctx) => {
+    const previousSummary = ctx.issue.oldValue('summary');
+    return /^infra-\d+$/i.test(ctx.issue.idReadable || '') &&
+      previousSummary !== null && previousSummary !== ctx.issue.summary;
+  },
   action: (ctx) => {
     const issue = ctx.issue;
     const issueId = issue.idReadable.toLowerCase();
