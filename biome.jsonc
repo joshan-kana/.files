@@ -1,0 +1,16 @@
+{
+  "overrides": [
+    {
+      // QML resolves top-level JS functions externally, so local-use analysis
+      // cannot determine whether the shell still calls them.
+      "includes": ["modules/desktop/hyprland/shell/qml/**/*.js"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedVariables": "off",
+          },
+        },
+      },
+    },
+  ],
+}

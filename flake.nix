@@ -297,9 +297,6 @@
                 ];
               };
 
-              # QML JavaScript exposes functions through the QML engine rather than ES modules.
-              biome.excludes = [ "modules/desktop/hyprland/shell/qml/*.js" ];
-
               prettier = {
                 includes = lib.mkAfter [
                   "*.jsonc"
