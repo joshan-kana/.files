@@ -27,7 +27,7 @@ FocusScope {
     }
 
     readonly property var items: [...(notificationState.history || [])].reverse()
-    // Like end-4's grouped history, but backed by the single Quickshell notification server.
+    // Group the single notification server's history by application and conversation.
     readonly property var groups: {
         const grouped = [];
         const byApp = new Map();
