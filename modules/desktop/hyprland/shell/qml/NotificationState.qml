@@ -485,8 +485,12 @@ QtObject {
             Quickshell.execDetached([runtime.urlOpen, safe]);
     }
 
+    function defaultAction(notification): var {
+        return notification && !notification.historical ? NotificationSemantics.defaultAction(notification.actions) : null;
+    }
+
     function hasDefaultAction(notification): bool {
-        return !!(notification && !notification.historical && NotificationSemantics.defaultAction(notification.actions));
+        return !!defaultAction(notification);
     }
 
     function timeoutFor(notification): real {
@@ -585,8 +589,7 @@ QtObject {
             expires: timeout === 0 ? 0 : now + timeout,
             paused: false,
             remaining: 0,
-            removeAt: 0,
-            closeWhenDone: false
+            removeAt: 0
         });
         rebalancePopups(now);
         popupRevision++;
@@ -621,12 +624,13 @@ QtObject {
                     // A ListModel.get() wrapper becomes invalid once its row
                     // is removed; capture every value before removal.
                     const notification = item.notification;
-                    const expire = notification && (item.closeWhenDone || notification.transient || !root.recordKey(notification));
+                    const key = root.recordKey(notification);
+                    const recorded = !!key && root.journal.some(record => record.recordId === key);
+                    const expire = !NotificationSemantics.retainActionsForActivity(notification, recorded);
                     root.popups.remove(i);
                     if (expire && root.isLive(notification))
                         notification.expire();
                 } else if (item.phase === "visible" && !item.paused && item.expires > 0 && item.expires <= now) {
-                    root.popups.setProperty(i, "closeWhenDone", true);
                     root.popups.setProperty(i, "phase", "closing");
                     root.popups.setProperty(i, "removeAt", now + 220);
                 }
