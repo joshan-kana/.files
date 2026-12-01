@@ -207,19 +207,20 @@ test("other transient Wayland surfaces keep their backing geometry stable", () =
     polkit,
     /anchors \{\s*top: true\s*right: true\s*bottom: true\s*left: true/,
   );
-  // The per-screen bar and shared frame are dimensioned from the monitor,
-  // while the wallpaper spectrum's fixed region is independent of audio energy.
+  // The bar and frame follow the monitor. The wallpaper surface keeps
+  // its dimensions independent of the analyser's changing audio energy;
+  // radial and linear geometry are exercised by the layout tests.
   const frame = qml("DesktopFrame.qml");
   assert.match(frame, /implicitWidth: screen \? screen\.width : 1/);
   assert.match(frame, /implicitHeight: screen \? screen\.height : 1/);
   const spectrum = qml("WallpaperSpectrum.qml");
   assert.match(
     spectrum,
-    /spectrumWidth: Math\.max\(1, screen \? screen\.width \* 0\.88 : 1\)/,
+    /implicitWidth: atmosphereActive && screen \? screen\.width : spectrumWidth/,
   );
   assert.match(
     spectrum,
-    /spectrumHeight: Math\.max\(1, screen \? Math\.min\(screen\.height \* 0\.38, 560\) : 1\)/,
+    /implicitHeight: atmosphereActive && screen \? screen\.height : spectrumHeight/,
   );
   assert.match(
     qml("ModalSurfaceHost.qml"),
