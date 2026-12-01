@@ -32,9 +32,6 @@ def calendars():
             if path.is_file() and not path.is_symlink():
                 key = hashlib.sha256(("file:" + path.name).encode()).hexdigest()[:24]
                 feeds.append({"id": key, "name": path.stem})
-    legacy = HOME / ".secrets/calendar-ical-url"
-    if legacy.is_file() and not legacy.is_symlink():
-        feeds.append({"id": hashlib.sha256(b"legacy").hexdigest()[:24], "name": "Calendar"})
     return feeds
 
 
@@ -170,8 +167,8 @@ def agenda(start):
                 identity = calendar.removeprefix("subscription-") if calendar.startswith("subscription-") else ""
                 if identity and (identity not in known or identity in disabled):
                     continue
-                # Keep the old imported files for rollback but do not show
-                # the same subscribed event twice in the agenda.
+                # Historical imported entries can coexist with subscribed
+                # collections in the personal calendar; show each event once.
                 if calendar == "personal" and origins:
                     continue
                 source = known.get(identity, calendar if calendar != "personal" else "Local")

@@ -61,15 +61,6 @@ Item {
 
     Component.onCompleted: {
         refreshDeclaredProviders();
-        // Usage history is state rather than configuration. Preserve the old
-        // identities once and then clear the legacy configuration copy.
-        if (!usageHistory.migrated) {
-            const legacy = parsePreferenceKeys(launcherPreferences.recent);
-            if (legacy.length > 0 && parsePreferenceKeys(usageHistory.recent).length === 0)
-                usageHistory.recent = JSON.stringify(legacy);
-            usageHistory.migrated = true;
-            launcherPreferences.recent = "[]";
-        }
     }
     readonly property var indexedSnippets: snippets.map(item => indexSearchEntry(Object.assign({}, item)))
 
@@ -78,7 +69,6 @@ Item {
         location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/desktop-shell/palette.ini"
         category: "Launcher"
         property string favourites: "[]"
-        property string recent: "[]" // Read only for the one-time state migration.
         property bool rememberRecent: true
     }
 
@@ -87,7 +77,6 @@ Item {
         location: "file://" + (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/desktop-shell/palette.ini"
         category: "Usage"
         property string recent: "[]"
-        property bool migrated: false
     }
 
     readonly property var favouriteKeys: parsePreferenceKeys(launcherPreferences.favourites)

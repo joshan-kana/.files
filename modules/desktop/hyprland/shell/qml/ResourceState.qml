@@ -99,14 +99,6 @@ QtObject {
         defaults: root.runtime.resourceSampling
         constraints: root.runtime.constraints.resourceSampling
     }
-    Component.onCompleted: {
-        const interval = saved.legacy("intervalOverride", 0);
-        const history = saved.legacy("historyOverride", 0);
-        saved.initialize({
-            intervalSeconds: interval > 0 ? interval : undefined,
-            historyLength: history > 0 ? history : undefined
-        });
-    }
     readonly property int intervalSeconds: saved.value("intervalSeconds")
     readonly property int historyLength: saved.value("historyLength")
     readonly property int historySeconds: historyLength * intervalSeconds

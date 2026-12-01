@@ -25,14 +25,7 @@ QtObject {
     readonly property string units: saved.value("units")
     property string requestLocation: ""
     property bool initialized: false
-    Component.onCompleted: {
-        const oldUnits = saved.legacy("unitsOverride", "");
-        saved.initialize({
-            location: saved.legacy("locationOverridden", false) ? saved.legacy("selectedLocation", "") : undefined,
-            units: oldUnits ? oldUnits : undefined
-        });
-        initialized = true;
-    }
+    Component.onCompleted: initialized = true
     onPreferredLocationChanged: {
         if (!initialized)
             return;

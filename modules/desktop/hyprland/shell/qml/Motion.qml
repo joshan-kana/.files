@@ -184,11 +184,6 @@ QtObject {
     }
 
     Component.onCompleted: {
-        const duration = qmlPreferences.legacy("durationOverride", 0);
-        qmlPreferences.initialize({
-            animationsEnabled: qmlPreferences.legacyMarked("animationsEnabled", "preferenceSource"),
-            durationMultiplier: duration > 0 ? duration : undefined
-        });
         syncCompositorMotion();
         syncWallpaperMotion();
     }

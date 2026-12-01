@@ -5,7 +5,6 @@ import QtCore
 import Quickshell.Io
 import "NotificationJournal.js" as Journal
 import "NotificationPolicy.js" as Policy
-import "NotificationPreferenceMigration.js" as PreferenceMigration
 import "ToastQueue.js" as ToastQueue
 import "NotificationSemantics.js" as NotificationSemantics
 import "DailySchedule.js" as Schedule
@@ -83,15 +82,6 @@ QtObject {
         blockLoading: true
         printErrors: false
         onFileChanged: reload()
-    }
-
-    // All persistent desktop preferences share the existing categorized
-    // preferences.ini store. The old Notifications category is read-only and
-    // consulted once to migrate prior choices without losing per-app rules.
-    property Settings previousPreferences: Settings {
-        id: previousSettings
-        location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/desktop-shell/notifications.ini"
-        category: "Notifications"
     }
 
     property PreferenceStore preferences: PreferenceStore {
@@ -300,7 +290,6 @@ QtObject {
     }
 
     Component.onCompleted: {
-        settings.initialize(PreferenceMigration.legacyOverrides(settings, previousSettings));
         journal = Journal.restore(archiveFile.text());
         nextRecord = journal.length;
     }
