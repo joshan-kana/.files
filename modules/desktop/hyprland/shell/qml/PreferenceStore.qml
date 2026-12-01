@@ -10,6 +10,7 @@ QtObject {
     required property var defaults
     property var constraints: ({})
     property var objectConstraints: ({})
+    property var validators: ({})
     property string location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/desktop-shell/preferences.ini"
     property Settings backend: Settings {
         id: persisted
@@ -46,7 +47,10 @@ QtObject {
     }
 
     function valid(key: string, value: var): bool {
-        return Object.prototype.hasOwnProperty.call(defaults, key) && validValue(value, defaults[key], objectConstraints[key] || constraints[key]);
+        if (!Object.prototype.hasOwnProperty.call(defaults, key))
+            return false;
+        const validator = validators[key];
+        return typeof validator === "function" ? validator(value) : validValue(value, defaults[key], objectConstraints[key] || constraints[key]);
     }
 
     function value(key: string): var {
