@@ -1,9 +1,9 @@
 _:
 let
   release = {
-    version = "02.09.01.70";
-    build = "20261103183404";
-    hash = "sha256-5PQqwVQssQfLIcv5hxfeexfnNb20b9KhgknjCSnjMQ0=";
+    version = "02.09.02.62";
+    build = "20261124164959";
+    hash = "sha256-vNi77EuV5nO62xVt5W/mqdhph0JafPfYmAd3E3OiAhM=";
   };
 in
 {
@@ -15,9 +15,18 @@ in
         homepage = "https://github.com/bambulab/BambuStudio";
         license = prev.lib.licenses.agpl3Only;
         system = prev.stdenv.hostPlatform.system;
-        passthru = {
-          autoUpdate = false;
+        passthru = rec {
+          autoUpdate = true;
+          updateUrl = "https://api.github.com/repos/bambulab/BambuStudio/releases/latest";
+          updateRegex = ''"name"\s*:\s*"Bambu_Studio_mac-v(?P<version>[0-9.]+)-(?P<build>[0-9]+)\.dmg"'';
           updateGroup = pname;
+          updateFilename = "overlays/bambu-studio/default.nix";
+          updateScript = [
+            "${prev.python3}/bin/python3"
+            "${../../scripts/update-version.py}"
+            updateFilename
+            system
+          ];
         };
       in
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
@@ -38,8 +47,8 @@ in
           inherit pname;
           inherit (release) version;
           src = prev.fetchurl {
-            url = "https://github.com/bambulab/BambuStudio/releases/download/v${release.version}/BambuStudio_ubu22_v${release.version}-${release.build}.AppImage";
-            hash = "sha256-4N+22v4Bgba/hjW7uaexBvAvI0P45BlJ8dFWs/NiQeU=";
+            url = "https://github.com/bambulab/BambuStudio/releases/download/v${release.version}/BambuStudio_ubu22-v${release.version}-${release.build}.AppImage";
+            hash = "sha256-EyTlWqrJgF3AtIZn49qfeJoUncrdBO+M7yP+lFWDj+c=";
           };
           inherit passthru;
           meta = {
