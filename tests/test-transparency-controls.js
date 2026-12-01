@@ -117,5 +117,8 @@ test("bounds are inclusive and the displayed percentage is opacity, not transpar
     [3, 1],
   ])
     assert.equal(clamp(value), expected);
-  assert.doesNotMatch(qml("SettingsDetail.qml"), /1 - panel\.appearance\.windowOpacity/);
+  assert.doesNotMatch(
+    qml("SettingsDetail.qml"),
+    /1 - panel\.appearance\.windowOpacity/,
+  );
 });
