@@ -13,8 +13,17 @@ _: {
           homepage = "https://www.libreoffice.org";
           license = prev.lib.licenses.mpl20;
           unpacker = prev._7zz;
-          passthru = {
-            autoUpdate = false;
+          passthru = rec {
+            autoUpdate = true;
+            updateUrl = "https://downloadarchive.documentfoundation.org/libreoffice/old/";
+            updateRegex = ''href="(?P<version>[0-9]+(?:\.[0-9]+){3})/"'';
+            updateSelectLatest = true;
+            updateScript = [
+              "${prev.python3}/bin/python3"
+              "${../../scripts/update-version.py}"
+              updateFilename
+              prev.stdenv.hostPlatform.system
+            ];
             updateFilename = "overlays/libreoffice/default.nix";
           };
           url =
