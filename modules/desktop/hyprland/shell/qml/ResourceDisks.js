@@ -46,7 +46,7 @@ function counters(raw, filesystem) {
   // identifies that device's I/O, not an aggregate for the filesystem.
   const direct = /^\/dev\/([^/]+)$/.exec(filesystem.source || "");
   const row =
-    rows.find((fields) => fields[0] + ":" + fields[1] === filesystem.device) ||
+    rows.find((fields) => `${fields[0]}:${fields[1]}` === filesystem.device) ||
     (direct ? rows.find((fields) => fields[2] === direct[1]) : null);
   if (!row || row.length < 14) return null;
   const read = Number(row[5]),

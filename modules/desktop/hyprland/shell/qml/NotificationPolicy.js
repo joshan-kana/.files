@@ -7,7 +7,13 @@ function mayShowToast(locked, presentation, fullscreen, silent, critical) {
 
 function permittedUrl(value) {
   const url = String(value || "").trim();
-  if (url.length > 2048 || /[\u0000-\u001f\u007f]/.test(url)) return "";
+  if (
+    url.length > 2048 ||
+    Array.from(url).some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    )
+  )
+    return "";
   return /^(https?:\/\/[^\s]+|mailto:[^\s@]+@[^\s@]+)$/i.test(url) ? url : "";
 }
 
