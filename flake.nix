@@ -1180,7 +1180,7 @@
                 allowedHosts = lib.attrNames (lib.filterAttrs (_: spec: spec.system == system) hostSpecs);
               }
             );
-            meta.description = "Select and activate NixOS or Darwin themes";
+            meta.description = "Select and activate registered system themes";
           };
           theme-warm = {
             type = "app";

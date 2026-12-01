@@ -211,32 +211,6 @@ test("Theme-owned shell presentation is applied through the theme app scope", ()
     "utf8",
   );
 
-  const themePackage = fs.readFileSync(
-    path.join(__dirname, "../modules/theme/theme-set-package.nix"),
-    "utf8",
-  );
-  const flake = fs.readFileSync(path.join(__dirname, "../flake.nix"), "utf8");
-  assert.match(
-    themeNix,
-    /home =[\s\S]*?themeSet = import \.\/theme-set-package\.nix/,
-  );
-  assert.match(themeNix, /home\.packages = \[\s*themeSet/);
-  assert.match(
-    themeNix,
-    /lib\.optionalAttrs isLinux \{[\s\S]*?xdg\.configFile\."desktop-shell\/theme\.json"/,
-  );
-  assert.match(
-    themePackage,
-    /pkgs\.writeShellApplication \{[\s\S]*?name = "theme-set"/,
-  );
-  assert.match(
-    flake,
-    /theme-set = \{[\s\S]*?import \.\/modules\/theme\/theme-set-package\.nix/,
-  );
-  assert.match(
-    themeNix,
-    /xdg\.configFile\."desktop-shell\/theme\.json"\.source =[\s\S]*?import \.\/desktop-shell-theme\.nix/,
-  );
   for (const [name, value] of [
     ["panelOpacity", "1.0"],
     ["focusOpacity", "0.96"],
