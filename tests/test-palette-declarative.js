@@ -415,6 +415,7 @@ test("preference validity and inheritance follow changing declared constraints",
     "defaults",
     "constraints",
     "objectConstraints",
+    "validators",
     "validValue",
     body("function valid(key: string, value: var): bool {"),
   );
@@ -440,7 +441,7 @@ test("preference validity and inheritance follow changing declared constraints",
   const overrides = { opacity: 0.4, seek: 120, size: 5.5, enabled: true };
   const accepts = (key) =>
     has(key, overrides, (name, value) =>
-      valid(name, value, defaults, constraints, {}, validValue),
+      valid(name, value, defaults, constraints, {}, {}, validValue),
     );
   const value = (key) => effective(key, accepts, overrides, defaults);
   assert.equal(value("opacity"), 0.4);
@@ -460,11 +461,42 @@ test("preference validity and inheritance follow changing declared constraints",
   delete overrides.opacity;
   assert.equal(value("opacity"), 0.8);
   assert.equal(
-    valid("size", Infinity, defaults, constraints, {}, validValue),
+    valid("size", Infinity, defaults, constraints, {}, {}, validValue),
     false,
   );
   assert.equal(
-    valid("enabled", "true", defaults, constraints, {}, validValue),
+    valid("enabled", "true", defaults, constraints, {}, {}, validValue),
+    false,
+  );
+
+  const appDefaults = { applications: {} };
+  const appPolicy = { "name:spotify_player": { history: false } };
+  const appValidators = {
+    applications: (entry) =>
+      typeof entry?.["name:spotify_player"]?.history === "boolean",
+  };
+  assert.equal(
+    valid(
+      "applications",
+      appPolicy,
+      appDefaults,
+      {},
+      {},
+      appValidators,
+      validValue,
+    ),
+    true,
+  );
+  assert.equal(
+    valid(
+      "applications",
+      { "name:spotify_player": { history: "false" } },
+      appDefaults,
+      {},
+      {},
+      appValidators,
+      validValue,
+    ),
     false,
   );
 
@@ -482,7 +514,7 @@ test("preference validity and inheritance follow changing declared constraints",
     },
   };
   const acceptsNested = (key, override) =>
-    valid(key, override, nestedDefaults, {}, nestedRules, validValue);
+    valid(key, override, nestedDefaults, {}, nestedRules, {}, validValue);
   assert.equal(acceptsNested("atmosphereReactive", { sensitivity: 2 }), true);
   assert.equal(
     acceptsNested("atmosphereReactive", { sensitivity: 200 }),
