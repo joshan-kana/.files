@@ -6,7 +6,7 @@
 }:
 
 let
-  terminal = config.dotfiles.defaults.terminal;
+  terminal = config.my.defaults.terminal;
 in
 {
   services.desktopManager.plasma6.enable = true;

@@ -5,7 +5,7 @@ let
   containerId = 10001;
 in
 {
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.agentTools.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.agentTools.enable = lib.mkForce false;
 
   # Agent Mail and ContextForge both use uid/gid 10001 in their upstream images.
   # Name that persistent host identity so userborn and tmpfiles preserve it by

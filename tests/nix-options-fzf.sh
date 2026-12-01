@@ -90,8 +90,8 @@ EOF
   run_nf --refresh-all >/dev/null
   assert_eq "$(wc -l <"$NF_HOST_CALLS" | tr -d ' ')" 3 "committed host cache invalidation"
   key="$(printf '%s\0' "$(git rev-parse --show-toplevel)" | sha256sum | awk '{print substr($1, 1, 16)}')"
-  [ -f "$XDG_CACHE_HOME/dotfiles-options/$key/option-scopes-v3-third.json" ] || fail "refresh-all omitted new host"
-  [ ! -f "$XDG_CACHE_HOME/dotfiles-options/$key/option-scopes-v3-first.json" ] || fail "refresh-all included removed host"
+  [ -f "$XDG_CACHE_HOME/nix-options-fzf/$key/option-scopes-v3-third.json" ] || fail "refresh-all omitted new host"
+  [ ! -f "$XDG_CACHE_HOME/nix-options-fzf/$key/option-scopes-v3-first.json" ] || fail "refresh-all included removed host"
 )
 
 if [ "${1:-}" = --host-cache-only ]; then
@@ -100,7 +100,7 @@ if [ "${1:-}" = --host-cache-only ]; then
 fi
 
 repo_cache_key="$(printf '%s\0' "$repo" | sha256sum | awk '{print substr($1, 1, 16)}')"
-cache_root="$test_cache/dotfiles-options/$repo_cache_key"
+cache_root="$test_cache/nix-options-fzf/$repo_cache_key"
 mkdir -p "$cache_root/values-v2"
 printf '%s\n' '[{"scope":"stale","name":"programs.gh.enable"}]' >"$cache_root/option-scopes-v2-$host.json"
 printf '%s\n' stale >"$cache_root/values-v2/sentinel"
@@ -120,7 +120,7 @@ jq -e --arg hm "$hm_scope" '
   any(.scope == $hm and .name == "programs.gh.enable")
   and any(.scope == $hm and .name == "stylix.enable")
   and any(.scope == "nixos" and .name == "services.openssh.enable")
-  and any(.scope == "nixos" and .name == "dotfiles.profile.name")
+  and any(.scope == "nixos" and .name == "my.profile.name")
   and any(.scope == "nixos" and .name == "home-manager.users")
   and any(.scope == $hm and .name == "home.services")
   and ([.[] | select(.name == "programs.zsh.enable") | .scope] | unique | length == 2)
@@ -178,7 +178,7 @@ assert_contains "$(run_nf "$host" --scope nixos --value programs.bash.enable)" $
 assert_contains "$(run_nf "$host" --scope "$hm_scope" --value programs.git.enable)" $'current/effective value:\ntrue' "configured Home Manager git value"
 assert_contains "$(run_nf "$host" --scope nixos --value programs.git.enable)" $'current/effective value:\nfalse' "defaulted NixOS git value"
 assert_contains "$(run_nf "$host" --scope nixos --value services.openssh.enable)" $'current/effective value:\nfalse' "normal NixOS service value"
-assert_contains "$(run_nf "$host" --scope nixos --value dotfiles.profile.name)" $'current/effective value:\nnixos-orbstack' "local custom option value"
+assert_contains "$(run_nf "$host" --scope nixos --value my.profile.name)" $'current/effective value:\nnixos-orbstack' "local custom option value"
 
 short_packages="$({
   export NIX_OPTIONS_FZF_VALUE_MAX_ITEMS=1
@@ -195,7 +195,7 @@ assert_contains "$gh_definitions" "Home Manager integration bridge" "semantic Ho
 assert_contains "$(run_nf "$host" --scope "$hm_scope" --definitions programs.zsh.enable)" "Home Manager integration bridge" "semantic Home Manager origin"
 assert_contains "$(run_nf "$host" --scope "$hm_scope" --definitions stylix.enable)" "Home Manager integration bridge" "Home Manager integration origin"
 assert_not_contains "$(run_nf "$host" --scope nixos --definitions services.openssh.enable)" "<unknown-file>" "NixOS service origin"
-assert_not_contains "$(run_nf "$host" --scope nixos --definitions dotfiles.profile.name)" "<unknown-file>" "local custom option origin"
+assert_not_contains "$(run_nf "$host" --scope nixos --definitions my.profile.name)" "<unknown-file>" "local custom option origin"
 
 gh_item_origins="$(run_nf "$host" --scope "$hm_scope" --definition-items programs.gh.enable)"
 assert_contains "$gh_item_origins" "true" "semantic scalar definition item"
@@ -224,9 +224,9 @@ assert_eq "$(run_nf "$host" --scope "$hm_scope" --default programs.borgmatic.bac
 
 preview_helper="$cache_root/preview-option"
 full_preview="$({
-  export DOTFILES_OPTIONS_CACHE="$cache"
-  export DOTFILES_OPTIONS_REPO="$repo"
-  export DOTFILES_OPTIONS_SCOPE_FILTER="$hm_scope"
+  export NIX_OPTIONS_FZF_CACHE="$cache"
+  export NIX_OPTIONS_FZF_REPO="$repo"
+  export NIX_OPTIONS_FZF_SCOPE_FILTER="$hm_scope"
   export NIX_OPTIONS_FZF_PREVIEW_DELAY_MS=1
   export NO_COLOR=1
   "$preview_helper" full "$host" "$hm_scope" programs.gh.enable

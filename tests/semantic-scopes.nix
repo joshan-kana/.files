@@ -93,8 +93,8 @@ let
         ../modules/options
         scopeOptionResultModule
         {
-          dotfiles.profile.name = "scope-option-test";
-          dotfiles.scopes.scope-option-test = overrides;
+          my.profile.name = "scope-option-test";
+          my.scopes.scope-option-test = overrides;
         }
         (semantic.systemModule "scope-option-test" scope)
       ];
@@ -145,13 +145,13 @@ let
       (evalScopeOption {
         scope = scopeOptionBase;
         overrides.app.enable = false;
-      }).config.dotfiles.resolvedScopes.scope-option-test.app.enable;
+      }).config.my.resolvedScopes.scope-option-test.app.enable;
   scopeOptionParentDisabled =
     builtins.tryEval
       (evalScopeOption {
         scope = scopeOptionBase;
         overrides.enable = false;
-      }).config.dotfiles.resolvedScopes.scope-option-test.app.enable;
+      }).config.my.resolvedScopes.scope-option-test.app.enable;
   scopeOptionTypo = tryScopeOption (
     semantic.editScope scopeOptionBase {
       app.requried = "host";
@@ -329,7 +329,7 @@ let
         home-manager.useUserPackages = true;
         home-manager.users.semantic.home.stateVersion = "26.05";
 
-        dotfiles = {
+        my = {
           profile.name = "semantic-test";
           users.primary.name = "semantic";
           scopes = {
@@ -542,14 +542,14 @@ let
   invalidNestedOverride = evaluated.extendModules {
     modules = [
       {
-        dotfiles.scopes.semantic.parentOverride.stale.enable = false;
+        my.scopes.semantic.parentOverride.stale.enable = false;
       }
     ];
   };
   invalidTopLevelOverride = evaluated.extendModules {
     modules = [
       {
-        dotfiles.scopes.stale.enable = false;
+        my.scopes.stale.enable = false;
       }
     ];
   };
@@ -558,7 +558,7 @@ let
   invalidLeafChildDefault = evaluated.extendModules {
     modules = [
       {
-        dotfiles.scopes.semantic.childDefaults.implicit.children.enable = false;
+        my.scopes.semantic.childDefaults.implicit.children.enable = false;
       }
     ];
   };
@@ -579,7 +579,7 @@ let
     modules = [
       ../modules/options
       {
-        dotfiles = {
+        my = {
           profile.name = "standalone-home";
           scopes.standalone = {
             childDefaults = {
@@ -690,14 +690,14 @@ let
 
   integratedOverrideHome = inputs.home-manager.lib.homeManagerConfiguration {
     pkgs = inputs.nixpkgs.legacyPackages.${system};
-    extraSpecialArgs.osConfig.dotfiles.scopes.integrated = {
+    extraSpecialArgs.osConfig.my.scopes.integrated = {
       osDisabled.enable = false;
       osEnabled.enable = true;
     };
     modules = [
       ../modules/options
       {
-        dotfiles = {
+        my = {
           profile.name = "integrated-home";
           scopes.integrated = {
             osDisabled.enable = true;
@@ -734,14 +734,14 @@ let
 in
 assert nestedValidation != null;
 assert !nestedValidation.assertion;
-assert lib.hasInfix "dotfiles.scopes.semantic.parentOverride.stale" nestedValidation.message;
+assert lib.hasInfix "my.scopes.semantic.parentOverride.stale" nestedValidation.message;
 assert topLevelValidation != null;
 assert !topLevelValidation.assertion;
-assert lib.hasInfix "dotfiles.scopes.stale" topLevelValidation.message;
+assert lib.hasInfix "my.scopes.stale" topLevelValidation.message;
 assert !reservedChildResult.success;
 assert leafChildDefaultValidation != null;
 assert !leafChildDefaultValidation.assertion;
-assert lib.hasInfix "dotfiles.scopes.semantic.childDefaults.implicit.children.enable"
+assert lib.hasInfix "my.scopes.semantic.childDefaults.implicit.children.enable"
   leafChildDefaultValidation.message;
 assert cfg.programs.git.enable;
 assert hm.programs.git.enable;
@@ -770,8 +770,8 @@ assert cfg.environment.variables.SEMANTIC_EXTEND_CUSTOM_ARG == "from-extension-s
 assert cfg.environment.variables.SEMANTIC_EXTEND_EXISTING == system;
 assert !(cfg.environment.variables ? SEMANTIC_EXTEND_DISABLED);
 assert cfg.environment.variables.SEMANTIC_EXTEND_ENABLED == system;
-assert !cfg.dotfiles.resolvedScopes.extended.hostOnlyDisabled.enable;
-assert cfg.dotfiles.resolvedScopes.extended.hostOnlyEnabled.enable;
+assert !cfg.my.resolvedScopes.extended.hostOnlyDisabled.enable;
+assert cfg.my.resolvedScopes.extended.hostOnlyEnabled.enable;
 assert hm.home.sessionVariables.SEMANTIC_EXTEND_HOME == "yes";
 assert !editUnknown.success;
 assert !invalidEdit.success;
@@ -825,16 +825,16 @@ assert cfg.environment.variables.SEMANTIC_CHILD_EXPLICIT == "yes";
 assert cfg.environment.variables.SEMANTIC_CHILD_SOURCE_ENABLED == "yes";
 assert !(cfg.environment.variables ? SEMANTIC_CHILD_SOURCE_DISABLED);
 assert !(cfg.environment.variables ? SEMANTIC_NESTED_CHILD_DEFAULT);
-assert !cfg.dotfiles.resolvedScopes.semantic.childDefaults.implicit.enable;
-assert cfg.dotfiles.resolvedScopes.semantic.childDefaults.explicitEnabled.enable;
-assert cfg.dotfiles.resolvedScopes.semantic.childDefaults.sourceEnabled.enable;
-assert !cfg.dotfiles.resolvedScopes.semantic.childDefaults.sourceDisabled.enable;
-assert cfg.dotfiles.resolvedScopes.semantic.nested.branch.enable;
-assert !cfg.dotfiles.resolvedScopes.semantic.nested.branch.leaf.enable;
-assert !cfg.dotfiles.resolvedScopes.semantic.externalDisabled.enable;
-assert cfg.dotfiles.resolvedScopes.semantic.sourceDisabled.enable;
-assert !cfg.dotfiles.resolvedScopes.semantic.parentOverride.enable;
-assert !cfg.dotfiles.resolvedScopes.semantic.parentOverride.child.enable;
+assert !cfg.my.resolvedScopes.semantic.childDefaults.implicit.enable;
+assert cfg.my.resolvedScopes.semantic.childDefaults.explicitEnabled.enable;
+assert cfg.my.resolvedScopes.semantic.childDefaults.sourceEnabled.enable;
+assert !cfg.my.resolvedScopes.semantic.childDefaults.sourceDisabled.enable;
+assert cfg.my.resolvedScopes.semantic.nested.branch.enable;
+assert !cfg.my.resolvedScopes.semantic.nested.branch.leaf.enable;
+assert !cfg.my.resolvedScopes.semantic.externalDisabled.enable;
+assert cfg.my.resolvedScopes.semantic.sourceDisabled.enable;
+assert !cfg.my.resolvedScopes.semantic.parentOverride.enable;
+assert !cfg.my.resolvedScopes.semantic.parentOverride.child.enable;
 assert builtins.elem "hello" packageNames;
 assert standaloneHomeCfg.home.sessionVariables.SEMANTIC_HOME_DIRECT == "yes";
 assert standaloneHomeCfg.home.sessionVariables.SEMANTIC_HOME_IMPORTED == "yes";
@@ -845,14 +845,14 @@ assert standaloneHomeCfg.home.sessionVariables.SEMANTIC_HOME_DISABLED == "yes";
 assert !(standaloneHomeCfg.home.sessionVariables ? SEMANTIC_HOME_CHILD_DEFAULT);
 assert standaloneHomeCfg.home.sessionVariables.SEMANTIC_HOME_CHILD_EXPLICIT == "yes";
 assert !(standaloneHomeCfg.home.sessionVariables ? SEMANTIC_HOME_HOST_DISABLED);
-assert !standaloneHomeCfg.dotfiles.resolvedScopes.standalone.childDefaults.implicit.enable;
-assert standaloneHomeCfg.dotfiles.resolvedScopes.standalone.childDefaults.explicit.enable;
-assert !standaloneHomeCfg.dotfiles.resolvedScopes.standalone.hostDisabled.enable;
-assert standaloneHomeCfg.dotfiles.resolvedScopes.standalone.disabled.enable;
+assert !standaloneHomeCfg.my.resolvedScopes.standalone.childDefaults.implicit.enable;
+assert standaloneHomeCfg.my.resolvedScopes.standalone.childDefaults.explicit.enable;
+assert !standaloneHomeCfg.my.resolvedScopes.standalone.hostDisabled.enable;
+assert standaloneHomeCfg.my.resolvedScopes.standalone.disabled.enable;
 assert standaloneHomeCfg.programs.zsh.enable;
 assert standaloneHomeCfg.programs.zsh.enableCompletion;
 assert !(integratedOverrideHomeCfg.home.sessionVariables ? SEMANTIC_HOME_OS_DISABLED);
 assert integratedOverrideHomeCfg.home.sessionVariables.SEMANTIC_HOME_OS_ENABLED == "yes";
-assert !integratedOverrideHomeCfg.dotfiles.resolvedScopes.integrated.osDisabled.enable;
-assert integratedOverrideHomeCfg.dotfiles.resolvedScopes.integrated.osEnabled.enable;
+assert !integratedOverrideHomeCfg.my.resolvedScopes.integrated.osDisabled.enable;
+assert integratedOverrideHomeCfg.my.resolvedScopes.integrated.osEnabled.enable;
 true

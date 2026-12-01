@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
 in
 {
   services.gitea = {
@@ -26,5 +26,5 @@ in
     lib.optionals config.services.gitea.enable
       [ config.services.gitea.settings.server.HTTP_PORT ];
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.gitea.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.gitea.enable = lib.mkForce false;
 }

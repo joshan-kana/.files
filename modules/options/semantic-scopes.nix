@@ -94,9 +94,7 @@ let
   scopeTree =
     configurations:
     lib.foldl' lib.recursiveUpdate { } (
-      builtins.attrValues (
-        builtins.mapAttrs (_: host: host.config.dotfiles.resolvedScopes) configurations
-      )
+      builtins.attrValues (builtins.mapAttrs (_: host: host.config.my.resolvedScopes) configurations)
     );
 
   nixdOptionsForTree =
@@ -110,7 +108,7 @@ let
       (lib.evalModules {
         modules = [
           {
-            options.dotfiles.scopes = mkOption {
+            options.my.scopes = mkOption {
               type = types.submodule (_: {
                 options = builtins.mapAttrs (
                   name: scope:
@@ -155,7 +153,7 @@ let
   nixdHostOptions =
     configurations: host:
     let
-      resolved = host.config.dotfiles.resolvedScopes;
+      resolved = host.config.my.resolvedScopes;
       available = if configurations == { } then resolved else scopeTree configurations;
       # nixd drops the outer `name = editScope ...` binding when completing the edit attrset.
       editOptions = lib.foldl' lib.recursiveUpdate { } (

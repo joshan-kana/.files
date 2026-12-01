@@ -1,7 +1,7 @@
 { config, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData;
   agentMailRoot = "${appData.root}/agent-mail";
   agentMailPort = 8765;

@@ -4,7 +4,7 @@ let
   inherit (lib) mkOption types;
 in
 {
-  options.dotfiles.server = {
+  options.my.server = {
     secretsDir = mkOption {
       type = types.str;
       default = "/root/secrets";
@@ -104,7 +104,7 @@ in
         fallbackServers = mkOption {
           type = types.listOf types.str;
           default = [
-            config.dotfiles.server.lan.gateway
+            config.my.server.lan.gateway
             "1.1.1.1"
           ];
           description = "Fallback DNS servers for the NixOS host when the local DNS service is unavailable.";

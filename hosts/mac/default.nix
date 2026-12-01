@@ -7,7 +7,7 @@
 }:
 
 lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
-  dotfiles.users.primary.homeRoot = "/Users";
+  my.users.primary.homeRoot = "/Users";
 
   nix = editScope moduleRegistry.nix {
     builders = { inherited, ... }: {

@@ -19,7 +19,7 @@ let
 
   # Nix option reference
   #
-  # Merge host-specific dotfiles options, but use the shared scope option tree so
+  # Merge host-specific configuration options, but use the shared scope option tree so
   # the reference describes the complete reusable interface rather than one
   # host's resolved scope state.
   allScopeOptions = semanticScopeOptions.nixdOptions allConfigurations;
@@ -28,13 +28,13 @@ let
   ) hostNames;
   mergedHostOptions = lib.foldl' lib.recursiveUpdate { } hostOptionTrees;
   projectOptions = {
-    dotfiles =
-      (builtins.removeAttrs mergedHostOptions.dotfiles [
+    my =
+      (builtins.removeAttrs mergedHostOptions.my [
         "scopes"
         "resolvedScopes"
       ])
       // {
-        scopes = allScopeOptions.dotfiles.scopes;
+        scopes = allScopeOptions.my.scopes;
       };
   };
 
@@ -85,7 +85,7 @@ let
     ) (builtins.attrNames (scopeChildren tree));
 
   hostScopeRows = lib.mapAttrs (
-    _: host: flattenScopes [ ] host.config.dotfiles.resolvedScopes
+    _: host: flattenScopes [ ] host.config.my.resolvedScopes
   ) allConfigurations;
   allScopeNames = lib.unique (
     lib.concatMap (rows: map (row: lib.concatStringsSep "." row.path) rows) (
@@ -165,7 +165,7 @@ let
   enabledServerApps =
     config:
     let
-      root = lib.attrByPath [ "serverApps" ] { } config.dotfiles.resolvedScopes;
+      root = lib.attrByPath [ "serverApps" ] { } config.my.resolvedScopes;
     in
     lib.sort builtins.lessThan (
       lib.filter (
@@ -185,7 +185,7 @@ let
     name: host:
     let
       inherit (host) config;
-      primaryUser = config.dotfiles.users.primary;
+      primaryUser = config.my.users.primary;
       inherit (host.pkgs.stdenv.hostPlatform) isLinux;
       firewall = config.networking.firewall;
       resticJobs = lib.mapAttrsToList (backupName: backup: {
@@ -216,18 +216,18 @@ let
         tcpPortRanges = interface.allowedTCPPortRanges;
         udpPortRanges = interface.allowedUDPPortRanges;
       }) firewall.interfaces;
-      hasServerLan = lib.hasAttrByPath [ "dotfiles" "server" "lan" ] config;
-      hasServerStorage = lib.hasAttrByPath [ "dotfiles" "server" "storage" ] config;
+      hasServerLan = lib.hasAttrByPath [ "my" "server" "lan" ] config;
+      hasServerStorage = lib.hasAttrByPath [ "my" "server" "storage" ] config;
       systemPackages = packageNames config.environment.systemPackages;
       homePackages = packageNames config.home-manager.users.${primaryUser.name}.home.packages;
     in
     {
       system = host.pkgs.stdenv.hostPlatform.system;
-      profile = config.dotfiles.profile.name;
+      profile = config.my.profile.name;
       hostName = config.networking.hostName;
       primaryUser = primaryUser.name;
       primaryHome = "${primaryUser.homeRoot}/${primaryUser.name}";
-      repoPath = config.dotfiles.paths.repoPath;
+      repoPath = config.my.paths.repoPath;
       inherit isLinux systemPackages homePackages;
       serverApps = enabledServerApps config;
       enabledScopes = enabledScopeNames name;
@@ -254,12 +254,12 @@ let
         tcpPortRanges = firewall.allowedTCPPortRanges;
         udpPortRanges = firewall.allowedUDPPortRanges;
       };
-      retention = config.dotfiles.backups.retention;
+      retention = config.my.backups.retention;
       containers = builtins.attrNames config.virtualisation.oci-containers.containers;
       serverLan =
         if hasServerLan then
           let
-            lan = config.dotfiles.server.lan;
+            lan = config.my.server.lan;
           in
           {
             inherit (lan)
@@ -275,7 +275,7 @@ let
       managedStorage =
         if hasServerStorage then
           let
-            storage = config.dotfiles.server.storage;
+            storage = config.my.server.storage;
           in
           {
             appDataRoot = storage.appData.root;
@@ -290,10 +290,10 @@ let
     // lib.optionalAttrs (!isLinux) {
       launchAgents = enabledLaunchAgentLabels config;
       secretsBackup =
-        if lib.attrByPath [ "backups" "secrets" "enable" ] false config.dotfiles.resolvedScopes then
+        if lib.attrByPath [ "backups" "secrets" "enable" ] false config.my.resolvedScopes then
           {
-            inherit (config.dotfiles.backups.secrets) repository;
-            path = config.dotfiles.secretsDir;
+            inherit (config.my.backups.secrets) repository;
+            path = config.my.secretsDir;
           }
         else
           null;
@@ -306,7 +306,7 @@ let
       builtins.attrValues (
         lib.filterAttrs (
           _: agent: agent.enable && agent.config ? Label
-        ) config.home-manager.users.${config.dotfiles.users.primary.name}.launchd.agents
+        ) config.home-manager.users.${config.my.users.primary.name}.launchd.agents
       )
     );
 
@@ -496,7 +496,7 @@ let
     name: host:
     let
       inherit (host) config;
-      primaryUser = config.dotfiles.users.primary;
+      primaryUser = config.my.users.primary;
       secretsBackup = lib.attrByPath [ "secrets" ] null config.services.restic.backups;
       backupValue = field: if secretsBackup == null then "" else toString secretsBackup.${field};
       filesystemValue = fs: field: if fs == null then "" else fs.${field};
@@ -507,11 +507,11 @@ let
     ''
       export HOST_NAME=${lib.escapeShellArg name}
       export SYSTEM=${lib.escapeShellArg host.pkgs.stdenv.hostPlatform.system}
-      export PROFILE=${lib.escapeShellArg config.dotfiles.profile.name}
-      export DOTFILES_REPO=${lib.escapeShellArg config.dotfiles.paths.repoPath}
+      export PROFILE=${lib.escapeShellArg config.my.profile.name}
+      export CONFIG_REPO=${lib.escapeShellArg config.my.paths.repoPath}
       export PRIMARY_USER=${lib.escapeShellArg primaryUser.name}
       export PRIMARY_HOME=${lib.escapeShellArg "${primaryUser.homeRoot}/${primaryUser.name}"}
-      export USER_SECRETS_DIR=${lib.escapeShellArg config.dotfiles.secretsDir}
+      export USER_SECRETS_DIR=${lib.escapeShellArg config.my.secretsDir}
       export SECRETS_BACKUP_ENABLED=${
         lib.escapeShellArg (if secretsBackup == null then "false" else "true")
       }
@@ -791,30 +791,28 @@ let
     # Configuration
 
     - [Semantic scopes](configuration/scopes.md)
-    - [dotfiles options](configuration/options.md)
+    - [Configuration options](configuration/options.md)
   '';
 
   darwinRunbookEnvironment =
     name: host:
     let
       inherit (host) config;
-      primary = config.dotfiles.users.primary;
-      secretBackup = config.dotfiles.backups.secrets;
+      primary = config.my.users.primary;
+      secretBackup = config.my.backups.secrets;
       enabledAgentLabels = enabledLaunchAgentLabels config;
     in
     ''
       export HOST_NAME=${lib.escapeShellArg name}
       export SYSTEM=${lib.escapeShellArg host.pkgs.stdenv.hostPlatform.system}
-      export PROFILE=${lib.escapeShellArg config.dotfiles.profile.name}
-      export DOTFILES_REPO=${lib.escapeShellArg config.dotfiles.paths.repoPath}
+      export PROFILE=${lib.escapeShellArg config.my.profile.name}
+      export CONFIG_REPO=${lib.escapeShellArg config.my.paths.repoPath}
       export PRIMARY_USER=${lib.escapeShellArg primary.name}
       export PRIMARY_HOME=${lib.escapeShellArg "${primary.homeRoot}/${primary.name}"}
-      export USER_SECRETS_DIR=${lib.escapeShellArg config.dotfiles.secretsDir}
+      export USER_SECRETS_DIR=${lib.escapeShellArg config.my.secretsDir}
       export SECRETS_BACKUP_ENABLED=${
         lib.escapeShellArg (
-          lib.boolToString (
-            lib.attrByPath [ "backups" "secrets" "enable" ] false config.dotfiles.resolvedScopes
-          )
+          lib.boolToString (lib.attrByPath [ "backups" "secrets" "enable" ] false config.my.resolvedScopes)
         )
       }
       export SECRETS_REPOSITORY=${lib.escapeShellArg secretBackup.repository}
@@ -828,7 +826,7 @@ let
   serverRunbookEnvironment =
     config:
     let
-      storage = config.dotfiles.server.storage;
+      storage = config.my.server.storage;
       immichMediaRoot = config.services.immich.mediaLocation;
     in
     ''
@@ -836,8 +834,8 @@ let
       export VAULT_ROOT=${lib.escapeShellArg storage.dataRoot.path}
       export VAULT_POOL=${lib.escapeShellArg storage.dataRoot.poolName}
       export VAULT_DATASET=${lib.escapeShellArg "${storage.dataRoot.poolName}/data"}
-      export SERVER_SECRETS_DIR=${lib.escapeShellArg config.dotfiles.server.secretsDir}
-      export SERVER_IP=${lib.escapeShellArg config.dotfiles.server.lan.serverIp}
+      export SERVER_SECRETS_DIR=${lib.escapeShellArg config.my.server.secretsDir}
+      export SERVER_IP=${lib.escapeShellArg config.my.server.lan.serverIp}
     ''
     + lib.optionalString config.services.immich.enable ''
       export IMMICH_MEDIA_ROOT=${lib.escapeShellArg immichMediaRoot}
@@ -861,7 +859,7 @@ let
     name: host:
     lib.nameValuePair "generated/hosts/${name}.sh" (
       hostRunbookEnvironment name host
-      + lib.optionalString (lib.hasAttrByPath [ "dotfiles" "server" "storage" ] host.config) (
+      + lib.optionalString (lib.hasAttrByPath [ "my" "server" "storage" ] host.config) (
         serverRunbookEnvironment host.config
       )
     )
@@ -888,7 +886,7 @@ let
   # Materialize generated strings as store files so docsSource can overlay them
   # onto the handwritten source tree with normal file operations.
   generatedStoreFiles = lib.mapAttrs (
-    path: contents: builtins.toFile "dotfiles-${lib.replaceStrings [ "/" ] [ "-" ] path}" contents
+    path: contents: builtins.toFile "configuration-${lib.replaceStrings [ "/" ] [ "-" ] path}" contents
   ) generatedFiles;
 
   # Every configured host must have one human-authored installation procedure.
@@ -902,7 +900,7 @@ let
       Missing install/recovery runbook(s) for: ${lib.concatStringsSep ", " missingInstallRunbooks}
       Add docs/manual/src/runbooks/<configuration>/install.md for every configured host.
     '';
-    pkgs.runCommand "dotfiles-docs-source"
+    pkgs.runCommand "configuration-docs-source"
       {
         nativeBuildInputs = [ pkgs.nixdoc ];
       }
@@ -928,7 +926,7 @@ let
         # - preserve option anchor IDs with explicit HTML <h2> elements;
         # - remove escaped dots after the heading has become raw HTML.
         {
-          echo '# dotfiles option reference'
+          echo '# Configuration option reference'
           echo
           sed -E \
             -e "s#${source}/##g" \
@@ -962,7 +960,7 @@ let
   # Render separately so docsSource remains useful for editor previews,
   # inspection, or a different renderer in the future.
   book =
-    pkgs.runCommand "dotfiles-docs"
+    pkgs.runCommand "configuration-docs"
       {
         nativeBuildInputs = [ pkgs.mdbook ];
       }

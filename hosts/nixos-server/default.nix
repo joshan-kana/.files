@@ -15,7 +15,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     })
   ];
 
-  dotfiles = {
+  my = {
     scopes.networking.tailscaleClient.enable = false;
     scopes.virtualisation = {
       containers.enable = true;
@@ -94,7 +94,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
       }:
       {
         services.restic.backups.secrets.paths = [
-          config.dotfiles.server.secretsDir
+          config.my.server.secretsDir
         ]
         ++ inherited.services.restic.backups.secrets.paths
         ++ [
@@ -104,8 +104,8 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         ];
 
         systemd.tmpfiles.rules = inherited.systemd.tmpfiles.rules ++ [
-          "d ${config.dotfiles.server.secretsDir} 0700 root root - -"
-          "Z ${config.dotfiles.server.secretsDir} ~0700 root root - -"
+          "d ${config.my.server.secretsDir} 0700 root root - -"
+          "Z ${config.my.server.secretsDir} ~0700 root root - -"
         ];
       };
   };
@@ -123,7 +123,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         server = { config, ... }: {
           boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-          users.users.${config.dotfiles.users.primary.name} = {
+          users.users.${config.my.users.primary.name} = {
             openssh.authorizedKeys.keys = [
               "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
             ];
@@ -135,7 +135,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     extendScope
       (editScope moduleRegistry.networking {
         ssh = { config, ... }: {
-          users.users.${config.dotfiles.users.primary.name}.openssh.authorizedKeys.keys = [
+          users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com"
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG4kCJGHE5VF6YL3Y2almpG/0cl7+h2mMrSRONRXIhZr Shortcuts on Joshan’s iPhone"
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH2MhLVRuFAl9pssk8T3uxTr332TGoZMqjSoOLGudXpO Joshan's iPhone"
@@ -144,7 +144,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         networkManager =
           { config, lib, ... }:
           let
-            inherit (config.dotfiles.server) lan;
+            inherit (config.my.server) lan;
             lanPrefixLength = builtins.elemAt (lib.splitString "/" lan.subnet) 1;
           in
           {
@@ -197,7 +197,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
           }:
 
           let
-            inherit (config.dotfiles) server;
+            inherit (config.my) server;
             lanPrefixLength = builtins.elemAt (lib.splitString "/" server.lan.subnet) 1;
             hostDns = "${
               lib.concatStringsSep ";" ([ server.lan.dns.serviceIp ] ++ server.lan.dns.fallbackServers)
@@ -373,7 +373,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
           }:
 
           let
-            inherit (config.dotfiles) server;
+            inherit (config.my) server;
             # Advertise a broader IPv4 route so the directly connected home
             # 192.168.1.0/24 route wins on roaming clients by longest-prefix match.
             homeAdvertisedRoutes = "192.168.0.0/23,fd7a:115c:a1e0:b1a:0:1:c0a8:100/120";
@@ -492,7 +492,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
             calendarSync =
               { config, ... }:
               let
-                inherit (config.dotfiles) server;
+                inherit (config.my) server;
                 webhookPath = "youtrack-calendar-a5c05b8c08849e7c2f7c";
               in
               {
@@ -546,9 +546,9 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     }:
 
     let
-      inherit (config.dotfiles) server;
-      inherit (config.dotfiles.backups) retention;
-      inherit (config.dotfiles.users) primary;
+      inherit (config.my) server;
+      inherit (config.my.backups) retention;
+      inherit (config.my.users) primary;
       inherit (server) storage;
       snapshotInterval = "*:0/${toString storage.snapshots.intervalMinutes}";
       resticUnlock = ''
@@ -561,7 +561,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         {
           assertion =
             storage.snapshots.intervalMinutes <= 60 && lib.mod 60 storage.snapshots.intervalMinutes == 0;
-          message = "dotfiles.server.storage.snapshots.intervalMinutes must divide one hour evenly.";
+          message = "my.server.storage.snapshots.intervalMinutes must divide one hour evenly.";
         }
       ];
 
@@ -647,7 +647,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
           repository = "rclone:dropbox:Archives/Backups/nixos-server";
           backupPrepareCommand = resticUnlock;
           passwordFile = "${server.secretsDir}/restic-password";
-          rcloneConfigFile = config.dotfiles.backups.secrets.rcloneConfigFile;
+          rcloneConfigFile = config.my.backups.secrets.rcloneConfigFile;
           paths = [ storage.appData.root ];
           exclude = [
             "${storage.appData.root}/.snapshots"
@@ -688,7 +688,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
           enable = true;
           enableDefaultConfig = false;
           settings."github.com" = {
-            IdentityFile = "${config.dotfiles.secretsDir}/id_ed25519";
+            IdentityFile = "${config.my.secretsDir}/id_ed25519";
             IdentitiesOnly = true;
           };
         };

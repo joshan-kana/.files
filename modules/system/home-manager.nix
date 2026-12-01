@@ -1,7 +1,7 @@
 { config, ... }: {
   home-manager = {
     backupFileExtension = "before-nix";
-    extraSpecialArgs.configurationName = config.dotfiles.profile.name;
+    extraSpecialArgs.configurationName = config.my.profile.name;
     sharedModules = [ ../options ];
   };
 }

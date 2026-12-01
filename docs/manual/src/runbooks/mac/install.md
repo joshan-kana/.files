@@ -62,16 +62,16 @@ Use the recovered Git SSH key, or the current SSH agent, to access the private
 repository. Keep an existing checkout instead of cloning over it:
 
 ```sh
-if [[ ! -d "$DOTFILES_REPO/.git" ]]; then
-  mkdir -p "$(dirname "$DOTFILES_REPO")"
+if [[ ! -d "$CONFIG_REPO/.git" ]]; then
+  mkdir -p "$(dirname "$CONFIG_REPO")"
   if [[ -r "$USER_SECRETS_DIR/id_ed25519" ]]; then
     GIT_SSH_COMMAND="ssh -i $USER_SECRETS_DIR/id_ed25519 -o IdentitiesOnly=yes" \
-      git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$DOTFILES_REPO"
+      git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$CONFIG_REPO"
   else
-    git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$DOTFILES_REPO"
+    git clone --recurse-submodules git@github.com:joshan-kana/.files.git "$CONFIG_REPO"
   fi
 fi
-cd "$DOTFILES_REPO"
+cd "$CONFIG_REPO"
 nix eval --raw ".#darwinConfigurations.${HOST_NAME}.config.system.build.toplevel.drvPath"
 ```
 
@@ -87,7 +87,7 @@ done
 ## Install
 
 ```sh
-cd "$DOTFILES_REPO"
+cd "$CONFIG_REPO"
 
 substituters="$(
   sudo nix --extra-experimental-features "nix-command flakes" eval --raw \

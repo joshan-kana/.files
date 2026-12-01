@@ -9,7 +9,7 @@
 let
   inherit (lib.systems.elaborate system) isDarwin isLinux;
   # Keep backup credentials outside the Nix store.
-  backupCredentialsDir = config.dotfiles.backups.secrets.credentialsDir;
+  backupCredentialsDir = config.my.backups.secrets.credentialsDir;
 
   # Collect generated `restic-<name>` wrapper commands so Zsh completion can be attached to them.
   resticWrapperCommandsFor =
@@ -49,16 +49,16 @@ in
 
     let
       # Shared recovery-point policy used when pruning this host's repository.
-      inherit (config.dotfiles.backups) retention;
+      inherit (config.my.backups) retention;
 
       # Primary user whose local secret directory is protected by this backup.
-      inherit (config.dotfiles.users) primary;
+      inherit (config.my.users) primary;
 
       # Runtime bootstrap inputs consumed by Restic/rclone; their contents stay outside Nix.
-      inherit (config.dotfiles.backups.secrets) rcloneConfigFile passwordFile;
+      inherit (config.my.backups.secrets) rcloneConfigFile passwordFile;
 
       # Repository identity comes from the same policy as the recovery guide.
-      repository = config.dotfiles.backups.secrets.repository;
+      repository = config.my.backups.secrets.repository;
 
       # Clear stale Restic locks before a scheduled backup starts.
       unlock = ''
@@ -78,7 +78,7 @@ in
           case "''${1:-backup}" in
             backup)
               restic unlock
-              exec restic backup --quiet ${lib.escapeShellArg config.dotfiles.secretsDir}
+              exec restic backup --quiet ${lib.escapeShellArg config.my.secretsDir}
               ;;
             maintenance)
               restic forget --quiet --prune --keep-within 1d \
@@ -134,7 +134,7 @@ in
           inherit repository;
           backupPrepareCommand = unlock;
           inherit passwordFile rcloneConfigFile;
-          paths = [ config.dotfiles.secretsDir ];
+          paths = [ config.my.secretsDir ];
           extraBackupArgs = [ "--retry-lock=10m" ];
           timerConfig = {
             OnCalendar = "*:0/15";
@@ -170,7 +170,7 @@ in
 
       # Ensure the primary-user secret directory exists with private user ownership and permissions.
       systemd.tmpfiles.rules = [
-        "d ${config.dotfiles.secretsDir} 0700 ${primary.name} users - -"
+        "d ${config.my.secretsDir} 0700 ${primary.name} users - -"
       ];
     };
 }

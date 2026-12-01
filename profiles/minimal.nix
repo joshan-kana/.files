@@ -10,7 +10,7 @@
     backups
     ;
 
-  dotfiles.scopes = {
+  my.scopes = {
     cli = {
       mpv.enable = lib.mkDefault false;
       xytz.enable = lib.mkDefault false;

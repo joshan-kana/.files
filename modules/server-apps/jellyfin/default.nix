@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData dataRoot;
   mediaRoot = "${dataRoot.path}/media";
   port = 8096;
@@ -30,5 +30,5 @@ in
     ];
   };
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.jellyfin.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.jellyfin.enable = lib.mkForce false;
 }

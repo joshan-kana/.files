@@ -5,10 +5,10 @@ let
   semanticScopeOptions = import ../modules/options/semantic-scopes.nix { inherit lib; };
 
   hosts = builtins.attrValues configurations;
-  runtimeScopeOption = (builtins.head hosts).options.dotfiles.scopes;
+  runtimeScopeOption = (builtins.head hosts).options.my.scopes;
   tree = semanticScopeOptions.scopeTree configurations;
   options = semanticScopeOptions.nixdOptions configurations;
-  scopes = options.dotfiles.scopes.type.getSubOptions [ ];
+  scopes = options.my.scopes.type.getSubOptions [ ];
 
   visibleOptions =
     options':
@@ -76,8 +76,8 @@ let
     host:
     let
       hostOptions = semanticScopeOptions.nixdHostOptions configurations host;
-      hostScopes = visibleOptions (hostOptions.dotfiles.scopes.type.getSubOptions [ ]);
-      resolved = semanticChildren host.config.dotfiles.resolvedScopes;
+      hostScopes = visibleOptions (hostOptions.my.scopes.type.getSubOptions [ ]);
+      resolved = semanticChildren host.config.my.resolvedScopes;
     in
     sameNames (builtins.attrNames resolved) (builtins.attrNames hostScopes)
     && sameNames (builtins.attrNames rootChildren) (builtins.attrNames hostOptions.scopeEdits)
@@ -90,7 +90,7 @@ let
     && builtins.all (name: builtins.hasAttr name hostOptions) (builtins.attrNames host.options);
   privateHost = {
     options = { };
-    config.dotfiles.resolvedScopes.root = {
+    config.my.resolvedScopes.root = {
       enable = true;
       scopeOptions = { };
       app = {

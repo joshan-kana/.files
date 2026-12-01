@@ -6,7 +6,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server.storage) appData;
   configDir = "${appData.root}/home-assistant";
 in
@@ -98,5 +98,5 @@ in
     };
   };
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.homeAssistant.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.homeAssistant.enable = lib.mkForce false;
 }

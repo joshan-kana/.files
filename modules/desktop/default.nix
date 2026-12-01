@@ -70,7 +70,7 @@ in
     lib.optionalAttrs isDarwin (
       (import ./hammerspoon) {
         inherit lib pkgs;
-        inherit (config.dotfiles.defaults) browser terminal;
+        inherit (config.my.defaults) browser terminal;
       }
     );
 

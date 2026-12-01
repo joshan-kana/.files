@@ -29,32 +29,32 @@ On first-ever provisioning, skip the restore. The staged bootstrap files are use
 
 ## Clone the configuration
 
-Git authentication is independent of Restic. Use whichever credential is available: the recovered host key, a forwarded SSH agent, or a temporary private key staged as `/tmp/dotfiles-git-key`.
+Git authentication is independent of Restic. Use whichever credential is available: the recovered host key, a forwarded SSH agent, or a temporary private key staged as `/tmp/config-repo-git-key`.
 
 ```sh
 if [[ -r "/mnt$USER_SECRETS_DIR/id_ed25519" ]]; then
   git_ssh_command="ssh -i /mnt$USER_SECRETS_DIR/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 elif [[ -n "${SSH_AUTH_SOCK:-}" ]]; then
   git_ssh_command="ssh -o StrictHostKeyChecking=accept-new"
-elif [[ -r /tmp/dotfiles-git-key ]]; then
-  sudo chmod 0600 /tmp/dotfiles-git-key
-  git_ssh_command="ssh -i /tmp/dotfiles-git-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+elif [[ -r /tmp/config-repo-git-key ]]; then
+  sudo chmod 0600 /tmp/config-repo-git-key
+  git_ssh_command="ssh -i /tmp/config-repo-git-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 else
   echo "No Git SSH credential is available." >&2
   false
 fi
 
-sudo mkdir -p "/mnt$(dirname "$DOTFILES_REPO")"
+sudo mkdir -p "/mnt$(dirname "$CONFIG_REPO")"
 sudo env \
   SSH_AUTH_SOCK="${SSH_AUTH_SOCK:-}" \
   GIT_SSH_COMMAND="$git_ssh_command" \
   git clone --recurse-submodules \
   git@github.com:joshan-kana/.files.git \
-  "/mnt$DOTFILES_REPO"
+  "/mnt$CONFIG_REPO"
 
-sudo rm -f /tmp/dotfiles-git-key
+sudo rm -f /tmp/config-repo-git-key
 unset git_ssh_command
-cd "/mnt$DOTFILES_REPO"
+cd "/mnt$CONFIG_REPO"
 ```
 
 The checkout remains root-owned while installation is in progress. Ownership is fixed against the installed system after `nixos-install`.

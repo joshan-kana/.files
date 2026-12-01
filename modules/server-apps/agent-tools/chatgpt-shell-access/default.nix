@@ -6,8 +6,8 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
-  inherit (config.dotfiles.users) primary;
+  inherit (config.my) server;
+  inherit (config.my.users) primary;
   tunnelSecret = "${server.secretsDir}/chatgpt-shell-tunnel.env";
   macSshKeySecret = "${server.secretsDir}/chatgpt-shell-mac";
   parallelsSshKeySecret = "${server.secretsDir}/chatgpt-shell-nixos-arm-parallels";

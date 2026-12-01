@@ -7,7 +7,7 @@
 }:
 
 let
-  inherit (config.dotfiles.users) primary;
+  inherit (config.my.users) primary;
   verify = pkgs.writeScriptBin "run0-ssh-agent-verify" ''
     #!${pkgs.python3}/bin/python3
     import os

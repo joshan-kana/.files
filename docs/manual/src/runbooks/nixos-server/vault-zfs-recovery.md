@@ -31,7 +31,7 @@ The repository setup script performs additional safety checks, evaluates the cur
 Build and switch the storage configuration first. Then run the setup script in dry-run mode with the two unambiguous whole-disk IDs:
 
 ```sh
-cd "$DOTFILES_REPO"
+cd "$CONFIG_REPO"
 
 run0 ./scripts/nixos-server/create-vault-zfs.sh \
   --dry-run \
@@ -163,7 +163,7 @@ After rebuilding the internal system disk, reconnect the existing Vault drives o
 ```
 
 ```sh
-cd "$DOTFILES_REPO"
+cd "$CONFIG_REPO"
 run0 nixos-rebuild switch --flake ".#$HOST_NAME"
 
 run0 zpool import

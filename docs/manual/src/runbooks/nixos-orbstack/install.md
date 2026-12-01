@@ -20,8 +20,8 @@ Verify the generated OrbStack integration before applying the flake:
 
 ```sh
 orb -m "$HOST_NAME" cat /etc/nixos/orbstack.nix \
-  > "$DOTFILES_REPO/hosts/$HOST_NAME/generated.nix"
-cd "$DOTFILES_REPO"
+  > "$CONFIG_REPO/hosts/$HOST_NAME/generated.nix"
+cd "$CONFIG_REPO"
 nix fmt "hosts/$HOST_NAME/generated.nix"
 ```
 
@@ -31,7 +31,7 @@ The Mac checkout is mounted inside OrbStack at the evaluated repository path:
 
 ```sh
 orb -m "$HOST_NAME" -u root nixos-rebuild switch \
-  --flake "$DOTFILES_REPO#$HOST_NAME"
+  --flake "$CONFIG_REPO#$HOST_NAME"
 ```
 
 Verify the profile and the vendored OrbStack integration:
@@ -39,7 +39,7 @@ Verify the profile and the vendored OrbStack integration:
 ```sh
 orb -m "$HOST_NAME" hostname
 orb -m "$HOST_NAME" nixos-version
-orb -m "$HOST_NAME" "$DOTFILES_REPO/scripts/check-orbstack-generated.sh"
+orb -m "$HOST_NAME" "$CONFIG_REPO/scripts/check-orbstack-generated.sh"
 ```
 
 ## Restore or initialize host secrets backup

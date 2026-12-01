@@ -5,7 +5,7 @@
 }:
 
 let
-  inherit (config.dotfiles) server;
+  inherit (config.my) server;
   inherit (server) storage;
   inherit (storage) dataRoot;
   mediaLocation = "${dataRoot.path}/immich";
@@ -40,5 +40,5 @@ in
     };
   };
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.immich.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.immich.enable = lib.mkForce false;
 }

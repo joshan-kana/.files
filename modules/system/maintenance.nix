@@ -53,7 +53,17 @@ let
       set -euo pipefail
       umask 077
       export PATH=${lib.makeBinPath [ pkgs.coreutils ]}:/usr/bin:/bin
-      state=/var/db/.files/maintenance
+      state=/var/db/nix-maintenance
+      legacy=/var/db/.files/maintenance
+      if [ -d "$legacy" ]; then
+        mkdir -p "$state"
+        for stamp in "$legacy"/*; do
+          [ -f "$stamp" ] || continue
+          [ -e "$state/''${stamp##*/}" ] || mv "$stamp" "$state/''${stamp##*/}"
+        done
+        rmdir "$legacy" 2>/dev/null || true
+        rmdir /var/db/.files 2>/dev/null || true
+      fi
       mkdir -p "$state"
       exec 9>"$state/lock"
       /usr/bin/lockf -s 9

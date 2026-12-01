@@ -6,8 +6,8 @@
 }:
 
 let
-  githubWebhookSecret = "${config.dotfiles.server.secretsDir}/comin-webhook-secret";
-  topic = "${config.dotfiles.services.ntfy.url}/comin";
+  githubWebhookSecret = "${config.my.server.secretsDir}/comin-webhook-secret";
+  topic = "${config.my.services.ntfy.url}/comin";
 in
 {
   # ntfy is private to LAN/Tailscale, and this topic only triggers a safe fetch.

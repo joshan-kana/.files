@@ -28,7 +28,7 @@ in
 
         auth = {
           username = "git";
-          ssh_deploy_key_path = "${config.dotfiles.secretsDir}/comin-github";
+          ssh_deploy_key_path = "${config.my.secretsDir}/comin-github";
         };
         branches.testing.name = "";
 
@@ -88,7 +88,7 @@ in
     _:
 
     let
-      topic = "${config.dotfiles.services.ntfy.url}/comin";
+      topic = "${config.my.services.ntfy.url}/comin";
     in
     lib.optionalAttrs isLinux {
       systemd.services.comin-event-listener = {

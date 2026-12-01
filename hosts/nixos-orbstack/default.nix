@@ -12,7 +12,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     "${modulesPath}/virtualisation/lxc-container.nix"
   ];
 
-  dotfiles = {
+  my = {
     paths.repoPath = "/Users/joshan/.files";
     services.ollama.url = "http://host.orb.internal:11434/v1";
     scopes = {
@@ -58,7 +58,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
           builder: builder.hostName != "mac.home:32223"
         ) inherited.nix.buildMachines;
 
-        users.users.${config.dotfiles.users.primary.name}.openssh.authorizedKeys.keys = [
+        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
         ];
       };

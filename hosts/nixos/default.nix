@@ -7,7 +7,7 @@
 }:
 
 lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
-  dotfiles.rebuild.flags = "--impure";
+  my.rebuild.flags = "--impure";
 
   hardware = import ./hardware.nix;
 
