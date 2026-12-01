@@ -1,9 +1,9 @@
 const root = document.getElementById("app");
 const navItems = [
-  ["overview", "Overview", "grid"],
-  ["home", "Smart Home", "home"],
+  ["overview", "Home", "home"],
+  ["home", "Rooms", "grid"],
   ["media", "Media", "play"],
-  ["apps", "Applications", "apps"],
+  ["apps", "Apps", "apps"],
   ["settings", "Settings", "settings"],
   ["admin", "Users & Access", "users"],
 ];
@@ -374,11 +374,11 @@ function auth() {
     svg("arrow") +
     '</button><div id="auth-error" class="error" role="alert"></div></form><div class="auth-note">' +
     svg("lock") +
-    " &nbsp;Private home infrastructure · Individual access controls</div></div></div>";
+    " &nbsp;Private home access · Individual account controls</div></div></div>";
 }
 function helpSheet() {
   const shortcuts = [
-    ["1 / 2 / 3 / 4", "Overview / Home / Media / Apps"],
+    ["1 / 2 / 3 / 4", "Home / Rooms / Media / Apps"],
     ["Arrows / h j k l", "Move between cards or controls"],
     ["Enter / Tab", "Use a card’s controls / next control"],
     ["e / Shift Enter", "More device details"],
@@ -413,7 +413,7 @@ function quickSheet() {
 }
 function quickTiles(all = false) {
   const options = [
-    ["home", "Lighting", "bulb"],
+    ["home", "Rooms", "grid"],
     ["media", "Downloads", "download"],
     ["apps", "Applications", "apps"],
   ];
@@ -486,50 +486,94 @@ function queueSummary(max = 5) {
       : empty("Nothing in the download queue right now.", "check");
 }
 function overview() {
-  const devices = state.entities || [];
-  const active = homeDevices().filter((d) =>
-    d.controls.some((e) => e.state === "on"),
+  const accessibleHome =
+    has("home") && Boolean(state.me.credentials.homeassistant);
+  const devices = accessibleHome ? homeDevices() : [];
+  const actionable = devices.filter((device) => device.controls.length);
+  const selected = [
+    ...actionable.filter((device) => device.favourite),
+    ...actionable.filter(
+      (device) =>
+        !device.favourite &&
+        device.controls.some((entity) => entity.state === "on"),
+    ),
+    ...actionable.filter(
+      (device) =>
+        !device.favourite &&
+        !device.controls.some((entity) => entity.state === "on"),
+    ),
+  ].slice(0, 4);
+  const rooms = homeRooms(devices);
+  const active = actionable.filter((device) =>
+    device.controls.some((entity) => entity.state === "on"),
   ).length;
-  return (
-    '<div class="welcome"><div class="eyebrow">YOUR PRIVATE SPACE</div><h1>Good to have you home.</h1><p>Everything you use, without the noise.</p></div>' +
-    '<div class="overview-metrics">' +
-    '<button class="metric" data-page="home"><span>' +
-    svg("bulb") +
-    " Smart Home</span><strong>" +
-    (state.entities ? active + " active" : "Devices") +
-    "</strong><small>Control your space " +
-    svg("arrow") +
-    "</small></button>" +
-    '<button class="metric" data-page="media"><span>' +
-    svg("play") +
-    " Downloads</span><strong>" +
-    queues().length +
-    " in queue</strong><small>Sonarr & Radarr " +
-    svg("arrow") +
-    "</small></button>" +
-    '<button class="metric" data-page="apps"><span>' +
-    svg("apps") +
-    " Applications</span><strong>" +
-    state.catalog.length +
-    " available</strong><small>Open any service " +
-    svg("arrow") +
-    "</small></button></div>" +
-    '<div class="section-bar"><h2>Your services</h2>' +
-    linkPage("apps", "See all") +
-    "</div>" +
-    serviceCards(sortedApps(state.catalog).slice(0, 6)) +
-    (has("home")
-      ? '<div class="section-bar"><h2>Home controls</h2>' +
-        linkPage("home", "Open Smart Home") +
-        '</div><div class="home-grid preview-grid">' +
-        homeDevices()
-          .filter((d) => d.controls.length)
-          .slice(0, 4)
-          .map(homeTile)
-          .join("") +
-        "</div>"
-      : "")
-  );
+  const queue = has("media") ? mediaQueue() : [];
+  const apps = has("apps") ? sortedApps(state.catalog).slice(0, 6) : [];
+  return `<div class="welcome living-intro">
+    <div class="eyebrow">YOUR SPACE</div>
+    <h1>Home<span class="intro-stop">.</span></h1>
+    <p>Your rooms, activity and everyday shortcuts.</p>
+    <div class="living-status">
+      ${
+        accessibleHome && state.entities
+          ? `<span class="status-dot"></span><strong>${active}</strong> active <span class="status-sep">·</span> ${rooms.length} rooms`
+          : '<span class="status-dot muted"></span> Personal space'
+      }
+      ${queue.length ? `<span class="status-sep">·</span> ${queue.length} media items` : ""}
+    </div>
+  </div>
+  ${
+    accessibleHome && rooms.length
+      ? `<section class="living-rooms" aria-label="Rooms">
+    <div class="surface-heading"><div><span class="eyebrow">SPACES</span><h2>Go to a room</h2></div>${linkPage("home", "All rooms")}</div>
+    <div class="living-room-list">${rooms
+      .map((room) => {
+        const local = devices.filter((device) => device.room === room);
+        const count = local.filter((device) =>
+          device.controls.some((entity) => entity.state === "on"),
+        ).length;
+        return `<button data-room="${esc(room)}" class="living-room" aria-label="Open ${esc(room)}">
+        <span class="living-room-symbol">${roomSymbol(room)}</span><span><strong>${esc(room)}</strong><small>${local.length} devices · ${count} active</small></span>${svg("arrow")}
+      </button>`;
+      })
+      .join("")}</div>
+  </section>`
+      : ""
+  }
+  ${
+    has("home")
+      ? `<section class="living-controls">
+    <div class="surface-heading"><div><span class="eyebrow">QUICK CONTROLS</span><h2>Within reach</h2></div>${linkPage("home", "All devices")}</div>
+    ${
+      state.entities === null
+        ? '<div class="loadingline"></div>'
+        : selected.length
+          ? `<div class="home-grid preview-grid">${selected.map(homeTile).join("")}</div>`
+          : `<div class="living-empty">${svg("home")}<span>${accessibleHome ? "Your favourite controls will appear here." : "Connect your home to add quick controls."}</span>${linkPage(accessibleHome ? "home" : "settings", accessibleHome ? "Browse rooms" : "Connect")}</div>`
+    }
+  </section>`
+      : ""
+  }
+  ${
+    has("media") && (state.me.credentials.sonarr || state.me.credentials.radarr)
+      ? `<section class="living-activity">
+    <div class="surface-heading"><div><span class="eyebrow">IN PROGRESS</span><h2>Media activity</h2></div>${linkPage("media", "View activity")}</div>
+    ${
+      queue.length
+        ? `<div class="media-feed media-feed--preview">${queue.slice(0, 3).map(mediaRow).join("")}</div>`
+        : '<div class="living-empty">No downloads in progress.</div>'
+    }
+  </section>`
+      : ""
+  }
+  ${
+    apps.length
+      ? `<section class="living-apps">
+    <div class="surface-heading"><div><span class="eyebrow">SHORTCUTS</span><h2>Your apps</h2></div>${linkPage("apps", "Open launcher")}</div>
+    ${serviceCards(apps)}
+  </section>`
+      : ""
+  }`;
 }
 function controllable(e) {
   return [
@@ -627,23 +671,33 @@ function priority(e) {
   );
 }
 function deviceKind(d) {
-  const types = new Set(d.controls.map(domainOf));
-  const count = (domain) =>
-    d.controls.filter((e) => domainOf(e) === domain).length;
-  // Light strips may expose a dozen auxiliary entities, but the light remains
-  // the primary useful control. A printer with multiple fans is an appliance.
-  if (types.has("light") && count("fan") < 2 && count("button") < 3)
-    return "light";
-  if (types.has("fan") && count("fan") === 1 && count("button") < 3)
-    return "climate";
-  if (d.controls.length >= 8 && types.size >= 3) return "mixed";
-  if (types.has("light")) return "light";
-  if (types.has("fan") || types.has("climate")) return "climate";
-  if (types.has("cover")) return "cover";
-  if (types.has("media_player")) return "media";
-  if (types.has("switch") || types.has("input_boolean")) return "power";
-  if (types.size) return "other";
-  return "sensor";
+  if (!d.controls.length) return "sensor";
+  const surface = (entity) => {
+    const domain = domainOf(entity);
+    if (["switch", "input_boolean"].includes(domain)) return "power";
+    if (["fan", "climate"].includes(domain)) return "climate";
+    if (["scene", "button", "number", "select"].includes(domain))
+      return "other";
+    return domain;
+  };
+  const surfaces = new Set(d.controls.map(surface));
+  // A multi-feature device is composed instead of pretending all its
+  // capabilities are one light, switch or fan.
+  if (d.controls.length > 6 || (surfaces.size > 1 && d.controls.length >= 3))
+    return "mixed";
+  const primary = surface(d.primary);
+  return [
+    "light",
+    "climate",
+    "cover",
+    "power",
+    "media_player",
+    "other",
+  ].includes(primary)
+    ? primary === "media_player"
+      ? "media"
+      : primary
+    : "other";
 }
 function homeRoom(d) {
   return d.room;
@@ -762,37 +816,93 @@ function inlineLight(e) {
     ${dimmable ? `<label class="card-light-range"><span>Brightness <output>${value}%</output></span><input type="range" min="1" max="100" value="${value}" style="--lamp-color:${esc(colour)}" data-control="brightness" data-entity-id="${esc(e.entity_id)}" aria-label="Brightness"></label>` : ""}
     ${temp ? `<label class="card-light-range card-temp-range"><span>Warm <output>${Number(attrs.color_temp_kelvin || 4000)} K</output></span><input type="range" min="${min}" max="${max}" step="50" value="${Number(attrs.color_temp_kelvin || 4000)}" data-control="color_temp" data-entity-id="${esc(e.entity_id)}" aria-label="White temperature"></label>` : ""}`;
 }
+function coverActions(e) {
+  const flags = Number(e.attributes?.supported_features ?? 0);
+  return [
+    ["open_cover", "Open", 1],
+    ["stop_cover", "Stop", 8],
+    ["close_cover", "Close", 2],
+  ].filter(([, , flag]) => (flags & flag) !== 0);
+}
 function inlineCover(e) {
-  const disabled = ["unknown", "unavailable"].includes(e.state);
-  return `<div class="card-cover-state">${svg("sliders")} <strong>${esc(deviceState(e))}</strong></div><div class="card-cover-actions">${[
-    ["open_cover", "Open"],
-    ["stop_cover", "Stop"],
-    ["close_cover", "Close"],
-  ]
-    .map(
-      ([action, title]) =>
-        `<button data-ha-action="${action}" data-ha-entity="${esc(e.entity_id)}" ${disabled ? "disabled" : ""}>${esc(title)}</button>`,
-    )
-    .join("")}</div>`;
+  const position = Number(e.attributes?.current_position);
+  const hasPosition =
+    e.attributes?.current_position != null &&
+    Number.isFinite(position) &&
+    position >= 0 &&
+    position <= 100;
+  const disabled = isUnavailable(e);
+  const actions = coverActions(e);
+  return `<div class="card-cover-state">${svg("sliders")}<strong>${hasPosition ? Math.round(position) + "% open" : esc(deviceState(e))}</strong></div>
+    ${hasPosition ? `<div class="cover-position" aria-label="${Math.round(position)}% open"><span style="width:${position}%"></span></div>` : ""}
+    ${
+      actions.length
+        ? `<div class="card-cover-actions">${actions
+            .map(
+              ([action, title]) =>
+                `<button data-ha-action="${action}" data-ha-entity="${esc(e.entity_id)}" ${disabled ? "disabled" : ""}>${esc(title)}</button>`,
+            )
+            .join("")}</div>`
+        : ""
+    }`;
+}
+function climateTarget(e) {
+  const attrs = e.attributes || {};
+  const value = attrs.temperature ?? attrs.target_temp;
+  const target = Number(value);
+  const min = Number(attrs.min_temp),
+    max = Number(attrs.max_temp);
+  const step = Number(attrs.target_temp_step);
+  if (
+    value == null ||
+    !Number.isFinite(target) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    min >= max ||
+    target < min ||
+    target > max
+  )
+    return null;
+  return {
+    target,
+    min,
+    max,
+    step: Number.isFinite(step) && step > 0 ? step : 0.5,
+  };
 }
 function inlineClimate(e) {
-  const target = Number(
-    e.attributes?.temperature ?? e.attributes?.target_temp ?? 22,
-  );
-  const temperature = Number.isFinite(target)
-    ? Math.max(10, Math.min(35, target))
-    : 22;
-  return `<div class="card-climate-reading"><span>${svg("sun")} ${esc(e.attributes?.current_temperature ?? e.state)}° now</span><strong>${temperature}°</strong></div><div class="card-temperature-actions"><button data-ha-temp="${temperature - 0.5}" data-ha-entity="${esc(e.entity_id)}" ${temperature <= 10 ? "disabled" : ""} aria-label="Lower target temperature">−</button><span>Target</span><button data-ha-temp="${temperature + 0.5}" data-ha-entity="${esc(e.entity_id)}" ${temperature >= 35 ? "disabled" : ""} aria-label="Raise target temperature">+</button></div>`;
+  const range = climateTarget(e);
+  const current = e.attributes?.current_temperature;
+  const validCurrent = current != null && Number.isFinite(Number(current));
+  if (!range)
+    return `<div class="card-climate-reading"><span>${validCurrent ? esc(current) + "° now" : esc(e.state)}</span><strong>${esc(e.state)}</strong></div>`;
+  const format = (v) => Number(v.toFixed(3));
+  const lower = format(Math.max(range.min, range.target - range.step));
+  const higher = format(Math.min(range.max, range.target + range.step));
+  return `<div class="card-climate-reading"><span>${validCurrent ? esc(current) + "° now" : esc(e.state)}</span><strong>${range.target}°</strong></div>
+    <div class="card-temperature-actions">
+      <button data-ha-temp="${lower}" data-ha-entity="${esc(e.entity_id)}" ${lower === range.target || isUnavailable(e) ? "disabled" : ""} aria-label="Lower target temperature">−</button>
+      <span>Target · ${esc(e.state)}</span>
+      <button data-ha-temp="${higher}" data-ha-entity="${esc(e.entity_id)}" ${higher === range.target || isUnavailable(e) ? "disabled" : ""} aria-label="Raise target temperature">+</button>
+    </div>`;
 }
 function inlineReadings(d, limit = 2) {
   const readings = [...d.readings]
     .sort((a, b) => {
-      const rank = (e) =>
-        /temperature|humidity|progress|battery|air quality|power/i.test(
-          label(e),
-        )
+      const rank = (entity) => {
+        const cls = entity.attributes?.device_class;
+        return [
+          "temperature",
+          "humidity",
+          "energy",
+          "battery",
+          "power",
+          "aqi",
+          "pressure",
+        ].includes(cls)
           ? 0
           : 1;
+      };
       return rank(a) - rank(b);
     })
     .filter((e) => !["unknown", "unavailable"].includes(e.state));
@@ -809,6 +919,7 @@ function inlineComplex(d) {
     .filter(
       (e) =>
         ["light", "switch", "fan", "input_boolean"].includes(domainOf(e)) &&
+        !(domainOf(e) === "fan" && fanHasSpeed(e)) &&
         !["unknown", "unavailable"].includes(e.state),
     )
     .sort((a, b) => priority(a) - priority(b))
@@ -816,6 +927,37 @@ function inlineComplex(d) {
   return `<div class="card-complex-main"><span>${svg("apps")}</span><div><strong>${d.controls.length} controls</strong><small>${d.readings.length} live readings</small></div></div>
     ${safe.length ? `<div class="card-complex-controls">${safe.map((e) => `<div><span>${esc(label(e))}</span>${cardPower(e)}</div>`).join("")}</div>` : ""}
     ${d.readings.length ? `<div class="card-reading-row">${inlineReadings(d)}</div>` : ""}`;
+}
+function inlineOther(e) {
+  const id = esc(e.entity_id),
+    domain = domainOf(e);
+  if (domain === "scene" || domain === "button") {
+    const action = domain === "scene" ? "turn_on" : "press";
+    const text = domain === "scene" ? "Activate scene" : "Press";
+    return `<button class="card-direct-action" data-ha-action="${action}" data-ha-entity="${id}" ${domain === "button" ? 'data-confirm="true"' : ""} ${isUnavailable(e) ? "disabled" : ""}>${svg(domain === "scene" ? "spark" : "power")}${text}</button>`;
+  }
+  if (domain === "select") {
+    const options = Array.isArray(e.attributes?.options)
+      ? e.attributes.options.filter((item) => typeof item === "string")
+      : [];
+    return options.length
+      ? `<select class="card-direct-select" data-ha-select="${id}" aria-label="${esc(label(e))}" ${isUnavailable(e) ? "disabled" : ""}>${options
+          .map(
+            (option) =>
+              `<option value="${esc(option)}" ${option === e.state ? "selected" : ""}>${esc(option)}</option>`,
+          )
+          .join("")}</select>`
+      : esc(deviceState(e));
+  }
+  if (domain === "number") {
+    const min = Number(e.attributes?.min),
+      max = Number(e.attributes?.max);
+    const step = Number(e.attributes?.step);
+    return Number.isFinite(min) && Number.isFinite(max) && min < max
+      ? `<input class="card-direct-select" type="number" data-ha-number="${id}" aria-label="${esc(label(e))}" min="${min}" max="${max}" step="${step > 0 && Number.isFinite(step) ? step : 1}" value="${esc(e.state)}" ${isUnavailable(e) ? "disabled" : ""}>`
+      : esc(deviceState(e));
+  }
+  return `<span class="card-simple-status">${esc(deviceState(e))}</span>`;
 }
 function homeTile(d) {
   const main = d.primary,
@@ -855,7 +997,7 @@ function homeTile(d) {
   else if (style === "media")
     controls = `<button class="card-media-play" data-ha-action="media_play_pause" data-ha-entity="${esc(main.entity_id)}" ${isUnavailable(main) ? "disabled" : ""}>${svg("play")} ${esc(deviceState(main))} · Play / pause</button>`;
   else
-    controls = `<div class="card-reading-row">${inlineReadings(d, 2) || esc(deviceSummaryLine(d))}</div>`;
+    controls = `<div class="card-direct">${inlineOther(main)}${d.readings.length ? `<div class="card-reading-row">${inlineReadings(d, 2)}</div>` : ""}</div>`;
   const last =
     style === "appliance"
       ? d.controls.length + " controls"
@@ -870,24 +1012,57 @@ function homeTile(d) {
   </article>`;
 }
 function roomPills(devices = null) {
-  const rooms = [
-    "All",
-    "Favorites",
-    ...homeRooms(devices),
-    "Unassigned",
-    "Sensors",
-  ];
+  const items = devices || homeDevices();
+  const rooms = ["All", "Favorites", ...homeRooms(items)];
+  if (items.some((device) => device.room === "Unassigned"))
+    rooms.push("Unassigned");
+  if (items.some((device) => !device.controls.length && device.readings.length))
+    rooms.push("Sensors");
   return rooms
     .map(
       (room) =>
-        `<button class="room-pill ${room === state.room ? "selected" : ""}" data-room="${esc(room)}" aria-pressed="${room === state.room}">${room === "Favorites" ? svg("spark") : room === "All" || room === "Sensors" || room === "Unassigned" ? "" : roomSymbol(room)}${esc(room)}</button>`,
+        `<button class="room-pill ${room === state.room ? "selected" : ""}" data-room="${esc(room)}" aria-pressed="${room === state.room}">${room === "Favorites" ? svg("spark") : ["All", "Sensors", "Unassigned"].includes(room) ? "" : roomSymbol(room)}${esc(room)}</button>`,
+    )
+    .join("");
+}
+function homeReadings(devices) {
+  const candidates = devices
+    .flatMap((device) => device.readings)
+    .filter((entity) => !isUnavailable(entity));
+  return candidates
+    .slice(0, 4)
+    .map(
+      (entity) =>
+        `<div class="context-reading"><span>${esc(label(entity))}</span><strong>${esc(deviceState(entity))}</strong></div>`,
     )
     .join("");
 }
 function home() {
-  const all = homeDevices(),
-    active = all.filter((d) => d.controls.some((e) => e.state === "on")).length;
-  return `<div class="home-heading"><div><div class="eyebrow">YOUR SPACE</div><h1>Smart Home</h1><p>Your favourite controls, right where you need them.</p></div><button class="home-refresh" data-refresh="true" aria-label="Refresh devices">${svg("activity")}</button></div>
+  const all = homeDevices();
+  const selected = homeItems(all);
+  const active = all.filter((device) =>
+    device.controls.some((entity) => entity.state === "on"),
+  ).length;
+  const focused =
+    state.room === "All" ||
+    state.room === "Favorites" ||
+    state.room === "Sensors"
+      ? all
+      : all.filter((device) => device.room === state.room);
+  const roomTitle = state.room === "All" ? "Your rooms" : state.room;
+  const roomDetail =
+    state.room === "All"
+      ? `${homeRooms(all).length} rooms`
+      : state.room === "Favorites"
+        ? "Saved for quick access"
+        : state.room === "Sensors"
+          ? "Readings across your home"
+          : `${focused.length} devices`;
+  return `<div class="home-heading room-intro">
+    <div class="eyebrow">SPACES / CONTROL</div>
+    <div class="room-intro-title"><div><h1>${esc(roomTitle)}<span class="intro-stop">.</span></h1><p>${esc(roomDetail)}</p></div>
+    <button class="home-refresh" data-refresh="true" aria-label="Refresh devices" title="Resync devices">${svg("activity")}</button></div>
+  </div>
   ${
     !state.me.credentials.homeassistant
       ? `<section class="panel">${empty("Connect Home Assistant in Settings to control your home.", "lock")}${linkPage("settings", "Connect")}</section>`
@@ -896,11 +1071,16 @@ function home() {
         : state.entities === null
           ? '<div class="loadingline"></div>'
           : `
-  <div class="home-status"><span class="status-dot"></span>${active} active devices <span class="status-sep">·</span> ${all.length} devices <span class="status-sep">·</span> ${homeRooms().length} rooms</div>
-  <div class="home-toolbar"><label class="home-find">${svg("search")}<input id="home-search" placeholder="Find a device, control, or room" value="${esc(state.homeSearch)}" autocomplete="off" aria-label="Find a device"></label><button class="home-room-button" data-open="rooms" aria-label="Choose room">${svg("sliders")}</button></div>
-  <div class="room-pills" aria-label="Filter by room">${roomPills()}</div><div class="home-section-title"><strong>${state.room === "All" ? "" : roomSymbol(state.room)}${esc(state.room === "All" ? "Your devices" : state.room)}</strong><span id="home-count">${homeItems().length} devices</span><button class="unavailable-toggle" data-unavailable="true" aria-pressed="${Boolean(state.me.show_unavailable)}" title="${state.me.show_unavailable ? "Hide" : "Show"} unavailable entities">${svg(state.me.show_unavailable ? "eye-off" : "eye")} ${state.me.show_unavailable ? "Hide unavailable" : "Show unavailable"}${!state.me.show_unavailable && hiddenHomeEntities() ? " · " + hiddenHomeEntities() : ""}</button></div>
-  <div class="home-grid compact-board" id="home-grid">${homeItems().map(homeTile).join("") || empty("No matching devices", "search")}</div>
-  <div class="home-thumb-dock"><button data-room="Favorites" aria-label="Favourites">${svg("spark")}<span>Favourites</span></button><button data-open="rooms" aria-label="Rooms">${svg("sliders")}<span>Rooms</span></button></div>`
+    <div class="room-pills" aria-label="Filter by room">${roomPills(all)}</div>
+    <div class="home-context">
+      <div class="home-status"><span class="status-dot"></span><strong>${active}</strong> active <span class="status-sep">·</span> ${all.length} devices</div>
+      <div class="context-readings">${homeReadings(focused)}</div>
+    </div>
+    <div class="home-toolbar"><label class="home-find">${svg("search")}<input id="home-search" placeholder="Find controls or rooms" value="${esc(state.homeSearch)}" autocomplete="off" aria-label="Find a device"></label><button class="home-room-button" data-open="rooms" aria-label="Choose room">${svg("sliders")}</button></div>
+    <div class="home-section-title"><strong>${state.room === "All" ? "Everyday controls" : "Controls"}</strong><span id="home-count">${selected.length} devices</span><button class="unavailable-toggle" data-unavailable="true" aria-pressed="${Boolean(state.me.show_unavailable)}" title="${state.me.show_unavailable ? "Hide" : "Show"} unavailable entities">${svg(state.me.show_unavailable ? "eye-off" : "eye")} ${state.me.show_unavailable ? "Hide unavailable" : "Show unavailable"}${!state.me.show_unavailable && hiddenHomeEntities() ? " · " + hiddenHomeEntities() : ""}</button></div>
+    <div class="home-grid compact-board" id="home-grid">${selected.map(homeTile).join("") || empty("No matching devices", "search")}</div>
+    <div class="home-thumb-dock"><button data-room="Favorites" aria-label="Favourites">${svg("spark")}<span>Favourites</span></button><button data-open="rooms" aria-label="Rooms">${svg("sliders")}<span>Rooms</span></button></div>
+  `
   }`;
 }
 function lightColor(e) {
@@ -1069,7 +1249,12 @@ function controlRow(e) {
   if (["switch", "input_boolean"].includes(domain))
     action = `<button class="control-toggle ${e.state === "on" ? "on" : ""}" data-entity="${id}" aria-label="Toggle ${esc(label(e))}" ${disabled ? "disabled" : ""}>${svg("power")}</button>`;
   else if (domain === "cover")
-    action = `<div class="control-actions">${["open_cover", "stop_cover", "close_cover"].map((a) => `<button data-ha-action="${a}" data-ha-entity="${id}">${a.split("_")[0]}</button>`).join("")}</div>`;
+    action = `<div class="control-actions">${coverActions(e)
+      .map(
+        ([operation, text]) =>
+          `<button data-ha-action="${operation}" data-ha-entity="${id}" ${disabled ? "disabled" : ""}>${text}</button>`,
+      )
+      .join("")}</div>`;
   else if (["scene", "button"].includes(domain))
     action = `<button class="control-action" data-ha-action="${domain === "scene" ? "turn_on" : "press"}" data-ha-entity="${id}" ${domain === "button" ? 'data-confirm="true"' : ""} ${disabled ? "disabled" : ""}>${domain === "scene" ? "Activate" : "Press"}</button>`;
   else if (domain === "select") {
@@ -1085,8 +1270,11 @@ function controlRow(e) {
       action = `<input class="number-control" type="number" data-ha-number="${id}" aria-label="${esc(label(e))}" min="${min}" max="${max}" step="${step > 0 ? step : 1}" value="${esc(e.state)}" ${disabled ? "disabled" : ""}>`;
   } else if (domain === "media_player")
     action = `<button class="control-action" data-ha-action="media_play_pause" data-ha-entity="${id}" ${disabled ? "disabled" : ""}>Play / Pause</button>`;
-  else if (domain === "climate")
-    action = `<form class="control-temp" data-ha-climate="${id}"><input type="number" min="10" max="35" step=".5" value="${Number(e.attributes?.temperature) || 22}" aria-label="Target temperature" ${disabled ? "disabled" : ""}><button type="submit" ${disabled ? "disabled" : ""}>Set</button></form>`;
+  else if (domain === "climate") {
+    const range = climateTarget(e);
+    if (range)
+      action = `<form class="control-temp" data-ha-climate="${id}"><input type="number" min="${range.min}" max="${range.max}" step="${range.step}" value="${range.target}" aria-label="Target temperature" ${disabled ? "disabled" : ""}><button type="submit" ${disabled ? "disabled" : ""}>Set</button></form>`;
+  }
   return `<div class="device-control"><div class="device-control-main"><span class="control-symbol">${svg(domainIcon(domain))}</span>${title}${action}</div></div>`;
 }
 function deviceSheet() {
@@ -1205,8 +1393,8 @@ function media() {
   const downloading = full.filter(
     (r) => /download/i.test(r.status || "") && !mediaNeedsAttention(r),
   ).length;
-  return `<div class="media-heading"><div class="eyebrow">ENTERTAINMENT</div><h1>Media <span>hub.</span></h1><p>Your requests, downloads and library in one quieter place.</p></div>
-    <div class="media-spotlight"><div><span class="media-spotlight-label">IN THE PIPELINE</span><strong>${total || full.length}</strong><p>${total === 1 ? "item" : "items"} currently queued</p></div><div class="media-spotlight-metrics"><div><strong>${downloading}</strong><span>Downloading</span></div><div><strong>${attention}</strong><span>Need attention</span></div></div></div>
+  return `<div class="media-heading"><div class="eyebrow">LIBRARY / ACTIVITY</div><h1>Media<span class="intro-stop">.</span></h1><p>Downloads and library shortcuts.</p></div>
+    <div class="media-spotlight"><div><span class="media-spotlight-label">QUEUE</span><strong>${total || full.length}</strong><p>${total === 1 ? "item" : "items"}</p></div><div class="media-spotlight-metrics"><div><strong>${downloading}</strong><span>Downloading</span></div><div><strong>${attention}</strong><span>Need attention</span></div></div></div>
     <div class="media-launchers">${[
       ["jellyfin", "Watch", "Open your library", "play", "media"],
       ["seerr", "Discover", "Find something new", "search", "warm"],
@@ -1233,7 +1421,7 @@ function media() {
     ]
       .map((item) => mediaShortcut(...item))
       .join("")}</div>
-    <section class="media-activity"><div class="media-activity-head"><div><div class="eyebrow">DOWNLOAD ACTIVITY</div><h2>What’s moving</h2></div><button class="home-refresh" data-refresh="true" aria-label="Refresh downloads">${svg("activity")}</button></div>
+    <section class="media-activity"><div class="media-activity-head"><div><div class="eyebrow">LIVE ACTIVITY</div><h2>Downloads</h2></div><button class="home-refresh" data-refresh="true" aria-label="Refresh downloads">${svg("activity")}</button></div>
       <div class="media-tabs" aria-label="Filter downloads">${["All", "Television", "Movies", "Attention"].map((kind) => `<button class="media-tab ${state.mediaFilter === kind ? "active" : ""}" data-media-filter="${kind}" aria-pressed="${state.mediaFilter === kind}">${esc(kind)}${kind === "Attention" && attention ? `<span>${attention}</span>` : ""}</button>`).join("")}</div>
       ${connected.length ? (mediaItems().length ? `<div class="media-feed">${mediaItems().map(mediaRow).join("")}</div>` : `<div class="media-empty"><span>${svg(state.mediaFilter === "Attention" ? "check" : "download")}</span><strong>${state.mediaFilter === "Attention" ? "Nothing needs attention" : "Nothing in this queue"}</strong><p>${state.mediaFilter === "Attention" ? "No reported download errors right now." : "Your media activity will appear here when downloads begin."}</p></div>`) : `<div class="media-empty"><span>${svg("lock")}</span><strong>Connect your media managers</strong><p>Add your personal Sonarr and Radarr keys in Settings to see live downloads.</p>${linkPage("settings", "Connect services")}</div>`}
       ${state.arrError ? `<p class="media-error">${esc(state.arrError)}</p>` : ""}
@@ -1305,10 +1493,18 @@ function serviceRow(a) {
     host = "";
   }
   const favourite = (state.me?.app_favorites || []).includes(a.id);
+  const initials = a.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
   return `<div class="app-entry"><a class="service-card app-card tone-${appTone(a.category)}"
     href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"
     aria-label="Open ${esc(a.name)}" data-app-launch="${esc(a.id)}">
-    <span class="app-symbol">${svg(logoFor(a))}</span>
+    <span class="app-symbol" aria-hidden="true">${esc(initials)}</span>
     <span class="app-info"><strong>${esc(a.name)}</strong><small>${esc(a.category)}</small>
     <span class="app-host">${esc(host)}</span></span></a>
     <button class="app-pin ${favourite ? "selected" : ""}" type="button"
@@ -1338,7 +1534,7 @@ function appMatches() {
   );
 }
 function applications() {
-  return `<div class="apps-heading"><div class="eyebrow">YOUR SERVER</div><h1>Applications<span class="app-total">${state.catalog.length}</span></h1><p>All your deployed web interfaces, in one place.</p></div>
+  return `<div class="apps-heading"><div class="eyebrow">SERVICE LAUNCHER</div><h1>Apps<span class="app-total">${state.catalog.length}</span></h1><p>Search, pin and open a service.</p></div>
     <div class="apps-find">${svg("search")}<input id="app-search" placeholder="Find a service…" value="${esc(state.search)}" aria-label="Search applications" autocomplete="off"></div>
     <div class="app-categories">${appCategories()
       .map(
@@ -1693,19 +1889,39 @@ function renderHomeEvent(dirtyEntities = null) {
   }
   const count = document.getElementById("home-count");
   if (count) count.textContent = desired.length + " devices";
+  const description = document.querySelector(".room-intro p");
+  if (description) {
+    const detail =
+      state.room === "All"
+        ? `${homeRooms(all).length} rooms`
+        : state.room === "Favorites"
+          ? "Saved for quick access"
+          : state.room === "Sensors"
+            ? "Readings across your home"
+            : `${all.filter((device) => device.room === state.room).length} devices`;
+    if (description.textContent !== detail) description.textContent = detail;
+  }
+  const readings = document.querySelector(".context-readings");
+  if (readings) {
+    const focused = ["All", "Favorites", "Sensors"].includes(state.room)
+      ? all
+      : all.filter((device) => device.room === state.room);
+    const content = homeReadings(focused);
+    if (readings.innerHTML !== content) readings.innerHTML = content;
+  }
   const active = all.filter((d) =>
     d.controls.some((e) => e.state === "on"),
   ).length;
   const status = document.querySelector(".home-status");
-  if (status)
-    status.innerHTML =
-      '<span class="status-dot"></span>' +
+  if (status) {
+    const content =
+      '<span class="status-dot"></span><strong>' +
       active +
-      ' active devices <span class="status-sep">·</span> ' +
+      '</strong> active <span class="status-sep">·</span> ' +
       all.length +
-      ' devices <span class="status-sep">·</span> ' +
-      homeRooms(all).length +
-      " rooms";
+      " devices";
+    if (status.innerHTML !== content) status.innerHTML = content;
+  }
   const pills = document.querySelector(".room-pills");
   const pillHTML = roomPills(all);
   if (pills && homeRoomCache !== pillHTML) {
@@ -2043,7 +2259,9 @@ document.addEventListener("click", async (e) => {
   }
   if (target.dataset.room) {
     state.room = target.dataset.room;
-    if (state.roomPicker) closeOverlay();
+    if (state.page === "overview") {
+      move("home");
+    } else if (state.roomPicker) closeOverlay();
     else {
       render();
       [...document.querySelectorAll("[data-room]")]

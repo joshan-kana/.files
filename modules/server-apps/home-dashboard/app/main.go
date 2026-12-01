@@ -663,7 +663,7 @@ func (s *Server) handler() http.Handler {
 				return
 			}
 		case "climate":
-			if action != "set_temperature" || in.Temperature < 10 || in.Temperature > 35 {
+			if action != "set_temperature" || in.Temperature < -50 || in.Temperature > 120 || math.IsNaN(in.Temperature) || math.IsInf(in.Temperature, 0) {
 				failure(w, 400, "Action not supported")
 				return
 			}

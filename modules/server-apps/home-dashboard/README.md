@@ -36,6 +36,18 @@ Upstream connections are shared among active browser tabs for the **same Haven a
 
 If an integration is offline, Haven displays its connection state and reconnects with a fresh snapshot. Where a source does not support push notifications, the interface must label explicitly retrieved data rather than presenting it as live.
 
+## Interaction and visual language
+
+Haven's visual surfaces are driven by the authorised entity and registry data, not by fixed rooms, devices, models, or installations. Room names, device associations, sensor names and units, capabilities, availability, application destinations and personal ordering are resolved at runtime.
+
+- Room browsing and personal quick controls are the primary workflow. Media activity and applications use distinct layouts within the same typography, spacing, focus, and state-colour system.
+- Simple devices expose their supported direct action, while multi-feature devices provide controls appropriate to their domains and a detailed view for secondary capabilities.
+- Fan steps, light ranges and colours, climate targets, cover actions, and sensor readings use Home Assistant's capability and attribute metadata. Unsupported actions are omitted rather than rendered inert.
+- A live event updates the affected control without rebuilding the navigation or unrelated device surfaces. Focus and keyboard/pointer parity are preserved.
+- On mobile, the navigation and controls remain reachable with one hand, respecting the account's handedness preference and safe-area insets. Reduced-motion settings are honoured.
+
+The synthetic browser suite includes a second household with different room names, climate equipment, covers, switches, lights, scenes, sensors and media players. Run it with `HAVEN_SMOKE_FIXTURE=capabilities` to verify the interface remains device-agnostic; `HAVEN_SMOKE_STRESS=1` exercises hundreds of independent virtual controls. These tests do not send commands to real devices.
+
 ## Recovery and validation
 
 A manual password reset requires stopping the Haven service, invoking the packaged `home-dashboard reset-password` command as the service owner with the replacement password on standard input, and restarting the service. Password-reset operations revoke existing sessions through the account version.
