@@ -6,7 +6,7 @@
 lib.recursiveUpdate (import ./minimal.nix { inherit lib moduleRegistry; }) {
   inherit (moduleRegistry) audio desktop desktopApps;
 
-  dotfiles = {
+  my = {
     defaults.browser = "chromium";
     scopes = {
       cli.mpv.enable = true;
