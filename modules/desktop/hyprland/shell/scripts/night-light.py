@@ -63,36 +63,17 @@ def validated(key, value):
     raise ValueError("Invalid Night Light " + key)
 
 
-def read_overrides(now):
-    """Read overrides and migrate the previous state format."""
-    try:
-        text = STATE.read_text().strip()
-    except FileNotFoundError:
-        return {}
-    try:
-        saved = json.loads(text)
-        if not isinstance(saved, dict):
-            return {}
-        result = {}
-        for key in DEFAULTS:
-            if key in saved and key not in ("latitude", "longitude"):
-                with contextlib.suppress(ValueError):
-                    result[key] = validated(key, saved[key])
-        if saved.get("override") in ("on", "off") and isinstance(saved.get("until"), (int, float)):
-            result.update(override=saved["override"], until=saved["until"])
-        return result
-    except ValueError:
-        # Preserve the previous manual state and the legacy auto migration.
-        parts = text.split()
-        if len(parts) != 2:
-            return {}
-        mode = parts[0]
-        if mode == "auto":
-            mode = "manual" if now.hour >= 19 or now.hour < 7 else "off"
-        try:
-            return {"mode": validated("mode", mode), "temperature": validated("temperature", int(parts[1]))}
-        except ValueError:
-            return {}
+def read_overrides():
+    """Read validated, current-format persisted overrides."""
+    saved = read_json(STATE)
+    result = {}
+    for key in DEFAULTS:
+        if key in saved and key not in ("latitude", "longitude"):
+            with contextlib.suppress(ValueError):
+                result[key] = validated(key, saved[key])
+    if saved.get("override") in ("on", "off") and isinstance(saved.get("until"), (int, float)):
+        result.update(override=saved["override"], until=saved["until"])
+    return result
 
 
 def solar_available(config):
@@ -218,7 +199,7 @@ def main(argv):
     """Dispatch a command, serializing all policy mutations."""
     now = dt.datetime.now(local_zone())
     command = argv[0] if argv else "state"
-    saved = read_overrides(now)
+    saved = read_overrides()
     config = {**DEFAULTS, **{key: value for key, value in saved.items() if key in DEFAULTS}}
     if command == "run":
         target, _, _ = effective(now, config, saved)
@@ -230,7 +211,7 @@ def main(argv):
     with (STATE_DIR / "night-light.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = dt.datetime.now(local_zone())
-        saved = read_overrides(now)
+        saved = read_overrides()
         config = {**DEFAULTS, **{key: value for key, value in saved.items() if key in DEFAULTS}}
         if command == "reset":
             saved = {}
@@ -282,7 +263,7 @@ def main(argv):
         if saved.get("until", 0) <= now.timestamp():
             saved.pop("override", None)
             saved.pop("until", None)
-        if command != "apply" or saved != read_overrides(now) or (STATE.exists() and not STATE.read_text().lstrip().startswith("{")):
+        if command != "apply" or saved != read_overrides():
             atomic_write(STATE, saved)
         config = {**DEFAULTS, **{key: value for key, value in saved.items() if key in DEFAULTS}}
         apply(now, config, saved)

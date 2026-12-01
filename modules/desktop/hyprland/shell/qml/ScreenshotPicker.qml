@@ -328,12 +328,6 @@ Item {
         }
     }
 
-    Component.onCompleted: {
-        const old = qmlCapturePreferences.objectFromJson(qmlCapturePreferences.legacy("encodingOverrides", "") || "{}");
-        old.freezeEnabled = qmlCapturePreferences.legacyMarked("freezeEnabled", "preferenceSource");
-        qmlCapturePreferences.initialize(old);
-    }
-
     function resetToDeclared(): void {
         qmlCapturePreferences.resetAll();
     }
