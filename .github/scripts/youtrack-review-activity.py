@@ -15,36 +15,43 @@ TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.IGNORECASE)
 MARKER = "github-pr-activity:v1"
 
 
-class GitHubNotFound(Exception):
-    pass
+class GitHubNotFoundError(Exception):
+    """A GitHub API resource is not available (HTTP 404)."""
 
 
 def github(path):
+    """Read a GitHub REST API resource and distinguish missing resources."""
     result = subprocess.run(
         ["gh", "api", "--method", "GET", f"repos/{REPO}/{path}"],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.returncode:
         if "HTTP 404" in result.stderr:
-            raise GitHubNotFound(path)
+            raise GitHubNotFoundError(path)
         raise RuntimeError("GitHub API request failed: " + result.stderr[:400])
     return json.loads(result.stdout)
 
 
 def graph(query, number, cursor=None):
-    args = ["gh", "api", "graphql", "-f", "query=" + query,
-            "-F", "number=" + str(number)]
+    """Read review-thread data for a pull request through GraphQL."""
+    args = ["gh", "api", "graphql", "-f", "query=" + query, "-F", "number=" + str(number)]
     if cursor:
         args.extend(["-f", "cursor=" + cursor])
     return json.loads(subprocess.check_output(args))["data"]["repository"]["pullRequest"]
 
 
 def youtrack(path, method="GET", payload=None):
+    """Send an authenticated JSON request to the YouTrack API."""
     data = json.dumps(payload).encode() if payload is not None else None
     request = urllib.request.Request(
         BASE + path,
-        headers={"Authorization": "Bearer " + os.environ["YOUTRACK_TOKEN"],
-                 "Accept": "application/json", "Content-Type": "application/json"},
+        headers={
+            "Authorization": "Bearer " + os.environ["YOUTRACK_TOKEN"],
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        },
         data=data,
         method=method,
     )
@@ -53,6 +60,7 @@ def youtrack(path, method="GET", payload=None):
 
 
 def issue_for_pr(number):
+    """Resolve a PR's canonical issue only when the source and title agree."""
     pr = github(f"pulls/{number}")
     if ((pr.get("head") or {}).get("repo") or {}).get("full_name") != REPO:
         return None
@@ -64,6 +72,7 @@ def issue_for_pr(number):
 
 
 def existing_comments(issue):
+    """Collect all existing issue comments across API pages."""
     comments = []
     offset = 0
     while True:
@@ -76,6 +85,7 @@ def existing_comments(issue):
 
 
 def marker(pr, kind, identifier):
+    """Build the stable identifier used to reconcile mirrored activity."""
     return f"<!-- {MARKER}:{REPO}:pr-{pr}:{kind}-{identifier} -->"
 
 
@@ -90,13 +100,13 @@ def update_comment(issue, source, text, comments):
             if not current.get("deleted"):
                 youtrack(f"/api/issues/{issue}/comments/{current['id']}?fields=id", "POST", {"deleted": True})
         elif current.get("text") != text or current.get("deleted"):
-            youtrack(f"/api/issues/{issue}/comments/{current['id']}?fields=id", "POST",
-                     {"text": text, "deleted": False})
+            youtrack(f"/api/issues/{issue}/comments/{current['id']}?fields=id", "POST", {"text": text, "deleted": False})
     elif text:
         youtrack(f"/api/issues/{issue}/comments?fields=id", "POST", {"text": text})
 
 
 def original_comment(event, pr, kind):
+    """Render a human-authored PR comment or review for mirroring."""
     item = event.get("comment") if kind == "conversation" else event.get("review")
     if not item or not item.get("id"):
         raise ValueError("Missing comment/review ID in event")
@@ -109,14 +119,17 @@ def original_comment(event, pr, kind):
     if kind == "conversation":
         try:
             current = github(f"issues/comments/{item['id']}")
-        except GitHubNotFound:
+        except GitHubNotFoundError:
             return source, None  # Deleted before a create/edit event could be processed.
         state = "PR discussion"
     else:
         current = github(f"pulls/{pr}/reviews/{item['id']}")
-        state = {"APPROVED": "Approved", "CHANGES_REQUESTED": "Changes requested",
-                 "DISMISSED": "Review dismissed", "COMMENTED": "Review comment"}.get(
-                     current.get("state", "").upper(), "Review")
+        state = {
+            "APPROVED": "Approved",
+            "CHANGES_REQUESTED": "Changes requested",
+            "DISMISSED": "Review dismissed",
+            "COMMENTED": "Review comment",
+        }.get(current.get("state", "").upper(), "Review")
     author = current.get("user") or author
     if author.get("type") == "Bot" or (author.get("login") or "").endswith("[bot]"):
         return source, None
@@ -126,8 +139,7 @@ def original_comment(event, pr, kind):
     if not body and state == "Review comment":
         return source, None
     url = current.get("html_url") or f"https://github.com/{REPO}/pull/{pr}"
-    caption = (f"**[{state} on PR #{pr}]({url})** by "
-               f"[{author.get('login', 'unknown')}](https://github.com/{author.get('login', 'unknown')})")
+    caption = f"**[{state} on PR #{pr}]({url})** by [{author.get('login', 'unknown')}](https://github.com/{author.get('login', 'unknown')})"
     if current.get("created_at"):
         caption += f" · {current['created_at']}"
     return source, caption + ("\n\n" + body if body else "") + "\n\n" + source
@@ -146,6 +158,7 @@ THREADS_QUERY = """query($number:Int!,$cursor:String){
 
 
 def thread_summary(pr):
+    """Summarize unresolved inline review threads without copying discussion."""
     count = unresolved = 0
     links = []
     cursor = None
@@ -165,20 +178,24 @@ def thread_summary(pr):
         cursor = result["pageInfo"]["endCursor"]
     if not count:
         return None
-    summary = (f"**[Inline review discussions on PR #{pr}]"
-               f"(https://github.com/{REPO}/pull/{pr}/files)**\n\n"
-               f"{unresolved} unresolved of {count} threads at the last review event. "
-               "Resolve and reply on GitHub; thread details are not duplicated here.")
+    summary = (
+        f"**[Inline review discussions on PR #{pr}]"
+        f"(https://github.com/{REPO}/pull/{pr}/files)**\n\n"
+        f"{unresolved} unresolved of {count} threads at the last review event. "
+        "Resolve and reply on GitHub; thread details are not duplicated here."
+    )
     if links:
         summary += "\n\nOpen threads: " + ", ".join(f"[#{i}]({url})" for i, url in enumerate(links, 1))
     return summary + "\n\n" + marker(pr, "threads", 0)
 
 
 def sync_threads(issue, number, comments):
+    """Reconcile the current inline review summary with the issue."""
     update_comment(issue, marker(number, "threads", 0), thread_summary(number), comments)
 
 
 def sync_ci(event, comments, issue, number):
+    """Mirror failing CI runs and subsequent recovery without stale updates."""
     run = event["workflow_run"]
     if run.get("conclusion") not in ("success", "failure", "timed_out"):
         return
@@ -193,16 +210,18 @@ def sync_ci(event, comments, issue, number):
         return
     if previous:
         earlier = re.search(r"Last completed run: ([0-9]+), attempt ([0-9]+)", previous.get("text") or "")
-        if earlier and ((int(earlier.group(1)), int(earlier.group(2))) >
-                        (int(run["id"]), int(run.get("run_attempt", 1)))):
+        if earlier and ((int(earlier.group(1)), int(earlier.group(2))) > (int(run["id"]), int(run.get("run_attempt", 1)))):
             return
-    note = (f"**[{run['name']} on PR #{number}]({url}): {label}**\n\n"
-            f"Last completed run: {run['id']}, attempt {run.get('run_attempt', 1)}. "
-            "Review the checks and logs in GitHub.\n\n" + source)
+    note = (
+        f"**[{run['name']} on PR #{number}]({url}): {label}**\n\n"
+        f"Last completed run: {run['id']}, attempt {run.get('run_attempt', 1)}. "
+        "Review the checks and logs in GitHub.\n\n" + source
+    )
     update_comment(issue, source, note, comments)
 
 
 def handle(event_name, event):
+    """Route supported GitHub events to their issue activity mirrors."""
     if event_name == "issue_comment":
         if "pull_request" not in (event.get("issue") or {}):
             return

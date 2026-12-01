@@ -11,18 +11,30 @@ import urllib.request
 
 BASE = "https://infrastructure.youtrack.cloud"
 ISSUE_URL = BASE + "/issue/"
-LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.I)
-TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.I)
+LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.IGNORECASE)
+TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.IGNORECASE)
 
 
 def github(*args):
-    return json.loads(subprocess.check_output([
-        "gh", "pr", "view", os.environ["PR_NUMBER"],
-        "--repo", os.environ["GITHUB_REPOSITORY"], "--json", *args,
-    ]))
+    """Read the configured pull request fields through the GitHub CLI."""
+    return json.loads(
+        subprocess.check_output(
+            [
+                "gh",
+                "pr",
+                "view",
+                os.environ["PR_NUMBER"],
+                "--repo",
+                os.environ["GITHUB_REPOSITORY"],
+                "--json",
+                *args,
+            ]
+        )
+    )
 
 
 def youtrack(path, method="GET", data=None):
+    """Send an authenticated JSON request to the YouTrack API."""
     request = urllib.request.Request(
         BASE + path,
         headers={
@@ -38,16 +50,20 @@ def youtrack(path, method="GET", data=None):
 
 
 def existing_issue(source):
+    """Find the issue previously linked to the source pull request."""
     offset = 0
     while True:
-        query = urllib.parse.urlencode({
-            "query": "project: infra", "fields": "idReadable,description",
-            "$top": 100, "$skip": offset,
-        })
+        query = urllib.parse.urlencode(
+            {
+                "query": "project: infra",
+                "fields": "idReadable,description",
+                "$top": 100,
+                "$skip": offset,
+            }
+        )
         issues = youtrack("/api/issues?" + query)
         for issue in issues:
-            if re.search(r"^Source PR: " + re.escape(source) + r"$",
-                         issue.get("description") or "", re.M):
+            if re.search(r"^Source PR: " + re.escape(source) + r"$", issue.get("description") or "", re.MULTILINE):
                 return issue["idReadable"]
         if len(issues) < 100:
             return None
@@ -55,6 +71,7 @@ def existing_issue(source):
 
 
 def preserve_description(issue_id, source, original):
+    """Save a prior PR description as a YouTrack comment once."""
     content = LINK.sub("", original).strip()
     if not content:
         return
@@ -62,11 +79,11 @@ def preserve_description(issue_id, source, original):
     query = urllib.parse.urlencode({"fields": "text", "$top": 100})
     comments = youtrack(f"/api/issues/{issue_id}/comments?{query}")
     if not any(marker in (comment.get("text") or "") for comment in comments):
-        youtrack(f"/api/issues/{issue_id}/comments?fields=id", "POST",
-                 {"text": marker + "\n\n" + content})
+        youtrack(f"/api/issues/{issue_id}/comments?fields=id", "POST", {"text": marker + "\n\n" + content})
 
 
 def link_review(issue_id, number, source):
+    """Add a unique pull request backlink to the issue description."""
     issue = youtrack(f"/api/issues/{issue_id}?fields=description")
     description = issue.get("description") or ""
     backlink = f"- [PR #{number}]({source})"
@@ -74,11 +91,11 @@ def link_review(issue_id, number, source):
         return
     section = "" if "Code reviews\n" in description else "Code reviews\n\n"
     description = description.rstrip() + "\n\n" + section + backlink
-    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST",
-             {"description": description})
+    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
 def sync_review_status(issue_id, source, event):
+    """Update the issue state when its source PR enters or leaves review."""
     transitions = {
         "ready_for_review": ("In Progress", "Review"),
         "converted_to_draft": ("Review", "In Progress"),
@@ -87,48 +104,60 @@ def sync_review_status(issue_id, source, event):
         return
 
     issue = youtrack(f"/api/issues/{issue_id}?fields=description,customFields(name,value(name))")
-    if not re.search(r"^Source PR: " + re.escape(source) + r"$",
-                     issue.get("description") or "", re.M):
+    if not re.search(r"^Source PR: " + re.escape(source) + r"$", issue.get("description") or "", re.MULTILINE):
         return
 
     current, target = transitions[event]
-    if not any(field["name"] == "Status" and
-               (field.get("value") or {}).get("name") == current
-               for field in issue.get("customFields") or []):
+    if not any(
+        field["name"] == "Status" and (field.get("value") or {}).get("name") == current for field in issue.get("customFields") or []
+    ):
         return
 
-    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {
-        "customFields": [{
-            "name": "Status", "$type": "StateIssueCustomField",
-            "value": {"name": target},
-        }],
-    })
+    youtrack(
+        f"/api/issues/{issue_id}?fields=idReadable",
+        "POST",
+        {
+            "customFields": [
+                {
+                    "name": "Status",
+                    "$type": "StateIssueCustomField",
+                    "value": {"name": target},
+                }
+            ],
+        },
+    )
 
 
 def link(number, complete=False, suggested_summary=None, review_event=None):
+    """Associate a PR with its issue and synchronize review metadata."""
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url")
     source = pr["url"]
     body = pr.get("body") or ""
     linked = LINK.fullmatch(body.strip())
     titled = TITLE.match(pr["title"])
-    issue_id = (linked.group(1) if linked else None) or (
-        titled.group(1) if titled else None
-    ) or existing_issue(source)
+    issue_id = (linked.group(1) if linked else None) or (titled.group(1) if titled else None) or existing_issue(source)
 
     if not issue_id:
         description = body.strip()
         if description:
             description += "\n\n"
-        issue = youtrack("/api/issues?fields=idReadable", "POST", {
-            "project": {"id": "0-8"},
-            "summary": suggested_summary or pr["title"],
-            "description": description + "Source PR: " + source,
-            "customFields": [{
-                "name": "Status", "$type": "StateIssueCustomField",
-                "value": {"name": "In Progress" if pr["isDraft"] else "Review"},
-            }],
-        })
+        issue = youtrack(
+            "/api/issues?fields=idReadable",
+            "POST",
+            {
+                "project": {"id": "0-8"},
+                "summary": suggested_summary or pr["title"],
+                "description": description + "Source PR: " + source,
+                "customFields": [
+                    {
+                        "name": "Status",
+                        "$type": "StateIssueCustomField",
+                        "value": {"name": "In Progress" if pr["isDraft"] else "Review"},
+                    }
+                ],
+            },
+        )
         issue_id = issue["idReadable"]
         body = ""
 
@@ -155,10 +184,18 @@ def link(number, complete=False, suggested_summary=None, review_event=None):
     if complete:
         changes.extend(["--add-label", "complete-issue-on-merge"])
     if changes:
-        subprocess.run([
-            "gh", "pr", "edit", str(number),
-            "--repo", os.environ["GITHUB_REPOSITORY"], *changes,
-        ], check=True)
+        subprocess.run(
+            [
+                "gh",
+                "pr",
+                "edit",
+                str(number),
+                "--repo",
+                os.environ["GITHUB_REPOSITORY"],
+                *changes,
+            ],
+            check=True,
+        )
     print(issue_id)
 
 
