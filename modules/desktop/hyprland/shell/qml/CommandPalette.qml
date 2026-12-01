@@ -21,7 +21,7 @@ Item {
     property bool audioAvailable: false
     property bool brightnessAvailable: false
     property var commands: []
-    // Alt+1–4 are launcher-local scopes; physical global keys stay in the keymap.
+    // Scope selection is local to the launcher; global key assignments live in the compositor registry.
     property string searchScope: "unified"
     readonly property color scopeAccent: theme.roleColor(searchScope === "unified" ? "warmth" : searchScope === "apps" ? "connectivity" : searchScope === "actions" ? "positive" : "audio")
     signal commandTriggered(string commandId)
@@ -732,10 +732,14 @@ Item {
         const applicationItems = indexedApplications;
 
         const items = searchScope === "apps" ? applicationItems : searchScope === "actions" ? commandItems.concat(indexedQuicklinks, indexedSnippets) : commandItems.concat(applicationItems, indexedQuicklinks, indexedSnippets, indexedWindows, indexedWorkspaces);
-        // Keep the empty Unified surface short without truncating any search
-        // result set. ListView virtualises rows as they enter the viewport.
-        if (query.length === 0)
-            return searchScope === "unified" ? commandItems.concat(applicationItems).sort((a, b) => Number(isFavourite(b)) - Number(isFavourite(a)) || (recentKeys.indexOf(identity(a)) < 0 ? 1000 : recentKeys.indexOf(identity(a))) - (recentKeys.indexOf(identity(b)) < 0 ? 1000 : recentKeys.indexOf(identity(b)))).slice(0, 9) : items;
+        // Empty search is a personal launch surface, not a display of
+        // whichever installed desktop files happened to be enumerated first.
+        // Keep running windows discoverable even before usage history exists.
+        if (query.length === 0) {
+            if (searchScope !== "unified")
+                return items;
+            return commandItems.concat(applicationItems, indexedQuicklinks, indexedWindows).filter(entry => isFavourite(entry) || recentKeys.includes(identity(entry)) || entry.kind === "window").sort((a, b) => Number(isFavourite(b)) - Number(isFavourite(a)) || (recentKeys.indexOf(identity(a)) < 0 ? 1000 : recentKeys.indexOf(identity(a))) - (recentKeys.indexOf(identity(b)) < 0 ? 1000 : recentKeys.indexOf(identity(b))) || (a.kind === "window" ? 0 : 1) - (b.kind === "window" ? 0 : 1)).slice(0, 9);
+        }
 
         const matches = items.map(item => ({
                     entry: item,
@@ -1606,6 +1610,20 @@ Item {
                             fillColor: result.ListView.isCurrentItem ? theme.choiceFill(theme.choiceColor) : theme.controlBase
                             borderColor: result.ListView.isCurrentItem ? theme.focusColor : theme.subtleBorder
                             borderWidth: theme.borderThin
+                            Behavior on fillColor {
+                                ColorAnimation {
+                                    duration: palette.motion.effectsFast
+                                    easing.type: palette.motion.effectsType
+                                    easing.bezierCurve: palette.motion.effectsCurve
+                                }
+                            }
+                            Behavior on borderColor {
+                                ColorAnimation {
+                                    duration: palette.motion.effectsFast
+                                    easing.type: palette.motion.effectsType
+                                    easing.bezierCurve: palette.motion.effectsCurve
+                                }
+                            }
 
                             Text {
                                 anchors.centerIn: parent
@@ -1725,7 +1743,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     visible: displayedModel.values.length === 0
-                    text: palette.parameterTarget ? "ENTER A VALUE" : "NO MATCHES"
+                    text: palette.parameterTarget ? "ENTER A VALUE" : !palette.actionMode && !search.text.trim() && palette.searchScope === "unified" ? "Type to search applications and desktop actions" : "NO MATCHES"
                     color: theme.textMuted
                     font.family: runtime.fontSans
                     font.pixelSize: theme.fontSize(12)
@@ -1744,7 +1762,7 @@ Item {
 
                 Text {
                     id: resultCount
-                    text: palette.copyFeedback || displayedModel.values.length + (palette.actionMode ? " ACTIONS" : " RESULTS")
+                    text: palette.copyFeedback || (!palette.actionMode && !search.text.trim() && palette.searchScope === "unified" && displayedModel.values.length === 0 ? "SEARCH TO BEGIN" : displayedModel.values.length + (palette.actionMode ? " ACTIONS" : " RESULTS"))
                     color: theme.textMuted
                     font.family: runtime.fontSans
                     font.pixelSize: theme.fontSize(10)

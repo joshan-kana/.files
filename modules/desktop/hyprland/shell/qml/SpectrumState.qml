@@ -109,8 +109,8 @@ QtObject {
         let maxDifference = 0;
         let energy = false;
         const bassEnd = targetBands.length * Math.log(250 / Math.max(1, lowHz)) / Math.log(Math.max(2, highHz / Math.max(1, lowHz)));
-        // Five easing coefficients per display frame, not one exponential for
-        // every FFT band. These are identical to the previous per-band rates.
+        // Five easing coefficients per display frame, with separate attack and
+        // release responses for bass and higher frequencies.
         const bassAttack = 1 - Math.exp(-delta * 320 * attackMultiplier);
         const bassRelease = 1 - Math.exp(-delta * 110 * releaseMultiplier);
         const highAttack = 1 - Math.exp(-delta * 120 * attackMultiplier);

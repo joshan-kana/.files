@@ -653,3 +653,53 @@ test("radial spectrum uses the media canvas and centers across display sizes", (
   assert.equal(linear.spectrumHeight, Math.min(1080 * 0.38, 560));
   assert.equal(linear.spectrumBottom, Math.max(50, 1080 * 0.065));
 });
+
+test("weather and media surfaces react to owned state without independent timers", () => {
+  const weather = read("qml/WeatherSummary.qml");
+  const media = read("qml/MediaContent.qml");
+  const surface = read("qml/ShellSurface.qml");
+  assert.match(
+    weather,
+    /luminousColor: summary\.theme\.weatherColor\(summary\.weather\.weatherCode, summary\.weather\.isDay\)/,
+  );
+  assert.match(
+    weather,
+    /fillColor: summary\.theme\.blend\(summary\.theme\.groupBase, summary\.theme\.weatherColor/,
+  );
+  assert.match(
+    weather,
+    /readableColor\(summary\.theme\.weatherColor\(summary\.weather\.weatherCode, summary\.weather\.isDay\), weatherSurface\.fillColor\)/,
+  );
+  assert.match(
+    media,
+    /lightIntensity: content\.media\.playing && content\.spectrum\.active/,
+  );
+  assert.match(
+    media,
+    /fillColor: content\.theme\.blend\(content\.theme\.surface, content\.theme\.roleColor\("media"\), content\.media\.playing/,
+  );
+  assert.match(
+    surface,
+    /reactiveGradientStrength: musicActive \? theme\.musicReactiveWash : 0/,
+  );
+  assert.doesNotMatch(weather, /FrameAnimation|\bTimer\s*\{/);
+});
+
+test("shared controls animate meaningful changes through the active motion owner", () => {
+  const action = read("qml/ShellAction.qml");
+  const switchControl = read("qml/ShellSwitch.qml");
+  const motion = read("qml/Motion.qml");
+  assert.match(
+    action,
+    /Behavior on opacity\s*\{\s*Anim\s*\{\s*motion: root\.motion/,
+  );
+  assert.match(
+    switchControl,
+    /Behavior on color\s*\{\s*ColorAnimation\s*\{\s*duration: control\.motion\.effectsFast/,
+  );
+  assert.match(
+    switchControl,
+    /Behavior on x\s*\{\s*Anim\s*\{\s*motion: control\.motion/,
+  );
+  assert.match(motion, /pressScaleNormal: 0\.98/);
+});
