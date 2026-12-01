@@ -11,19 +11,24 @@ const github = (token) => {
 
 exports.rule = entities.Issue.onChange({
   title: 'Synchronize technical review titles',
-  guard: (ctx) => ctx.issue.isReported && ctx.issue.isChanged('summary'),
+  guard: (ctx) => ctx.issue.isChanged('summary') &&
+    /^infra-\d+$/i.test(ctx.issue.idReadable || ''),
   action: (ctx) => {
     const issue = ctx.issue;
+    const issueId = issue.idReadable.toLowerCase();
+    console.log('Synchronizing linked review titles for ' + issueId);
+    ctx.store('issueId', issueId);
     ctx.store('previousSummary', issue.oldValue('summary') || '');
     ctx.store('updatedSummary', issue.summary);
     github(ctx.settings.githubToken).getAsync('/search/issues', [
-      { name: 'q', value: 'repo:joshan-kana/.files is:pr is:open ' + issue.idReadable },
+      { name: 'q', value: 'repo:joshan-kana/.files is:pr is:open ' + issueId },
       { name: 'per_page', value: '100' },
     ], 'syncTitles');
   },
   asyncFunctions: {
     syncTitles: (ctx) => {
       const issue = ctx.issue;
+      const issueId = ctx.load('issueId');
       const updatedSummary = ctx.load('updatedSummary');
       if (issue.summary !== updatedSummary) {
         return;
@@ -31,19 +36,21 @@ exports.rule = entities.Issue.onChange({
 
       const response = ctx.response;
       if (!response || !response.isSuccess) {
-        console.warn('Unable to find code reviews linked to ' + issue.idReadable +
+        console.warn('Unable to find code reviews linked to ' + issueId +
           ' (HTTP ' + (response ? response.code : 'unavailable') + ')');
         return;
       }
 
-      const prefix = issue.idReadable + ': ';
+      const prefix = issueId + ': ';
       const previousSummary = (ctx.load('previousSummary') || '').replace(/\s+/g, ' ').trim();
       const previousTitle = prefix + previousSummary;
       const summary = updatedSummary.replace(/\s+/g, ' ').trim();
-      const workItem = 'https://infrastructure.youtrack.cloud/issue/' + issue.idReadable;
+      const workItem = 'https://infrastructure.youtrack.cloud/issue/' + issueId;
       const connection = github(ctx.settings.githubToken);
 
-      (response.json().items || []).forEach((review) => {
+      const reviews = response.json().items || [];
+      console.log('Found ' + reviews.length + ' review candidates for ' + issueId);
+      reviews.forEach((review) => {
         if (!review.pull_request ||
             (review.body || '').trim() !== workItem ||
             !review.title.startsWith(prefix)) {
