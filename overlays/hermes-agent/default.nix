@@ -14,20 +14,16 @@
       final: _prev:
       let
         system = final.stdenv.hostPlatform.system;
-        llmAgentsPkgs = inputs.llm-agents.inputs.nixpkgs.legacyPackages.${system};
         upstream = inputs.llm-agents.packages.${system}.hermes-agent;
-        python = llmAgentsPkgs.python3.withPackages (_: upstream.dependencies);
-        hermesVenv = final.writeShellScriptBin "python3" ''
-          export PYTHONPATH=${upstream}/${llmAgentsPkgs.python3.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}
-          exec ${python}/bin/python3 "$@"
-        '';
       in
       {
-        hermes-agent = upstream.overrideAttrs (old: {
-          passthru = (old.passthru or { }) // {
-            inherit hermesVenv;
-          };
-        });
+        hermes-agent = upstream // {
+          # The upstream service module imports Hermes settings through hermesVenv.
+          hermesVenv = final.writeShellScriptBin "python3" ''
+            export PYTHONPATH=${upstream.unwrapped}/${upstream.unwrapped.python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}
+            exec ${upstream.pythonEnv}/bin/python3 "$@"
+          '';
+        };
       }
     )
   ];
