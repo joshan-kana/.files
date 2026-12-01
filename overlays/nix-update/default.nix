@@ -1,15 +1,21 @@
 _: {
   nixpkgs.overlays = [
     (_final: prev: {
-      nix-update = prev.nix-update.overridePythonAttrs (old: {
-        version = "1.16.0";
-        src =
-          (builtins.getFlake "github:Mic92/nix-update/f1312346bf252dc10a0b6f70aae80c0a32395c5c").outPath;
-        patches = (old.patches or [ ]) ++ [ ../../patches/nix-update/portable-source-hash.patch ];
-        passthru = (old.passthru or { }) // {
-          autoUpdate = false;
-        };
-      });
+      nix-update = prev.nix-update.overridePythonAttrs (
+        finalAttrs: old: {
+          version = "1.17.0";
+          src = prev.fetchFromGitHub {
+            owner = "Mic92";
+            repo = "nix-update";
+            tag = "v${finalAttrs.version}";
+            hash = "sha256-TCOhUWb53V3nrJRD3JuADly1U9fNi0Z79QMcjhbefHg=";
+          };
+          patches = (old.patches or [ ]) ++ [ ../../patches/nix-update/portable-source-hash.patch ];
+          passthru = (old.passthru or { }) // {
+            autoUpdate = false;
+          };
+        }
+      );
     })
   ];
 }
