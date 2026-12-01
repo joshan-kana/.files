@@ -19,7 +19,6 @@ in
           autoUpdate = true;
           updateUrl = "https://api.github.com/repos/bambulab/BambuStudio/releases/latest";
           updateRegex = ''"name"\s*:\s*"Bambu_Studio_mac-v(?P<version>[0-9.]+)-(?P<build>[0-9]+)\.dmg"'';
-          updateFields = [ "build" ];
           updateGroup = pname;
           updateFilename = "overlays/bambu-studio/default.nix";
           updateScript = [
