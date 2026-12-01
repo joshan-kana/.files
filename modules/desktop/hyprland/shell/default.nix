@@ -1400,7 +1400,7 @@ in
         text = builtins.readFile ./scripts/media-player-window.sh;
       };
 
-      developmentShellPath = "${osConfig.dotfiles.paths.repoPath}/modules/desktop/hyprland/shell/qml";
+      developmentShellPath = "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml";
       json = pkgs.formats.json { };
 
       applyWallpaper = pkgs.writeShellApplication {
@@ -1530,8 +1530,8 @@ in
       spectrumAnalyzer = pkgs.desktop-shell-spectrum;
 
       keybindings = (import ../keybindings.nix).bindings {
-        terminal = osConfig.dotfiles.defaults.terminal;
-        browser = osConfig.dotfiles.defaults.browser;
+        terminal = osConfig.my.defaults.terminal;
+        browser = osConfig.my.defaults.browser;
       };
       mainModifierLabel = config.wayland.windowManager.hyprland.settings.mainMod._var;
       mehModifierLabel = config.wayland.windowManager.hyprland.settings.mehMod._var;
@@ -1637,8 +1637,8 @@ in
           };
         wallpaperVideoDefault = scopeConfig.videoWallpaper;
         defaults = {
-          terminal = osConfig.dotfiles.defaults.terminal;
-          editor = osConfig.dotfiles.defaults.editor;
+          terminal = osConfig.my.defaults.terminal;
+          editor = osConfig.my.defaults.editor;
         };
 
         accessibility.textScale = scopeConfig.textScale;
