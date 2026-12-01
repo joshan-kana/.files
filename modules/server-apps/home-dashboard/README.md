@@ -42,6 +42,7 @@ Haven's visual surfaces are driven by the authorised entity and registry data, n
 
 - Room browsing and personal quick controls are the primary workflow. Media activity and applications use distinct layouts within the same typography, spacing, focus, and state-colour system.
 - Simple devices expose their supported direct action, while multi-feature devices provide controls appropriate to their domains and a detailed view for secondary capabilities.
+- Device details place immediate controls before readouts, preserve long and repeated entity names without clipping, and keep room assignment in a secondary disclosure. Sensor numbers respect configured display precision, otherwise use compact presentation precision while retaining the raw values in hover details.
 - Fan steps, light ranges and colours, climate targets, cover actions, and sensor readings use Home Assistant's capability and attribute metadata. Unsupported actions are omitted rather than rendered inert.
 - A live event updates the affected control without rebuilding the navigation or unrelated device surfaces. Focus and keyboard/pointer parity are preserved.
 - On mobile, the navigation and controls remain reachable with one hand, respecting the account's handedness preference and safe-area insets. Reduced-motion settings are honoured.
