@@ -1,8 +1,9 @@
 --- a/nix_update/dependency_hashes.py
 +++ b/nix_update/dependency_hashes.py
-@@ -3,0 +4 @@
-+import json
-@@ -60,0 +62,30 @@
+@@ -57,6 +57,36 @@
+ 
+     if attr is not None:
+         expr += f".{attr}"
 +
 +    if attr == "src" and opts.system:
 +        host = run(
@@ -33,82 +34,6 @@
 +                    result = run([*args, url], check=False)
 +                    if result.returncode == 0:
 +                        return json.loads(result.stdout)["hash"]
---- a/nix_update/options.py
-+++ b/nix_update/options.py
-@@ -2,6 +2,7 @@
  
- import json
- import subprocess
-+import tempfile
- from dataclasses import dataclass, field
- from enum import Enum, auto
- from pathlib import Path
-@@ -9,6 +10,10 @@
- 
- from .errors import AttributePathError
- from .version.version import VersionPreference
-+
-+# Hold copied local flake sources until the updater exits. Do not keep the
-+# temporary roots inside package options, which can be deep-copied.
-+_FLAKE_SOURCE_ROOTS: list[tempfile.TemporaryDirectory[str]] = []
- 
- 
- class ParseState(Enum):
-@@ -121,11 +126,54 @@
-             return None
- 
-         flake_dir = _metadata_flake_dir(metadata)
--        if flake_dir:
--            return str(Path(path) / flake_dir)
-     except (subprocess.CalledProcessError, json.JSONDecodeError):
-         return None
--    return path
-+
-+    # Nix 2.35 may expose a lazy tree from metadata without materialising it.
-+    # Archive the Git-filtered snapshot before registering the store source.
-+    if not Path(path).is_dir():
-+        try:
-+            archive = subprocess.run(
-+                ["nix", "flake", "archive", "--json", "--no-write-lock-file"],
-+                cwd=import_path,
-+                check=True,
-+                capture_output=True,
-+                text=True,
-+            )
-+        except subprocess.CalledProcessError as error:
-+            detail = error.stderr.strip() if error.stderr else str(error)
-+            msg = f"Cannot materialise local flake {import_path}: {detail}"
-+            raise RuntimeError(msg) from error
-+        path = json.loads(archive.stdout)["path"]
-+
-+    # An existing metadata path may still be unregistered with the daemon.
-+    root = tempfile.TemporaryDirectory(prefix="nix-update-flake-")
-+    try:
-+        registered = subprocess.run(
-+            ["nix", "store", "add-path", "--name", "source", path],
-+            check=True,
-+            capture_output=True,
-+            text=True,
-+        ).stdout.strip()
-+        subprocess.run(
-+            [
-+                "nix-store",
-+                "--realise",
-+                "--add-root",
-+                str(Path(root.name) / "source"),
-+                registered,
-+            ],
-+            check=True,
-+            capture_output=True,
-+            text=True,
-+        )
-+    except subprocess.CalledProcessError as error:
-+        root.cleanup()
-+        detail = error.stderr.strip() if error.stderr else str(error)
-+        msg = f"Cannot protect local flake source {path}: {detail}"
-+        raise RuntimeError(msg) from error
-+    _FLAKE_SOURCE_ROOTS.append(root)
-+    return str(Path(registered) / flake_dir) if flake_dir else registered
- 
- 
- @dataclass
+     extra_env: dict[str, str] = {}
+     tempdir: tempfile.TemporaryDirectory[str] | None = None
