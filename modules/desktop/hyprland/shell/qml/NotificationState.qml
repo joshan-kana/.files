@@ -90,8 +90,14 @@ QtObject {
                 silent: root.runtime.notificationSilent,
                 presentation: root.runtime.notificationPresentation,
                 historyEnabled: root.runtime.notificationHistoryEnabled,
-                quiet: {},
+                quiet: root.runtime.notificationQuietHours,
                 applications: {}
+            })
+        objectConstraints: ({
+                quiet: root.runtime.constraints.notificationQuietHours
+            })
+        validators: ({
+                applications: Policy.validApplicationOverrides
             })
     }
 
