@@ -16,10 +16,20 @@ TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.I)
 MARKER = "github-pr-activity:v1"
 
 
+class GitHubNotFound(Exception):
+    pass
+
+
 def github(path):
-    return json.loads(subprocess.check_output([
-        "gh", "api", "--method", "GET", f"repos/{REPO}/{path}",
-    ]))
+    result = subprocess.run(
+        ["gh", "api", "--method", "GET", f"repos/{REPO}/{path}"],
+        capture_output=True, text=True, check=False,
+    )
+    if result.returncode:
+        if "HTTP 404" in result.stderr:
+            raise GitHubNotFound(path)
+        raise RuntimeError("GitHub API request failed: " + result.stderr[:400])
+    return json.loads(result.stdout)
 
 
 def graph(query, number, cursor=None):
@@ -98,7 +108,10 @@ def original_comment(event, pr, kind):
     if event.get("action") == "deleted":
         return source, None
     if kind == "conversation":
-        current = github(f"issues/comments/{item['id']}")
+        try:
+            current = github(f"issues/comments/{item['id']}")
+        except GitHubNotFound:
+            return source, None  # Deleted before a create/edit event could be processed.
         state = "PR discussion"
     else:
         current = github(f"pulls/{pr}/reviews/{item['id']}")

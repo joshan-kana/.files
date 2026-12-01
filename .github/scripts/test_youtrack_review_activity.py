@@ -124,6 +124,18 @@ class ReviewActivityTests(unittest.TestCase):
         assert "Inline review discussions" in self.comments[0]["text"]
         assert "#discussion_r3" in self.comments[0]["text"]
 
+    def test_comment_removed_before_event_is_processed(self):
+        event = self.conversation()
+        activity.handle("issue_comment", event)
+        original = activity.github
+        def missing(path):
+            if path == "issues/comments/101":
+                raise activity.GitHubNotFound(path)
+            return original(path)
+        with patch.object(activity, "github", side_effect=missing):
+            activity.handle("issue_comment", self.conversation("edited"))
+        assert self.comments[0]["deleted"]
+
     def test_removed_inline_threads_remove_their_summary(self):
         event = {"action": "deleted", "pull_request": {"number": 836}, "comment": {"id": 99}}
         activity.handle("pull_request_review_comment", event)
