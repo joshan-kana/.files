@@ -2002,6 +2002,7 @@ in
       ];
 
       services.awww.enable = true;
+      programs.quickshell.enable = true;
 
       home.packages = [
         vhsControl
@@ -2033,7 +2034,6 @@ in
         colourPicker
         nightLightControl
         agendaIcalSync
-        pkgs.quickshell
         pkgs.mpvpaper
         spectrumAnalyzer
       ];
