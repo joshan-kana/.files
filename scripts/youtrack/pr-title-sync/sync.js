@@ -5,7 +5,11 @@ exports.rule = entities.Issue.onChange({
   title: 'Synchronize technical review titles',
   guard: (ctx) => ctx.issue.isReported && ctx.issue.isChanged('summary'),
   action: (ctx) => {
-    const issue = ctx.issue;
+    ctx.invokeAsync('syncTitles', 0, ctx.issue.id);
+  },
+  asyncFunctions: {
+    syncTitles: (ctx) => {
+      const issue = ctx.issue;
     const connection = new http.Connection('https://api.github.com');
     connection.bearerAuth(ctx.settings.githubToken);
     connection.addHeader('Accept', 'application/vnd.github+json');
@@ -40,5 +44,6 @@ exports.rule = entities.Issue.onChange({
         console.warn('Unable to update PR #' + review.number);
       }
     });
+    },
   },
 });
