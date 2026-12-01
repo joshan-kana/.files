@@ -17,7 +17,7 @@
       listen = [
         {
           addr = "127.0.0.1";
-          port = ingressPort;
+          port = 9000;
         }
       ];
       extraConfig = "client_max_body_size 25m;";
