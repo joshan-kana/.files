@@ -7,7 +7,7 @@
 
 let
   xwaylandEnabled = true;
-  terminal = config.dotfiles.defaults.terminal;
+  terminal = config.my.defaults.terminal;
   localScratchpad = pkgs.writeShellApplication {
     name = "desktop-shell-local-scratchpad";
     runtimeInputs = [
@@ -159,7 +159,7 @@ in
         exec = command: ''hl.dsp.exec_cmd("${command}")'';
         keybindings = (import ./keybindings.nix).bindings {
           inherit terminal;
-          browser = config.dotfiles.defaults.browser;
+          browser = config.my.defaults.browser;
         };
         globalKeybindings = lib.filter (binding: binding.submap == null) keybindings;
         launcherKeybindings = lib.filter (binding: binding.submap == "launcher") keybindings;

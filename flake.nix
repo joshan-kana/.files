@@ -779,12 +779,14 @@
                   coreutils
                   git
                   jq
+                  python3
                 ];
               }
               ''
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 bash ${./tests/system-update.sh} ${./scripts/system-update.sh}
+                UPDATE_VERSION_SCRIPT=${./scripts/update-version.py} python3 -B ${./tests/test_update_version.py}
                 touch "$out"
               '';
           schema-update =
