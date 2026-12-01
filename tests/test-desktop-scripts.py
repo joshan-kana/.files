@@ -340,6 +340,8 @@ esac
             self.assertEqual(commands.call_args_list[0].args, ("systemctl", "--user", "restart", display.TIMER))
             self.assertIn("scale = 1.25", apply.call_args.args[0])
             transaction = display.pending()
+            self.assertIn("changes", transaction)
+            self.assertEqual(len(transaction["changes"]), 1)
             display.rollback(transaction)
             self.assertEqual(config.read_text(), original)
             self.assertIn("scale = 1.0", apply.call_args.args[0])
