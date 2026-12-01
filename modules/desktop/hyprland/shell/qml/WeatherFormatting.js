@@ -1,5 +1,5 @@
 function temperature(value, units) {
-  return Math.round(units === "imperial" ? (value * 9) / 5 + 32 : value) + "°";
+  return `${Math.round(units === "imperial" ? (value * 9) / 5 + 32 : value)}°`;
 }
 
 function wind(value, units) {

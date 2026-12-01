@@ -88,10 +88,10 @@ function contour(
     Math.min(radius, (right - left) / 2, (bottom - top) / 2),
   );
   const topSources = (islands || [])
-    .concat(hub && hub.visible ? [hub] : [])
+    .concat(hub?.visible ? [hub] : [])
     .concat(
       (Array.isArray(topDock) ? topDock : [topDock]).filter(
-        (item) => item && item.visible,
+        (item) => item?.visible,
       ),
     )
     .filter(
@@ -429,12 +429,11 @@ function contour(
       }
     } else if (notch.hovered || notch.pressed) {
       const segment = pathCommands.slice(startCommand);
-      const fillPath =
-        segment
-          .map((command, index) =>
-            index === 0 ? command.replace(/^L/, "M") : command,
-          )
-          .join(" ") + " Z";
+      const fillPath = `${segment
+        .map((command, index) =>
+          index === 0 ? command.replace(/^L/, "M") : command,
+        )
+        .join(" ")} Z`;
       (notch.pressed ? pressedPaths : hoverPaths).push(fillPath);
     }
   }
@@ -451,8 +450,7 @@ function contour(
   const docks = (Array.isArray(toast) ? toast : [toast])
     .filter(
       (item) =>
-        item &&
-        item.visible &&
+        item?.visible &&
         [item.x, item.y, item.width, item.height].every(Number.isFinite) &&
         item.width > 1 &&
         item.height > 1,
@@ -564,13 +562,12 @@ function contour(
       0,
     );
     if (dock.hovered || dock.pressed) {
-      const fillPath =
-        pathCommands
-          .slice(dockStartCommand)
-          .map((command, index) =>
-            index === 0 ? command.replace(/^L/, "M") : command,
-          )
-          .join(" ") + " Z";
+      const fillPath = `${pathCommands
+        .slice(dockStartCommand)
+        .map((command, index) =>
+          index === 0 ? command.replace(/^L/, "M") : command,
+        )
+        .join(" ")} Z`;
       (dock.pressed ? pressedPaths : hoverPaths).push(fillPath);
     }
   }
@@ -588,8 +585,7 @@ function contour(
   const bottomNotches = (Array.isArray(bottomDock) ? bottomDock : [bottomDock])
     .filter(
       (item) =>
-        item &&
-        item.visible &&
+        item?.visible &&
         [item.x, item.y, item.width, item.height].every(Number.isFinite) &&
         item.width > 1 &&
         item.height > 0.05,
@@ -675,14 +671,14 @@ function contour(
     Math.PI,
     Math.PI * 1.5,
   );
-  const inner = pathCommands.join(" ") + " Z";
+  const inner = `${pathCommands.join(" ")} Z`;
   // Odd-even fill removes the desktop interior rather than painting over
   // clients. The inner path is reused for both the border and busy trace.
   return {
     inner,
     hoverFill: hoverPaths.join(" "),
     pressedFill: pressedPaths.join(" "),
-    fill: "M0 0 H" + width + " V" + height + " H0 Z " + inner,
+    fill: `M0 0 H${width} V${height} H0 Z ${inner}`,
     length:
       length +
       Math.hypot(

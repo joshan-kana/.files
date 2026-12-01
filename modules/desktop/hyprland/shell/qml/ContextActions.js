@@ -10,7 +10,7 @@ function filtered(actions, query) {
     .map((entry, index) => {
       const title = String(entry.name || "").toLowerCase();
       const subtitle = String(entry.genericName || "").toLowerCase();
-      const haystack = title + " " + subtitle;
+      const haystack = `${title} ${subtitle}`;
       if (!words.every((word) => haystack.includes(word))) return null;
       const rank = title === needle ? 0 : title.startsWith(needle) ? 1 : 2;
       return { entry, index, rank };
@@ -63,7 +63,7 @@ function historyFilter(items, query, kind) {
     )
     .filter((item) =>
       words.every((word) =>
-        (item.preview + " " + item.kind).toLowerCase().includes(word),
+        `${item.preview} ${item.kind}`.toLowerCase().includes(word),
       ),
     )
     .slice(0, 100);
@@ -75,7 +75,9 @@ function safeWebUrl(text) {
     /^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(
       value,
     ) &&
-    !/[\x00-\x1f\x7f]/.test(value)
+    !Array.from(value).some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    )
     ? value
     : "";
 }

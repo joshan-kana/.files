@@ -34,8 +34,7 @@ function parseActive(text) {
     const match = /^(input|output):\s*(.*)$/i.exec(line);
     if (match) result[match[1].toLowerCase()] = match[2].trim();
   }
-  return Object.prototype.hasOwnProperty.call(result, "input") &&
-    Object.prototype.hasOwnProperty.call(result, "output")
+  return result.input !== undefined && result.output !== undefined
     ? result
     : null;
 }

@@ -41,7 +41,7 @@ function hardwareSnapshot(output) {
           (entry) => integer(entry.index) && typeof entry.name === "string",
         )
         .map((entry) => ({
-          key: "profile:" + entry.index,
+          key: `profile:${entry.index}`,
           type: "profile",
           index: entry.index,
           target: object.id,
@@ -68,7 +68,7 @@ function hardwareSnapshot(output) {
           )
             continue;
           choices.push({
-            key: "route:" + n["node.name"] + ":" + route.index,
+            key: `route:${n["node.name"]}:${route.index}`,
             type: "route",
             direction,
             nodeName: n["node.description"] || n["node.name"],
@@ -121,14 +121,14 @@ function choiceGroups(choices) {
   const groups = new Map();
   for (const choice of choices) {
     const key =
-      choice.type === "profile" ? "profile" : "route:" + choice.serial;
+      choice.type === "profile" ? "profile" : `route:${choice.serial}`;
     if (!groups.has(key))
       groups.set(key, {
         key,
         title:
           choice.type === "profile"
             ? "Profile"
-            : choice.direction + " · " + choice.nodeName,
+            : `${choice.direction} · ${choice.nodeName}`,
         choices: [],
       });
     groups.get(key).choices.push(choice);

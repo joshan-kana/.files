@@ -239,14 +239,14 @@ function commands(options) {
     },
     {
       id: "media.seekForward",
-      name: "Seek Forward " + options.seekSeconds + " Seconds",
+      name: `Seek Forward ${options.seekSeconds} Seconds`,
       description: "Seek the selected player forward",
       icon: "media-seek-forward",
       keywords: ["music", "media", "seek"],
     },
     {
       id: "media.seekBackward",
-      name: "Seek Backward " + options.seekSeconds + " Seconds",
+      name: `Seek Backward ${options.seekSeconds} Seconds`,
       description: "Seek the selected player backward",
       icon: "media-seek-backward",
       keywords: ["music", "media", "seek"],

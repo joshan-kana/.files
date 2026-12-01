@@ -140,7 +140,7 @@ function parameters(mode, bounds) {
       const i = keys.indexOf(key);
       const limits = bounds[key];
       return {
-        key: "screen." + mode + "." + key,
+        key: `screen.${mode}.${key}`,
         name: key,
         title: d.labels[i],
         description: d.descriptions[i],

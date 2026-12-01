@@ -93,7 +93,7 @@ function parseUnicode(content) {
     const name = match[2].trim();
     result.push({
       kind: "symbol",
-      name: match[1] + "  " + name,
+      name: `${match[1]}  ${name}`,
       genericName: category,
       glyph: match[1],
       result: match[1],
@@ -108,7 +108,7 @@ function parseUnicode(content) {
 
 const curated = entries.map((entry) => ({
   kind: "symbol",
-  name: entry[0] + "  " + entry[1],
+  name: `${entry[0]}  ${entry[1]}`,
   genericName: entry[2],
   glyph: entry[0],
   result: entry[0],
@@ -123,9 +123,9 @@ function matches(term, entry, allowFuzzy) {
   const keys = entry.searchKeys;
   if (name === term || entry.glyph === term) return 0;
   if (name.startsWith(term)) return 10;
-  if (name.includes(" " + term) || name.includes(": " + term)) return 15;
+  if (name.includes(` ${term}`) || name.includes(`: ${term}`)) return 15;
   if (name.includes(term)) return 20;
-  if (keys.startsWith(term) || keys.includes(" " + term)) return 30;
+  if (keys.startsWith(term) || keys.includes(` ${term}`)) return 30;
   if (keys.includes(term)) return 35;
   if (!allowFuzzy) return Infinity;
 

@@ -55,12 +55,12 @@ function parseQuicklinks(text) {
         : [],
       icon: "internet-web-browser",
       key: "↵ SEARCH",
-      genericName: "Website search · " + item.alias.toLowerCase() + " <query>",
+      genericName: `Website search · ${item.alias.toLowerCase()} <query>`,
     }));
 }
 
 function linkUrl(template, input, clipboardText) {
-  if (template.includes("{query}") && (!input || !input.trim())) return "";
+  if (template.includes("{query}") && !input?.trim()) return "";
   if (template.includes("{clipboard}") && clipboardText === undefined)
     return "";
   return template
@@ -180,8 +180,7 @@ function convert(query) {
     if (celsius < -273.15) return null;
   } else converted = (value * source[1]) / destination[1];
   if (!Number.isFinite(converted)) return null;
-  const label =
-    String(Number(converted.toPrecision(12))) + " " + destination[2];
+  const label = `${String(Number(converted.toPrecision(12)))} ${destination[2]}`;
   return { result: label, description: query.trim() };
 }
 
@@ -193,7 +192,7 @@ function quicklinkResult(link, query) {
       ? aliasMatch[2] || ""
       : "";
   return Object.assign({}, link, {
-    name: parameter ? link.name + " · " + parameter : link.name,
+    name: parameter ? `${link.name} · ${parameter}` : link.name,
     url: linkUrl(link.urlTemplate, parameter),
     parameter: parameter,
     promptOnActivation: link.needsQuery && !parameter,
@@ -201,23 +200,27 @@ function quicklinkResult(link, query) {
 }
 
 function parseSnippets(text) {
-  if (!text || !text.trim()) return [];
+  if (!text?.trim()) return [];
   try {
     const source = JSON.parse(text);
     if (!Array.isArray(source)) return [];
     const names = new Set();
     return source
-      .filter(
-        (item) =>
-          item &&
-          typeof item.name === "string" &&
-          typeof item.text === "string" &&
-          item.name.trim().length > 0 &&
-          item.name.length <= 100 &&
-          item.text.length <= 4000 &&
-          !names.has(item.name.toLowerCase()) &&
-          (names.add(item.name.toLowerCase()), true),
-      )
+      .filter((item) => {
+        if (
+          !item ||
+          typeof item.name !== "string" ||
+          typeof item.text !== "string" ||
+          !item.name.trim() ||
+          item.name.length > 100 ||
+          item.text.length > 4000
+        )
+          return false;
+        const name = item.name.toLowerCase();
+        if (names.has(name)) return false;
+        names.add(name);
+        return true;
+      })
       .map((item) => ({
         kind: "snippet",
         name: item.name,

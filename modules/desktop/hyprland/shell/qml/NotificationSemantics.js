@@ -44,11 +44,11 @@ function timeoutMs(milliseconds, urgency, critical, low) {
 
 // A desktop entry identifies an application more reliably than display text.
 function groupKey(notification) {
-  const desktopEntry = (notification && notification.desktopEntry) || "";
-  const appName = (notification && notification.appName) || "SYSTEM";
+  const desktopEntry = notification?.desktopEntry || "";
+  const appName = notification?.appName || "SYSTEM";
   return desktopEntry
-    ? "desktop:" + desktopEntry.toLowerCase()
-    : "name:" + appName.toLowerCase();
+    ? `desktop:${desktopEntry.toLowerCase()}`
+    : `name:${appName.toLowerCase()}`;
 }
 
 // Keep keyboard selection attached to its notification when another sender

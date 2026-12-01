@@ -1,6 +1,6 @@
 // Stereo balance only: never reinterpret multichannel or mono devices.
 function stereoIndices(channels, left, right) {
-  if (!channels || channels.length !== 2) return null;
+  if (channels?.length !== 2) return null;
   const l = channels.indexOf(left);
   const r = channels.indexOf(right);
   return l >= 0 && r >= 0 ? [l, r] : null;

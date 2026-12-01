@@ -102,7 +102,7 @@ function navigationHint(registry, scope, token) {
         );
       });
       return (
-        (shifted ? assigned(registry, scope, "Shift") + "+" : "") +
+        (shifted ? `${assigned(registry, scope, "Shift")}+` : "") +
         keys.join("/")
       );
     })
@@ -181,7 +181,7 @@ function resolvedActionChord(registry, action) {
       registry.navigation[direction.toLowerCase()][variant === "ARROW" ? 1 : 0];
     const key = assigned(registry, entry.scope, slot);
     return variant.endsWith("_SHIFT")
-      ? assigned(registry, entry.scope, "Shift") + "+" + key
+      ? `${assigned(registry, entry.scope, "Shift")}+${key}`
       : key;
   }
   const parts = splitChord(entry.template);
@@ -260,7 +260,7 @@ function hint(registry, action) {
           { UP: "Up", DOWN: "Down", LEFT: "Left", RIGHT: "Right" }[
             value.toUpperCase()
           ] ?? value;
-        return token.endsWith("_SHIFT") ? render("Shift") + "+" + label : label;
+        return token.endsWith("_SHIFT") ? `${render("Shift")}+${label}` : label;
       }
       if (token.startsWith("NAV_"))
         return navigationHint(registry, scope, token);

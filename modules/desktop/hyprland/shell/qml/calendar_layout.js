@@ -10,41 +10,41 @@ const weekDays = [
 ];
 
 function checkLeapYear(year) {
-  return year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
+  return year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
 }
 
 function getMonthDays(month, year) {
   const leapYear = checkLeapYear(year);
-  if ((month <= 7 && month % 2 == 1) || (month >= 8 && month % 2 == 0))
+  if ((month <= 7 && month % 2 === 1) || (month >= 8 && month % 2 === 0))
     return 31;
-  if (month == 2 && leapYear) return 29;
-  if (month == 2 && !leapYear) return 28;
+  if (month === 2 && leapYear) return 29;
+  if (month === 2 && !leapYear) return 28;
   return 30;
 }
 
 function getNextMonthDays(month, year) {
   const leapYear = checkLeapYear(year);
-  if (month == 1 && leapYear) return 29;
-  if (month == 1 && !leapYear) return 28;
-  if (month == 12) return 31;
-  if ((month <= 7 && month % 2 == 1) || (month >= 8 && month % 2 == 0))
+  if (month === 1 && leapYear) return 29;
+  if (month === 1 && !leapYear) return 28;
+  if (month === 12) return 31;
+  if ((month <= 7 && month % 2 === 1) || (month >= 8 && month % 2 === 0))
     return 30;
   return 31;
 }
 
 function getPrevMonthDays(month, year) {
   const leapYear = checkLeapYear(year);
-  if (month == 3 && leapYear) return 29;
-  if (month == 3 && !leapYear) return 28;
-  if (month == 1) return 31;
-  if ((month <= 7 && month % 2 == 1) || (month >= 8 && month % 2 == 0))
+  if (month === 3 && leapYear) return 29;
+  if (month === 3 && !leapYear) return 28;
+  if (month === 1) return 31;
+  if ((month <= 7 && month % 2 === 1) || (month >= 8 && month % 2 === 0))
     return 30;
   return 31;
 }
 
 function getDateInXMonthsTime(x, currentDate) {
   // Drive today from SystemClock so an open calendar updates at midnight.
-  if (x == 0) return currentDate; // If x is 0, return the current date
+  if (x === 0) return currentDate; // If x is 0, return the current date
 
   var targetMonth = currentDate.getMonth() + x; // Calculate the target month
   var targetYear = currentDate.getFullYear(); // Get the current year
@@ -74,9 +74,9 @@ function getCalendarLayout(dateObject, highlight) {
   const daysInPrevMonth = getPrevMonthDays(month, year);
 
   // Fill
-  var monthDiff = weekdayOfMonthFirst == 0 ? 0 : -1;
+  var monthDiff = weekdayOfMonthFirst === 0 ? 0 : -1;
   var toFill, dim;
-  if (weekdayOfMonthFirst == 0) {
+  if (weekdayOfMonthFirst === 0) {
     toFill = 1;
     dim = daysInMonth;
   } else {
@@ -90,9 +90,9 @@ function getCalendarLayout(dateObject, highlight) {
     calendar[i][j] = {
       day: toFill,
       today:
-        toFill == day && monthDiff == 0 && highlight
+        toFill === day && monthDiff === 0 && highlight
           ? 1
-          : monthDiff == 0
+          : monthDiff === 0
             ? 0
             : -1,
     };
@@ -101,13 +101,13 @@ function getCalendarLayout(dateObject, highlight) {
     if (toFill > dim) {
       // Next month?
       monthDiff++;
-      if (monthDiff == 0) dim = daysInMonth;
-      else if (monthDiff == 1) dim = daysInNextMonth;
+      if (monthDiff === 0) dim = daysInMonth;
+      else if (monthDiff === 1) dim = daysInNextMonth;
       toFill = 1;
     }
     // Next tile
     j++;
-    if (j == 7) {
+    if (j === 7) {
       j = 0;
       i++;
     }
