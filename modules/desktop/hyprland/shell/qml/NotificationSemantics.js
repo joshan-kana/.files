@@ -8,6 +8,21 @@ function explicitActions(actions) {
   );
 }
 
+// Toast visibility and notification lifetime are separate. A saved Activity
+// entry may still invoke the sender while that sender is connected. Historical
+// snapshots never contain callable actions.
+function retainActionsForActivity(notification, recorded) {
+  return !!(
+    recorded &&
+    notification &&
+    !notification.transient &&
+    !notification.historical &&
+    (defaultAction(notification.actions) ||
+      explicitActions(notification.actions).length > 0 ||
+      notification.hasInlineReply)
+  );
+}
+
 function defaultAction(actions) {
   return (
     Array.from(actions || []).find(

@@ -143,6 +143,7 @@
           "NotificationCard.dismiss" = "DEL";
           "NotificationCard.history" = "SHIFT+F";
           "NotificationCard.mark" = "M";
+          "NotificationCard.open" = "ENTER";
           "NotificationCard.popup" = "SHIFT+P";
           "NotificationCard.policy" = "SHIFT+E";
           "NotificationCard.reply" = "R";
