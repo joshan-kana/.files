@@ -146,12 +146,14 @@ jobs:
           echo "update_failed=$update_failed" >> "$GITHUB_OUTPUT"
           echo "validate=true" >> "$GITHUB_OUTPUT"
 
-      - name: Refresh update PR package report
+      - name: Publish update report and link work item
         if: >-
           github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
           steps.prepare.outputs.validate == 'true'
         shell: bash
+        env:
+          YOUTRACK_TOKEN: ${{ secrets.YOUTRACK_TOKEN }}
         run: |
           set -euo pipefail
           default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
@@ -159,10 +161,93 @@ jobs:
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$default_branch" --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')"
           [[ -n "$pr_number" ]] || exit 0
 
-          report="$(mktemp)"
-          trap 'rm -f "$report"' EXIT
+          report="$RUNNER_TEMP/system-update-report.md"
           nix run .#system-diff -- --base "origin/$default_branch" > "$report"
-          gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          [[ -n "$YOUTRACK_TOKEN" ]] || { echo "::error::YOUTRACK_TOKEN is not configured"; exit 1; }
+
+          PR_NUMBER="$pr_number" python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.parse
+          import urllib.request
+
+          base = "https://infrastructure.youtrack.cloud"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          number = os.environ["PR_NUMBER"]
+          source = f"https://github.com/{repo}/pull/{number}"
+          headers = {
+              "Authorization": "Bearer " + os.environ["YOUTRACK_TOKEN"],
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def request(path, method="GET", body=None):
+              req = urllib.request.Request(
+                  base + path, method=method, headers=headers,
+                  data=json.dumps(body).encode() if body is not None else None,
+              )
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+
+          pr = json.loads(subprocess.check_output(
+              ["gh", "pr", "view", number, "--repo", repo, "--json", "body"]
+          ))
+          linked = re.search(
+              r"https://infrastructure\.youtrack\.cloud/issue/(INFRA-[1-9][0-9]*)\b",
+              pr["body"] or "",
+          )
+          issue_id = linked.group(1) if linked else None
+          if not issue_id:
+              offset = 0
+              while True:
+                  query = urllib.parse.urlencode({
+                      "query": "project: INFRA", "fields": "idReadable,description",
+                      "$top": 100, "$skip": offset,
+                  })
+                  issues = request("/api/issues?" + query)
+                  issue_id = next((
+                      issue["idReadable"] for issue in issues
+                      if re.search(r"^Source PR: " + re.escape(source) + r"$",
+                                   issue.get("description") or "", re.M)
+                  ), None)
+                  if issue_id or len(issues) < 100:
+                      break
+                  offset += len(issues)
+
+          if not issue_id:
+              issue = request("/api/issues?fields=idReadable", "POST", {
+                  "project": {"id": "0-8"},
+                  "summary": "Update system dependencies",
+                  "description": f"Source PR: {source}",
+                  "customFields": [{
+                      "name": "Status", "$type": "StateIssueCustomField",
+                      "value": {"name": "Review"},
+                  }],
+              })
+              issue_id = issue["idReadable"]
+
+          issue = request(f"/api/issues/{issue_id}?fields=summary")
+          subprocess.run([
+              "gh", "pr", "edit", number, "--repo", repo,
+              "--title", f"{issue_id}: {issue['summary']}"[:256],
+              "--body", f"{base}/issue/{issue_id}",
+              "--add-label", "complete-issue-on-merge",
+          ], check=True)
+          PY
+
+      - name: Upload update report
+        if: >-
+          github.event_name == 'push' ||
+          (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
+          steps.prepare.outputs.validate == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-update-report
+          path: ${{ runner.temp }}/system-update-report.md
+          if-no-files-found: ignore
 
       - name: Check flake and start native builds
         if: >-
