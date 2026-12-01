@@ -162,7 +162,7 @@ Item {
         }
     }
 
-    // Launch only; the detached user service is owned and tracked by systemd.
+    // The activation command returns once the background worker is scheduled.
     property StdioCollector switchErrors: StdioCollector {}
     property Process switchProcess: Process {
         stderr: panel.switchErrors
@@ -172,8 +172,7 @@ Item {
         }
     }
 
-    // The job is a systemd user service with persistent state/logs; the view only
-    // observes it, so shell restarts do not erase build progress or cancel it.
+    // The host worker owns durable state and logs across shell restarts.
     property StdioCollector statusOutput: StdioCollector {}
     property StdioCollector logOutput: StdioCollector {}
     property Process statusProcess: Process {
@@ -220,8 +219,7 @@ Item {
     property Timer operationPoll: Timer {
         interval: 900
         repeat: true
-        // Opening the gallery requests one snapshot. Only an ongoing theme
-        // operation needs subsequent status checks while systemd owns it.
+        // Pending launches count as active before the host worker becomes visible.
         running: panel.operationRunning
         onTriggered: panel.refreshOperation()
     }
