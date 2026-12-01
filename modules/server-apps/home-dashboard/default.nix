@@ -155,5 +155,5 @@ in
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ listenPort ];
 
-  virtualisation.vmVariant.dotfiles.scopes.serverApps.homeDashboard.enable = lib.mkForce false;
+  virtualisation.vmVariant.my.scopes.serverApps.homeDashboard.enable = lib.mkForce false;
 }
