@@ -1,8 +1,8 @@
 diff --git a/internal/data/issueapi.go b/internal/data/issueapi.go
-index a38043a..a08978d 100644
+index 52e258a..4e981c5 100644
 --- a/internal/data/issueapi.go
 +++ b/internal/data/issueapi.go
-@@ -32,6 +32,53 @@ type IssueData struct {
+@@ -32,6 +32,12 @@ type IssueData struct {
  	Reactions         IssueReactions `graphql:"reactions(first: 1)"`
  	Labels            IssueLabels    `graphql:"labels(first: 20)"`
  	ProjectItems      ProjectItems
@@ -12,8 +12,13 @@ index a38043a..a08978d 100644
 +	BlockedBy         RelatedIssueConnection `graphql:"blockedBy(first: 100, after: $after)"`
 +	Blocking          RelatedIssueConnection `graphql:"blocking(first: 100, after: $after)"`
 +	RelationshipsErr  error
-+}
-+
+ 	IssueType         *IssueType
+ 	// LinkedPrs is the open and merged PRs that will close the issue when merged, or that closed it.
+ 	LinkedPrs LinkedPullRequests `graphql:"closedByPullRequestsReferences(first: 10)"`
+@@ -71,6 +77,47 @@ type IssueType struct {
+ 	Color string
+ }
+ 
 +func (data IssueData) NativeRelationships() IssueRelationships {
 +	return IssueRelationships{
 +		Parent:           data.Parent,
@@ -53,10 +58,21 @@ index a38043a..a08978d 100644
 +type SubIssuesSummary struct {
 +	Total     int
 +	Completed int
++}
++
+ type issueListData struct {
+ 	ID     string
+ 	Number int
+@@ -90,7 +137,7 @@ type issueListData struct {
+ 	Reactions         IssueReactions
+ 	Labels            IssueLabels `graphql:"labels(first: 20)"`
+ 	IssueType         *IssueType
+-	LinkedPrs LinkedPullRequests `graphql:"closedByPullRequestsReferences(first: 10)"`
++	LinkedPrs         LinkedPullRequests `graphql:"closedByPullRequestsReferences(first: 10)"`
  }
  
- type issueListData struct {
-@@ -293,7 +340,238 @@ func FetchIssue(issueUrl string) (IssueData, error) {
+ func (data issueListData) toIssueData() IssueData {
+@@ -334,7 +381,238 @@ func FetchIssue(issueUrl string) (IssueData, error) {
  	}
  	log.Info("Successfully fetched Issue", "url", issueUrl)
  
@@ -296,6 +312,28 @@ index a38043a..a08978d 100644
  }
  
  func enrichIssueProjects(issues []IssueData, projectColumns ...[]ProjectColumn) error {
+diff --git a/internal/data/prapi.go b/internal/data/prapi.go
+index c1aebcb..8835803 100644
+--- a/internal/data/prapi.go
++++ b/internal/data/prapi.go
+@@ -100,7 +100,7 @@ type PullRequestData struct {
+ 	Commits          LastCommitStatus `graphql:"commits(last: 1)"`
+ 	Labels           PRLabels         `graphql:"labels(first: 6)"`
+ 	MergeStateStatus MergeStateStatus `graphql:"mergeStateStatus"`
+-	ProjectItems ProjectItems
++	ProjectItems     ProjectItems
+ 	// LinkedIssues is the issues the PR will close when merged, or that it closed.
+ 	LinkedIssues LinkedIssues `graphql:"closingIssuesReferences"`
+ }
+@@ -144,7 +144,7 @@ type pullRequestListData struct {
+ 	Commits          LastCommitStatus `graphql:"commits(last: 1)"`
+ 	Labels           PRLabels         `graphql:"labels(first: 6)"`
+ 	MergeStateStatus MergeStateStatus `graphql:"mergeStateStatus"`
+-	LinkedIssues LinkedIssues `graphql:"closingIssuesReferences"`
++	LinkedIssues     LinkedIssues     `graphql:"closingIssuesReferences"`
+ }
+ 
+ func (data pullRequestListData) toPullRequestData() PullRequestData {
 diff --git a/internal/data/relationship_mutations.go b/internal/data/relationship_mutations.go
 new file mode 100644
 index 0000000..74cfa8c
@@ -1155,27 +1193,19 @@ index 0000000..3d53627
 +	}
 +}
 diff --git a/internal/tui/components/issuerow/issuerow.go b/internal/tui/components/issuerow/issuerow.go
-index f7de54e..659dadd 100644
+index d85d26b..31d306e 100644
 --- a/internal/tui/components/issuerow/issuerow.go
 +++ b/internal/tui/components/issuerow/issuerow.go
-@@ -77,12 +77,16 @@ func (issue *Issue) renderRepoName() string {
- }
- 
- func (issue *Issue) renderTitle() string {
--	return components.RenderIssueTitle(
-+	title := components.RenderIssueTitle(
- 		issue.Ctx,
- 		issue.Data.State,
+@@ -87,6 +87,9 @@ func (issue *Issue) renderTitle(isSelected bool) string {
  		issue.Data.Title,
  		issue.Data.Number,
  	)
 +	if indicators := issue.Data.NativeRelationships().Indicators(); indicators != "" {
 +		title += " " + issue.getTextStyle().Foreground(issue.Ctx.Theme.FaintText).Render(indicators)
 +	}
-+	return title
- }
- 
- func (issue *Issue) renderOpenedBy() string {
+ 	if issue.Data.IssueType == nil {
+ 		return title
+ 	}
 diff --git a/internal/tui/components/issueview/action.go b/internal/tui/components/issueview/action.go
 index 439f5ac..b607be1 100644
 --- a/internal/tui/components/issueview/action.go
@@ -1202,7 +1232,7 @@ index 439f5ac..b607be1 100644
 +	Relationships data.IssueRelationships
  }
 diff --git a/internal/tui/components/issueview/issueview.go b/internal/tui/components/issueview/issueview.go
-index 304666c..b9a9410 100644
+index ffb55ba..87ba1d1 100644
 --- a/internal/tui/components/issueview/issueview.go
 +++ b/internal/tui/components/issueview/issueview.go
 @@ -18,6 +18,7 @@ import (
@@ -1296,7 +1326,7 @@ index 304666c..b9a9410 100644
  	s := strings.Builder{}
  
  	s.WriteString(m.renderFullNameAndNumber())
-@@ -159,6 +199,12 @@ func (m Model) View() string {
+@@ -162,6 +202,12 @@ func (m Model) View() string {
  	s.WriteString(m.renderAuthor())
  	s.WriteString("\n\n")
  
@@ -1309,7 +1339,7 @@ index 304666c..b9a9410 100644
  	labels := m.renderLabels()
  	if labels != "" {
  		s.WriteString(labels)
-@@ -180,6 +226,101 @@ func (m Model) View() string {
+@@ -183,6 +229,101 @@ func (m Model) View() string {
  	return lipgloss.NewStyle().Padding(0, m.ctx.Styles.Sidebar.ContentPadding).Render(s.String())
  }
  
@@ -1411,7 +1441,7 @@ index 304666c..b9a9410 100644
  func (m *Model) ViewCompletions() string {
  	if !m.hasData() {
  		return ""
-@@ -287,6 +428,7 @@ func (m *Model) SetWidth(width int) {
+@@ -314,6 +455,7 @@ func (m *Model) SetWidth(width int) {
  		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
  	)
  	m.projectEditor.SetWidth(m.getIndentedContentWidth())
@@ -1419,7 +1449,7 @@ index 304666c..b9a9410 100644
  }
  
  func (m *Model) SetSectionId(id int) {
-@@ -298,11 +440,41 @@ func (m *Model) SetRow(data *data.IssueData) {
+@@ -325,11 +467,41 @@ func (m *Model) SetRow(data *data.IssueData) {
  		m.issue = nil
  		m.projectState = projectPreviewIdle
  		m.projectErr = nil
@@ -1461,7 +1491,7 @@ index 304666c..b9a9410 100644
  func (m *Model) SetProjectPreviewLoading() {
  	m.projectState = projectPreviewLoading
  	m.projectErr = nil
-@@ -342,7 +514,16 @@ func (m *Model) renderProjectPreview() string {
+@@ -369,7 +541,16 @@ func (m *Model) renderProjectPreview() string {
  }
  
  func (m *Model) IsTextInputBoxFocused() bool {
@@ -1479,7 +1509,7 @@ index 304666c..b9a9410 100644
  }
  
  func (m *Model) StartProjectEdit() {
-@@ -367,6 +548,7 @@ func (m *Model) UpdateProgramContext(ctx *context.ProgramContext) {
+@@ -394,6 +575,7 @@ func (m *Model) UpdateProgramContext(ctx *context.ProgramContext) {
  	m.ctx = ctx
  	m.editor.UpdateProgramContext(ctx)
  	m.projectEditor.UpdateProgramContext(ctx)
@@ -1488,7 +1518,7 @@ index 304666c..b9a9410 100644
  	// TODO: move this to the NewModel func
  	// currently it's not possible since the styles aren't yet instantiated when NewModel is called
 diff --git a/internal/tui/components/issueview/issueview_test.go b/internal/tui/components/issueview/issueview_test.go
-index 3cc5bc0..1371d7b 100644
+index 3cc5bc0..486c729 100644
 --- a/internal/tui/components/issueview/issueview_test.go
 +++ b/internal/tui/components/issueview/issueview_test.go
 @@ -9,6 +9,8 @@ import (
@@ -1539,6 +1569,28 @@ index 3cc5bc0..1371d7b 100644
  func projectItemWithFields(values ...string) data.ProjectItem {
  	item := data.ProjectItem{Project: data.Project{Number: 1, Title: "Roadmap"}}
  	for index := 0; index < len(values); index += 2 {
+@@ -95,18 +129,18 @@ func TestProjectPreviewTransitionsToFullAndErrorStates(t *testing.T) {
+ 	}
+ 	m.SetProjectPreviewReady(full)
+ 	ready := m.renderProjectPreview()
+-	if ready == "" || !containsAll(ready, "Review", "Platform") {
++	if ready == "" || !containsAllIssueView(ready, "Review", "Platform") {
+ 		t.Fatalf("full preview = %q", ready)
+ 	}
+ 	m.SetProjectPreviewLoading()
+ 	m.SetProjectPreviewError(errors.New("permission denied"))
+ 	errorState := m.renderProjectPreview()
+-	if !containsAll(errorState, "Projects unavailable", "permission denied") {
++	if !containsAllIssueView(errorState, "Projects unavailable", "permission denied") {
+ 		t.Fatalf("error preview = %q", errorState)
+ 	}
+ }
+ 
+-func containsAll(value string, parts ...string) bool {
++func containsAllIssueView(value string, parts ...string) bool {
+ 	for _, part := range parts {
+ 		if !strings.Contains(value, part) {
+ 			return false
 @@ -114,3 +148,112 @@ func containsAll(value string, parts ...string) bool {
  	}
  	return true

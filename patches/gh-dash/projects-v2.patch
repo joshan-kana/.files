@@ -1,5 +1,5 @@
 diff --git a/internal/config/parser.go b/internal/config/parser.go
-index 96a2283..86397a2 100644
+index f8b1cc5..c4de2c5 100644
 --- a/internal/config/parser.go
 +++ b/internal/config/parser.go
 @@ -148,6 +148,19 @@ type ColumnConfig struct {
@@ -22,7 +22,7 @@ index 96a2283..86397a2 100644
  type PrsLayoutConfig struct {
  	UpdatedAt    ColumnConfig `yaml:"updatedAt,omitempty"`
  	CreatedAt    ColumnConfig `yaml:"createdAt,omitempty"`
-@@ -179,8 +192,9 @@ type IssuesLayoutConfig struct {
+@@ -182,8 +195,9 @@ type IssuesLayoutConfig struct {
  }
  
  type LayoutConfig struct {
@@ -90,7 +90,7 @@ index 0000000..0402527
 +	}
 +}
 diff --git a/internal/data/issueapi.go b/internal/data/issueapi.go
-index 9fa1763..a38043a 100644
+index ddc47b9..52e258a 100644
 --- a/internal/data/issueapi.go
 +++ b/internal/data/issueapi.go
 @@ -14,6 +14,7 @@ import (
@@ -101,13 +101,18 @@ index 9fa1763..a38043a 100644
  	Number int
  	Title  string
  	Body   string
-@@ -30,6 +31,47 @@ type IssueData struct {
+@@ -30,6 +31,7 @@ type IssueData struct {
  	Comments          IssueComments  `graphql:"comments(last: 15)"`
  	Reactions         IssueReactions `graphql:"reactions(first: 1)"`
  	Labels            IssueLabels    `graphql:"labels(first: 20)"`
 +	ProjectItems      ProjectItems
-+}
-+
+ 	IssueType         *IssueType
+ 	// LinkedPrs is the open and merged PRs that will close the issue when merged, or that closed it.
+ 	LinkedPrs LinkedPullRequests `graphql:"closedByPullRequestsReferences(first: 10)"`
+@@ -69,6 +71,50 @@ type IssueType struct {
+ 	Color string
+ }
+ 
 +type issueListData struct {
 +	ID     string
 +	Number int
@@ -126,6 +131,8 @@ index 9fa1763..a38043a 100644
 +	Comments          IssueComments `graphql:"comments(last: 15)"`
 +	Reactions         IssueReactions
 +	Labels            IssueLabels `graphql:"labels(first: 20)"`
++	IssueType         *IssueType
++	LinkedPrs LinkedPullRequests `graphql:"closedByPullRequestsReferences(first: 10)"`
 +}
 +
 +func (data issueListData) toIssueData() IssueData {
@@ -145,11 +152,15 @@ index 9fa1763..a38043a 100644
 +		Comments:          data.Comments,
 +		Reactions:         data.Reactions,
 +		Labels:            data.Labels,
++		IssueType:         data.IssueType,
++		LinkedPrs:         data.LinkedPrs,
 +	}
- }
- 
++}
++
  type IssueComments struct {
-@@ -99,7 +141,15 @@ func makeIssuesQuery(query string) string {
+ 	Nodes      []IssueComment
+ 	TotalCount int
+@@ -136,7 +182,15 @@ func makeIssuesQuery(query string) string {
  	return fmt.Sprintf("is:issue archived:false %s sort:updated", query)
  }
  
@@ -166,7 +177,7 @@ index 9fa1763..a38043a 100644
  	var err error
  	if client == nil {
  		client, err = gh.DefaultGraphQLClient()
-@@ -112,7 +162,7 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
+@@ -149,7 +203,7 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
  	var queryResult struct {
  		Search struct {
  			Nodes []struct {
@@ -175,7 +186,7 @@ index 9fa1763..a38043a 100644
  			}
  			IssueCount int
  			PageInfo   PageInfo
-@@ -133,12 +183,31 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
+@@ -170,12 +224,31 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
  		return IssuesResponse{}, err
  	}
  	log.Info("Successfully fetched issues", "query", query, "count", queryResult.Search.IssueCount)
@@ -210,7 +221,7 @@ index 9fa1763..a38043a 100644
  	return IssuesResponse{
  		Issues:     issues,
  		TotalCount: queryResult.Search.IssueCount,
-@@ -146,12 +215,55 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
+@@ -183,12 +256,55 @@ func FetchIssues(query string, limit int, pageInfo *PageInfo) (IssuesResponse, e
  	}, nil
  }
  
@@ -266,7 +277,7 @@ index 9fa1763..a38043a 100644
  // FetchIssue fetches a single issue by its GitHub URL
  func FetchIssue(issueUrl string) (IssueData, error) {
  	var err error
-@@ -164,7 +276,7 @@ func FetchIssue(issueUrl string) (IssueData, error) {
+@@ -201,7 +317,7 @@ func FetchIssue(issueUrl string) (IssueData, error) {
  
  	var queryResult struct {
  		Resource struct {
@@ -275,7 +286,7 @@ index 9fa1763..a38043a 100644
  		} `graphql:"resource(url: $url)"`
  	}
  	parsedUrl, err := url.Parse(issueUrl)
-@@ -181,5 +293,29 @@ func FetchIssue(issueUrl string) (IssueData, error) {
+@@ -218,5 +334,29 @@ func FetchIssue(issueUrl string) (IssueData, error) {
  	}
  	log.Info("Successfully fetched Issue", "url", issueUrl)
  
@@ -378,7 +389,7 @@ index 0000000..3179532
 +	}
 +}
 diff --git a/internal/data/prapi.go b/internal/data/prapi.go
-index 11eecdb..6373b00 100644
+index c77c62a..c1aebcb 100644
 --- a/internal/data/prapi.go
 +++ b/internal/data/prapi.go
 @@ -27,6 +27,7 @@ type SuggestedReviewer struct {
@@ -397,13 +408,18 @@ index 11eecdb..6373b00 100644
  	Number int
  	Title  string
  	Author struct {
-@@ -98,6 +100,77 @@ type PullRequestData struct {
+@@ -98,6 +100,7 @@ type PullRequestData struct {
  	Commits          LastCommitStatus `graphql:"commits(last: 1)"`
  	Labels           PRLabels         `graphql:"labels(first: 6)"`
  	MergeStateStatus MergeStateStatus `graphql:"mergeStateStatus"`
-+	ProjectItems     ProjectItems
-+}
-+
++	ProjectItems ProjectItems
+ 	// LinkedIssues is the issues the PR will close when merged, or that it closed.
+ 	LinkedIssues LinkedIssues `graphql:"closingIssuesReferences"`
+ }
+@@ -106,6 +109,78 @@ type LinkedIssues struct {
+ 	TotalCount int
+ }
+ 
 +type pullRequestListData struct {
 +	ID     string
 +	Number int
@@ -439,6 +455,7 @@ index 11eecdb..6373b00 100644
 +	Commits          LastCommitStatus `graphql:"commits(last: 1)"`
 +	Labels           PRLabels         `graphql:"labels(first: 6)"`
 +	MergeStateStatus MergeStateStatus `graphql:"mergeStateStatus"`
++	LinkedIssues LinkedIssues `graphql:"closingIssuesReferences"`
 +}
 +
 +func (data pullRequestListData) toPullRequestData() PullRequestData {
@@ -471,11 +488,14 @@ index 11eecdb..6373b00 100644
 +		Commits:           data.Commits,
 +		Labels:            data.Labels,
 +		MergeStateStatus:  data.MergeStateStatus,
++		LinkedIssues:      data.LinkedIssues,
 +	}
- }
- 
++}
++
  type LastCommitStatus struct {
-@@ -447,6 +520,7 @@ func (data PullRequestData) GetCreatedAt() time.Time {
+ 	Nodes []struct {
+ 		Commit struct {
+@@ -472,6 +547,7 @@ func (data PullRequestData) GetCreatedAt() time.Time {
  // This is useful when we fetch a single PR and need basic PR fields
  func (e EnrichedPullRequestData) ToPullRequestData() PullRequestData {
  	return PullRequestData{
@@ -483,7 +503,7 @@ index 11eecdb..6373b00 100644
  		Number:            e.Number,
  		Title:             e.Title,
  		Author:            e.Author,
-@@ -488,6 +562,10 @@ var (
+@@ -513,6 +589,10 @@ var (
  	cachedClient *gh.GraphQLClient
  )
  
@@ -494,7 +514,7 @@ index 11eecdb..6373b00 100644
  func SetClient(c *gh.GraphQLClient) {
  	client = c
  	cachedClient = c
-@@ -497,6 +575,7 @@ func SetClient(c *gh.GraphQLClient) {
+@@ -522,6 +602,7 @@ func SetClient(c *gh.GraphQLClient) {
  // enriched PR/Issue data. Call this when refreshing to ensure fresh data.
  func ClearEnrichmentCache() {
  	cachedClient = nil
@@ -502,7 +522,7 @@ index 11eecdb..6373b00 100644
  }
  
  // IsEnrichmentCacheCleared returns true if the enrichment cache is cleared.
-@@ -505,7 +584,15 @@ func IsEnrichmentCacheCleared() bool {
+@@ -530,7 +611,15 @@ func IsEnrichmentCacheCleared() bool {
  	return cachedClient == nil
  }
  
@@ -519,7 +539,7 @@ index 11eecdb..6373b00 100644
  	var err error
  	if client == nil {
  		if config.IsFeatureEnabled(config.FF_MOCK_DATA) {
-@@ -536,7 +623,7 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -561,7 +650,7 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  	var queryResult struct {
  		Search struct {
  			Nodes []struct {
@@ -528,7 +548,7 @@ index 11eecdb..6373b00 100644
  			}
  			IssueCount int
  			PageInfo   PageInfo
-@@ -557,12 +644,31 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -582,12 +671,31 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  		return PullRequestsResponse{}, err
  	}
  	log.Info("Successfully fetched PRs", "count", queryResult.Search.IssueCount)
@@ -563,7 +583,7 @@ index 11eecdb..6373b00 100644
  	return PullRequestsResponse{
  		Prs:        prs,
  		TotalCount: queryResult.Search.IssueCount,
-@@ -570,6 +676,30 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -595,6 +703,30 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  	}, nil
  }
  
@@ -594,7 +614,7 @@ index 11eecdb..6373b00 100644
  func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
  	var err error
  	if client == nil {
-@@ -592,7 +722,7 @@ func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
+@@ -617,7 +749,7 @@ func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
  		"url": githubv4.URI{URL: parsedUrl},
  	}
  	log.Debug("Fetching PR", "url", prUrl)
@@ -5927,19 +5947,19 @@ index 0000000..5082173
 +	return struct{ Nodes []ProjectFieldValue }{values}
 +}
 diff --git a/internal/tui/components/issuerow/issuerow.go b/internal/tui/components/issuerow/issuerow.go
-index e7cf4ec..f7de54e 100644
+index afebf96..d85d26b 100644
 --- a/internal/tui/components/issuerow/issuerow.go
 +++ b/internal/tui/components/issuerow/issuerow.go
-@@ -20,7 +20,7 @@ type Issue struct {
+@@ -22,7 +22,7 @@ type Issue struct {
  }
  
- func (issue *Issue) ToTableRow() table.Row {
+ func (issue *Issue) ToTableRow(isSelected bool) table.Row {
 -	return table.Row{
 +	row := table.Row{
  		issue.renderStatus(),
  		issue.renderRepoName(),
- 		issue.renderTitle(),
-@@ -31,6 +31,14 @@ func (issue *Issue) ToTableRow() table.Row {
+ 		issue.renderTitle(isSelected),
+@@ -34,6 +34,14 @@ func (issue *Issue) ToTableRow(isSelected bool) table.Row {
  		issue.renderUpdateAt(),
  		issue.renderCreatedAt(),
  	}
@@ -5955,7 +5975,7 @@ index e7cf4ec..f7de54e 100644
  
  func (issue *Issue) getTextStyle() lipgloss.Style {
 diff --git a/internal/tui/components/issuessection/issuessection.go b/internal/tui/components/issuessection/issuessection.go
-index d0f6483..3c2c001 100644
+index d0dd63b..6cd56a1 100644
 --- a/internal/tui/components/issuessection/issuessection.go
 +++ b/internal/tui/components/issuessection/issuessection.go
 @@ -11,6 +11,8 @@ import (
@@ -6070,7 +6090,7 @@ index d0f6483..3c2c001 100644
  	}
  
  	search, searchCmd := m.SearchBar.Update(msg)
-@@ -212,7 +284,7 @@ func GetSectionColumns(
+@@ -214,7 +286,7 @@ func GetSectionColumns(
  		sLayout.Reactions,
  	)
  
@@ -6079,7 +6099,7 @@ index d0f6483..3c2c001 100644
  		{
  			Title:  "",
  			Width:  stateLayout.Width,
-@@ -259,6 +331,23 @@ func GetSectionColumns(
+@@ -266,6 +338,23 @@ func GetSectionColumns(
  			Hidden: createdAtLayout.Hidden,
  		},
  	}
@@ -6103,7 +6123,7 @@ index d0f6483..3c2c001 100644
  }
  
  func (m Model) BuildRows() []table.Row {
-@@ -324,7 +413,17 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -332,7 +421,17 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  		if limit == nil {
  			limit = &m.Ctx.Config.Defaults.IssuesLimit
  		}
@@ -6122,7 +6142,7 @@ index d0f6483..3c2c001 100644
  		if err != nil {
  			return constants.TaskFinishedMsg{
  				SectionId:   m.Id,
-@@ -352,6 +451,34 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -360,6 +459,34 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  	return cmds
  }
  
@@ -6157,7 +6177,7 @@ index d0f6483..3c2c001 100644
  func (m *Model) UpdateLastUpdated(t time.Time) {
  	m.Table.SetLastUpdated(t)
  }
-@@ -401,6 +528,15 @@ type SectionIssuesFetchedMsg struct {
+@@ -409,6 +536,15 @@ type SectionIssuesFetchedMsg struct {
  	TaskId     string
  }
  
@@ -6247,7 +6267,7 @@ index 0000000..d757fe6
 +	require.Len(t, m.Issues[0].ProjectItems.Nodes, 1)
 +}
 diff --git a/internal/tui/components/issueview/issueview.go b/internal/tui/components/issueview/issueview.go
-index 494ec4c..304666c 100644
+index 2d37171..ffb55ba 100644
 --- a/internal/tui/components/issueview/issueview.go
 +++ b/internal/tui/components/issueview/issueview.go
 @@ -17,6 +17,7 @@ import (
@@ -6313,7 +6333,7 @@ index 494ec4c..304666c 100644
  	s := strings.Builder{}
  
  	s.WriteString(m.renderFullNameAndNumber())
-@@ -141,6 +164,11 @@ func (m Model) View() string {
+@@ -144,6 +167,11 @@ func (m Model) View() string {
  		s.WriteString(labels)
  		s.WriteString("\n\n")
  	}
@@ -6325,7 +6345,7 @@ index 494ec4c..304666c 100644
  
  	s.WriteString(m.renderBody())
  	s.WriteString("\n\n")
-@@ -149,7 +177,6 @@ func (m Model) View() string {
+@@ -152,7 +180,6 @@ func (m Model) View() string {
  	if m.editor.Mode() != cmpcontroller.ModeNone {
  		s.WriteString(m.ctx.Styles.Sidebar.InputBox.Render(m.editor.View()))
  	}
@@ -6333,7 +6353,7 @@ index 494ec4c..304666c 100644
  	return lipgloss.NewStyle().Padding(0, m.ctx.Styles.Sidebar.ContentPadding).Render(s.String())
  }
  
-@@ -259,6 +286,7 @@ func (m *Model) SetWidth(width int) {
+@@ -286,6 +313,7 @@ func (m *Model) SetWidth(width int) {
  	m.editor.SetWidth(
  		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
  	)
@@ -6341,7 +6361,7 @@ index 494ec4c..304666c 100644
  }
  
  func (m *Model) SetSectionId(id int) {
-@@ -268,18 +296,77 @@ func (m *Model) SetSectionId(id int) {
+@@ -295,18 +323,77 @@ func (m *Model) SetSectionId(id int) {
  func (m *Model) SetRow(data *data.IssueData) {
  	if data == nil {
  		m.issue = nil
@@ -7503,7 +7523,7 @@ index 0000000..474fafe
 +	require.LessOrEqual(t, lipgloss.Width(row), m.width)
 +}
 diff --git a/internal/tui/components/prrow/prrow.go b/internal/tui/components/prrow/prrow.go
-index 0b7320f..b56d157 100644
+index 4a583ad..3f6342f 100644
 --- a/internal/tui/components/prrow/prrow.go
 +++ b/internal/tui/components/prrow/prrow.go
 @@ -9,6 +9,7 @@ import (
@@ -7514,7 +7534,7 @@ index 0b7320f..b56d157 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/git"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/common"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components"
-@@ -390,8 +391,9 @@ func (pr *PullRequest) RenderMergeStateStatus() string {
+@@ -442,8 +443,9 @@ func (pr *PullRequest) RenderMergeStateStatus() string {
  }
  
  func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
@@ -7525,7 +7545,7 @@ index 0b7320f..b56d157 100644
  			pr.renderState(),
  			pr.renderExtendedTitle(isSelected),
  			pr.renderLabels(isSelected),
-@@ -404,21 +406,33 @@ func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
+@@ -458,23 +460,35 @@ func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
  			pr.renderUpdateAt(),
  			pr.renderCreatedAt(),
  		}
@@ -7538,9 +7558,11 @@ index 0b7320f..b56d157 100644
 +			pr.renderLabels(isSelected),
 +			pr.renderAssignees(),
 +			pr.renderBaseName(),
++			pr.renderLinkedIssues(),
 +			pr.renderNumComments(),
 +			pr.renderReviewStatus(),
 +			pr.renderCiStatus(),
++			pr.renderConflicts(),
 +			pr.RenderLines(isSelected),
 +			pr.renderUpdateAt(),
 +			pr.renderCreatedAt(),
@@ -7555,9 +7577,11 @@ index 0b7320f..b56d157 100644
 -		pr.renderLabels(isSelected),
 -		pr.renderAssignees(),
 -		pr.renderBaseName(),
+-		pr.renderLinkedIssues(),
 -		pr.renderNumComments(),
 -		pr.renderReviewStatus(),
 -		pr.renderCiStatus(),
+-		pr.renderConflicts(),
 -		pr.RenderLines(isSelected),
 -		pr.renderUpdateAt(),
 -		pr.renderCreatedAt(),
@@ -7575,7 +7599,7 @@ index 0b7320f..b56d157 100644
 +	return row
  }
 diff --git a/internal/tui/components/prssection/prssection.go b/internal/tui/components/prssection/prssection.go
-index db031a4..d120ce7 100644
+index 4c33ff9..ae5574f 100644
 --- a/internal/tui/components/prssection/prssection.go
 +++ b/internal/tui/components/prssection/prssection.go
 @@ -11,6 +11,8 @@ import (
@@ -7587,7 +7611,7 @@ index db031a4..d120ce7 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/section"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/table"
-@@ -25,8 +27,10 @@ const SectionType = "pr"
+@@ -28,8 +30,10 @@ const (
  
  type Model struct {
  	section.BaseModel
@@ -7600,7 +7624,7 @@ index db031a4..d120ce7 100644
  }
  
  func NewModel(
-@@ -36,7 +40,7 @@ func NewModel(
+@@ -39,7 +43,7 @@ func NewModel(
  	lastUpdated time.Time,
  	createdAt time.Time,
  ) Model {
@@ -7609,7 +7633,7 @@ index db031a4..d120ce7 100644
  	m.cfg = cfg
  	m.Prs = []prrow.Data{}
  	m.BaseModel = section.NewModel(
-@@ -198,6 +202,32 @@ func (m *Model) Update(msg tea.Msg) (section.Section, tea.Cmd) {
+@@ -201,6 +205,32 @@ func (m *Model) Update(msg tea.Msg) (section.Section, tea.Cmd) {
  			break
  		}
  
@@ -7642,7 +7666,7 @@ index db031a4..d120ce7 100644
  	case SectionPullRequestsFetchedMsg:
  		if m.LastFetch.TaskId == msg.TaskId {
  			if m.PageInfo != nil {
-@@ -211,7 +241,46 @@ func (m *Model) Update(msg tea.Msg) (section.Section, tea.Cmd) {
+@@ -214,7 +244,46 @@ func (m *Model) Update(msg tea.Msg) (section.Section, tea.Cmd) {
  			m.Table.SetRows(m.BuildRows())
  			m.Table.SetLastUpdated(time.Now())
  			m.UpdateTotalItemsCount(m.TotalCount)
@@ -7689,16 +7713,16 @@ index db031a4..d120ce7 100644
  	}
  
  	search, searchCmd := m.SearchBar.Update(msg)
-@@ -275,7 +344,7 @@ func GetSectionColumns(
- 	linesLayout := config.MergeColumnConfigs(dLayout.Lines, sLayout.Lines)
+@@ -280,7 +349,7 @@ func GetSectionColumns(
+ 	conflictsLayout := config.MergeColumnConfigs(dLayout.Conflicts, sLayout.Conflicts)
  
  	if !ctx.Config.Theme.Ui.Table.Compact {
 -		return []table.Column{
 +		return append([]table.Column{
  			{
  				Title:  "",
- 				Width:  utils.IntPtr(3),
-@@ -332,10 +401,10 @@ func GetSectionColumns(
+ 				Width:  new(glyphColumnWidth),
+@@ -347,10 +416,10 @@ func GetSectionColumns(
  				Width:  createdAtLayout.Width,
  				Hidden: createdAtLayout.Hidden,
  			},
@@ -7710,8 +7734,8 @@ index db031a4..d120ce7 100644
 +	return append([]table.Column{
  		{
  			Title:  "",
- 			Width:  utils.IntPtr(3),
-@@ -402,7 +471,23 @@ func GetSectionColumns(
+ 			Width:  new(glyphColumnWidth),
+@@ -427,7 +496,23 @@ func GetSectionColumns(
  			Width:  createdAtLayout.Width,
  			Hidden: createdAtLayout.Hidden,
  		},
@@ -7735,7 +7759,7 @@ index db031a4..d120ce7 100644
  }
  
  func (m Model) BuildRows() []table.Row {
-@@ -438,6 +523,15 @@ type SectionPullRequestsFetchedMsg struct {
+@@ -463,6 +548,15 @@ type SectionPullRequestsFetchedMsg struct {
  	TaskId     string
  }
  
@@ -7751,7 +7775,7 @@ index db031a4..d120ce7 100644
  func (m *Model) GetCurrRow() data.RowData {
  	idx := m.Table.GetCurrItem()
  	if idx < 0 || idx >= len(m.Prs) {
-@@ -485,7 +579,13 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -510,7 +604,13 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  			limit = &m.Ctx.Config.Defaults.PrsLimit
  		}
  
@@ -7766,7 +7790,7 @@ index db031a4..d120ce7 100644
  		if err != nil {
  			return constants.TaskFinishedMsg{
  				SectionId:   m.Id,
-@@ -518,6 +618,36 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -543,6 +643,36 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  	return cmds
  }
  
@@ -7927,7 +7951,7 @@ index 0000000..f8060e6
 +	return value
 +}
 diff --git a/internal/tui/components/prview/prview.go b/internal/tui/components/prview/prview.go
-index df28796..b7edfc2 100644
+index b374321..ae6102b 100644
 --- a/internal/tui/components/prview/prview.go
 +++ b/internal/tui/components/prview/prview.go
 @@ -5,6 +5,7 @@ import (
@@ -7938,7 +7962,7 @@ index df28796..b7edfc2 100644
  
  	"charm.land/bubbles/v2/key"
  	tea "charm.land/bubbletea/v2"
-@@ -16,6 +17,7 @@ import (
+@@ -17,6 +18,7 @@ import (
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmpcontroller"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/inputbox"
@@ -7946,7 +7970,7 @@ index df28796..b7edfc2 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prssection"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/tasks"
-@@ -33,14 +35,27 @@ var (
+@@ -34,15 +36,28 @@ var (
  )
  
  type Model struct {
@@ -7957,7 +7981,6 @@ index df28796..b7edfc2 100644
 -	carousel        carousel.Model
 -	editor          cmpcontroller.Controller
 -	summaryViewMore bool
--}
 +	ctx              *context.ProgramContext
 +	sectionId        int
 +	pr               *prrow.PullRequest
@@ -7969,8 +7992,8 @@ index df28796..b7edfc2 100644
 +	enrichGeneration uint64
 +	projectState     projectPreviewState
 +	projectErr       error
-+}
-+
+ }
+ 
 +type projectPreviewState uint8
 +
 +const (
@@ -7979,10 +8002,11 @@ index df28796..b7edfc2 100644
 +	projectPreviewReady
 +	projectPreviewError
 +)
- 
++
  var tabs = []string{" Overview", " Activity", " Commits", " Checks", " Files Changed"}
  
-@@ -62,6 +77,27 @@ func NewModel(ctx *context.ProgramContext) Model {
+ func NewModel(ctx *context.ProgramContext) Model {
+@@ -63,6 +78,27 @@ func NewModel(ctx *context.ProgramContext) Model {
  }
  
  func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -8010,7 +8034,7 @@ index df28796..b7edfc2 100644
  	cmd, handled := m.editor.Update(msg)
  
  	if msg, ok := msg.(tea.KeyMsg); ok && msg.String() == "ctrl+d" {
-@@ -131,6 +167,14 @@ func (m Model) View() string {
+@@ -132,6 +168,14 @@ func (m Model) View() string {
  	if !m.hasData() {
  		return ""
  	}
@@ -8025,7 +8049,7 @@ index df28796..b7edfc2 100644
  
  	body := strings.Builder{}
  	switch m.carousel.SelectedItem() {
-@@ -189,6 +233,11 @@ func (m *Model) viewOverviewTab() string {
+@@ -190,6 +234,11 @@ func (m *Model) viewOverviewTab() string {
  		body.WriteString(labels)
  		body.WriteString("\n\n")
  	}
@@ -8037,7 +8061,7 @@ index df28796..b7edfc2 100644
  
  	body.WriteString(m.renderSummary())
  	body.WriteString("\n\n")
-@@ -207,7 +256,6 @@ func (m *Model) viewOverviewTab() string {
+@@ -208,7 +257,6 @@ func (m *Model) viewOverviewTab() string {
  	if m.editor.Mode() != cmpcontroller.ModeNone {
  		body.WriteString(m.ctx.Styles.Sidebar.InputBox.Render(m.editor.View()))
  	}
@@ -8045,7 +8069,7 @@ index df28796..b7edfc2 100644
  	return body.String()
  }
  
-@@ -557,32 +605,110 @@ func (m *Model) SetSectionId(id int) {
+@@ -610,32 +658,110 @@ func (m *Model) SetSectionId(id int) {
  func (m *Model) SetRow(d *prrow.Data) {
  	if d == nil {
  		m.pr = nil
@@ -8147,13 +8171,13 @@ index df28796..b7edfc2 100644
 +		cmds = append(cmds, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
 +			return enrichPrRequestMsg{Generation: generation, URL: url}
 +		}))
-+	}
+ 	}
 +	if m.ctx.Config.Defaults.Layout.Projects.Enabled && m.pr.Data.Primary.ID != "" {
 +		contentID := m.pr.Data.Primary.ID
 +		cmds = append(cmds, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
 +			return ProjectPreviewRequestMsg{ContentID: contentID, Generation: generation}
 +		}))
- 	}
++	}
 +	return tea.Batch(cmds...)
 +}
 +
@@ -8169,7 +8193,7 @@ index df28796..b7edfc2 100644
  }
  
  func (m *Model) SetWidth(width int) {
-@@ -591,15 +717,36 @@ func (m *Model) SetWidth(width int) {
+@@ -644,15 +770,36 @@ func (m *Model) SetWidth(width int) {
  	m.editor.SetWidth(
  		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
  	)
