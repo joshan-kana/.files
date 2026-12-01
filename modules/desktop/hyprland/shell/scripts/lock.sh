@@ -8,4 +8,14 @@ trap 'rm -f -- "$temp"' EXIT
 printf 'requested\n' >"$temp"
 chmod 600 "$temp"
 mv -f -- "$temp" "$marker"
-systemctl --user start desktop-shell-lock.service
+if ! systemctl --user start desktop-shell-lock.service; then
+  # A failed launch must not leave the session marked locked. If the service
+  # acquired the lock despite the start error, preserve its authoritative state.
+  if ! systemctl --user is-active --quiet desktop-shell-lock.service &&
+    [ "$(cat "$marker" 2>/dev/null || :)" = requested ]; then
+    printf 'unlocked\n' >"$temp"
+    chmod 600 "$temp"
+    mv -f -- "$temp" "$marker"
+  fi
+  exit 1
+fi
