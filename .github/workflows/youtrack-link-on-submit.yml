@@ -8,13 +8,13 @@ permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: youtrack-link-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   link:
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action == 'opened' ||
-       startsWith(github.event.pull_request.title, 'infra-') ||
-       contains(github.event.pull_request.body, 'https://infrastructure.youtrack.cloud/issue/infra-'))
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
