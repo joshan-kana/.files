@@ -59,7 +59,7 @@ in
   services.udev.extraRules = ''
     SUBSYSTEM=="dma_heap", GROUP="video", MODE="0660"
   '';
-  users.users.${config.dotfiles.users.primary.name}.extraGroups = [ "video" ];
+  users.users.${config.my.users.primary.name}.extraGroups = [ "video" ];
 
   inherit fileSystems;
 
