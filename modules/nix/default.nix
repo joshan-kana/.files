@@ -7,7 +7,7 @@
 }:
 
 let
-  atticCache = "system-builds";
+  atticCache = "nix-cache";
   atticEndpoint = "http://nixos-server.home:8080";
   inherit (lib.systems.elaborate system) isDarwin isLinux;
   settings = {
@@ -32,7 +32,7 @@ let
       "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
-      "system-builds:Y+odKriis/AX6K199tq0fP9UrGM2UdeACWFd2Itb7qQ="
+      "nix-cache:y4my04iv4TfFW7Rva6KwYBlMaVH9wnLVYTTkB05Va/o="
     ];
     require-sigs = true;
     fallback = true;
