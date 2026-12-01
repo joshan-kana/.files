@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nix-build-cache-${{ github.ref }}
+  group: nix-build-cache-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,8 +20,6 @@ jobs:
     name: Discover fleet configurations
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
     outputs:
       matrix: ${{ steps.configurations.outputs.matrix }}
 

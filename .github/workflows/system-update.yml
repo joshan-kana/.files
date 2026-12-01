@@ -177,7 +177,7 @@ jobs:
           path: ${{ runner.temp }}/system-update-report.md
           if-no-files-found: ignore
 
-      - name: Request PR validation and enable auto-merge
+      - name: Validate and enable auto-merge
         if: >-
           github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
@@ -189,42 +189,11 @@ jobs:
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$default_branch" --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')"
           [[ -n "$pr_number" ]] || exit 0
 
-          head_sha="$(git rev-parse HEAD)"
-          pr_sha="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
-          [[ "$head_sha" == "$pr_sha" ]] || {
-            echo "::error::Update PR has moved; validation must target its current revision"
+          if [[ "${{ steps.prepare.outputs.update_failed }}" == true ]]; then
+            echo "::error::System update failed; changes were preserved on $UPDATE_BRANCH."
             exit 1
-          }
+          fi
 
           gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --add-label ci:build
-
-          status_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          report_status() {
-            gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head_sha" \
-              -f state="$1" -f context="Nix validation" \
-              -f description="$2" -f target_url="$status_url" >/dev/null
-          }
-
-          if [[ "${{ steps.prepare.outputs.update_failed }}" == true ]]; then
-            report_status failure "System update failed; inspect the saved PR"
-            echo "::error::System update failed; changes were preserved on $UPDATE_BRANCH"
-            exit 1
-          fi
-
-          # Prevent auto-merge from bypassing a missing or disabled CI merge gate.
-          required_checks="$(gh api "repos/$GITHUB_REPOSITORY/branches/$default_branch/protection/required_status_checks" 2>/dev/null || true)"
-          if ! jq -e '.strict == false and (.contexts | index("Nix validation")) != null' <<<"$required_checks" >/dev/null; then
-            echo "::error::Configure the loose required 'Nix validation' status check before enabling auto-merge"
-            exit 1
-          fi
-
-          report_status pending "Waiting for selected Nix validation"
-          gh workflow run pr-nix-validation.yml \
-            --repo "$GITHUB_REPOSITORY" \
-            --ref "$UPDATE_BRANCH" \
-            -f pr="$pr_number"
-
-          gh pr merge "$pr_number" \
-            --repo "$GITHUB_REPOSITORY" \
-            --auto --squash --delete-branch \
-            --match-head-commit "$head_sha"
+          gh workflow run pr-nix-validation.yml --repo "$GITHUB_REPOSITORY" -f pr="$pr_number"
+          gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch

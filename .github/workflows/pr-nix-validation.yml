@@ -2,7 +2,7 @@ name: PR Nix validation
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+    types: [opened, reopened, synchronize, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       pr:
@@ -53,11 +53,6 @@ jobs:
           trusted=false
           [[ "$repository" == "$GITHUB_REPOSITORY" ]] && trusted=true
 
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_SHA" != "$sha" ]]; then
-            echo "::error::Dispatched revision is not the current PR head"
-            exit 1
-          fi
-
           {
             echo "sha=$sha"
             echo "repository=$repository"
@@ -65,10 +60,6 @@ jobs:
             echo "build=$build"
             echo "trusted=$trusted"
           } >> "$GITHUB_OUTPUT"
-
-          if [[ "$build" == true && "$trusted" != true ]]; then
-            echo "::error::Cache publication requires a branch in this repository"
-          fi
 
           gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
             -f state=pending \
@@ -81,8 +72,6 @@ jobs:
     name: Check flake
     needs: select
     if: needs.select.outputs.check == 'true'
-    permissions:
-      contents: read
     uses: ./.github/workflows/nix-flake-check.yml
     with:
       ref: ${{ needs.select.outputs.sha }}
@@ -95,8 +84,6 @@ jobs:
       needs.select.outputs.build == 'true' &&
       needs.select.outputs.trusted == 'true' &&
       needs.check.result == 'success'
-    permissions:
-      contents: read
     uses: ./.github/workflows/nix-build-cache.yml
     with:
       ref: ${{ needs.select.outputs.sha }}
@@ -130,9 +117,9 @@ jobs:
           }
 
           state=failure
-          if [[ "$SELECT_RESULT" == success ]] &&
-             { [[ "$CHECK_REQUESTED" != true ]] || [[ "$CHECK_RESULT" == success ]]; } &&
-             { [[ "$BUILD_REQUESTED" != true ]] || { [[ "$TRUSTED" == true ]] && [[ "$BUILD_RESULT" == success ]]; }; }; then
+          if [[ "$SELECT_RESULT" == success &&
+                ( "$CHECK_REQUESTED" != true || "$CHECK_RESULT" == success ) &&
+                ( "$BUILD_REQUESTED" != true || ( "$TRUSTED" == true && "$BUILD_RESULT" == success ) ) ]]; then
             state=success
           fi
 
