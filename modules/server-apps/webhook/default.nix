@@ -4,13 +4,10 @@
   ...
 }:
 
-let
-  ingressPort = 9000;
-in
 {
   services.webhook = {
     ip = "127.0.0.1";
-    port = ingressPort + 1;
+    port = 9001;
   };
 
   services.nginx = {
@@ -47,7 +44,7 @@ in
         --bg \
         --yes \
         --https=443 \
-        http://127.0.0.1:${toString ingressPort}
+        http://127.0.0.1:9000
     '';
     serviceConfig = {
       Type = "oneshot";
