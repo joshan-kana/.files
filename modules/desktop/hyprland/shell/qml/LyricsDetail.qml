@@ -19,6 +19,11 @@ Column {
                 onlineToggle.trigger();
             return true;
         }
+        if (runtime.shellMatchesHint("LyricsDetail.onlineReset", key, modifiers)) {
+            if (!autoRepeat && onlineReset.visible)
+                onlineReset.trigger();
+            return true;
+        }
         if (runtime.shellMatchesHint("LyricsDetail.refresh", key, modifiers)) {
             if (!autoRepeat)
                 refreshAction.trigger();
@@ -155,6 +160,7 @@ Column {
                     motion: detail.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Reset online lyrics"
+                    shortcut: detail.runtime.shellHint("LyricsDetail.onlineReset")
                     onActivated: detail.appearance.clearOverride("lyricsOnlineEnabled")
                 }
             }

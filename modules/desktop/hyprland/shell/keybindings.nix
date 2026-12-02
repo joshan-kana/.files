@@ -323,6 +323,7 @@
           "SessionPanel.shutdown" = "S";
           "SessionPanel.suspend" = "W";
           "LyricsDetail.online" = "P";
+          "LyricsDetail.onlineReset" = "SHIFT+P";
           "LyricsDetail.offsetDecrease" = "H";
           "LyricsDetail.offsetIncrease" = "L";
           "LyricsDetail.offsetReset" = "SHIFT+R";
