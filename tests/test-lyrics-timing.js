@@ -48,4 +48,12 @@ test("the two lyric surfaces share a single row-level shadow", () => {
   assert.equal((renderer.match(/layer\.effect: MultiEffect/g) || []).length, 1);
   assert.match(renderer, /shadowEnabled: true/);
   assert.match(renderer, /layer\.enabled: root\.active && lineRow\.visible/);
+  assert.doesNotMatch(
+    renderer,
+    /visible:.*Math\.abs\(index - root\.currentLine\)/,
+  );
+  assert.match(
+    renderer,
+    /onActiveChanged:\s*if \(active\)\s*centerCurrentLine\(\)/,
+  );
 });
