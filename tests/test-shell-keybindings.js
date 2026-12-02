@@ -432,17 +432,17 @@ test("lyrics detail participates in Controls' standard allowlisted navigation", 
 });
 
 test("lyrics tile uses distinct direct primary and detail shortcuts", () => {
-  assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "U");
-  assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "SHIFT+U");
+  assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "5");
+  assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "SHIFT+5");
   assert.equal(
-    f.matchesHint(registry, "SystemContent.lyricsToggle", 85, 0, Qt),
+    f.matchesHint(registry, "SystemContent.lyricsToggle", 53, 0, Qt),
     true,
   );
   assert.equal(
     f.matchesHint(
       registry,
       "SystemContent.lyricsToggle",
-      85,
+      53,
       Qt.ShiftModifier,
       Qt,
     ),
@@ -452,16 +452,20 @@ test("lyrics tile uses distinct direct primary and detail shortcuts", () => {
     f.matchesHint(
       registry,
       "SystemContent.lyricsDetails",
-      85,
+      53,
       Qt.ShiftModifier,
       Qt,
     ),
     true,
   );
   assert.equal(
-    f.matchesHint(registry, "SystemContent.lyricsDetails", 85, 0, Qt),
+    f.matchesHint(registry, "SystemContent.lyricsDetails", 53, 0, Qt),
     false,
   );
+  for (const forbidden of ["U", "I", "O", "D"]) {
+    assert.notEqual(f.hint(registry, "SystemContent.lyricsToggle"), forbidden);
+    assert.notEqual(f.hint(registry, "SystemContent.lyricsDetails"), forbidden);
+  }
   const tile = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
   assert.match(tile, /actionId: "SystemContent.lyricsToggle"/);
   assert.match(tile, /detailActionId: "SystemContent.lyricsDetails"/);
@@ -481,7 +485,7 @@ test("lyrics controls use the shared detail layout and scoped keyboard actions",
   assert.match(detail, /fillAvailableWidth: true/);
   assert.match(detail, /width: parent\.width\s+height: implicitHeight/);
   for (const [action, key] of [
-    ["online", "O"],
+    ["online", "P"],
     ["offsetDecrease", "H"],
     ["offsetIncrease", "L"],
     ["offsetReset", "SHIFT+R"],
@@ -657,7 +661,7 @@ test("paired Controls actions retain their spatial key relationships", () => {
     ["network", "networkDetails", "F"],
     ["bluetooth", "bluetoothDetails", "G"],
     ["nightLight", "nightLightDetails", "T"],
-    ["lyricsToggle", "lyricsDetails", "U"],
+    ["lyricsToggle", "lyricsDetails", "5"],
     ["musicReactive", "musicReactiveDetails", "4"],
   ]) {
     assert.equal(f.hint(registry, "SystemContent." + primary), key, primary);
