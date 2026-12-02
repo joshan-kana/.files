@@ -559,6 +559,20 @@ exit 1
         recording_service = config.split("desktop-shell-recording = {", 1)[1].split("desktop-shell-lock = {", 1)[0]
         self.assertIn('UMask = "0077";', recording_service)
 
+    def test_theme_logs_preserve_bounded_recent_history(self):
+        """The shared status UI can inspect more than the final build line."""
+        operation = self.state / "desktop-shell/theme-operation"
+        operation.mkdir(parents=True)
+        (operation / "output.log").write_text("".join(f"Step {index}: {'x' * 350}\n" for index in range(110)))
+        source = self.theme_runner(operation)
+        result = self.run_script(source, "logs")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 96)
+        self.assertTrue(lines[0].startswith("Step 14:"))
+        self.assertTrue(lines[-1].startswith("Step 109:"))
+        self.assertTrue(all(len(line) <= 320 for line in lines))
+
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
     def test_theme_cancellation_prevents_worker_build(self):
         """Cancelled work may never re-enter the build or activation phase."""

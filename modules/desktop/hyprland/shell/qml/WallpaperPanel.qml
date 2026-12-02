@@ -468,6 +468,7 @@ Item {
     property StdioCollector listError: StdioCollector {}
     property StdioCollector currentOutput: StdioCollector {}
     property StdioCollector applyError: StdioCollector {}
+    property string lastOperationLog: ""
 
     property Process listProcess: Process {
         stdout: panel.listOutput
@@ -511,7 +512,8 @@ Item {
                 panel.currentPath = panel.applyingPath;
                 panel.statusText = "Applied to " + panel.outputName;
             } else {
-                panel.statusText = panel.applyError.text.trim() || "Wallpaper apply failed";
+                panel.lastOperationLog = panel.applyError.text;
+                panel.statusText = "Wallpaper apply failed";
             }
             transitionComplete.restart();
             panel.keyboardRequested();
@@ -526,7 +528,8 @@ Item {
         stderr: panel.applyError
         onExited: (code, status) => {
             transitionComplete.restart();
-            panel.statusText = code === 0 ? "Restored Stylix wallpaper" : (panel.applyError.text.trim() || "Wallpaper reset failed");
+            panel.lastOperationLog = code === 0 ? "" : panel.applyError.text;
+            panel.statusText = code === 0 ? "Restored Stylix wallpaper" : "Wallpaper reset failed";
             panel.refreshCurrent();
             panel.keyboardRequested();
         }
@@ -614,6 +617,7 @@ Item {
         transitionPending = true;
         applyingPath = selectedPath();
         statusText = "Applying wallpaper to " + outputLabel + "…";
+        lastOperationLog = "";
         applyProcess.exec([runtime.wallpaperLibrary, "set", outputName, resizeMode, applyingPath]);
     }
 
@@ -627,6 +631,7 @@ Item {
         }
         transitionPending = true;
         statusText = "Restoring Stylix wallpaper on " + outputLabel + "…";
+        lastOperationLog = "";
         resetProcess.exec([runtime.wallpaperLibrary, "reset", outputName]);
     }
 
@@ -739,6 +744,8 @@ Item {
             motion: panel.motion
             idleMessage: "Choose a wallpaper and display target"
             message: panel.statusText
+            logText: panel.lastOperationLog
+            logTitle: "Wallpaper operation"
             phase: !panel.outputAvailable || /fail|error|invalid|disconnected|could not/i.test(panel.statusText) ? "error" : panel.busy || panel.loading ? "busy" : /applied|restored/i.test(panel.statusText) ? "success" : "idle"
         }
 
