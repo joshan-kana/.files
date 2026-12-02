@@ -209,7 +209,7 @@ Column {
                 clip: true
                 Accessible.name: "Scene name"
                 Keys.onPressed: event => {
-                    if (event.key === panel.runtime.shellKeyCode("controls", "Escape")) {
+                    if (panel.runtime.shellMatchesHint("ScenePanel.cancel", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             panel.cancelNested();
                         event.accepted = true;
@@ -226,7 +226,7 @@ Column {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            text: panel.error || "Enter a scene name, then Enter to save or Esc to cancel."
+            text: panel.error || "Enter a scene name, then " + panel.runtime.shellHint("ScenePanel.apply") + " to save or " + panel.runtime.shellHint("ScenePanel.cancel") + " to cancel."
             textRole: ShellText.Supporting
             wrapMode: Text.WordWrap
         }

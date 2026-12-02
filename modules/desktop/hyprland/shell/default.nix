@@ -18,9 +18,7 @@ let
       screenEffectsEnabled.keys = [
         "vhs"
         "crt"
-        "hologram"
         "glitch"
-        "film"
         "monochrome"
       ];
       screenEffectTuning = {
@@ -920,9 +918,7 @@ in
               lib.genAttrs
                 [
                   "crt"
-                  "hologram"
                   "glitch"
-                  "film"
                   "monochrome"
                 ]
                 (
@@ -934,7 +930,11 @@ in
                         lib.mkOption {
                           type = lib.types.numbers.between bounds.min bounds.max;
                           default =
-                            if parameter == "intensity" then
+                            if mode == "glitch" && parameter == "intensity" then
+                              0.25
+                            else if mode == "glitch" && parameter == "shape" then
+                              0.1
+                            else if parameter == "intensity" then
                               0.6
                             else if parameter == "speed" then
                               1.0
@@ -1600,9 +1600,7 @@ in
           export SCREEN_EFFECT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.appearance.screenEffectTuning)}
           export SCREEN_EFFECT_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.appearance.screenEffectTuning)}
           export SCREEN_CRT_SOURCE=${lib.escapeShellArg "${./shaders/crt.frag}"}
-          export SCREEN_HOLOGRAM_SOURCE=${lib.escapeShellArg "${./shaders/hologram.frag}"}
           export SCREEN_GLITCH_SOURCE=${lib.escapeShellArg "${./shaders/glitch.frag}"}
-          export SCREEN_FILM_SOURCE=${lib.escapeShellArg "${./shaders/film.frag}"}
           export SCREEN_MONOCHROME_SOURCE=${lib.escapeShellArg "${./shaders/monochrome.frag}"}
           ${builtins.readFile ./scripts/vhs.sh}
         '';

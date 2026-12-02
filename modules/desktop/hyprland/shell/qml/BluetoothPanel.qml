@@ -240,19 +240,25 @@ Item {
 
     function forgetSelected(): void {
         const device = selectedDevice();
-        if (!device || !device.paired)
+        if (!device || !device.paired || forgetAddress.length > 0)
             return;
-
-        if (forgetAddress === device.address) {
-            forgetConfirmation.cancel();
-            statusText = "FORGETTING // " + displayName(device);
-            statusError = false;
-            device.forget();
-            return;
-        }
-
         forgetConfirmation.request(device.address);
-        statusText = "CONFIRM FORGET // PRESS " + runtime.shellHint("BluetoothPanel.forget") + " AGAIN";
+        statusText = "CONFIRM FORGET // PRESS " + runtime.shellHint("BluetoothPanel.confirmForget");
+        statusError = false;
+    }
+
+    function confirmForget(): void {
+        const device = selectedDevice();
+        if (!device || !device.paired || !forgetConfirmation.confirm(device.address))
+            return;
+        statusText = "FORGETTING // " + displayName(device);
+        statusError = false;
+        device.forget();
+    }
+
+    function cancelForget(): void {
+        forgetConfirmation.cancel();
+        statusText = "";
         statusError = false;
     }
 
@@ -610,8 +616,48 @@ Item {
             onActivated: panel.toggleDeviceDetail()
         }
 
+        ShellAction {
+            visible: !panel.deviceDetail && panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
+            enabled: panel.forgetAddress.length === 0
+            width: parent.width
+            height: 40
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            compact: true
+            horizontalCompact: true
+            title: "Forget selected device"
+            actionId: "BluetoothPanel.forget"
+            onActivated: panel.forgetSelected()
+        }
+
+        Row {
+            visible: panel.forgetAddress.length > 0 && !panel.deviceDetail
+            spacing: panel.theme.spacing2
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Confirm forget"
+                actionId: "BluetoothPanel.confirmForget"
+                onActivated: panel.confirmForget()
+            }
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Cancel"
+                actionId: "BluetoothPanel.cancelForget"
+                onActivated: panel.cancelForget()
+            }
+        }
+
         KeyHintStrip {
-            visible: !panel.deviceDetail
+            visible: !panel.deviceDetail && panel.forgetAddress.length === 0
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
@@ -646,11 +692,6 @@ Item {
                     label: panel.selectedDevice()?.trusted ? "Untrust" : "Trust",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
                 },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.forget"),
-                    label: panel.forgetAddress.length > 0 ? "Confirm" : "Forget",
-                    visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
-                }
             ]
         }
     }

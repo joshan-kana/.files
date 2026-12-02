@@ -242,10 +242,12 @@ Scope {
                                     auth.cancel();
                                 event.accepted = true;
                             } else if (event.key === auth.runtime.shellKeyCode("polkit", "Return") || event.key === auth.runtime.shellKeyCode("polkit", "Enter")) {
-                                auth.submit();
+                                if (!event.isAutoRepeat)
+                                    auth.submit();
                                 event.accepted = true;
                             } else if (auth.runtime.shellMatchesHint("PolkitDialog.identity", event.key, event.modifiers)) {
-                                auth.switchIdentity();
+                                if (!event.isAutoRepeat)
+                                    auth.switchIdentity();
                                 event.accepted = true;
                             }
                         }

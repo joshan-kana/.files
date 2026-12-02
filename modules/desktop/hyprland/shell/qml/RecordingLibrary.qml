@@ -379,20 +379,20 @@ Item {
         if (!selectedEntry || isBusy || deletePending === selectedEntry.name)
             return;
         deleteConfirmation.request(selectedEntry.name);
-        statusText = "Move to trash? Press Enter within 5 seconds.";
+        statusText = "Move to trash? Confirm with " + runtime.shellHint("RecordingLibrary.confirmDelete") + " within 5 seconds.";
         statusError = false;
     }
     function activateSelected(): void {
-        if (deletePending.length > 0)
-            confirmDelete();
-        else
+        // Only the explicit Enter confirmation path may commit a pending trash request.
+        if (deletePending.length === 0)
             openSelected();
     }
     function confirmDelete(): void {
         if (!selectedEntry || deletePending !== selectedEntry.name || actionProcess.running)
             return;
         deletingName = deletePending;
-        deleteConfirmation.cancel();
+        if (!deleteConfirmation.confirm(deletingName))
+            return;
         statusText = "MOVING TO TRASH · " + deletingName;
         statusError = false;
         actionProcess.exec([runtime.recordingLibrary, "trash", deletingName]);
@@ -926,12 +926,37 @@ Item {
                         compact: true
                         horizontalCompact: true
                         icon: "󰆴"
-                        title: library.selectedEntry && library.deletePending === library.selectedEntry.name ? "Press Enter to confirm" : "Trash"
+                        title: "Trash"
                         shortcut: library.runtime.shellHint("RecordingLibrary.delete")
                         enabled: !!library.selectedEntry && !library.isBusy && library.deletePending.length === 0
                         activeColor: library.theme.critical
-                        active: !!library.selectedEntry && library.deletePending === library.selectedEntry.name
                         onActivated: library.requestDelete()
+                    }
+                    ShellAction {
+                        visible: library.deletePending.length > 0
+                        width: Math.min(parent.width, implicitWidth)
+                        height: implicitHeight
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Confirm trash"
+                        actionId: "RecordingLibrary.confirmDelete"
+                        onActivated: library.confirmDelete()
+                    }
+                    ShellAction {
+                        visible: library.deletePending.length > 0
+                        width: Math.min(parent.width, implicitWidth)
+                        height: implicitHeight
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Cancel"
+                        actionId: "RecordingLibrary.cancelDelete"
+                        onActivated: library.cancelDelete()
                     }
                     ShellAction {
                         width: Math.min(parent.width, implicitWidth)

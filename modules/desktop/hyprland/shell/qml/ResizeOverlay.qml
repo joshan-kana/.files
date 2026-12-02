@@ -311,7 +311,7 @@ PanelWindow {
                             label: overlay.inspectOpen ? "Hide status" : "Inspect"
                         },
                         {
-                            shortcut: overlay.runtime.shellHint("ResizeOverlay.done"),
+                            shortcut: overlay.runtime.shellHint("ResizeOverlay.done") + " / " + overlay.runtime.shellHint("ResizeOverlay.doneAlternate"),
                             label: "Done"
                         }
                     ]

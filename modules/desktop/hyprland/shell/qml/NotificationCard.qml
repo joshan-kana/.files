@@ -215,7 +215,7 @@ SquircleSurface {
                     quietAction: true
                     icon: card.expanded ? "󰅃" : card.groupCount > 1 ? "󰓩" : "󰅀"
                     title: card.groupCount > 1 ? card.groupCount + " notifications" : card.expanded ? "Collapse" : "Details"
-                    shortcut: card.selected ? card.runtime.shellHint("NotificationContent.expand") : ""
+                    shortcut: card.selected ? card.runtime.shellHint("NotificationContent.expand") + (card.defaultAction ? "" : " / " + card.runtime.shellHint("NotificationCard.open")) : ""
                     onActivated: card.activated()
                 }
 
@@ -475,7 +475,8 @@ SquircleSurface {
                     onActiveFocusChanged: card.replyFocusChanged(activeFocus)
                     Keys.onPressed: event => {
                         if (event.key === card.runtime.shellKeyCode("activity", "Return") || event.key === card.runtime.shellKeyCode("activity", "Enter")) {
-                            card.sendReply();
+                            if (!event.isAutoRepeat)
+                                card.sendReply();
                             event.accepted = true;
                         } else if (event.key === card.runtime.shellKeyCode("activity", "Escape")) {
                             if (!event.isAutoRepeat)

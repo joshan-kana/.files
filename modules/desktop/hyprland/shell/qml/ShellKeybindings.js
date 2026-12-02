@@ -333,6 +333,9 @@ function matchesChord(value, key, modifiers, qt) {
     key = qt.Key_Tab;
     actual |= qt.ShiftModifier;
   }
+  // The main and numeric keypad Enter keys are the same confirm action.
+  if (resolved.symbol === "ENTER" && key === qt.Key_Enter)
+    return actual === resolved.modifiers;
   if (key === qt.Key_Shift && resolved.symbol === "SHIFT")
     actual &= ~qt.ShiftModifier;
   if (key === qt.Key_Control && resolved.symbol === "CTRL")

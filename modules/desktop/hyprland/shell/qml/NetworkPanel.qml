@@ -1112,8 +1112,9 @@ Item {
                             if (!event.isAutoRepeat)
                                 panel.finishProfileText(false);
                             event.accepted = true;
-                        } else if ((event.key === panel.runtime.shellKeyCode("controls", "Return") || event.key === panel.runtime.shellKeyCode("controls", "Enter"))) {
-                            panel.finishProfileText(true);
+                        } else if (panel.runtime.shellMatchesHint("NetworkPanel.stageProfileText", event.key, event.modifiers)) {
+                            if (!event.isAutoRepeat)
+                                panel.finishProfileText(true);
                             event.accepted = true;
                         }
                     }
@@ -1121,7 +1122,7 @@ Item {
             }
             Text {
                 width: parent.width
-                text: "Enter DNS addresses separated by commas. Enter stages; Escape cancels."
+                text: "Enter DNS addresses separated by commas. " + panel.runtime.shellHint("NetworkPanel.stageProfileText") + " stages; " + panel.runtime.shellHint("NetworkPanel.cancelProfileText") + " cancels."
                 wrapMode: Text.Wrap
                 color: panel.theme.textMuted
                 font.family: panel.runtime.fontSans

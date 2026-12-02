@@ -205,12 +205,12 @@ Item {
             return [
                 {
                     key: "motionDuration",
-                    title: "Transition duration",
-                    description: "",
-                    minimum: runtime.constraints.motion.durationMultiplier.min * 100,
-                    maximum: runtime.constraints.motion.durationMultiplier.max * 100,
-                    step: 5,
-                    suffix: "%"
+                    title: "Morph duration",
+                    description: "Geometry morph in milliseconds; other transitions scale with it",
+                    minimum: 240 * runtime.constraints.motion.durationMultiplier.min,
+                    maximum: 240 * runtime.constraints.motion.durationMultiplier.max,
+                    step: 12,
+                    suffix: " ms"
                 }
             ];
         if (kind === "windows")
@@ -327,17 +327,19 @@ Item {
         return [];
     }
 
+    function displayScale(key: string): real {
+        return parameters.find(entry => entry.key === key)?.suffix === "×" ? 1 : 100;
+    }
+
     function currentValue(key: string): real {
         if (key === "barIslandHeight" || key === "frameThickness")
             return appearance[key];
         if (key === "motionDuration")
-            return Math.round(motion.durationMultiplier * 100);
-        if (key === "spectrumDensity")
-            return appearance.spectrumDensity * 100;
+            return Math.round(motion.durationMultiplier * 240);
         if (key.startsWith("screen."))
-            return Math.round(appearance.screenEffectValues(screenKind)[key.split(".")[2]] * 100);
+            return Number((appearance.screenEffectValues(screenKind)[key.split(".")[2]] * displayScale(key)).toFixed(2));
         if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
-            return Math.round(appearance[key] * 100);
+            return Number((appearance[key] * displayScale(key)).toFixed(2));
         if (key === "windowOpacity")
             return Math.round(appearance.windowOpacity * 100);
         if (key === "glassOpacity")
@@ -363,11 +365,11 @@ Item {
         if (key === "barIslandHeight" || key === "frameThickness")
             appearance.setGeometryPreference(key, value);
         else if (key === "motionDuration")
-            motion.setDurationMultiplier(value / 100);
+            motion.setDurationMultiplier(value / 240);
         else if (key.startsWith("screen."))
-            appearance.setScreenEffectValue(screenKind, key.split(".")[2], value / 100);
+            appearance.setScreenEffectValue(screenKind, key.split(".")[2], value / displayScale(key));
         else if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
-            appearance.setVisualParameter(key, value / 100);
+            appearance.setVisualParameter(key, value / displayScale(key));
         else if (key === "windowOpacity")
             appearance.setWindowOpacity(value / 100);
         else if (key === "glassOpacity")
@@ -400,7 +402,7 @@ Item {
         const value = currentValue(entry.key);
         if (entry.suffix === "time")
             return ClockFormatting.minutesLabel(value);
-        return Number(value.toFixed(1)) + entry.suffix;
+        return Number(value.toFixed(entry.suffix === "×" ? 2 : 1)) + entry.suffix;
     }
 
     function toggleMaster(): void {

@@ -164,7 +164,8 @@ FocusScope {
                 } else if (calendar.runtime.shellNavigates("calendar", "up", event.key, "all", event.modifiers)) {
                     calendar.calendarPickerIndex = Math.max(0, calendar.calendarPickerIndex - 1);
                 } else if (event.key === calendar.runtime.shellKeyCode("calendar", "Return") || event.key === calendar.runtime.shellKeyCode("calendar", "Enter") || event.key === calendar.runtime.shellKeyCode("calendar", "Space")) {
-                    calendar.toggleCalendarAt(calendar.calendarPickerIndex);
+                    if (!event.isAutoRepeat)
+                        calendar.toggleCalendarAt(calendar.calendarPickerIndex);
                 } else {
                     return;
                 }

@@ -205,6 +205,14 @@ Item {
 
     function activateShortcut(key: int, modifiers: int, autoRepeat: bool): bool {
         const index = entries.findIndex(entry => runtime.shellMatchesHint(entry.binding, key, modifiers));
+        if (armedAction.length > 0) {
+            if (runtime.shellMatchesHint("SessionPanel.confirm", key, modifiers)) {
+                if (!autoRepeat)
+                    confirmSelected();
+                return true;
+            }
+            return index >= 0 || runtime.shellMatchesHint("SessionPanel.defaults", key, modifiers);
+        }
         if (runtime.shellMatchesHint("SessionPanel.defaults", key, modifiers)) {
             if (!autoRepeat)
                 resetSessionAction.trigger();
@@ -233,20 +241,21 @@ Item {
 
     function activateSelected(): void {
         const entry = selectedEntry();
-        if (!entry)
+        if (!entry || armedAction.length > 0)
             return;
-
         if (!entry.destructive) {
             execute(entry);
             return;
         }
-
-        if (confirmation.request(entry.id)) {
-            execute(entry);
-            return;
-        }
-        statusText = "Confirm " + entry.label;
+        confirmation.request(entry.id);
+        statusText = "Confirm " + entry.label + " with Enter";
         statusError = false;
+    }
+
+    function confirmSelected(): void {
+        const entry = selectedEntry();
+        if (entry && entry.destructive && confirmation.confirm(entry.id))
+            execute(entry);
     }
 
     implicitWidth: 3 * 154 + 2 * theme.spacing3 + theme.spacing5 * 2
@@ -264,7 +273,7 @@ Item {
         glyphColor: panel.armedAction.length > 0 ? panel.theme.warning : panel.theme.roleColor("resources")
         eyebrow: "Device / secure session"
         title: "Power & session"
-        detail: panel.armedAction.length > 0 ? "Confirm within 5 seconds" : panel.selectedEntry().id === "restore" ? (panel.restoreWindowsOnExit ? "Reopen windows after leaving the session" : "Start fresh after leaving the session") : panel.selectedEntry().description
+        detail: panel.armedAction.length > 0 ? "Confirm with " + panel.runtime.shellHint("SessionPanel.confirm") + " within 5 seconds; " + panel.runtime.shellHint("SessionPanel.cancel") + " cancels" : panel.selectedEntry().id === "restore" ? (panel.restoreWindowsOnExit ? "Reopen windows after leaving the session" : "Start fresh after leaving the session") : panel.selectedEntry().description
         actions: [
             ShellUtilityAction {
                 id: resetSessionAction
@@ -315,10 +324,12 @@ Item {
                 armed: panel.armedAction === modelData.id
 
                 onHovered: {
-                    if (panel.selectedIndex !== actionIndex)
+                    if (panel.armedAction.length === 0 && panel.selectedIndex !== actionIndex)
                         panel.moveSelection(actionIndex - panel.selectedIndex);
                 }
                 onActivated: {
+                    if (panel.armedAction.length > 0)
+                        return;
                     if (panel.selectedIndex !== actionIndex)
                         panel.moveSelection(actionIndex - panel.selectedIndex);
                     panel.activateSelected();
@@ -367,6 +378,32 @@ Item {
             font.weight: Font.DemiBold
         }
 
+        Row {
+            visible: panel.armedAction.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: panel.theme.spacing2
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Confirm " + (panel.selectedEntry()?.label || "action")
+                actionId: "SessionPanel.confirm"
+                onActivated: panel.confirmSelected()
+            }
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Cancel"
+                actionId: "SessionPanel.cancel"
+                onActivated: panel.cancelConfirmation()
+            }
+        }
+
         // Direct action keycaps already live on their tiles. Centre only the
         // navigation and selected-action hints; wrap at narrow panel widths.
         Item {
@@ -374,7 +411,7 @@ Item {
             width: buttonGrid.width
             height: hintFlow.height
             anchors.horizontalCenter: parent.horizontalCenter
-            readonly property real naturalWidth: moveHint.implicitWidth + actionHint.implicitWidth + panel.theme.spacing3
+            readonly property real naturalWidth: moveHint.implicitWidth + (actionHint.visible ? actionHint.implicitWidth + panel.theme.spacing3 : 0)
 
             Flow {
                 id: hintFlow
@@ -396,8 +433,9 @@ Item {
                     id: actionHint
                     runtime: panel.runtime
                     theme: panel.theme
+                    visible: panel.armedAction.length === 0
                     shortcut: panel.runtime.shellHint("SessionPanel.confirm")
-                    label: panel.armedAction.length > 0 ? "Confirm" : "Activate"
+                    label: "Activate"
                     compact: true
                 }
             }

@@ -19,7 +19,12 @@ const optionalAppearanceKeys = [
 ];
 const requiredAppearanceKeys = [...appearanceKeys];
 const optionalModeKeys = ["atmosphereMode"];
-const effectKeys = ["vhs", "crt", "hologram", "glitch", "film", "monochrome"];
+const effectKeys = ["vhs", "crt", "glitch", "monochrome"];
+function supportedEffects(values) {
+  const result = {};
+  for (const key of effectKeys) result[key] = values[key];
+  return result;
+}
 appearanceKeys.push(
   ...optionalAppearanceKeys,
   ...optionalModeKeys,
@@ -53,8 +58,8 @@ function validProfile(profile) {
           (key) =>
             typeof profile.appearance.screenEffectsEnabled[key] === "boolean",
         ) &&
-        Object.keys(profile.appearance.screenEffectsEnabled).every((key) =>
-          effectKeys.includes(key),
+        Object.values(profile.appearance.screenEffectsEnabled).every(
+          (value) => typeof value === "boolean",
         ))) &&
     typeof profile.animations === "boolean" &&
     typeof profile.silent === "boolean" &&
@@ -71,7 +76,15 @@ function cleanProfiles(items) {
       names.add(profile.name);
       return true;
     })
-    .slice(0, 12);
+    .slice(0, 12)
+    .map((profile) => {
+      const appearance = Object.assign({}, profile.appearance);
+      if (appearance.screenEffectsEnabled)
+        appearance.screenEffectsEnabled = supportedEffects(
+          appearance.screenEffectsEnabled,
+        );
+      return Object.assign({}, profile, { appearance });
+    });
 }
 
 function appearanceValues(profile) {
@@ -83,6 +96,8 @@ function appearanceValues(profile) {
     if (typeof profile.appearance[key] === "string")
       values[key] = profile.appearance[key];
   if (profile.appearance.screenEffectsEnabled)
-    values.screenEffectsEnabled = profile.appearance.screenEffectsEnabled;
+    values.screenEffectsEnabled = supportedEffects(
+      profile.appearance.screenEffectsEnabled,
+    );
   return values;
 }
