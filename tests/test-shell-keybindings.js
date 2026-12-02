@@ -486,6 +486,7 @@ test("lyrics controls use the shared detail layout and scoped keyboard actions",
   assert.match(detail, /width: parent\.width\s+height: implicitHeight/);
   for (const [action, key] of [
     ["online", "P"],
+    ["onlineReset", "SHIFT+P"],
     ["offsetDecrease", "H"],
     ["offsetIncrease", "L"],
     ["offsetReset", "SHIFT+R"],
