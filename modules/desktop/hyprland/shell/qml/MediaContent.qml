@@ -190,22 +190,10 @@ FocusScope {
             // Signal-driven light is scoped to the existing visible spectrum;
             // a disconnected player never creates a decorative polling loop.
             lightIntensity: content.media.playing && content.spectrum.active ? 1 + Math.min(0.65, content.spectrum.rms * 1.5) : 1
-            fillColor: content.theme.blend(content.theme.surface, content.theme.roleColor("media"), content.media.playing ? 0.17 : content.media.available ? 0.09 : 0.035)
-        }
-
-        // The radial mode uses the complete media canvas instead of the
-        // shallow linear spectrum lane. Keep the surrounding controls above it.
-        SpectrumVisualizer {
-            anchors.centerIn: mediaCanvas
-            width: Math.max(1, Math.min(mediaCanvas.width, mediaCanvas.height) - 2 * content.theme.spacing4)
-            height: width
-            visible: content.visualizerMode === "radial"
-            enabled: content.engaged
-            spectrum: content.spectrum
-            theme: content.theme
-            motion: content.motion
-            surfaceKey: "mediaVisualizerMode"
-            drivesDemand: content.media.playing
+            // The host owns backdrop blur; its media canvas only adds a soft
+            // role tint. Do not stack another opaque glass pane on top.
+            fillOpacity: content.theme.shellGlassEnabled ? content.theme.glassOpacity * 0.4 : 1
+            fillColor: content.theme.blend(content.theme.groupBase, content.theme.roleColor("media"), content.media.playing ? 0.07 : content.media.available ? 0.04 : 0.015)
         }
 
         // The transport stays discoverable without a player, while the
@@ -359,8 +347,8 @@ FocusScope {
             spacing: 0
 
             Item {
-                // Spectrum and synced lyrics share the media canvas. Lyrics
-                // layer over the active spectrum instead of replacing it.
+                // All spectrum modes stay within the space below track
+                // metadata. Lyrics layer over that shared area.
                 width: parent.width
                 // Let the spectrum use the area between artwork and the
                 // controls. The mode buttons now follow playback directly,
@@ -372,13 +360,14 @@ FocusScope {
                     anchors {
                         top: parent.top
                         right: parent.right
-                        bottom: frequencyLabels.top
+                        bottom: frequencyLabels.visible ? frequencyLabels.top : parent.bottom
                         left: parent.left
                         topMargin: theme.spacing3
                         rightMargin: theme.spacing3
+                        bottomMargin: theme.spacing3
                         leftMargin: theme.spacing3
                     }
-                    visible: content.visualizerMode !== "radial"
+                    visible: content.visualizerMode !== "off"
                     enabled: content.engaged
                     spectrum: content.spectrum
                     theme: content.theme
