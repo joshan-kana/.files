@@ -44,11 +44,8 @@ QtObject {
             PowerProfiles.profile = PowerProfile.Performance;
     }
 
-    function cycle(): void {
-        if (!available || profiles.length === 0)
-            return;
-        const position = Math.max(0, profiles.indexOf(current));
-        setProfile(profiles[(position + 1) % profiles.length]);
+    function togglePowerSaver(): void {
+        setProfile(current === "power-saver" ? "balanced" : "power-saver");
     }
 
     function label(profile: string): string {

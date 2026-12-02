@@ -1320,13 +1320,15 @@ FocusScope {
                             })
                             title: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Power") + (root.system.batteryAvailable ? " " + root.system.batteryPercent + "%" : "")
                             actionId: "SystemContent.powerProfile"
-                            primaryName: "Cycle power profile"
+                            primaryName: "Toggle Power saver"
+                            switchControl: true
+                            checked: root.powerProfile.current === "power-saver"
                             primaryAvailable: root.powerProfile.available
                             detailActionId: "SystemContent.powerDetails"
                             onDetailsRequested: root.openSetting("power")
                             active: root.powerProfile.current === "power-saver"
                             activeColor: root.theme.powerProfileColor(root.powerProfile.current)
-                            onActivated: root.powerProfile.cycle()
+                            onActivated: root.powerProfile.togglePowerSaver()
                         }
 
                         QuickSettingChip {
