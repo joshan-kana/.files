@@ -404,6 +404,20 @@ test("reactive and scene actions have direct positional shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
 });
 
+test("lyrics detail participates in Controls' standard allowlisted navigation", () => {
+  const controls = fs.readFileSync(
+    path.join(qmlDir, "SystemContent.qml"),
+    "utf8",
+  );
+  const openSetting = controls
+    .split("function openSetting(name:")[1]
+    .split("function openNetwork()")[0];
+  assert.ok(
+    openSetting.includes('"lyrics"'),
+    "Lyrics detail must be reachable through the standard router",
+  );
+});
+
 test("lyrics tile keeps both actions keyboard accessible without colliding with reserved navigation", () => {
   assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "");
   assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "");
