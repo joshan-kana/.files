@@ -1032,28 +1032,21 @@ PanelWindow {
                     id: footerScrollHints
                     visible: hubFooter.scrollHintsVisible
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: host.theme.spacing2
-                    KeyChord {
+                    spacing: host.theme.spacing1
+
+                    KeyHint {
                         visible: host.hostScrollLettersAvailable
-                        anchors.verticalCenter: parent.verticalCenter
                         shortcut: host.runtime.shellHint("ShellExpansionHost.scroll")
-                        fontFamily: host.runtime.fontMono
-                        textColor: host.theme.textStrong
-                        fontSize: host.theme.fontKeyHint
+                        runtime: host.runtime
+                        theme: host.theme
+                        compact: true
                     }
-                    KeyChord {
-                        anchors.verticalCenter: parent.verticalCenter
+                    KeyHint {
                         shortcut: host.runtime.shellHint("ShellExpansionHost.page")
-                        fontFamily: host.runtime.fontMono
-                        textColor: host.theme.textStrong
-                        fontSize: host.theme.fontKeyHint
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Scroll"
-                        color: host.theme.textMuted
-                        font.family: host.runtime.fontSans
-                        font.pixelSize: host.theme.fontKeyHint
+                        label: "Scroll"
+                        runtime: host.runtime
+                        theme: host.theme
+                        compact: true
                     }
                 }
             }
