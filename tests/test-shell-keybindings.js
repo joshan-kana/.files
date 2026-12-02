@@ -1128,14 +1128,22 @@ test("host paging yields conflicting letter shortcuts to the active view", () =>
   assert.match(host, /scrollHintsVisible: host\.hostPageKeysAvailable/);
 
   const footer = host.slice(host.indexOf("id: footerScrollHints"));
+  const scrollHints = footer.slice(0, footer.indexOf("// Feather"));
   assert.match(
-    footer,
-    /visible: host\.hostScrollLettersAvailable[\s\S]*?shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.scroll"\)/,
+    scrollHints,
+    /KeyHint \{\s*visible: host\.hostScrollLettersAvailable/,
   );
   assert.match(
-    footer,
+    scrollHints,
+    /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.scroll"\)/,
+  );
+  assert.match(
+    scrollHints,
     /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.page"\)/,
   );
+  assert.match(scrollHints, /label: "Scroll"/);
+  assert.equal((scrollHints.match(/KeyHint \{/g) || []).length, 2);
+  assert.doesNotMatch(scrollHints, /KeyChord \{|text: "Scroll"/);
 });
 
 test("visible settings resets retain their declarative Shift-letter activation", () => {
