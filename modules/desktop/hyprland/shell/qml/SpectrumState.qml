@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "AudioTiming.js" as AudioTiming
 
 QtObject {
     id: spectrum
@@ -111,10 +112,10 @@ QtObject {
         const bassEnd = targetBands.length * Math.log(250 / Math.max(1, lowHz)) / Math.log(Math.max(2, highHz / Math.max(1, lowHz)));
         // Five easing coefficients per display frame, with separate attack and
         // release responses for bass and higher frequencies.
-        const bassAttack = 1 - Math.exp(-delta * 320 * attackMultiplier);
-        const bassRelease = 1 - Math.exp(-delta * 110 * releaseMultiplier);
-        const highAttack = 1 - Math.exp(-delta * 120 * attackMultiplier);
-        const highRelease = 1 - Math.exp(-delta * 45 * releaseMultiplier);
+        const bassAttack = 1 - Math.exp(-delta * AudioTiming.spectrumBassAttackRate * attackMultiplier);
+        const bassRelease = 1 - Math.exp(-delta * AudioTiming.spectrumBassReleaseRate * releaseMultiplier);
+        const highAttack = 1 - Math.exp(-delta * AudioTiming.spectrumHighAttackRate * attackMultiplier);
+        const highRelease = 1 - Math.exp(-delta * AudioTiming.spectrumHighReleaseRate * releaseMultiplier);
         const decay = decaying ? 1 - Math.exp(-delta * 10) : 0;
         for (let i = 0; i < targetBands.length; i++) {
             const current = bands[i];

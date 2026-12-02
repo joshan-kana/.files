@@ -93,6 +93,25 @@ FocusScope {
     // sliders; H/L and arrows edit the selected value without stealing the
     // existing audio keys outside this mode.
     property string selectedSlider: ""
+    // Qt's ordinary Tab traversal can focus an action without entering the
+    // dedicated slider mode. Escape must leave either focus mode before it
+    // navigates the hub.
+    function ownsKeyboardItem(item: Item): bool {
+        for (let current = item; current; current = current.parent) {
+            if (current === root)
+                return true;
+        }
+        return false;
+    }
+    readonly property bool dashboardFocusActive: !detailsVisible && (selectedSlider.length > 0 || keyboardFocus.Window.window && root.ownsKeyboardItem(keyboardFocus.Window.window.activeFocusItem) && keyboardFocus.Window.window.activeFocusItem !== keyboardFocus)
+    function leaveDashboardFocus(): bool {
+        if (!dashboardFocusActive)
+            return false;
+        selectedSlider = "";
+        motion.endKeyboardAdjustment();
+        keyboardFocus.forceActiveFocus();
+        return true;
+    }
     readonly property bool sliderNavigationEnabled: engaged && !resetConfirmPending && !helpOpen && !mixerOpen && !audioChooserOpen && !themeOpen && !wallpaperOpen && !sessionOpen && !networkOpen && !bluetoothOpen && !resourcesOpen && !statusOpen && !recordingsOpen && !trayMenuOpen && !vhsPanel.open && !settingsPanel.open
     readonly property var sliderTargets: brightness.supported ? ["brightness"] : []
     function selectSlider(target: string): void {
@@ -736,9 +755,8 @@ FocusScope {
             } else {
                 trayMenu.invoke("goBack");
             }
-        } else if (!detailsVisible && selectedSlider.length > 0) {
-            selectedSlider = "";
-            keyboardFocus.forceActiveFocus();
+        } else if (leaveDashboardFocus()) {
+            return;
         } else if (detailsVisible) {
             backFromDetail();
         } else {

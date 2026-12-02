@@ -46,11 +46,22 @@ Column {
         const row = rows.itemAt(previewIndex) as PresentationRow;
         return !!row && row.selectMode(index);
     }
+    function resetSelectedPresentation(): bool {
+        const row = rows.itemAt(previewIndex) as PresentationRow;
+        return !!row && row.resetPresentation();
+    }
     spacing: theme.spacing2
 
     component PresentationRow: Column {
         required property ShellAction previewAction
+        required property ShellAction resetAction
         required property Repeater modeChoices
+        function resetPresentation(): bool {
+            if (!resetAction.visible)
+                return false;
+            resetAction.trigger();
+            return true;
+        }
         function selectPreview(): void {
             previewAction.trigger();
         }
@@ -85,6 +96,7 @@ Column {
                 width: (presentationGrid.width - (presentationGrid.columns - 1) * presentationGrid.spacing) / presentationGrid.columns
                 spacing: detail.theme.spacing1
                 previewAction: previewButton
+                resetAction: resetButton
                 modeChoices: modeRepeater
                 Row {
                     width: parent.width
@@ -107,9 +119,10 @@ Column {
                     }
                     Item {
                         id: resetSlot
-                        width: detail.theme.minActionTarget
+                        width: resetButton.visible ? resetButton.implicitWidth : detail.theme.minActionTarget
                         height: previewButton.height
                         ShellUtilityAction {
+                            id: resetButton
                             anchors.centerIn: parent
                             visible: detail.appearance.spectrumPresentationOverridden(row.modelData.key)
                             width: visible ? implicitWidth : 0
@@ -119,6 +132,7 @@ Column {
                             motion: detail.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: "Restore declared " + row.modelData.title.toLowerCase() + " visualiser"
+                            shortcut: detail.previewIndex === row.index ? detail.runtime.shellHint("SpectrumDetail.resetPresentation") : ""
                             onActivated: detail.appearance.resetSpectrumPresentation(row.modelData.key)
                         }
                     }
