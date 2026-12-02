@@ -56,6 +56,7 @@ QtObject {
                 stay: "inhibition",
                 power: "power",
                 spectrum: "spectrum",
+                lyrics: "spectrum",
                 reactive: "reactive",
                 bar: "workspace",
                 frame: "display",

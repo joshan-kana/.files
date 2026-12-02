@@ -37,6 +37,7 @@ QtObject {
     readonly property string timeout: root.configData.tools.timeout
     readonly property string busctl: root.configData.tools.busctl
     readonly property string mediaPlayerWindow: root.configData.tools.mediaPlayerWindow
+    readonly property string lyricsResolver: root.configData.tools.lyricsResolver
     readonly property string nmcli: root.configData.tools.nmcli
     readonly property string hyprctl: root.configData.tools.hyprctl
     readonly property string easyeffectsCli: root.configData.tools.easyeffectsCli

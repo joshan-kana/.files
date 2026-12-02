@@ -591,6 +591,9 @@ QtObject {
         return saved.has(key);
     }
     readonly property string mediaVisualizerMode: effective("mediaVisualizerMode")
+    readonly property bool wallpaperLyricsEnabled: effective("wallpaperLyricsEnabled")
+    readonly property bool lyricsOnlineEnabled: effective("lyricsOnlineEnabled")
+    readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
     readonly property bool mediaLyricsVisible: effective("mediaLyricsVisible")
     readonly property var seekIntervals: runtime.constraints.appearance.mediaSeekSeconds.values
     readonly property string mediaPreferredPlayer: effective("mediaPreferredPlayer")
@@ -1085,6 +1088,25 @@ QtObject {
 
     function toggleMediaVisualizer(): void {
         toggleSpectrumMode("mediaVisualizerMode");
+    }
+
+    function toggleWallpaperLyrics(): void {
+        storeOverride("wallpaperLyricsEnabled", !wallpaperLyricsEnabled);
+    }
+
+    function toggleLyricsOnline(): void {
+        storeOverride("lyricsOnlineEnabled", !lyricsOnlineEnabled);
+    }
+
+    function adjustLyricsTimingOffset(direction: int): void {
+        const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
+        const value = Math.max(bounds.min, Math.min(bounds.max, lyricsTimingOffsetMs + Math.sign(direction) * 100));
+        if (value !== lyricsTimingOffsetMs)
+            storeOverride("lyricsTimingOffsetMs", value);
+    }
+
+    function resetLyricsTimingOffset(): void {
+        clearOverride("lyricsTimingOffsetMs");
     }
 
     function toggleMediaLyrics(): void {

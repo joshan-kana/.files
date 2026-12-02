@@ -192,6 +192,10 @@ let
       wallpaperVisualizerMode = constraints.appearance.mediaVisualizerMode;
       islandVisualizerMode = constraints.appearance.mediaVisualizerMode;
       controlsVisualizerMode = constraints.appearance.mediaVisualizerMode;
+      lyricsTimingOffsetMs = {
+        min = -5000;
+        max = 5000;
+      };
       mediaSeekSeconds = {
         values = [
           5
@@ -1024,10 +1028,25 @@ in
           default = "bars";
           description = "Spectrum presentation for Controls media: bars or curve.";
         };
+        wallpaperLyricsEnabled = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Show automatically synchronized lyrics on the wallpaper.";
+        };
+        lyricsOnlineEnabled = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Find matching timed lyrics using track metadata when no local or cached result exists.";
+        };
+        lyricsTimingOffsetMs = lib.mkOption {
+          type = lib.types.ints.between constraints.appearance.lyricsTimingOffsetMs.min constraints.appearance.lyricsTimingOffsetMs.max;
+          default = 0;
+          description = "Adjust lyric timing relative to the MPRIS playback clock in milliseconds.";
+        };
         mediaLyricsVisible = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "Show synchronized lyrics in the media view when the player supplies them.";
+          description = "Show synchronized lyrics in Now Playing.";
         };
         mediaPreferredPlayer = lib.mkOption {
           type = lib.types.str;
@@ -1400,6 +1419,14 @@ in
         text = builtins.readFile ./scripts/media-player-window.sh;
       };
 
+      lyricsResolver = pkgs.writeShellApplication {
+        name = "desktop-shell-lyrics-resolve";
+        runtimeInputs = [ (pkgs.python3.withPackages (python: [ python.pyyaml ])) ];
+        text = ''
+          exec python3 ${./scripts/lyrics-resolve.py} "$@"
+        '';
+      };
+
       developmentShellPath = "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml";
       json = pkgs.formats.json { };
 
@@ -1700,6 +1727,7 @@ in
           timeout = lib.getExe' pkgs.coreutils "timeout";
           busctl = lib.getExe' pkgs.systemd "busctl";
           mediaPlayerWindow = lib.getExe mediaPlayerWindow;
+          lyricsResolver = lib.getExe lyricsResolver;
           bluetoothctl = lib.getExe' pkgs.bluez "bluetoothctl";
           weatherCurl = lib.getExe pkgs.curl;
           agendaQuery = lib.getExe agendaQuery;

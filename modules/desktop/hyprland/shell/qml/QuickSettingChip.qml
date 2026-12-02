@@ -17,6 +17,7 @@ Item {
     property string detailShortcut: detailActionId.length > 0 ? runtime.shellHint(detailActionId) : ""
     property string detailName: "Open " + title + " details"
     readonly property bool hasDetails: detailActionId.length > 0
+    property bool showUnassignedQuickAction: false
     signal detailsRequested
     property bool primaryAvailable: true
     property bool active: false
@@ -142,7 +143,7 @@ Item {
         // cycle control owns the action; the remaining tile opens details.
         Item {
             id: primaryAffordance
-            visible: chip.shortcut.length > 0
+            visible: chip.shortcut.length > 0 || chip.showUnassignedQuickAction
             width: Math.max(chip.hasDetails ? Math.max(switchVisual.width, cycleVisual.width) : 0, primaryHint.implicitWidth)
             height: (chip.hasDetails ? Math.max(switchVisual.height, cycleVisual.height) + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
             anchors {
@@ -240,6 +241,7 @@ Item {
         theme: chip.theme
         motion: chip.motion
         shortcut: chip.hasDetails ? chip.shortcut : ""
+        showWithoutShortcut: chip.showUnassignedQuickAction
         actionName: chip.primaryName
         switchControl: chip.switchControl
         selected: chip.checked
