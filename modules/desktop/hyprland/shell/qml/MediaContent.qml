@@ -104,7 +104,7 @@ FocusScope {
     Timer {
         interval: 250
         repeat: true
-        running: content.engaged && content.media.playing && content.media.available && !content.lyricsVisible
+        running: content.engaged && content.media.playing && content.media.available
         onTriggered: content.media.refreshPosition()
     }
 

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import "Lyrics.js" as Lyrics
 
 Item {
@@ -82,6 +83,19 @@ Item {
                 id: textRow
                 anchors.centerIn: parent
                 spacing: 0
+                // One shadow per visible lyric row, shared by Now Playing and
+                // the wallpaper. Never allocate a separate blur for each word.
+                layer.enabled: root.active && lineRow.visible
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    shadowEnabled: true
+                    blurMax: 8
+                    shadowBlur: 0.65
+                    shadowOpacity: 0.82
+                    shadowColor: root.theme.scrimBase
+                    shadowVerticalOffset: root.theme.spacing1
+                    autoPaddingEnabled: true
+                }
                 // Long verses retain all words. Scale only the lyric row if it
                 // exceeds the available width; never clip or elide a lyric.
                 scale: Math.min(1, (lineRow.width - root.theme.spacing4) / Math.max(1, implicitWidth))
@@ -107,8 +121,6 @@ Item {
                             text: String(word.modelData.text || "")
                             textFormat: Text.PlainText
                             color: root.theme.textStrong
-                            style: root.wallpaper ? Text.Outline : Text.Normal
-                            styleColor: root.theme.background
                             font.family: root.runtime.fontSans
                             font.pixelSize: root.lyricFont
                             font.weight: lineRow.current ? Font.DemiBold : Font.Normal
@@ -122,8 +134,6 @@ Item {
                                 text: baseText.text
                                 textFormat: Text.PlainText
                                 color: root.lyricAccent
-                                style: baseText.style
-                                styleColor: baseText.styleColor
                                 font: baseText.font
                                 wrapMode: Text.NoWrap
                             }
