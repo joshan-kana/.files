@@ -209,8 +209,8 @@
           "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
         };
         controls = {
-          "SystemContent.lyricsToggle" = "U";
-          "SystemContent.lyricsDetails" = "SHIFT+U";
+          "SystemContent.lyricsToggle" = "5";
+          "SystemContent.lyricsDetails" = "SHIFT+5";
           "AudioDeviceControl.chooser" = "P";
           "AudioDeviceControl.mute" = "M";
           "AudioDeviceControl.muteMicrophone" = "X";
@@ -322,7 +322,7 @@
           "SessionPanel.restoreWindows" = "D";
           "SessionPanel.shutdown" = "S";
           "SessionPanel.suspend" = "W";
-          "LyricsDetail.online" = "O";
+          "LyricsDetail.online" = "P";
           "LyricsDetail.offsetDecrease" = "H";
           "LyricsDetail.offsetIncrease" = "L";
           "LyricsDetail.offsetReset" = "SHIFT+R";
