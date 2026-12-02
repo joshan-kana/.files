@@ -15,15 +15,18 @@ Variants {
     required property Theme theme
     required property AppearancePreferences appearance
     required property MusicReactiveState reactive
+    required property LyricsState lyrics
     required property bool locked
     property bool enabled: false
     required property Motion motion
 
     // ScreenRouter refreshes fullscreen IPC state on compositor events.
-    readonly property var eligibleScreens: !locked && (appearance.atmosphereEnabled || enabled) ? Quickshell.screens.filter(screen => !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
+    readonly property bool lyricsVisible: appearance.wallpaperLyricsEnabled && lyrics.hasLyrics
+    readonly property var eligibleScreens: !locked && (appearance.atmosphereEnabled || enabled || lyricsVisible) ? Quickshell.screens.filter(screen => !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
     // The silent wallpaper needs audio to discover the first beat, but not
     // while every output is locked or unavailable behind exclusive fullscreen.
     readonly property bool demandEligible: enabled && eligibleScreens.length > 0
+    readonly property bool lyricsEligible: lyricsVisible && eligibleScreens.length > 0
     model: eligibleScreens
 
     delegate: Scope {
@@ -34,23 +37,24 @@ Variants {
         // margins change in the same commit. Map a fresh surface with fixed
         // geometry when switching between the two compositions.
         LazyLoader {
-            active: visuals.appearance.atmosphereEnabled
+            active: visuals.appearance.atmosphereEnabled || visuals.lyricsVisible
             component: EffectWindow {
                 screen: output.modelData
-                atmosphereActive: true
+                atmosphereActive: visuals.appearance.atmosphereEnabled
+                fullCanvas: true
             }
         }
         // Radial and linear modes use distinct window geometry. Remapping
         // a layer's anchors and margins together can retain stale offsets.
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
+            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
             }
         }
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
+            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
@@ -62,6 +66,7 @@ Variants {
         id: wallpaperLayer
 
         required property bool atmosphereActive
+        property bool fullCanvas: false
         readonly property bool spectrumActive: visuals.enabled && visuals.spectrum.hasEnergy
         readonly property bool radialMode: visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
         readonly property int spectrumWidth: Math.max(1, screen ? radialMode ? Math.min(screen.width * 0.92, screen.height * 0.92) : screen.width * 0.88 : 1)
@@ -71,18 +76,18 @@ Variants {
         focusable: false
         exclusionMode: ExclusionMode.Ignore
         color: atmosphereActive && visuals.appearance.atmosphereBackdrop ? visuals.theme.background : "transparent"
-        implicitWidth: atmosphereActive && screen ? screen.width : spectrumWidth
-        implicitHeight: atmosphereActive && screen ? screen.height : spectrumHeight
+        implicitWidth: fullCanvas && screen ? screen.width : spectrumWidth
+        implicitHeight: fullCanvas && screen ? screen.height : spectrumHeight
 
         anchors {
-            top: wallpaperLayer.atmosphereActive
+            top: wallpaperLayer.fullCanvas
             bottom: true
             left: true
-            right: wallpaperLayer.atmosphereActive
+            right: wallpaperLayer.fullCanvas
         }
         margins {
-            bottom: wallpaperLayer.atmosphereActive ? 0 : wallpaperLayer.spectrumBottom
-            left: wallpaperLayer.atmosphereActive || !screen ? 0 : Math.max(0, (screen.width - wallpaperLayer.spectrumWidth) / 2)
+            bottom: wallpaperLayer.fullCanvas ? 0 : wallpaperLayer.spectrumBottom
+            left: wallpaperLayer.fullCanvas || !screen ? 0 : Math.max(0, (screen.width - wallpaperLayer.spectrumWidth) / 2)
         }
 
         WlrLayershell.namespace: "desktop-shell-wallpaper-spectrum"
@@ -111,11 +116,23 @@ Variants {
             }
         }
 
+        MediaLyrics {
+            z: 2
+            anchors.fill: parent
+            active: wallpaperLayer.fullCanvas && wallpaperLayer.visible && visuals.lyricsVisible
+            visible: active
+            wallpaper: true
+            lyrics: visuals.lyrics
+            runtime: visuals.runtime
+            theme: visuals.theme
+            motion: visuals.motion
+        }
+
         SpectrumVisualizer {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: wallpaperLayer.radialMode ? parent.verticalCenter : undefined
             anchors.bottom: wallpaperLayer.radialMode ? undefined : parent.bottom
-            anchors.bottomMargin: wallpaperLayer.atmosphereActive && !wallpaperLayer.radialMode ? wallpaperLayer.spectrumBottom : 0
+            anchors.bottomMargin: wallpaperLayer.fullCanvas && !wallpaperLayer.radialMode ? wallpaperLayer.spectrumBottom : 0
             width: wallpaperLayer.spectrumWidth
             height: wallpaperLayer.spectrumHeight
             visible: wallpaperLayer.spectrumActive

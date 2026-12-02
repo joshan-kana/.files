@@ -16,6 +16,7 @@ const optionalAppearanceKeys = [
   "islandVisualizerEnabled",
   "controlsVisualizerEnabled",
   "mediaVisualizerEnabled",
+  "wallpaperLyricsEnabled",
 ];
 const requiredAppearanceKeys = [...appearanceKeys];
 const optionalModeKeys = ["atmosphereMode"];

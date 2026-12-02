@@ -404,6 +404,19 @@ test("reactive and scene actions have direct positional shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
 });
 
+test("lyrics tile keeps both actions keyboard accessible without colliding with reserved navigation", () => {
+  assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "");
+  assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "");
+  assert.match(
+    fs.readFileSync(path.join(qmlDir, "QuickSettingChip.qml"), "utf8"),
+    /showUnassignedQuickAction/,
+  );
+  assert.match(
+    fs.readFileSync(path.join(qmlDir, "TileQuickAction.qml"), "utf8"),
+    /keyboardFocusable: action.showWithoutShortcut/,
+  );
+});
+
 test("dashboard keys use ordinary positions without collisions or modifier fallthrough", () => {
   const actions = [
     "bar",
@@ -520,7 +533,7 @@ test("dashboard keys use ordinary positions without collisions or modifier fallt
   }
 });
 
-test("every declared Controls tile action has a live direct shortcut", () => {
+test("Controls tile actions use direct shortcuts or an explicit focused fallback", () => {
   const controls = fs.readFileSync(
     path.join(qmlDir, "SystemContent.qml"),
     "utf8",
@@ -546,6 +559,15 @@ test("every declared Controls tile action has a live direct shortcut", () => {
   }
   for (const action of declared) {
     const binding = f.hint(registry, action);
+    if (
+      ["SystemContent.lyricsToggle", "SystemContent.lyricsDetails"].includes(
+        action,
+      )
+    ) {
+      assert.equal(binding, "");
+      assert.match(dashboard, /showUnassignedQuickAction: true/);
+      continue;
+    }
     assert.ok(binding, action + " has no direct shortcut");
     const key = binding.replace(/^SHIFT\+/, "");
     assert.match(key, /^[A-Z0-9]$/, action);

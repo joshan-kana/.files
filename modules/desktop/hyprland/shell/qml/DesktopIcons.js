@@ -17,6 +17,7 @@ const destinations = Object.freeze({
   vhs: "󰨛",
   bar: "󰀻",
   spectrum: "\u{F147D}",
+  lyrics: "♪",
   status: "󰋽",
 });
 
