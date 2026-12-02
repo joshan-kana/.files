@@ -70,7 +70,7 @@ TestCase {
     function test_dynamicRows(): void {
         for (const count of [1, 2, 6, 7, 8, 9, 10, 13, 14, 15, 16, 20]) {
             for (const panel of [420, 560, 860, 1120]) {
-                for (const scale of [1, 1.5, 2])
+                for (const scale of [1, 1.25, 1.5, 2])
                     checkLayout(count, panel, scale);
             }
         }

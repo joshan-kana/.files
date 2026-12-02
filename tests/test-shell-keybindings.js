@@ -964,3 +964,79 @@ test("OCR text actions and paging cannot collide with capture/delete shortcuts",
   assert.equal(f.hint(registry, "RecordingLibrary.page"), "U / SHIFT+D");
   assert.equal(f.hint(registry, "CalendarContent.events"), "U / D");
 });
+
+test("host paging yields conflicting letter shortcuts to the active view", () => {
+  const host = fs.readFileSync(
+    path.join(qmlDir, "ShellExpansionHost.qml"),
+    "utf8",
+  );
+  const system = fs.readFileSync(
+    path.join(qmlDir, "SystemContent.qml"),
+    "utf8",
+  );
+  assert.equal(f.hint(registry, "ShellExpansionHost.scroll"), "U/D");
+  assert.equal(f.hint(registry, "ShellExpansionHost.page"), "PGUP/PGDN");
+
+  // These actions can be visible while the containing hub still needs paging.
+  for (const [action, assigned] of [
+    ["WeatherContent.units", "U"],
+    ["WeatherContent.reset", "D"],
+    ["MediaContent.rateUp", "D"],
+    ["ResourceDashboard.defaults", "D"],
+    ["SessionPanel.restoreWindows", "D"],
+    ["DisplaySettings.output", "D"],
+    ["SettingsDetail.nightPauseUntil", "U"],
+    ["WallpaperPolicy.day", "D"],
+  ]) {
+    assert.equal(f.hint(registry, action), assigned, action);
+  }
+
+  // Host paging still uses physical PgUp/PgDn. Its alternate letter pair
+  // is enabled only where a foreground view has not claimed those keys.
+  for (const [action, eligibility] of [
+    ["ShellExpansionHost.pageUp", "hostPageKeysAvailable"],
+    ["ShellExpansionHost.pageDown", "hostPageKeysAvailable"],
+    ["ShellExpansionHost.controlsPageUp", "hostScrollLettersAvailable"],
+    ["ShellExpansionHost.controlsPageDown", "hostScrollLettersAvailable"],
+  ]) {
+    assert.match(
+      host,
+      new RegExp(
+        `sequence: host\\.runtime\\.shellSequence\\("${action}"\\)` +
+          `[\\s\\S]*?enabled: host\\.${eligibility}`,
+      ),
+      `${action} must respect its own active key ownership`,
+    );
+  }
+  assert.match(
+    host,
+    /hostScrollLettersAvailable: hostPageKeysAvailable && expansionState\.currentName !== "media" && expansionState\.currentName !== "weather"/,
+  );
+  assert.match(
+    host,
+    /!\(systemContent && systemContent\.detailReservesScrollLetters\)/,
+  );
+  assert.match(
+    system,
+    /detailReservesScrollLetters: resourcesOpen \|\| sessionOpen \|\| mixerOpen/,
+  );
+  assert.match(
+    system,
+    /settingKind === "displays" \|\| settingKind === "nightLight"/,
+  );
+  assert.match(
+    system,
+    /wallpaperPanel\.panel\?\.view === "schedule" && wallpaperPanel\.panel\?\.policy\?\.mode === "dayNight"/,
+  );
+  assert.match(host, /scrollHintsVisible: host\.hostPageKeysAvailable/);
+
+  const footer = host.slice(host.indexOf("id: footerScrollHints"));
+  assert.match(
+    footer,
+    /visible: host\.hostScrollLettersAvailable[\s\S]*?shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.scroll"\)/,
+  );
+  assert.match(
+    footer,
+    /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.page"\)/,
+  );
+});

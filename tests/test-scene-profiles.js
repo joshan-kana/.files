@@ -7,7 +7,7 @@ const root = path.join(__dirname, "../modules/desktop/hyprland/shell/qml");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const f = vm.runInNewContext(
   read("SceneProfiles.js") +
-    "\n({ appearanceKeys, validProfile, cleanProfiles, appearanceValues })",
+    "\n({ appearanceKeys, validProfile, validLibrary, cleanProfiles, appearanceValues })",
 );
 
 function profile(name = "Focus") {
@@ -91,4 +91,34 @@ test("historic scene effects are pruned without losing the scene", () => {
     ["crt", "glitch", "monochrome", "vhs"],
   );
   assert.equal("film" in f.appearanceValues(old).screenEffectsEnabled, false);
+});
+
+test("scene capture accepts a complete effect state merged from sparse preference overrides", () => {
+  const saved = profile("From overrides");
+  const defaults = {
+    vhs: false,
+    crt: false,
+    glitch: false,
+    monochrome: false,
+  };
+  const sparseOverride = { vhs: true };
+  saved.appearance.screenEffectsEnabled = { ...defaults, ...sparseOverride };
+  assert.equal(f.validProfile(saved), true);
+  assert.equal(f.appearanceValues(saved).screenEffectsEnabled.vhs, true);
+  saved.appearance.screenEffectsEnabled = sparseOverride;
+  assert.equal(f.validProfile(saved), false);
+});
+
+test("scene library validates and persists profile arrays without weakening unrelated preferences", () => {
+  const item = profile("Visual focus");
+  assert.equal(f.validLibrary({ items: [item] }), true);
+  assert.equal(f.validLibrary({ items: [] }), true);
+  assert.equal(f.validLibrary({ items: [item, item] }), false);
+  assert.equal(
+    f.validLibrary({ items: [item, { ...item, animations: "yes" }] }),
+    false,
+  );
+  assert.equal(f.validLibrary({ items: Array(13).fill(item) }), false);
+  assert.equal(f.validLibrary({ items: "not an array" }), false);
+  assert.equal(f.validLibrary(null), false);
 });

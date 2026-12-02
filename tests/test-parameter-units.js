@@ -56,14 +56,15 @@ test("motion exposes real geometry morph milliseconds and stores a multiplier", 
   assert.match(settings, /suffix: " ms"/);
   assert.match(settings, /Math\.round\(motion\.durationMultiplier \* 240\)/);
   assert.match(settings, /motion\.setDurationMultiplier\(value \/ 240\)/);
-  assert.match(settings, /suffix === "×" \? 1 : 100/);
+  assert.match(settings, /suffix === "%" \? 100 : 1/);
   assert.match(settings, /value.toFixed\(entry.suffix === "×" \? 2 : 1\)/);
 });
 
 test("audio response and procedural motion use multiplier readbacks", () => {
   const appearance = read("AppearancePreferences.qml");
   const atmosphere = read("WallpaperAtmosphere.qml");
-  assert.match(appearance, /suffix: multiplier \? "×" : "%"/);
+  assert.match(appearance, /suffix: density \? " bars" : opacity \? "%" : "×"/);
+  assert.match(appearance, /step: density \? 4 : opacity \? 5 : 0\.05/);
   assert.match(appearance, /musicReactiveAttack[\s\S]*?suffix: "×"/);
   assert.match(appearance, /musicReactiveSmoothing[\s\S]*?suffix: "%"/);
   assert.match(
@@ -74,4 +75,12 @@ test("audio response and procedural motion use multiplier readbacks", () => {
     atmosphere,
     /modelData\.key === "smoothing"[\s\S]*? \+ "%" : [^\n]* \+ "×"/,
   );
+});
+
+test("frequency sample count keeps its physical unit and integer step", () => {
+  const appearance = read("AppearancePreferences.qml");
+  const settings = read("SettingsDetail.qml");
+  assert.match(appearance, /const density = entry.key === "spectrumDensity"/);
+  assert.match(appearance, /suffix: density \? " bars" : opacity \? "%" : "×"/);
+  assert.match(settings, /suffix === "%" \? 100 : 1/);
 });

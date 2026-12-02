@@ -48,6 +48,15 @@ QtObject {
         setProfile(current === "power-saver" ? "balanced" : "power-saver");
     }
 
+    // The direct IPC cycle command remains distinct from the binary quick
+    // switch. Keep the existing control contract for external callers.
+    function cycle(): void {
+        if (!available || profiles.length === 0)
+            return;
+        const position = Math.max(0, profiles.indexOf(current));
+        setProfile(profiles[(position + 1) % profiles.length]);
+    }
+
     function label(profile: string): string {
         if (profile === "power-saver")
             return "Power saver";
