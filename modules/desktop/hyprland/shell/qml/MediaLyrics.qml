@@ -59,6 +59,7 @@ Item {
             ]
             width: lyricList.width
             height: root.lineHeight
+            visible: !root.wallpaper || Math.abs(index - root.currentLine) <= 1
             opacity: root.lyrics.quality === "plain" ? 0.82 : current ? 1 : Math.abs(index - root.currentLine) === 1 ? 0.5 : 0.25
             scale: root.lyrics.quality === "plain" || current ? 1 : 0.86
 
@@ -106,6 +107,8 @@ Item {
                             text: String(word.modelData.text || "")
                             textFormat: Text.PlainText
                             color: root.theme.textStrong
+                            style: root.wallpaper ? Text.Outline : Text.Normal
+                            styleColor: root.theme.background
                             font.family: root.runtime.fontSans
                             font.pixelSize: root.lyricFont
                             font.weight: lineRow.current ? Font.DemiBold : Font.Normal
@@ -119,6 +122,8 @@ Item {
                                 text: baseText.text
                                 textFormat: Text.PlainText
                                 color: root.lyricAccent
+                                style: baseText.style
+                                styleColor: baseText.styleColor
                                 font: baseText.font
                                 wrapMode: Text.NoWrap
                             }
