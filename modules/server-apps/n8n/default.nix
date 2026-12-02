@@ -14,6 +14,7 @@ in
 
     environment = {
       GENERIC_TIMEZONE = config.time.timeZone;
+      DB_SQLITE_VACUUM_ON_STARTUP = "true";
     };
     environmentFiles = [ n8nSecret ];
   };
