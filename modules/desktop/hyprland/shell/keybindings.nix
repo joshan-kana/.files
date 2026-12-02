@@ -292,6 +292,8 @@
           "DisplaySettings.nextProfile" = "P";
           "DisplaySettings.previewProfile" = "F";
           "DisplaySettings.deleteProfile" = "SHIFT+X";
+          "DisplaySettings.confirmDelete" = "ENTER";
+          "DisplaySettings.cancelDelete" = "ESC";
           "ResourceDashboard.refresh" = "R";
           "ResourceDashboard.interval" = "T";
           "ResourceDashboard.history" = "H";
@@ -306,6 +308,8 @@
           "ScenePanel.save" = "S";
           "ScenePanel.stop" = "X";
           "ScenePanel.remove" = "SHIFT+X";
+          "ScenePanel.confirmRemove" = "ENTER";
+          "ScenePanel.cancelRemove" = "ESC";
           "ScenePanel.apply" = "ENTER";
           "ScenePanel.cancel" = "ESC";
           "ScenePanel.select" = "NAV_VERTICAL";

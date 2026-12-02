@@ -258,12 +258,13 @@ QtObject {
             step: 5
         }
     ].map(entry => {
-        const multiplier = entry.key !== "spectrumOpacity";
+        const opacity = entry.key === "spectrumOpacity";
+        const density = entry.key === "spectrumDensity";
         return Object.assign({}, entry, {
-            minimum: runtime.constraints.appearance[entry.key].min * (multiplier ? 1 : 100),
-            maximum: runtime.constraints.appearance[entry.key].max * (multiplier ? 1 : 100),
-            step: multiplier ? 0.05 : 5,
-            suffix: multiplier ? "×" : "%"
+            minimum: runtime.constraints.appearance[entry.key].min * (opacity ? 100 : 1),
+            maximum: runtime.constraints.appearance[entry.key].max * (opacity ? 100 : 1),
+            step: density ? 4 : opacity ? 5 : 0.05,
+            suffix: density ? " bars" : opacity ? "%" : "×"
         });
     })
     function spectrumMode(key: string): string {

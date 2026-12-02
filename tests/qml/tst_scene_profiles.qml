@@ -28,5 +28,13 @@ TestCase {
         compare(values.musicReactiveEnabled, false);
         compare(values.atmosphereMode, "aurora");
         compare(Profiles.cleanProfiles([profile, profile]).length, 1);
+
+        const library = {
+            items: [profile]
+        };
+        verify(Profiles.validLibrary(library));
+        verify(!Profiles.validLibrary({
+            items: [profile, profile]
+        }));
     }
 }

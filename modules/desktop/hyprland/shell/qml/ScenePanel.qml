@@ -12,9 +12,15 @@ Column {
     property int selectedIndex: 0
     property bool naming: false
     property string error: ""
+    property ConfirmationState deleteConfirmation: ConfirmationState {
+        id: sceneDeleteConfirmation
+    }
+    readonly property string deletePending: deleteConfirmation.pending
+    readonly property var selectedScene: scenes.profiles[selectedIndex] || null
     signal keyboardRequested
     signal revealSelection(real top, real bottom)
     onSelectedIndexChanged: {
+        deleteConfirmation.cancel();
         const row = sceneRows.itemAt(selectedIndex);
         if (engaged && row) {
             const top = row.mapToItem(panel, 0, 0).y;
@@ -24,14 +30,19 @@ Column {
 
     spacing: theme.spacing2
     onEngagedChanged: {
-        if (!engaged)
+        if (!engaged) {
             naming = false;
-        else
+            deleteConfirmation.cancel();
+        } else
             selectedIndex = Math.max(0, Math.min(selectedIndex, scenes.profiles.length - 1));
         error = "";
     }
 
     function cancelNested(): bool {
+        if (deletePending.length > 0) {
+            deleteConfirmation.cancel();
+            return true;
+        }
         if (!naming)
             return false;
         naming = false;
@@ -57,7 +68,27 @@ Column {
         keyboardRequested();
     }
 
+    function requestRemove(): void {
+        if (!selectedScene || selectedScene.name === scenes.activeName || naming || deletePending.length > 0)
+            return;
+        deleteConfirmation.request(selectedScene.name);
+    }
+
+    function confirmRemove(): void {
+        if (!selectedScene || deletePending !== selectedScene.name || !deleteConfirmation.confirm(selectedScene.name))
+            return;
+        scenes.remove(selectedIndex);
+        selectedIndex = Math.max(0, Math.min(selectedIndex, scenes.profiles.length - 1));
+    }
+
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (deletePending.length > 0) {
+            if (!autoRepeat && runtime.shellMatchesHint("ScenePanel.confirmRemove", key, modifiers))
+                confirmRemove();
+            else if (!autoRepeat && runtime.shellMatchesHint("ScenePanel.cancelRemove", key, modifiers))
+                deleteConfirmation.cancel();
+            return true;
+        }
         if (naming)
             return false;
         if (runtime.shellMatchesHint("ScenePanel.save", key, modifiers)) {
@@ -151,7 +182,7 @@ Column {
                 icon: DesktopIcons.actionGlyph("save")
                 title: panel.naming ? "Save scene" : "Save current"
                 shortcut: panel.naming ? panel.runtime.shellHint("ScenePanel.apply") : panel.runtime.shellHint("ScenePanel.save")
-                enabled: panel.scenes.profiles.length < 12
+                enabled: panel.scenes.profiles.length < 12 && panel.deletePending.length === 0
                 onActivated: panel.naming ? panel.saveScene() : panel.startNaming()
             }
         ]
@@ -176,7 +207,7 @@ Column {
                 motion: panel.motion
                 joined: false
                 compact: true
-                enabled: !panel.naming
+                enabled: !panel.naming && panel.deletePending.length === 0
                 title: modelData.name
                 subtitle: [modelData.appearance.wallpaperSpectrumEnabled ? "Wallpaper spectrum" : "", modelData.appearance.musicReactiveEnabled ? "Reactive" : "", modelData.appearance.shellGlassEnabled ? "Glass" : "", Object.entries(modelData.appearance.screenEffectsEnabled || {}).filter(([_, enabled]) => enabled).map(([name]) => name.toUpperCase()).join(" + "), modelData.animations ? "Motion" : "Reduced motion", modelData.silent ? "Silent" : "", modelData.presentation ? "Presentation" : ""].filter(Boolean).join(" · ")
                 icon: active ? DesktopIcons.actionGlyph("confirm") : DesktopIcons.glyphFor("scenes")
@@ -258,18 +289,49 @@ Column {
                 title: "Remove selected"
                 activeColor: panel.theme.critical
                 shortcut: panel.runtime.shellHint("ScenePanel.remove")
-                enabled: visible && !!panel.scenes.profiles[panel.selectedIndex] && panel.scenes.profiles[panel.selectedIndex].name !== panel.scenes.activeName
-                onActivated: {
-                    panel.scenes.remove(panel.selectedIndex);
-                    panel.selectedIndex = Math.max(0, Math.min(panel.selectedIndex, panel.scenes.profiles.length - 1));
-                }
+                enabled: visible && panel.deletePending.length === 0 && !!panel.selectedScene && panel.selectedScene.name !== panel.scenes.activeName
+                onActivated: panel.requestRemove()
+            }
+        }
+        ShellText {
+            visible: panel.deletePending.length > 0
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: "Remove " + panel.deletePending + "? Confirm with " + panel.runtime.shellHint("ScenePanel.confirmRemove") + " or cancel with " + panel.runtime.shellHint("ScenePanel.cancelRemove")
+            textRole: ShellText.Supporting
+            color: panel.theme.warning
+            wrapMode: Text.WordWrap
+        }
+        Row {
+            visible: panel.deletePending.length > 0
+            spacing: panel.theme.spacing2
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Confirm removal"
+                actionId: "ScenePanel.confirmRemove"
+                onActivated: panel.confirmRemove()
+            }
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Cancel"
+                actionId: "ScenePanel.cancelRemove"
+                onActivated: panel.deleteConfirmation.cancel()
             }
         }
         KeyHintStrip {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            visible: panel.scenes.profiles.length > 0 && !panel.naming
+            visible: panel.scenes.profiles.length > 0 && !panel.naming && panel.deletePending.length === 0
             hints: [
                 {
                     shortcut: panel.runtime.shellHint("ScenePanel.select"),
