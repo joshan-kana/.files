@@ -1043,6 +1043,13 @@ in
           default = 0;
           description = "Adjust lyric timing relative to the MPRIS playback clock in milliseconds.";
         };
+        lyricsTrackOffsets = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.ints.between constraints.appearance.lyricsTimingOffsetMs.min constraints.appearance.lyricsTimingOffsetMs.max
+          );
+          default = { };
+          description = "Optional synchronized-lyrics timing corrections keyed by recording identity.";
+        };
         mediaLyricsVisible = lib.mkOption {
           type = lib.types.bool;
           default = false;
