@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import "AudioTiming.js" as AudioTiming
 import Quickshell.Io
 
 // One persistent owner for user-selected visual modes. These are preferences,
@@ -224,6 +225,9 @@ QtObject {
     readonly property real spectrumAttack: effective("spectrumAttack")
     readonly property real spectrumRelease: effective("spectrumRelease")
     readonly property real spectrumDensity: effective("spectrumDensity")
+    // The wallpaper is the reference surface for the shared density control.
+    // Compact visualisers scale the same factor against their local base.
+    readonly property int wallpaperSpectrumBaseDensity: 64
     readonly property real spectrumOpacity: effective("spectrumOpacity")
     readonly property var spectrumSurfaces: runtime.constraints.appearance.spectrumSurfaces
     readonly property var spectrumParameters: [
@@ -235,20 +239,20 @@ QtObject {
         },
         {
             key: "spectrumAttack",
-            title: "Attack speed",
-            description: "Response to rising levels",
+            title: "Attack time",
+            description: "Higher-frequency rise; bass responds faster",
             step: 5
         },
         {
             key: "spectrumRelease",
-            title: "Release speed",
-            description: "Response to falling levels",
+            title: "Release time",
+            description: "Higher-frequency fall; bass settles faster",
             step: 5
         },
         {
             key: "spectrumDensity",
             title: "Density",
-            description: "Number of frequency samples",
+            description: "Target wallpaper bars; other visualisers scale proportionally",
             step: 5
         },
         {
@@ -260,11 +264,13 @@ QtObject {
     ].map(entry => {
         const opacity = entry.key === "spectrumOpacity";
         const density = entry.key === "spectrumDensity";
+        const rate = entry.key === "spectrumAttack" ? AudioTiming.spectrumHighAttackRate : entry.key === "spectrumRelease" ? AudioTiming.spectrumHighReleaseRate : 0;
+        const bounds = runtime.constraints.appearance[entry.key];
         return Object.assign({}, entry, {
-            minimum: runtime.constraints.appearance[entry.key].min * (opacity ? 100 : 1),
-            maximum: runtime.constraints.appearance[entry.key].max * (opacity ? 100 : 1),
-            step: density ? 4 : opacity ? 5 : 0.05,
-            suffix: density ? " bars" : opacity ? "%" : "×"
+            minimum: rate > 0 ? AudioTiming.milliseconds(rate, bounds.max) : bounds.min * (opacity ? 100 : density ? wallpaperSpectrumBaseDensity : 1),
+            maximum: rate > 0 ? AudioTiming.milliseconds(rate, bounds.min) : bounds.max * (opacity ? 100 : density ? wallpaperSpectrumBaseDensity : 1),
+            step: rate > 0 ? 1 : density ? 4 : opacity ? 5 : 0.05,
+            suffix: rate > 0 ? " ms" : density ? " bars" : opacity ? "%" : "×"
         });
     })
     function spectrumMode(key: string): string {
@@ -332,21 +338,21 @@ QtObject {
         },
         {
             key: "musicReactiveAttack",
-            title: "Attack",
-            description: "Strength of beat transients",
-            minimum: runtime.constraints.appearance.musicReactiveAttack.min,
-            maximum: runtime.constraints.appearance.musicReactiveAttack.max,
-            step: 0.05,
-            suffix: "×"
+            title: "Attack time",
+            description: "Beat-pulse rise in milliseconds",
+            minimum: AudioTiming.milliseconds(AudioTiming.beatAttackRate, runtime.constraints.appearance.musicReactiveAttack.max),
+            maximum: AudioTiming.milliseconds(AudioTiming.beatAttackRate, runtime.constraints.appearance.musicReactiveAttack.min),
+            step: 1,
+            suffix: " ms"
         },
         {
             key: "musicReactiveRelease",
-            title: "Release speed",
-            description: "Higher values settle sooner",
-            minimum: runtime.constraints.appearance.musicReactiveRelease.min,
-            maximum: runtime.constraints.appearance.musicReactiveRelease.max,
-            step: 0.05,
-            suffix: "×"
+            title: "Release time",
+            description: "Beat-pulse decay in milliseconds",
+            minimum: AudioTiming.milliseconds(AudioTiming.beatReleaseRate, runtime.constraints.appearance.musicReactiveRelease.max),
+            maximum: AudioTiming.milliseconds(AudioTiming.beatReleaseRate, runtime.constraints.appearance.musicReactiveRelease.min),
+            step: 5,
+            suffix: " ms"
         },
         {
             key: "musicReactiveSmoothing",

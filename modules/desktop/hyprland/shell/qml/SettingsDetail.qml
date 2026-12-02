@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell.Io
 import "LogindInhibitors.js" as LogindInhibitors
 import "ClockFormatting.js" as ClockFormatting
+import "AudioTiming.js" as AudioTiming
 import "DesktopIcons.js" as DesktopIcons
 import "ScreenEffects.js" as ScreenEffects
 
@@ -328,7 +329,22 @@ Item {
     }
 
     function displayScale(key: string): real {
-        return parameters.find(entry => entry.key === key)?.suffix === "%" ? 100 : 1;
+        return parameters.find(entry => entry.key === key)?.suffix === "%" ? 100 : key === "spectrumDensity" ? appearance.wallpaperSpectrumBaseDensity : 1;
+    }
+
+    function timingRate(key: string): real {
+        switch (key) {
+        case "spectrumAttack":
+            return AudioTiming.spectrumHighAttackRate;
+        case "spectrumRelease":
+            return AudioTiming.spectrumHighReleaseRate;
+        case "musicReactiveAttack":
+            return AudioTiming.beatAttackRate;
+        case "musicReactiveRelease":
+            return AudioTiming.beatReleaseRate;
+        default:
+            return 0;
+        }
     }
 
     function currentValue(key: string): real {
@@ -339,7 +355,7 @@ Item {
         if (key.startsWith("screen."))
             return Number((appearance.screenEffectValues(screenKind)[key.split(".")[2]] * displayScale(key)).toFixed(2));
         if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
-            return Number((appearance[key] * displayScale(key)).toFixed(2));
+            return timingRate(key) > 0 ? Number(AudioTiming.milliseconds(timingRate(key), appearance[key]).toFixed(1)) : Number((appearance[key] * displayScale(key)).toFixed(2));
         if (key === "windowOpacity")
             return Math.round(appearance.windowOpacity * 100);
         if (key === "glassOpacity")
@@ -369,7 +385,7 @@ Item {
         else if (key.startsWith("screen."))
             appearance.setScreenEffectValue(screenKind, key.split(".")[2], value / displayScale(key));
         else if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
-            appearance.setVisualParameter(key, value / displayScale(key));
+            appearance.setVisualParameter(key, timingRate(key) > 0 ? AudioTiming.multiplier(timingRate(key), value) : value / displayScale(key));
         else if (key === "windowOpacity")
             appearance.setWindowOpacity(value / 100);
         else if (key === "glassOpacity")
@@ -639,11 +655,26 @@ Item {
                 refreshInhibitorsAction.trigger();
             return true;
         }
+        // Each visible reset affordance retains its own scoped shortcut.
+        // Route through the same ShellAction as a pointer click, so feedback
+        // and availability cannot diverge between input methods.
+        const resetActions = [["SettingsDetail.resetMaster", resetMasterAction], ["SettingsDetail.resetBlur", resetBlurAction], ["SettingsDetail.resetEmphasis", resetEmphasisAction], ["SettingsDetail.resetQuietHours", resetQuietHoursAction], ["SettingsDetail.resetQuietDays", resetQuietDaysAction], ["SettingsDetail.resetPresentation", resetPresentationAction], ["SettingsDetail.resetHistory", resetHistoryAction]];
+        const targetedReset = resetActions.find(([action, button]) => button.visible && runtime.shellMatchesHint(action, key, modifiers));
+        if (targetedReset) {
+            if (!autoRepeat)
+                targetedReset[1].trigger();
+            return true;
+        }
         if (autoRepeat) {
             const repeatedAction = ["SettingsDetail.toggle", "SettingsDetail.blur", "SettingsDetail.reset", "SettingsDetail.resetParameter", "SettingsDetail.presentation", "SettingsDetail.history", "SettingsDetail.quietHours", "SettingsDetail.nightResume", "SettingsDetail.nightPauseUntil"].some(name => runtime.shellMatchesHint(name, key, modifiers));
             const choice = runtime.shellChoiceIndex(key, modifiers, choiceCount);
             if (repeatedAction || choice >= 0)
                 return true;
+        }
+        if (spectrumTuning && runtime.shellMatchesHint("SpectrumDetail.resetPresentation", key, modifiers)) {
+            if (!autoRepeat)
+                spectrumDetails.resetSelectedPresentation();
+            return true;
         }
         if (spectrumTuning) {
             const mode = spectrumModeActions.findIndex(mode => runtime.shellMatchesHint(mode.action, key, modifiers));
@@ -767,6 +798,7 @@ Item {
                     onActivated: panel.toggleMaster()
                 },
                 ShellUtilityAction {
+                    id: resetMasterAction
                     visible: panel.hasMaster && panel.masterOverridden
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
@@ -775,6 +807,7 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore declared " + panel.titleText.toLowerCase() + " state"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.resetMaster")
                     onActivated: panel.resetMaster()
                 },
                 ShellUtilityAction {
@@ -889,9 +922,10 @@ Item {
             }
             Item {
                 id: blurResetSlot
-                width: panel.theme.minActionTarget
+                width: resetBlurAction.visible ? resetBlurAction.implicitWidth : panel.theme.minActionTarget
                 height: blurSwitch.height
                 ShellUtilityAction {
+                    id: resetBlurAction
                     anchors.centerIn: parent
                     visible: panel.appearance.hasOverride("blurEnabled")
                     width: visible ? implicitWidth : 0
@@ -901,6 +935,7 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore declared compositor blur state"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.resetBlur")
                     onActivated: {
                         panel.appearance.clearOverride("blurEnabled");
                         panel.appearance.applyBlurSize();
@@ -1098,9 +1133,10 @@ Item {
                 }
                 Item {
                     id: emphasisResetSlot
-                    width: panel.theme.minActionTarget
+                    width: resetEmphasisAction.visible ? resetEmphasisAction.implicitWidth : panel.theme.minActionTarget
                     height: parent.height
                     ShellUtilityAction {
+                        id: resetEmphasisAction
                         anchors.centerIn: parent
                         visible: panel.appearance.hasOverride("musicReactiveEmphasis")
                         width: visible ? implicitWidth : 0
@@ -1110,6 +1146,7 @@ Item {
                         motion: panel.motion
                         icon: DesktopIcons.actionGlyph("reset")
                         title: "Restore declared frequency emphasis"
+                        shortcut: panel.runtime.shellHint("SettingsDetail.resetEmphasis")
                         onActivated: panel.appearance.clearOverride("musicReactiveEmphasis")
                     }
                 }
@@ -1706,9 +1743,10 @@ Item {
                     }
                     Item {
                         id: quietHoursSwitchResetSlot
-                        width: panel.theme.minActionTarget
+                        width: resetQuietHoursAction.visible ? resetQuietHoursAction.implicitWidth : panel.theme.minActionTarget
                         height: quietHoursSwitch.height
                         ShellUtilityAction {
+                            id: resetQuietHoursAction
                             anchors.centerIn: parent
                             visible: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "enabled")
                             width: visible ? implicitWidth : 0
@@ -1718,6 +1756,7 @@ Item {
                             motion: panel.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: "Restore declared quiet hours"
+                            shortcut: panel.runtime.shellHint("SettingsDetail.resetQuietHours")
                             onActivated: panel.notifications.resetQuietField("enabled")
                         }
                     }
@@ -1728,7 +1767,7 @@ Item {
                     height: visible ? panel.theme.minActionTarget : 0
                     spacing: panel.theme.spacing2
                     ShellText {
-                        width: Math.max(1, parent.width - quietDaysReset.width - parent.spacing)
+                        width: Math.max(1, parent.width - resetQuietDaysAction.width - parent.spacing)
                         anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
@@ -1736,7 +1775,7 @@ Item {
                         textRole: ShellText.Supporting
                     }
                     ShellUtilityAction {
-                        id: quietDaysReset
+                        id: resetQuietDaysAction
                         width: implicitWidth
                         height: implicitHeight
                         runtime: panel.runtime
@@ -1744,6 +1783,7 @@ Item {
                         motion: panel.motion
                         icon: DesktopIcons.actionGlyph("reset")
                         title: "Restore declared quiet days"
+                        shortcut: panel.runtime.shellHint("SettingsDetail.resetQuietDays")
                         onActivated: panel.notifications.resetQuietField("days")
                     }
                 }
@@ -1822,9 +1862,10 @@ Item {
                     }
                     Item {
                         id: presentationSwitchResetSlot
-                        width: panel.theme.minActionTarget
+                        width: resetPresentationAction.visible ? resetPresentationAction.implicitWidth : panel.theme.minActionTarget
                         height: presentationSwitch.height
                         ShellUtilityAction {
+                            id: resetPresentationAction
                             anchors.centerIn: parent
                             visible: panel.notifications.sceneDelivery === null && panel.notifications.preferences.has("presentation")
                             width: visible ? implicitWidth : 0
@@ -1834,6 +1875,7 @@ Item {
                             motion: panel.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: "Restore declared presentation mode"
+                            shortcut: panel.runtime.shellHint("SettingsDetail.resetPresentation")
                             onActivated: panel.notifications.resetPresentation()
                         }
                     }
@@ -1868,9 +1910,10 @@ Item {
                     }
                     Item {
                         id: historySwitchResetSlot
-                        width: panel.theme.minActionTarget
+                        width: resetHistoryAction.visible ? resetHistoryAction.implicitWidth : panel.theme.minActionTarget
                         height: historySwitch.height
                         ShellUtilityAction {
+                            id: resetHistoryAction
                             anchors.centerIn: parent
                             visible: panel.notifications.preferences.has("historyEnabled")
                             width: visible ? implicitWidth : 0
@@ -1880,6 +1923,7 @@ Item {
                             motion: panel.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: "Restore declared notification history"
+                            shortcut: panel.runtime.shellHint("SettingsDetail.resetHistory")
                             onActivated: panel.notifications.resetHistory()
                         }
                     }
