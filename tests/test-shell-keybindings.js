@@ -404,6 +404,19 @@ test("reactive and scene actions have direct positional shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
 });
 
+test("lyrics detail is a top-level settings content section, not nested under other mode visibility", () => {
+  const settings = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  const lyricsSection = settings.indexOf("        LyricsDetail {");
+  const restrictedSection = settings.indexOf(
+    "        Column {\n            visible: panel.reactiveTuning || panel.spectrumTuning",
+  );
+  assert.ok(lyricsSection > 0 && restrictedSection > lyricsSection);
+  assert.match(settings, /kind === "nightLight" \|\| kind === "lyrics"/);
+});
+
 test("lyrics detail participates in Controls' standard allowlisted navigation", () => {
   const controls = fs.readFileSync(
     path.join(qmlDir, "SystemContent.qml"),
