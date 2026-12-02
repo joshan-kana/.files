@@ -46,11 +46,7 @@ function recordingKey(title, artist, album, duration) {
 }
 
 function trackOffset(offsets, recording) {
-  if (
-    !recording ||
-    !offsets ||
-    !Object.hasOwn(offsets, recording)
-  )
+  if (!recording || !offsets || !Object.keys(offsets).includes(recording))
     return 0;
   const value = offsets[recording];
   return Number.isInteger(value) ? value : 0;

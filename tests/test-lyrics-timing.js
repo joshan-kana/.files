@@ -77,6 +77,11 @@ test("per-recording timing corrections never affect another song or player", () 
   assert.equal(trackOffset({ [one]: -2100 }, live), 0);
   assert.equal(trackOffset({}, one), 0);
   assert.equal(trackOffset({ [one]: "bad" }, one), 0);
+  assert.doesNotMatch(
+    source,
+    /Object\.hasOwn\(/,
+    "Qt's QML engine does not support Object.hasOwn",
+  );
   const detail = fs.readFileSync(path.join(qml, "LyricsDetail.qml"), "utf8");
   const appearance = fs.readFileSync(
     path.join(qml, "AppearancePreferences.qml"),
