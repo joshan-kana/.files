@@ -239,7 +239,7 @@ FocusScope {
             Grid {
                 anchors.fill: parent
                 anchors.margins: panel.theme.spacing4
-                columns: panel.stackedOutlook ? 1 : 3
+                columns: panel.stackedOutlook ? 1 : 2
                 rowSpacing: panel.theme.spacing3
                 columnSpacing: panel.theme.spacing3
 
@@ -278,18 +278,10 @@ FocusScope {
                     }
                 }
 
-                Rectangle {
-                    id: outlookDivider
-                    visible: panel.todayForecast !== null && !panel.stackedOutlook
-                    width: visible ? 1 : 0
-                    height: parent.height * 0.63
-                    color: panel.theme.subtleBorder
-                }
-
                 Row {
                     id: todayMetrics
                     visible: panel.todayForecast !== null
-                    width: panel.stackedOutlook ? parent.width : Math.max(1, parent.width - currentConditions.width - outlookDivider.width - parent.columnSpacing * 2)
+                    width: panel.stackedOutlook ? parent.width : Math.max(1, parent.width - currentConditions.width - parent.columnSpacing)
                     height: panel.stackedOutlook ? parent.height - currentConditions.height - parent.rowSpacing : parent.height
                     spacing: panel.theme.spacing2
 
@@ -346,7 +338,7 @@ FocusScope {
                                 text: todayMetric.modelData.value
                                 color: panel.theme.readableRoleColor(todayMetric.modelData.role)
                                 font.family: panel.runtime.fontMono
-                                font.pixelSize: panel.theme.fontPanelTitle
+                                font.pixelSize: panel.theme.fontSize(30)
                                 font.weight: Font.DemiBold
                             }
                         }
