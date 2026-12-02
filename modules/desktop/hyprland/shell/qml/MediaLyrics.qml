@@ -98,11 +98,11 @@ Item {
                 layer.smooth: true
                 layer.effect: MultiEffect {
                     shadowEnabled: true
-                    blurMax: 8
-                    shadowBlur: 0.65
-                    shadowOpacity: 0.82
+                    blurMax: 24
+                    shadowBlur: 0.85
+                    shadowOpacity: 0.46
                     shadowColor: root.theme.scrimBase
-                    shadowVerticalOffset: root.theme.spacing1
+                    shadowVerticalOffset: root.theme.spacing1 / 2
                     autoPaddingEnabled: true
                 }
                 // Long verses retain all words. Scale only the lyric row if it
