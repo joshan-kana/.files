@@ -18,14 +18,22 @@ Item {
     readonly property color lyricAccent: theme.roleColor("media")
     property int previousLine: -1
 
+    function centerCurrentLine(): void {
+        if (!active || !lyrics.hasLyrics || currentLine < 0)
+            return;
+        Qt.callLater(() => {
+            if (root.active && root.lyrics.hasLyrics && root.currentLine >= 0)
+                lyricList.positionViewAtIndex(root.currentLine, ListView.Center);
+        });
+    }
+
+    onActiveChanged: if (active)
+        centerCurrentLine()
     onCurrentLineChanged: {
         if (!active || !lyrics.hasLyrics)
             return;
         if (previousLine < 0 || Math.abs(currentLine - previousLine) > 3)
-            Qt.callLater(() => {
-                if (root.active && root.lyrics.hasLyrics && root.currentLine >= 0)
-                    lyricList.positionViewAtIndex(root.currentLine, ListView.Center);
-            });
+            centerCurrentLine();
         previousLine = currentLine;
     }
 
@@ -60,7 +68,8 @@ Item {
             ]
             width: lyricList.width
             height: root.lineHeight
-            visible: !root.wallpaper || Math.abs(index - root.currentLine) <= 1
+            // The viewport clips distant verses. Hiding delegates by index
+            // would also break ListView's virtualization and leave it empty.
             opacity: root.lyrics.quality === "plain" ? 0.82 : current ? 1 : Math.abs(index - root.currentLine) === 1 ? 0.5 : 0.25
             scale: root.lyrics.quality === "plain" || current ? 1 : 0.86
 
