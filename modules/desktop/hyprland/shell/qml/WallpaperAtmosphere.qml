@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "AudioTiming.js" as AudioTiming
 import "DesktopIcons.js" as DesktopIcons
 
 // Wallpaper owns procedural backgrounds. Mode selection is separate from the
@@ -19,21 +20,27 @@ Column {
         {
             key: "sensitivity",
             title: "Sensitivity",
+            description: "Response to quiet audio",
             constraint: "musicReactiveSensitivity"
         },
         {
             key: "attack",
-            title: "Attack",
-            constraint: "musicReactiveAttack"
+            title: "Attack time",
+            description: "Time for beat pulses to rise",
+            constraint: "musicReactiveAttack",
+            timingRate: AudioTiming.beatAttackRate
         },
         {
             key: "release",
-            title: "Release",
-            constraint: "musicReactiveRelease"
+            title: "Release time",
+            description: "Time for beat pulses to fade",
+            constraint: "musicReactiveRelease",
+            timingRate: AudioTiming.beatReleaseRate
         },
         {
             key: "smoothing",
             title: "Smoothing",
+            description: "Smooth sustained response",
             constraint: "musicReactiveSmoothing"
         }
     ]
@@ -381,16 +388,16 @@ Column {
             theme: panel.theme
             motion: panel.motion
             title: modelData.title
-            description: "Audio response"
-            readback: modelData.key === "smoothing" ? Math.round(panel.appearance.atmosphereReactive.smoothing * 100) + "%" : panel.appearance.atmosphereReactive[modelData.key].toFixed(2) + "×"
-            from: panel.runtime.constraints.appearance[modelData.constraint].min * (modelData.key === "smoothing" ? 100 : 1)
-            to: panel.runtime.constraints.appearance[modelData.constraint].max * (modelData.key === "smoothing" ? 100 : 1)
-            value: panel.appearance.atmosphereReactive[modelData.key] * (modelData.key === "smoothing" ? 100 : 1)
+            description: modelData.description
+            readback: modelData.timingRate ? Math.round(AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key])) + " ms" : modelData.key === "smoothing" ? Math.round(panel.appearance.atmosphereReactive.smoothing * 100) + "%" : panel.appearance.atmosphereReactive[modelData.key].toFixed(2) + "×"
+            from: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].max) : panel.runtime.constraints.appearance[modelData.constraint].min * (modelData.key === "smoothing" ? 100 : 1)
+            to: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].min) : panel.runtime.constraints.appearance[modelData.constraint].max * (modelData.key === "smoothing" ? 100 : 1)
+            value: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key]) : panel.appearance.atmosphereReactive[modelData.key] * (modelData.key === "smoothing" ? 100 : 1)
             adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
             resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
             selectedParameter: panel.selectedAudioParameter === index
             onSelectedRequested: panel.selectedAudioParameter = index
-            onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, next / (modelData.key === "smoothing" ? 100 : 1))
+            onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, modelData.timingRate ? AudioTiming.multiplier(modelData.timingRate, next) : next / (modelData.key === "smoothing" ? 100 : 1))
             onResetRequested: panel.appearance.setAtmosphereReactiveParameter(modelData.key, panel.runtime.appearanceDefaults.atmosphereReactive[modelData.key])
         }
     }
