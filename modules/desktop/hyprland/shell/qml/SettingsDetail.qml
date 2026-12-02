@@ -79,7 +79,7 @@ Item {
     }
     readonly property string idleStatus: !system.idleInhibited ? "Idle allowed" : system.idleInhibitDeadline <= 0 ? "Inhibited until disabled" : Math.max(0, Math.ceil((system.idleInhibitDeadline - clockMs) / 60000)) + " min remaining"
     visible: open
-    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" ? theme.richDetailWidth : theme.compactDetailWidth
+    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
@@ -992,6 +992,16 @@ Item {
             }
         }
 
+        LyricsDetail {
+            width: parent.width
+            visible: panel.kind === "lyrics"
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            appearance: panel.appearance
+            lyrics: panel.lyrics
+        }
+
         Column {
             visible: panel.reactiveTuning || panel.spectrumTuning
             width: parent.width
@@ -1083,16 +1093,6 @@ Item {
                         }
                     }
                 }
-            }
-
-            LyricsDetail {
-                width: parent.width
-                visible: panel.kind === "lyrics"
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                appearance: panel.appearance
-                lyrics: panel.lyrics
             }
 
             SpectrumDetail {
