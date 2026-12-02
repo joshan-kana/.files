@@ -84,8 +84,8 @@ Item {
         onTriggered: content.copied = false
     }
 
-    implicitWidth: Math.max(340, theme.controlsDetailWidth - theme.spacing4 * 2)
-    implicitHeight: heading.implicitHeight + stateGrid.implicitHeight + theme.spacing4 * 3 + theme.spacing3 * 2
+    implicitWidth: Math.max(340, theme.compactDetailWidth)
+    implicitHeight: heading.implicitHeight + stateGrid.implicitHeight + theme.spacing4 * 3 + theme.spacing2 * 2
 
     Column {
         anchors {
@@ -132,14 +132,14 @@ Item {
 
         ShellSurface {
             width: parent.width
-            height: stateGrid.implicitHeight + content.theme.spacing3 * 2
+            height: stateGrid.implicitHeight + content.theme.spacing2 * 2
             theme: content.theme
             motion: content.motion
             surfaceLayer: ShellSurface.Group
             cornerRadius: content.theme.radiusMedium
             Grid {
                 id: stateGrid
-                width: parent.width - content.theme.spacing3 * 2
+                width: parent.width - content.theme.spacing2 * 2
                 anchors.centerIn: parent
                 columns: width > 430 ? 2 : 1
                 columnSpacing: content.theme.spacing2
@@ -151,7 +151,7 @@ Item {
                         id: statusTile
                         required property var modelData
                         width: stateGrid.tileWidth
-                        height: Math.max(content.theme.fontSize(48), statusText.implicitHeight + content.theme.spacing2 * 2)
+                        height: Math.max(content.theme.fontSize(38), statusText.implicitHeight + content.theme.spacing2 * 2)
                         theme: content.theme
                         motion: content.motion
                         surfaceLayer: ShellSurface.Group

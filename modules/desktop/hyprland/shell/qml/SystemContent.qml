@@ -149,6 +149,9 @@ FocusScope {
     // List/gallery views own their own paging. Static editors share the hub
     // viewport when their measured content exceeds the monitor budget.
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
+    // Foreground actions retain U/D when their view uses those keys. The
+    // expansion host can still offer PgUp/PgDn for overflow in these views.
+    readonly property bool detailReservesScrollLetters: resourcesOpen || sessionOpen || mixerOpen || (settingsOpen && (settingKind === "displays" || settingKind === "nightLight")) || (wallpaperOpen && wallpaperPanel.panel?.view === "schedule" && wallpaperPanel.panel?.policy?.mode === "dayNight")
     readonly property bool recordingsOpen: recordingsPanel.open
     // Read the rendered tiles instead of maintaining another shortcut catalog.
     // A keycap omitted for lack of space remains actionable and moves to the
@@ -544,18 +547,25 @@ FocusScope {
                         key: root.runtime.shellHint("SystemContent.legend.navigate_actions"),
                         action: "Navigate actions"
                     },
-                    {
-                        key: sessionPanel.actionShortcutLegend,
-                        action: "Activate the matching session tile (confirm power actions twice)"
-                    },
-                    {
-                        key: root.runtime.shellHint("SystemContent.legend.activate_confirm"),
-                        action: "Activate / confirm"
-                    },
-                    {
-                        key: root.runtime.shellHint("SessionPanel.defaults"),
-                        action: "Restore session defaults"
-                    },
+                    ...(sessionPanel.armedAction.length === 0 ? [
+                            {
+                                key: sessionPanel.actionShortcutLegend,
+                                action: "Select or arm a session action"
+                            },
+                            {
+                                key: root.runtime.shellHint("SystemContent.legend.activate_confirm"),
+                                action: "Activate the selected action"
+                            },
+                            {
+                                key: root.runtime.shellHint("SessionPanel.defaults"),
+                                action: "Restore session defaults"
+                            }
+                        ] : [
+                            {
+                                key: root.runtime.shellHint("SessionPanel.confirm"),
+                                action: "Confirm the armed action"
+                            }
+                        ]),
                     {
                         key: root.runtime.shellHint("SystemContent.legend.esc"),
                         action: sessionPanel.armedAction.length > 0 ? "Cancel confirmation" : root.returnToControls ? "Back to Controls" : "Close"
@@ -1893,7 +1903,7 @@ FocusScope {
 
         Item {
             id: statusPanel
-            width: root.detailLayoutWidth
+            width: Math.min(root.detailLayoutWidth, root.theme.compactDetailWidth)
             x: (parent.width - width) / 2
             height: implicitHeight
             property bool open: false

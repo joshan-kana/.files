@@ -113,6 +113,11 @@ PanelWindow {
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
+    // Nested collections use their own paging. Other details may reserve U/D
+    // for local actions (such as media speed, weather units or session state),
+    // while PgUp/PgDn can still page the host's overflowing viewport.
+    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && (!systemContent || !systemContent.mixerOpen)
+    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && expansionState.currentName !== "media" && expansionState.currentName !== "weather" && !(systemContent && systemContent.detailReservesScrollLetters)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
     readonly property var otherHelpKeys: expansionState.currentName === "activity" ? [
@@ -585,14 +590,14 @@ PanelWindow {
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.pageDown")
         context: Qt.ApplicationShortcut
-        enabled: host.hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostPageKeysAvailable && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(1)
     }
 
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.pageUp")
         context: Qt.ApplicationShortcut
-        enabled: host.hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostPageKeysAvailable && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(-1)
     }
 
@@ -627,14 +632,14 @@ PanelWindow {
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageUp")
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && !host.confirmationPending && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostScrollLettersAvailable && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(-1)
     }
 
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageDown")
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && !host.confirmationPending && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostScrollLettersAvailable && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(1)
     }
 
@@ -962,7 +967,7 @@ PanelWindow {
                 // Global navigation lives here; local widget hints remain
                 // next to their controls in each view.
                 readonly property real scrollBudget: Math.max(1, host.viewportHeight - tabs.implicitHeight - host.theme.spacing4 * 2 - host.theme.spacing3 * 3 - host.footerBottomClearance - footerHints.implicitHeight - (widgetOverflow.visible ? widgetOverflow.implicitHeight + hubFooter.spacing : 0))
-                readonly property bool scrollHintsVisible: host.hostPageShortcutsEnabled && host.loadedContent && host.loadedContent.implicitHeight > scrollBudget
+                readonly property bool scrollHintsVisible: host.hostPageKeysAvailable && host.loadedContent && host.loadedContent.implicitHeight > scrollBudget
 
                 // Direct-action hints normally stay on their tile. When a
                 // compact layout cannot fit one, this view-local strip owns
@@ -1018,7 +1023,7 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: host.theme.spacing2
                     KeyChord {
-                        visible: host.expansionState.currentName === "system" && !host.detailVisible
+                        visible: host.hostScrollLettersAvailable
                         anchors.verticalCenter: parent.verticalCenter
                         shortcut: host.runtime.shellHint("ShellExpansionHost.scroll")
                         fontFamily: host.runtime.fontMono

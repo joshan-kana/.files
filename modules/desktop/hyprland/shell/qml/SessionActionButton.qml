@@ -17,6 +17,14 @@ Item {
     property bool armed: false
     property color accentColor: theme.roleColor("resources")
 
+    Accessible.role: Accessible.Button
+    Accessible.name: button.armed ? button.label + ", pending confirmation" : button.label
+    Accessible.description: button.armed ? "Use the dedicated Confirm action or Escape to cancel" : ""
+    Accessible.onPressAction: {
+        if (button.enabled && !button.armed)
+            button.trigger();
+    }
+
     signal activated
     signal hovered
     function trigger(): void {
@@ -124,7 +132,7 @@ Item {
             topMargin: button.theme.spacing2
             horizontalCenter: parent.horizontalCenter
         }
-        text: button.armed ? "CONFIRM " + button.label.toUpperCase() : button.label
+        text: button.armed ? button.label.toUpperCase() + " PENDING" : button.label
         color: button.armed ? button.theme.warning : button.selected ? button.accentColor : button.theme.textStrong
         font.family: button.runtime.fontSans
         font.pixelSize: button.theme.fontSize(11)

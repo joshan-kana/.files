@@ -18,6 +18,12 @@ Column {
     property var profiles: []
     property int profileIndex: 0
     readonly property var profile: profiles[profileIndex] || null
+    property ConfirmationState profileDeletion: ConfirmationState {
+        id: profileDeleteConfirmation
+    }
+    readonly property string deletePending: profileDeletion.pending
+    onProfileIndexChanged: profileDeletion.cancel()
+    onProfilesChanged: profileDeletion.cancel()
     readonly property bool profileActionsAvailable: !busy && !previewActive && !changed
     readonly property bool canSaveProfile: profileActionsAvailable && monitors.length > 0 && monitors.every(entry => entry.editable)
     readonly property var output: monitors[outputIndex] || null
@@ -77,6 +83,7 @@ Column {
     spacing: theme.spacing2
 
     onEngagedChanged: {
+        profileDeletion.cancel();
         if (engaged)
             refresh();
         else {
@@ -187,7 +194,21 @@ Column {
             run("preview", [output.name, mode, String(scaleValue), String(orientation), String(positionX), String(positionY)]);
         }
     }
+    function requestDeleteProfile(): void {
+        if (!profileActionsAvailable || !profile || openSelector || deletePending.length > 0)
+            return;
+        profileDeletion.request(String(profileIndex) + ":" + profile.label);
+    }
+    function confirmDeleteProfile(): void {
+        if (!profile || !profileActionsAvailable || !profileDeletion.confirm(String(profileIndex) + ":" + profile.label))
+            return;
+        run("delete-profile", [String(profileIndex)]);
+    }
     function cancelNested(): bool {
+        if (deletePending.length > 0) {
+            profileDeletion.cancel();
+            return true;
+        }
         if (openSelector)
             return openSelector.cancel();
         if (previewActive) {
@@ -201,6 +222,13 @@ Column {
         return busy;
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (deletePending.length > 0) {
+            if (!autoRepeat && runtime.shellMatchesHint("DisplaySettings.confirmDelete", key, modifiers))
+                confirmDeleteProfile();
+            else if (!autoRepeat && runtime.shellMatchesHint("DisplaySettings.cancelDelete", key, modifiers))
+                profileDeletion.cancel();
+            return true;
+        }
         if (autoRepeat && key === runtime.shellKeyCode("controls", "Escape"))
             return true;
         if (openSelector) {
@@ -619,7 +647,7 @@ Column {
                 confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
                 options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
                 selectedIndex: panel.profileIndex
-                enabled: panel.profileActionsAvailable && panel.profiles.length > 0
+                enabled: panel.profileActionsAvailable && panel.profiles.length > 0 && panel.deletePending.length === 0
                 onOpened: {
                     resolutionSelector.cancel();
                     refreshSelector.cancel();
@@ -646,8 +674,42 @@ Column {
                 title: "Remove selected layout"
                 activeColor: panel.theme.critical
                 shortcut: panel.runtime.shellHint("DisplaySettings.deleteProfile")
-                enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded
-                onActivated: panel.run("delete-profile", [String(panel.profileIndex)])
+                enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded && panel.deletePending.length === 0
+                onActivated: panel.requestDeleteProfile()
+            }
+        }
+        ShellText {
+            visible: panel.deletePending.length > 0
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: "Remove " + (panel.profile?.label || "layout") + "? Confirm with " + panel.runtime.shellHint("DisplaySettings.confirmDelete") + " or cancel with " + panel.runtime.shellHint("DisplaySettings.cancelDelete")
+            textRole: ShellText.Supporting
+            color: panel.theme.warning
+            wrapMode: Text.WordWrap
+        }
+        Row {
+            visible: panel.deletePending.length > 0
+            spacing: panel.theme.spacing2
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Confirm removal"
+                actionId: "DisplaySettings.confirmDelete"
+                onActivated: panel.confirmDeleteProfile()
+            }
+            ShellAction {
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Cancel"
+                actionId: "DisplaySettings.cancelDelete"
+                onActivated: panel.profileDeletion.cancel()
             }
         }
     }

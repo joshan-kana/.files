@@ -14,6 +14,9 @@ QtObject {
                     items: []
                 }
             })
+        validators: ({
+                library: Profiles.validLibrary
+            })
     }
     readonly property var profiles: Profiles.cleanProfiles(preferences.value("library").items)
     property string activeName: ""
@@ -22,7 +25,7 @@ QtObject {
     function snapshot(name: string): var {
         const values = {};
         for (const key of Profiles.appearanceKeys)
-            values[key] = appearance.effective(key);
+            values[key] = key === "screenEffectsEnabled" ? appearance.screenEffectsEnabled : appearance.effective(key);
         return {
             name: name.trim(),
             appearance: values,

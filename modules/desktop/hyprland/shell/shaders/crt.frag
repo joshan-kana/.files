@@ -51,7 +51,7 @@ void main() {
         + texture(tex, clamp(safeUv + vec2(0.0, pixel.y * 2.5), 0.0, 1.0)).rgb
         + texture(tex, clamp(safeUv - vec2(0.0, pixel.y * 2.5), 0.0, 1.0)).rgb) * 0.25;
     float highlight = smoothstep(0.30, 0.92, crtLuma(spread));
-    src += max(spread - src, vec3(0.0)) * highlight * FX_INTENSITY * FX_TEXTURE * 0.38;
+    src += max(spread - src, vec3(0.0)) * highlight * FX_INTENSITY * FX_TEXTURE * 0.52;
 
     // An aperture-grille triad and gently shaped scan lines are anchored to
     // output pixels, so their apparent pitch does not crawl with tube curvature.
@@ -67,6 +67,13 @@ void main() {
     src *= 1.0 - scan * scanDepth;
 
     // A barely perceptible luminance hum, not randomized full-screen noise.
+    // The shadow mask and scanline gaps absorb light. Compensate exposure in
+    // the phosphors, not the dark glass, to keep thin text and bright highlights
+    // legible without flattening the CRT contrast.
+    float phosphorExposure = FX_INTENSITY * FX_TEXTURE;
+    src = pow(max(src, vec3(0.0)), vec3(1.0 - 0.22 * phosphorExposure))
+        * (1.0 + 0.12 * phosphorExposure);
+
     float flicker = 1.0 - FX_INTENSITY * FX_ARTIFACTS * 0.018
         * (0.5 + 0.5 * sin(time * FX_SPEED * 12.0));
     float vignette = 1.0 - FX_INTENSITY * (0.10 + FX_SHAPE * 0.08) * smoothstep(0.24, 1.52, r2);
