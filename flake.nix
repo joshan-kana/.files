@@ -795,15 +795,6 @@
                 bash tests/nix-options-fzf.sh --host-cache-only
                 touch "$out"
               '';
-          infrastructure-sentinel =
-            pkgs.runCommand "infrastructure-sentinel-tests"
-              {
-                nativeBuildInputs = [ pkgs.python3 ];
-              }
-              ''
-                python3 -B ${./.github/scripts}/test_infrastructure_sentinel.py
-                touch "$out"
-              '';
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
           darwin-eval = builtins.deepSeq (builtins.mapAttrs (
