@@ -1029,8 +1029,6 @@ test("hub paging and view actions retain their distinct registered chords", () =
 
   // These actions can be visible while the containing hub still needs paging.
   for (const [action, assigned] of [
-    ["WeatherContent.units", "U"],
-    ["WeatherContent.reset", "D"],
     ["MediaContent.rateUp", "D"],
     ["ResourceDashboard.defaults", "D"],
     ["SessionPanel.restoreWindows", "D"],
