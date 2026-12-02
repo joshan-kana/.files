@@ -14,11 +14,16 @@ ShaderEffect {
     required property MusicReactiveState reactive
     property bool audioSync: false
     readonly property vector4d audio: audioSync && animating ? Qt.vector4d(reactive.sustain, reactive.beatPulse, reactive.treble, 0) : Qt.vector4d(0, 0, 0, 0)
-    readonly property color toneA: theme.spectrumColor(0.0)
-    readonly property color toneB: theme.spectrumColor(0.25)
-    readonly property color toneC: theme.spectrumColor(0.5)
-    readonly property color toneD: theme.spectrumColor(0.75)
-    readonly property color toneE: theme.spectrumColor(1.0)
+    // Feed the shader the complete chromatic Base16 ramp (base08-base0F).
+    readonly property color toneA: theme.critical
+    readonly property color toneB: runtime.accentWarm
+    readonly property color toneC: runtime.accentEnergy
+    readonly property color toneD: theme.positive
+    readonly property color toneE: theme.accentTertiary
+    readonly property color toneF: theme.accent
+    readonly property color toneG: runtime.accentSecondary
+    readonly property color toneH: runtime.accentUtility
+    readonly property color highlight: runtime.textBright
     readonly property real aspect: width / Math.max(1, height)
     // Shader IDs are stable even when the presentation order changes.
     readonly property int style: ({

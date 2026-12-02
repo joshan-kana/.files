@@ -240,7 +240,11 @@ Column {
         Loader {
             anchors.fill: parent
             anchors.margins: panel.theme.spacing2
-            active: panel.open
+            // Create the preview off the opening interaction's critical path.
+            // Keep it instantiated while hidden so returning to Atmospheres
+            // does not repeatedly rebuild the same shader item.
+            asynchronous: true
+            active: true
             sourceComponent: AtmosphereEffect {
                 runtime: panel.runtime
                 theme: panel.theme
@@ -421,10 +425,6 @@ Column {
             {
                 shortcut: panel.runtime.shellHint("WallpaperAtmosphere.select"),
                 label: "Select parameter"
-            },
-            {
-                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust"),
-                label: "Adjust"
             }
         ]
     }

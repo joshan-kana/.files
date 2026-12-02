@@ -555,6 +555,7 @@ Item {
         keyboardRequested();
     }
     function closeView(): void {
+        atmosphereLayout.audioDetailsOpen = false;
         open = false;
     }
 
