@@ -81,7 +81,6 @@ QtObject {
         if (changed)
             saved.write(next);
     }
-    Component.onCompleted: pruneUnsupportedScreenEffects()
 
     readonly property bool atmosphereEnabled: effective("atmosphereEnabled")
     readonly property string atmosphereMode: effective("atmosphereMode")
@@ -652,6 +651,7 @@ QtObject {
     onResizeGlassExposedChanged: applyGlassRule("desktop-shell-shell-glass-resize", "^desktop-shell-resize-controls$", resizeGlassExposed)
 
     Component.onCompleted: {
+        pruneUnsupportedScreenEffects();
         applyVhs();
         applyWindowTransparency();
         applyShellGlass();
