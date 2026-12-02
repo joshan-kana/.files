@@ -93,12 +93,12 @@
   # Action-specific assignments take precedence over shared slot defaults.
   # Changing an action must not silently remap every use of the same letter.
   actions = {
-    "SystemContent.bar" = "SHIFT+Q";
-    "SystemContent.frame" = "SHIFT+W";
+    "SystemContent.bar" = "9";
+    "SystemContent.frame" = "0";
     "SystemContent.nightLight" = "T";
-    "SystemContent.shellGlass" = "SHIFT+R";
-    "SystemContent.vhsTune" = "SHIFT+P";
-    "SystemContent.vhsToggle" = "SHIFT+Z";
+    "SystemContent.shellGlass" = "7";
+    "SystemContent.vhsTune" = "SHIFT+8";
+    "SystemContent.vhsToggle" = "8";
 
     # Fullscreen effects follow their left-to-right tile order. Shift opens
     # the corresponding detail without introducing another navigation bank.
@@ -110,7 +110,7 @@
     "SystemContent.monochromeDetails" = "SHIFT+3";
     "SystemContent.musicReactive" = "4";
     "SystemContent.musicReactiveDetails" = "SHIFT+4";
-    "SystemContent.scenes" = "0";
+    "SystemContent.scenes" = "=";
 
     "SystemContent.networkDetails" = "SHIFT+F";
     "SystemContent.bluetoothDetails" = "SHIFT+G";
@@ -118,13 +118,13 @@
     "SystemContent.alertsDetails" = "SHIFT+A";
     "SystemContent.stayDetails" = "SHIFT+S";
     "SystemContent.powerDetails" = "SHIFT+V";
-    "SystemContent.windowsDetails" = "SHIFT+N";
-    "SystemContent.glassDetails" = "SHIFT+O";
+    "SystemContent.windowsDetails" = "SHIFT+6";
+    "SystemContent.glassDetails" = "SHIFT+7";
     "SystemContent.nightLightDetails" = "SHIFT+T";
     "SystemContent.spectrumDetails" = "Y";
-    "SystemContent.barDetails" = "SHIFT+J";
-    "SystemContent.frameDetails" = "SHIFT+K";
-    "SystemContent.motionDetails" = "SHIFT+X";
+    "SystemContent.barDetails" = "SHIFT+9";
+    "SystemContent.frameDetails" = "SHIFT+0";
+    "SystemContent.motionDetails" = "SHIFT+-";
 
   };
 
@@ -536,7 +536,7 @@
               "NetworkPanel.saved"
             ];
           };
-          "SystemContent.motion" = "SHIFT+E";
+          "SystemContent.motion" = "-";
           "SystemContent.network" = "F";
           "SystemContent.powerProfile" = "V";
           "SystemContent.reset" = "SHIFT+C";
@@ -561,7 +561,7 @@
           "VhsPanel.reset" = "R";
           "VhsPanel.defaults" = "SHIFT+R";
           "VhsPanel.select" = "NAV_VERTICAL · TAB/SHIFT+TAB";
-          "SystemContent.windowTransparency" = "SHIFT+D";
+          "SystemContent.windowTransparency" = "6";
           "ThemePanel.apply" = "ENTER";
           "ThemePanel.cancel" = "X";
           "ThemePanel.columns" = "NAV_HORIZONTAL";
