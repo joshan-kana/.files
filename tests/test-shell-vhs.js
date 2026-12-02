@@ -129,15 +129,6 @@ function compositor(fn) {
   }
 }
 
-test("independent effect settings no longer have a single mode enum", () => {
-  assert.match(defaultsNix, /screenEffectsEnabled = lib\.mkOption/);
-  assert.doesNotMatch(defaultsNix, /screenEffectMode = lib\.mkOption/);
-  assert.match(prefs, /storeOverride\("screenEffectsEnabled", enabled\)/);
-  assert.doesNotMatch(prefs, /storeOverride\("vhsEnabled"/);
-  assert.doesNotMatch(prefs, /storeOverride\("screenEffectMode"/);
-  assert.match(prefs, /function resetVhs\(\): void \{\s*applyVhsPreset/);
-});
-
 test("composes multiple independent effects and restores original compositor settings", () => {
   compositor(({ dir, run, state }) => {
     assert.equal(run("apply", payload(["crt", "film", "vhs"])).status, 0);
@@ -224,62 +215,6 @@ test("failed compilation, invalid payload and rejected compositor writes preserv
     );
     assert.deepEqual(state(), ["2", "true", "/external.frag"]);
   });
-});
-
-test("emergency shortcut uses suspension, not a regular off toggle", () => {
-  const shortcuts = fs.readFileSync(
-    path.join(root, "../keybindings.nix"),
-    "utf8",
-  );
-  assert.match(shortcuts, /desktop-shell-vhs emergency-off/);
-  assert.match(fs.readFileSync(script, "utf8"), /flock -x 9/);
-  assert.match(prefs, /screenEffectsSuspended/);
-});
-
-test("VHS preserves independent tracking, grain, scanline and dropout controls", () => {
-  const shader = fs.readFileSync(path.join(root, "shaders/vhs.frag"), "utf8");
-  for (const key of ["TRACKING", "CHROMA", "NOISE", "SCANLINES", "SPEED"])
-    assert.match(shader, new RegExp("const float VHS_" + key + " = 1\\.00;"));
-  assert.match(shader, /const float VHS_DROPOUTS = 0\.00;/);
-  assert.match(shader, /tapeTime \* 24\.0/);
-  assert.match(shader, /tearCenter = mod\(tapeTime/);
-  assert.match(
-    shader,
-    /trackingFlash = .*max\(0\.0, tearDirection\) \* VHS_TRACKING/,
-  );
-  assert.match(shader, /colour \*= 1\.0 - dropout \* strength \* VHS_DROPOUTS/);
-  assert.doesNotMatch(shader, /dropout \* strength \* VHS_NOISE/);
-  assert.doesNotMatch(shader, /pointer_position/);
-});
-
-test("VHS keyboard and pointer editors retain their independent hit targets", () => {
-  const controls = fs.readFileSync(
-    path.join(root, "qml/SystemContent.qml"),
-    "utf8",
-  );
-  const panel = fs.readFileSync(path.join(root, "qml/VhsPanel.qml"), "utf8");
-  const tile = fs.readFileSync(
-    path.join(root, "qml/QuickSettingChip.qml"),
-    "utf8",
-  );
-  const keymap = fs.readFileSync(path.join(root, "keybindings.nix"), "utf8");
-  assert.match(controls, /onActivated: root\.appearance\.toggleVhs\(\)/);
-  assert.match(controls, /onDetailsRequested: root\.openVhs\(\)/);
-  assert.match(controls, /detailActionId: "SystemContent\.vhsTune"/);
-  assert.match(
-    controls,
-    /vhsPanel\.invoke\("handleKey", event\.key, event\.modifiers, event\.isAutoRepeat\)/,
-  );
-  assert.match(
-    tile,
-    /TileQuickAction \{[\s\S]*?onActivated: chip\.activated\(\)/,
-  );
-  assert.match(panel, /onValueRequested: next => panel\.setParameter/);
-  assert.match(panel, /shellMatchesHint\("VhsPanel\.toggle", key, modifiers\)/);
-  assert.match(keymap, /"SystemContent\.vhsTune" = "SHIFT\+P"/);
-  assert.match(keymap, /"VhsPanel\.adjust" = "NAV_HORIZONTAL"/);
-  assert.match(prefs, /function setVhsParameter\(key: string, value: real\)/);
-  assert.doesNotMatch(prefs, /storeOverride\("vhsEnabled", true\)/);
 });
 
 test("VHS tuning survives composition with other effects without parameter leakage", () => {

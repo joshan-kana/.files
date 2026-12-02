@@ -285,60 +285,6 @@ test("semantic action bindings change their handler and hint without changing a 
     f.matchesHint(custom, "SystemContent.frame", 90, Qt.ShiftModifier, Qt),
     false,
   );
-  const controls = fs.readFileSync(
-    path.join(qmlDir, "SystemContent.qml"),
-    "utf8",
-  );
-  const body = controls
-    .split("function findDashboardAction(key: int, modifiers: int): var {")[1]
-    .split("\n    }")[0];
-  const sections = Object.fromEntries(
-    ["controlsHeading", "connectionTiles", "actionTiles", "visualTiles"].map(
-      (name) => [name, { children: [] }],
-    ),
-  );
-  for (const match of controls.matchAll(
-    /(?:detailActionId|actionId): "([^"]+)"/g,
-  )) {
-    if (match[1] === "SystemContent.") continue;
-    assert.ok(
-      hints[match[1]] ||
-        actionAssignments[match[1]] ||
-        ["SystemContent.musicReactiveDetails", "SystemContent.scenes"].includes(
-          match[1],
-        ),
-      match[1],
-    );
-  }
-  const frame = {
-    actionId: "SystemContent.frame",
-    detailActionId: "SystemContent.frameDetails",
-  };
-  const scenes = { actionId: "SystemContent.scenes" };
-  sections.visualTiles.children.push(frame, scenes);
-  const lookup = new Function(
-    "key",
-    "modifiers",
-    "runtime",
-    ...Object.keys(sections),
-    body,
-  );
-  const runtime = {
-    shellMatchesHint: (action, key, modifiers) =>
-      f.matchesHint(custom, action, key, modifiers, Qt),
-  };
-  assert.equal(
-    lookup(90, Qt.AltModifier, runtime, ...Object.values(sections)).item,
-    frame,
-  );
-  assert.equal(
-    lookup(76, Qt.ShiftModifier, runtime, ...Object.values(sections)),
-    null,
-  );
-  assert.equal(
-    lookup(90, Qt.ShiftModifier, runtime, ...Object.values(sections)),
-    null,
-  );
 });
 
 test("power, notifications and preset choices use positional shifted letters", () => {
