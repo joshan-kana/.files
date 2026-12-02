@@ -12,39 +12,28 @@ QtObject {
     property bool active: false
     property bool rendering: false
 
-    readonly property string trackKey: media.available ? JSON.stringify([media.title, media.artist, media.album, media.length, media.lyricsPath]) : ""
+    readonly property string trackKey: media.available ? JSON.stringify([media.player.dbusName, media.title, media.artist, media.album, media.length, media.lyricsPath]) : ""
     readonly property bool onlineEnabled: appearance.lyricsOnlineEnabled
     readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + appearance.lyricsTimingOffsetMs / 1000))
     readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(lines, position)
     readonly property bool hasLyrics: status === "ready" && lines.length > 0
     readonly property bool playing: media.playing
-    readonly property real playbackRate: media.rateAvailable ? media.rate : 1
 
     property string status: "idle"
     property string source: ""
     property string quality: ""
     property var lines: []
     property real clockPosition: 0
-    property real lastReported: -1
-    property int staleReports: 0
     property bool restartPending: false
     property bool refreshPending: false
     property bool restartingForRefresh: false
     property string loadedKey: ""
 
-    function observePosition(reported: real): void {
-        if (!Number.isFinite(reported) || reported < 0)
-            return;
-        const delta = reported - clockPosition;
-        const repeated = Math.abs(reported - lastReported) < 0.01;
-        lastReported = reported;
-        staleReports = playing && repeated ? staleReports + 1 : 0;
-        if (playing && staleReports > 1)
-            return;
-        if (!playing || Math.abs(delta) > 0.8)
-            clockPosition = reported;
-        else if (Math.abs(delta) > 0.04)
-            clockPosition += Math.max(-0.08, Math.min(0.08, delta * 0.25));
+    // MPRIS exposes a current, extrapolated position when read. Never
+    // integrate a second clock: it would drift during buffering, seeks,
+    // frame drops, and player handoffs.
+    function syncPosition(): void {
+        clockPosition = media.available && media.player.positionSupported ? media.player.position : 0;
     }
 
     function startLookup(): void {
@@ -86,23 +75,14 @@ QtObject {
     }
 
     onTrackKeyChanged: {
-        clockPosition = media.position;
-        lastReported = -1;
-        staleReports = 0;
+        syncPosition();
         reload();
     }
     onActiveChanged: reload()
     onOnlineEnabledChanged: reload()
-    onPlayingChanged: {
-        observePosition(media.position);
-        lastReported = -1;
-        staleReports = 0;
-    }
-    onRenderingChanged: if (rendering) {
-        lastReported = -1;
-        staleReports = 0;
-        media.refreshPosition();
-    }
+    onPlayingChanged: syncPosition()
+    onRenderingChanged: if (rendering)
+        syncPosition()
 
     property Process resolver: Process {
         stdout: StdioCollector {
@@ -134,22 +114,16 @@ QtObject {
         }
     }
 
-    property Timer positionPoll: Timer {
-        interval: 250
-        repeat: true
-        running: root.rendering && root.active && root.playing && root.media.available && root.media.player.positionSupported
-        onTriggered: root.media.refreshPosition()
-    }
-
     property Connections positionUpdates: Connections {
         target: root.media
         function onPositionChanged(): void {
-            root.observePosition(root.media.position);
+            // Seeks and explicit MPRIS updates must apply even while paused.
+            root.syncPosition();
         }
     }
 
     property FrameAnimation frames: FrameAnimation {
-        running: root.rendering && root.active && root.playing && root.hasLyrics && (root.media.length <= 0 || root.clockPosition < root.media.length + 0.5)
-        onTriggered: root.clockPosition += Math.max(0, Math.min(0.2, frameTime)) * root.playbackRate
+        running: root.rendering && root.active && root.playing && root.hasLyrics && root.media.available && root.media.player.positionSupported
+        onTriggered: root.syncPosition()
     }
 }
