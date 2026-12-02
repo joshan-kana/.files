@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "OperationLog.js" as OperationLog
 
 // A stable, semantic operation slot shared by detail views. Status stays by
 // the owning content header, while local key guides and global Back stay below.
@@ -17,14 +18,22 @@ Item {
     property string cancelShortcut: ""
     property string cancelLabel: "Cancel"
     property string idleMessage: ""
+    property string logText: ""
+    property string logTitle: "Recent output"
+    property string logShortcut: ""
+    property bool logExpanded: false
+    readonly property var logEntries: OperationLog.lines(logText)
+    readonly property bool hasLog: logEntries.length > 0
+    readonly property string visibleLog: (logExpanded ? logEntries : logEntries.slice(-3)).join("\n")
+    readonly property real summaryHeight: Math.max(42, theme.fontSize(12) + (detail.length > 0 && message.length > 0 ? theme.fontSize(10) : 0) + theme.spacing3)
     readonly property bool busy: phase === "busy"
-    readonly property bool hasMessage: message.length > 0 || idleMessage.length > 0
+    readonly property bool hasMessage: message.length > 0 || idleMessage.length > 0 || hasLog
     readonly property string symbol: phase === "busy" ? "󰔟" : phase === "success" ? "󰄬" : phase === "warning" ? "󰀨" : phase === "error" ? "󰅙" : "󰋽"
     readonly property color semanticColor: phase === "error" ? theme.readableRoleColor("critical") : phase === "warning" ? theme.readableRoleColor("warning") : phase === "success" ? theme.readableRoleColor("positive") : theme.textMuted
 
     signal cancelRequested
 
-    implicitHeight: Math.max(42, theme.fontSize(12) + (detail.length > 0 && message.length > 0 ? theme.fontSize(10) : 0) + theme.spacing3)
+    implicitHeight: summaryHeight + (hasLog ? history.implicitHeight + theme.spacing2 : 0)
     Accessible.role: Accessible.StatusBar
     Accessible.name: hasMessage ? (message || idleMessage) : ""
 
@@ -41,8 +50,12 @@ Item {
     }
 
     Row {
+        id: summaryRow
+        height: status.summaryHeight
         anchors {
-            fill: parent
+            top: parent.top
+            left: parent.left
+            right: parent.right
             leftMargin: status.theme.spacing3
             rightMargin: status.theme.spacing2
         }
@@ -145,6 +158,79 @@ Item {
             title: status.cancelLabel
             shortcut: status.cancelShortcut
             onActivated: status.cancelRequested()
+        }
+    }
+
+    Column {
+        id: history
+        visible: status.hasLog
+        anchors {
+            top: summaryRow.bottom
+            left: parent.left
+            right: parent.right
+            leftMargin: status.theme.spacing3
+            rightMargin: status.theme.spacing3
+        }
+        spacing: status.theme.spacing1
+        implicitHeight: visible ? historyHeader.height + outputViewport.height + spacing + status.theme.spacing2 : 0
+
+        Row {
+            id: historyHeader
+            width: parent.width
+            height: Math.max(status.theme.fontSize(18), toggleLog.height)
+            spacing: status.theme.spacing2
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(1, parent.width - toggleLog.width - parent.spacing)
+                text: status.logTitle + " · " + status.logEntries.length + " lines"
+                elide: Text.ElideRight
+                color: status.theme.textMuted
+                font.family: status.runtime.fontSans
+                font.pixelSize: status.theme.fontSize(10)
+                font.weight: Font.DemiBold
+            }
+
+            ShellAction {
+                id: toggleLog
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: status.runtime
+                theme: status.theme
+                motion: status.motion
+                compact: true
+                iconOnly: true
+                icon: status.logExpanded ? "󰅃" : "󰅀"
+                title: status.logExpanded ? "Show recent output" : "Show full operation log"
+                shortcut: status.logShortcut
+                iconHint: status.logShortcut.length > 0
+                onActivated: status.logExpanded = !status.logExpanded
+            }
+        }
+
+        Flickable {
+            id: outputViewport
+            width: parent.width
+            height: status.logExpanded ? Math.min(status.theme.fontSize(170), Math.max(status.theme.fontSize(30), logTextItem.contentHeight)) : Math.min(status.theme.fontSize(48), Math.max(status.theme.fontSize(18), logTextItem.contentHeight))
+            contentWidth: width
+            contentHeight: logTextItem.contentHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            onHeightChanged: if (!status.logExpanded)
+                contentY = Math.max(0, contentHeight - height)
+            onContentHeightChanged: if (!status.logExpanded)
+                contentY = Math.max(0, contentHeight - height)
+
+            Text {
+                id: logTextItem
+                width: outputViewport.width
+                text: status.visibleLog
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                color: status.theme.textMuted
+                font.family: status.runtime.fontMono
+                font.pixelSize: status.theme.fontSize(10)
+                lineHeight: 1.28
+            }
         }
     }
 }
