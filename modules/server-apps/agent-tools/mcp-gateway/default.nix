@@ -46,7 +46,9 @@ let
         }
         {
           name = "github";
-          mcp.host = "https://api.githubcopilot.com/mcp/?features=mcp_apps_disable_form_deferral";
+          mcp.host = "https://api.githubcopilot.com/mcp/";
+          # Explicitly override client-supplied feature headers to keep write calls direct.
+          policies.requestHeaderModifier.set."X-MCP-Features" = "mcp_apps_disable_form_deferral";
           policies.backendAuth.key = {
             value = "$GITHUB_AUTHORIZATION";
             location.header = {
