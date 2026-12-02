@@ -883,7 +883,7 @@ FocusScope {
     onRequestedViewChanged: requestedViewTimer.restart()
 
     function openSetting(name: string): void {
-        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "bar", "frame", "motion", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
+        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
             return;
         helpOpen = false;
         closeDetails();
