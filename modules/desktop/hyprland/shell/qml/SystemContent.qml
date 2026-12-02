@@ -15,6 +15,7 @@ FocusScope {
     required property SceneState scenes
     required property SystemState system
     required property MediaState media
+    required property LyricsState lyrics
     required property SpectrumState spectrum
     required property MusicReactiveState reactive
     required property MusicReactiveState wallpaperReactive
@@ -1521,6 +1522,26 @@ FocusScope {
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
+                            icon: DesktopIcons.glyphFor("lyrics")
+                            title: root.appearance.wallpaperLyricsEnabled ? "Lyrics on" : "Lyrics off"
+                            actionId: "SystemContent.lyricsToggle"
+                            primaryName: "Toggle wallpaper lyrics"
+                            switchControl: true
+                            detailActionId: "SystemContent.lyricsDetails"
+                            detailName: "Lyrics settings"
+                            showUnassignedQuickAction: true
+                            active: root.appearance.wallpaperLyricsEnabled
+                            activeColor: root.theme.roleColor("spectrum")
+                            onActivated: root.appearance.toggleWallpaperLyrics()
+                            onDetailsRequested: root.openSetting("lyrics")
+                        }
+
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
                             icon: DesktopIcons.glyphFor("audioMixer")
                             title: root.musicReactiveEnabled ? "Audio reactive" : "Reactive off"
                             actionId: "SystemContent.musicReactive"
@@ -2085,6 +2106,7 @@ FocusScope {
                     system: root.system
                     spectrum: root.spectrum
                     reactive: root.reactive
+                    lyrics: root.lyrics
                     musicReactiveEnabled: root.musicReactiveEnabled
                     barVisible: root.barVisible
                     frameVisible: root.frameVisible

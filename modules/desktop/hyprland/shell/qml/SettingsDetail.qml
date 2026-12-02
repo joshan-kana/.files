@@ -22,6 +22,7 @@ Item {
     required property PowerProfileState powerProfile
     required property SystemState system
     required property SpectrumState spectrum
+    required property LyricsState lyrics
     required property MusicReactiveState reactive
     required property bool musicReactiveEnabled
     required property bool barVisible
@@ -81,13 +82,13 @@ Item {
     implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
-    readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion"].includes(kind)
+    readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool hasBlur: ["windows", "glass"].includes(kind)
     readonly property bool reactiveTuning: kind === "reactive"
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || ["bar", "frame", "motion"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || ["bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool masterOverridden: {
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind);
@@ -96,6 +97,8 @@ Item {
             return appearance.hasOverride("windowTransparencyEnabled");
         case "glass":
             return appearance.hasOverride("shellGlassEnabled");
+        case "lyrics":
+            return appearance.hasOverride("wallpaperLyricsEnabled");
         case "reactive":
             return appearance.hasOverride("musicReactiveEnabled");
         case "bar":
@@ -120,6 +123,7 @@ Item {
             stay: "Stay awake",
             power: "Power profiles",
             spectrum: "Spectrum",
+            lyrics: "Cinematic lyrics",
             reactive: "Music-reactive shell",
             bar: "Desktop bar",
             frame: "Desktop frame",
@@ -135,6 +139,7 @@ Item {
             stay: "Idle inhibition and timeout",
             power: "Choose a system power profile",
             spectrum: "",
+            lyrics: "Automatic word-synchronized wallpaper lyrics",
             reactive: "Audio-driven tint and response",
             bar: "Desktop islands and bar layout",
             frame: "Connected desktop contour and thickness",
@@ -156,6 +161,8 @@ Item {
             return !notifications.manualSilent;
         case "stay":
             return system.idleInhibited;
+        case "lyrics":
+            return appearance.wallpaperLyricsEnabled;
         case "reactive":
             return musicReactiveEnabled;
         case "bar":
@@ -443,6 +450,9 @@ Item {
         case "stay":
             system.toggleIdleInhibited();
             break;
+        case "lyrics":
+            appearance.toggleWallpaperLyrics();
+            break;
         case "reactive":
             musicReactiveToggleRequested();
             break;
@@ -493,6 +503,7 @@ Item {
                     windows: "windowTransparencyEnabled",
                     glass: "shellGlassEnabled",
                     reactive: "musicReactiveEnabled",
+                    lyrics: "wallpaperLyricsEnabled",
                     bar: "barVisible",
                     frame: "frameVisible"
                 })[kind];
@@ -538,6 +549,11 @@ Item {
         if (screenTuning) {
             appearance.resetScreenEffect(screenKind);
             appearance.resetScreenEffectEnabled(screenKind);
+            return;
+        }
+        if (kind === "lyrics") {
+            for (const key of ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs"])
+                appearance.clearOverride(key);
             return;
         }
         if (kind === "bar" || kind === "frame") {
@@ -1067,6 +1083,16 @@ Item {
                         }
                     }
                 }
+            }
+
+            LyricsDetail {
+                width: parent.width
+                visible: panel.kind === "lyrics"
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                appearance: panel.appearance
+                lyrics: panel.lyrics
             }
 
             SpectrumDetail {

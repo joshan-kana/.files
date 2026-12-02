@@ -64,6 +64,7 @@ test("old scenes do not override visualisers they never captured", () => {
     "islandVisualizerEnabled",
     "controlsVisualizerEnabled",
     "mediaVisualizerEnabled",
+    "wallpaperLyricsEnabled",
   ])
     delete old.appearance[name];
   assert.ok(f.validProfile(old));
@@ -73,6 +74,7 @@ test("old scenes do not override visualisers they never captured", () => {
   assert.equal("screenEffectsEnabled" in f.appearanceValues(old), false);
   const next = profile();
   assert.equal(f.appearanceValues(next).mediaVisualizerEnabled, false);
+  assert.equal(f.appearanceValues(next).wallpaperLyricsEnabled, false);
   assert.equal(f.appearanceValues(next).atmosphereMode, "aurora");
   assert.equal(f.appearanceValues(next).screenEffectsEnabled.crt, false);
   next.appearance.mediaVisualizerEnabled = "off";
