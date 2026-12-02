@@ -16,7 +16,6 @@ Item {
     property bool selected: false
     property bool switchControl: false
     property bool available: true
-    property bool showWithoutShortcut: false
     property color emphasisColor: theme.toggleColor
     signal activated
 
@@ -26,7 +25,7 @@ Item {
         interaction.trigger();
     }
 
-    visible: shortcut.length > 0 || showWithoutShortcut
+    visible: shortcut.length > 0
     readonly property point controlPosition: control.mapToItem(parent, 0, 0)
     width: control.width
     height: control.height
@@ -48,7 +47,6 @@ Item {
         pressOpacity: 0.16
         stateColor: action.emphasisColor
         selected: action.selected
-        keyboardFocusable: action.showWithoutShortcut && action.shortcut.length === 0
         disabled: !action.available
         Accessible.role: action.switchControl ? Accessible.CheckBox : Accessible.Button
         Accessible.checkable: action.switchControl

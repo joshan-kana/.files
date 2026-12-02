@@ -431,17 +431,68 @@ test("lyrics detail participates in Controls' standard allowlisted navigation", 
   );
 });
 
-test("lyrics tile keeps both actions keyboard accessible without colliding with reserved navigation", () => {
-  assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "");
-  assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "");
-  assert.match(
-    fs.readFileSync(path.join(qmlDir, "QuickSettingChip.qml"), "utf8"),
-    /showUnassignedQuickAction/,
+test("lyrics tile uses distinct direct primary and detail shortcuts", () => {
+  assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "U");
+  assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "SHIFT+U");
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.lyricsToggle", 85, 0, Qt),
+    true,
   );
-  assert.match(
-    fs.readFileSync(path.join(qmlDir, "TileQuickAction.qml"), "utf8"),
-    /keyboardFocusable: action.showWithoutShortcut/,
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "SystemContent.lyricsToggle",
+      85,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    false,
   );
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "SystemContent.lyricsDetails",
+      85,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(registry, "SystemContent.lyricsDetails", 85, 0, Qt),
+    false,
+  );
+  const tile = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
+  assert.match(tile, /actionId: "SystemContent.lyricsToggle"/);
+  assert.match(tile, /detailActionId: "SystemContent.lyricsDetails"/);
+});
+
+test("lyrics controls use the shared detail layout and scoped keyboard actions", () => {
+  const settings = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  const detail = fs.readFileSync(path.join(qmlDir, "LyricsDetail.qml"), "utf8");
+  assert.match(settings, /lyrics: "Lyrics"/);
+  assert.match(
+    settings,
+    /lyricsDetails\.handleKey\(key, modifiers, autoRepeat\)/,
+  );
+  assert.match(detail, /fillAvailableWidth: true/);
+  assert.match(detail, /width: parent\.width\s+height: implicitHeight/);
+  for (const [action, key] of [
+    ["online", "O"],
+    ["offsetDecrease", "H"],
+    ["offsetIncrease", "L"],
+    ["offsetReset", "SHIFT+R"],
+    ["refresh", "F"],
+  ]) {
+    assert.equal(f.hint(registry, "LyricsDetail." + action), key);
+    assert.ok(detail.includes('shellHint("LyricsDetail.' + action + '")'));
+    assert.ok(
+      detail.includes('shellMatchesHint("LyricsDetail.' + action + '",'),
+    );
+  }
 });
 
 test("dashboard keys use ordinary positions without collisions or modifier fallthrough", () => {
@@ -560,7 +611,7 @@ test("dashboard keys use ordinary positions without collisions or modifier fallt
   }
 });
 
-test("Controls tile actions use direct shortcuts or an explicit focused fallback", () => {
+test("Controls tile actions have direct keyboard shortcuts", () => {
   const controls = fs.readFileSync(
     path.join(qmlDir, "SystemContent.qml"),
     "utf8",
@@ -586,15 +637,6 @@ test("Controls tile actions use direct shortcuts or an explicit focused fallback
   }
   for (const action of declared) {
     const binding = f.hint(registry, action);
-    if (
-      ["SystemContent.lyricsToggle", "SystemContent.lyricsDetails"].includes(
-        action,
-      )
-    ) {
-      assert.equal(binding, "");
-      assert.match(dashboard, /showUnassignedQuickAction: true/);
-      continue;
-    }
     assert.ok(binding, action + " has no direct shortcut");
     const key = binding.replace(/^SHIFT\+/, "");
     assert.match(key, /^[A-Z0-9]$/, action);
@@ -615,6 +657,7 @@ test("paired Controls actions retain their spatial key relationships", () => {
     ["network", "networkDetails", "F"],
     ["bluetooth", "bluetoothDetails", "G"],
     ["nightLight", "nightLightDetails", "T"],
+    ["lyricsToggle", "lyricsDetails", "U"],
     ["musicReactive", "musicReactiveDetails", "4"],
   ]) {
     assert.equal(f.hint(registry, "SystemContent." + primary), key, primary);
