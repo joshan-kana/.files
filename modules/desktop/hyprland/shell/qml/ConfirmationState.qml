@@ -16,16 +16,18 @@ QtObject {
         }
     }
 
-    function request(action: string): bool {
+    function request(action: string): void {
         if (!action)
-            return false;
-        if (pending === action) {
-            cancel();
-            return true;
-        }
+            return;
         pending = action;
         expiry.restart();
-        return false;
+    }
+
+    function confirm(action: string): bool {
+        if (!action || pending !== action)
+            return false;
+        cancel();
+        return true;
     }
 
     function cancel(): void {

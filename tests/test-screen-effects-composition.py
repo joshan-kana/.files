@@ -44,7 +44,7 @@ def main():
             result = subprocess.run([compiler, "-S", "frag", str(shader_file)], capture_output=True, text=True, check=False)
             if result.returncode:
                 raise AssertionError(f"{enabled}\n{result.stdout}\n{result.stderr}")
-    print("PASS: all 64 shader combinations compile, with correct stages and animation policy")
+    print(f"PASS: all {2 ** len(compositor.ORDER)} shader combinations compile, with correct stages and animation policy")
 
 
 if __name__ == "__main__":

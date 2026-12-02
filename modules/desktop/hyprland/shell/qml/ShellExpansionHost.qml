@@ -107,12 +107,12 @@ PanelWindow {
     readonly property MediaContent mediaContent: expansionState.currentName === "media" ? loadedContent as MediaContent : null
     property bool otherHelpOpen: false
     readonly property bool helpVisible: systemContent ? systemContent.helpOpen : (mediaContent ? mediaContent.helpOpen : otherHelpOpen)
-    readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !(systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.detailSearchFocused || systemContent.audioChooserOpen)) && !(activityContent && activityContent.replyEditing) && !(weatherContent && weatherContent.locationEditing)
-    readonly property bool confirmationPending: !!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending)
+    readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !(systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.detailSearchFocused || systemContent.audioChooserOpen)) && !(activityContent && (activityContent.replyEditing || activityContent.clearConfirmPending)) && !(weatherContent && weatherContent.locationEditing)
+    readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending)) || (!!activityContent && activityContent.clearConfirmPending)
     readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : helpVisible || detailVisible || (systemContent && (systemContent.audioChooserOpen || systemContent.selectedSlider.length > 0)) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
-    readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
+    readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
     readonly property var otherHelpKeys: expansionState.currentName === "activity" ? [
@@ -126,7 +126,11 @@ PanelWindow {
         },
         {
             key: host.runtime.shellHint("ShellExpansionHost.legend.expand_group_or_open_selected_notification"),
-            action: "Expand group or open selected notification"
+            action: "Expand or collapse selected notification"
+        },
+        {
+            key: host.runtime.shellHint("NotificationCard.open"),
+            action: "Open selected notification, or expand when no default action exists"
         },
         {
             key: host.runtime.shellHint("NotificationCard.policy"),
@@ -500,7 +504,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.helpOpen")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.systemContent && !host.mediaContent && !(host.activityContent && host.activityContent.replyEditing)
+        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent && !host.mediaContent && !(host.activityContent && host.activityContent.replyEditing)
         onActivated: host.toggleHelp()
     }
 
@@ -574,7 +578,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.closeAll")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent
+        enabled: host.expansionState.hasCurrent && !host.confirmationPending
         onActivated: host.expansionState.close()
     }
 
@@ -623,14 +627,14 @@ PanelWindow {
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageUp")
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && contentViewport.contentHeight > contentViewport.height
+        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && !host.confirmationPending && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(-1)
     }
 
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageDown")
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && contentViewport.contentHeight > contentViewport.height
+        enabled: host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && !host.confirmationPending && contentViewport.contentHeight > contentViewport.height
         onActivated: host.pageContent(1)
     }
 

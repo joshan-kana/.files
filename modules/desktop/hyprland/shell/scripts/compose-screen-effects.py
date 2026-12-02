@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ORDER = ("crt", "hologram", "glitch", "film", "monochrome", "vhs")
+ORDER = ("crt", "glitch", "monochrome", "vhs")
 PARAMS = ("intensity", "shape", "color", "texture", "lines", "speed", "artifacts")
 VHS = ("vhsIntensity", "vhsTracking", "vhsChroma", "vhsNoise", "vhsScanlines", "vhsSpeed", "vhsDropouts")
 VHS_NAMES = ("INTENSITY", "TRACKING", "CHROMA", "NOISE", "SCANLINES", "SPEED", "DROPOUTS")
@@ -60,7 +60,7 @@ def generate(payload, sources, defaults, constraints):
     enabled = payload.get("enabled")
     tuning = payload.get("tuning")
     if not isinstance(enabled, dict) or set(enabled) != set(ORDER) or any(type(value) is not bool for value in enabled.values()):
-        raise ValueError("enabled effects must contain exactly six boolean entries")
+        raise ValueError("enabled effects must contain exactly the supported boolean entries")
     if not isinstance(tuning, dict) or set(tuning) - set(ORDER):
         raise ValueError("unexpected effect tuning")
     pieces = [

@@ -39,6 +39,50 @@ QtObject {
         }
     }
 
+    // Keep supported explicit preferences when an old effect disappears from the
+    // installed schema. Retired effect state must not invalidate unrelated modes.
+    function pruneUnsupportedScreenEffects(): void {
+        const supported = runtime.constraints.appearance.screenEffectsEnabled.keys;
+        const next = Object.assign({}, saved.overrides);
+        let changed = false;
+        for (const key of ["screenEffectsEnabled", "screenEffectTuning"]) {
+            const stored = next[key];
+            if (!stored || typeof stored !== "object" || Array.isArray(stored))
+                continue;
+            const filtered = {};
+            for (const mode of Object.keys(stored)) {
+                if (!supported.includes(mode))
+                    continue;
+                if (key === "screenEffectsEnabled") {
+                    if (typeof stored[mode] === "boolean")
+                        filtered[mode] = stored[mode];
+                    continue;
+                }
+                const baseline = runtime.appearanceDefaults.screenEffectTuning[mode];
+                if (!baseline || !stored[mode] || typeof stored[mode] !== "object" || Array.isArray(stored[mode]))
+                    continue;
+                const parameters = {};
+                for (const name of Object.keys(stored[mode])) {
+                    const value = stored[mode][name];
+                    if (typeof value === "number" && Number.isFinite(value) && Object.prototype.hasOwnProperty.call(baseline, name) && value !== baseline[name])
+                        parameters[name] = value;
+                }
+                if (Object.keys(parameters).length > 0)
+                    filtered[mode] = parameters;
+            }
+            if (JSON.stringify(stored) !== JSON.stringify(filtered)) {
+                if (Object.keys(filtered).length > 0)
+                    next[key] = filtered;
+                else
+                    delete next[key];
+                changed = true;
+            }
+        }
+        if (changed)
+            saved.write(next);
+    }
+    Component.onCompleted: pruneUnsupportedScreenEffects()
+
     readonly property bool atmosphereEnabled: effective("atmosphereEnabled")
     readonly property string atmosphereMode: effective("atmosphereMode")
     readonly property string atmospherePresentation: atmosphereEnabled ? atmosphereMode : "off"
@@ -214,11 +258,15 @@ QtObject {
             description: "",
             step: 5
         }
-    ].map(entry => Object.assign({}, entry, {
-            minimum: runtime.constraints.appearance[entry.key].min * 100,
-            maximum: runtime.constraints.appearance[entry.key].max * 100,
-            suffix: "%"
-        }))
+    ].map(entry => {
+        const multiplier = entry.key !== "spectrumOpacity";
+        return Object.assign({}, entry, {
+            minimum: runtime.constraints.appearance[entry.key].min * (multiplier ? 1 : 100),
+            maximum: runtime.constraints.appearance[entry.key].max * (multiplier ? 1 : 100),
+            step: multiplier ? 0.05 : 5,
+            suffix: multiplier ? "×" : "%"
+        });
+    })
     function spectrumMode(key: string): string {
         return effective(key);
     }
@@ -277,28 +325,28 @@ QtObject {
             key: "musicReactiveSensitivity",
             title: "Sensitivity",
             description: "Response to quiet audio",
-            minimum: runtime.constraints.appearance.musicReactiveSensitivity.min * 100,
-            maximum: runtime.constraints.appearance.musicReactiveSensitivity.max * 100,
-            step: 5,
-            suffix: "%"
+            minimum: runtime.constraints.appearance.musicReactiveSensitivity.min,
+            maximum: runtime.constraints.appearance.musicReactiveSensitivity.max,
+            step: 0.05,
+            suffix: "×"
         },
         {
             key: "musicReactiveAttack",
             title: "Attack",
             description: "Strength of beat transients",
-            minimum: runtime.constraints.appearance.musicReactiveAttack.min * 100,
-            maximum: runtime.constraints.appearance.musicReactiveAttack.max * 100,
-            step: 5,
-            suffix: "%"
+            minimum: runtime.constraints.appearance.musicReactiveAttack.min,
+            maximum: runtime.constraints.appearance.musicReactiveAttack.max,
+            step: 0.05,
+            suffix: "×"
         },
         {
             key: "musicReactiveRelease",
             title: "Release speed",
             description: "Higher values settle sooner",
-            minimum: runtime.constraints.appearance.musicReactiveRelease.min * 100,
-            maximum: runtime.constraints.appearance.musicReactiveRelease.max * 100,
-            step: 5,
-            suffix: "%"
+            minimum: runtime.constraints.appearance.musicReactiveRelease.min,
+            maximum: runtime.constraints.appearance.musicReactiveRelease.max,
+            step: 0.05,
+            suffix: "×"
         },
         {
             key: "musicReactiveSmoothing",
@@ -313,10 +361,10 @@ QtObject {
             key: "musicReactiveIntensity",
             title: "Tint intensity",
             description: "Colour intensity",
-            minimum: runtime.constraints.appearance.musicReactiveIntensity.min * 100,
-            maximum: runtime.constraints.appearance.musicReactiveIntensity.max * 100,
-            step: 5,
-            suffix: "%"
+            minimum: runtime.constraints.appearance.musicReactiveIntensity.min,
+            maximum: runtime.constraints.appearance.musicReactiveIntensity.max,
+            step: 0.05,
+            suffix: "×"
         }
     ]
     readonly property var musicReactiveParameterKeys: reactiveParameters.map(parameter => parameter.key).concat(["musicReactiveEmphasis"])

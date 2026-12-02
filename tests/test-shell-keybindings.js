@@ -124,6 +124,32 @@ test("palette Enter closes and Shift+Enter preserves the open palette", () => {
   );
 });
 
+test("main and keypad Enter invoke the same explicit confirmation action", () => {
+  for (const action of [
+    "SessionPanel.confirm",
+    "SystemContent.resetConfirm",
+    "NotificationContent.confirmClear",
+    "BluetoothPanel.confirmForget",
+    "RecordingLibrary.confirmDelete",
+  ]) {
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Return, 0, Qt),
+      true,
+      action,
+    );
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Enter, 0, Qt),
+      true,
+      action,
+    );
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Enter, Qt.ShiftModifier, Qt),
+      false,
+      action,
+    );
+  }
+});
+
 test("modifier changes, alternatives and special keys remain consistent", () => {
   const changed = {
     ...registry,
@@ -323,13 +349,13 @@ test("compact detail open actions follow remapped keys in labels and dispatch", 
 });
 
 test("reactive and scene actions have direct positional shortcuts", () => {
-  assert.equal(f.hint(registry, "SystemContent.musicReactive"), "6");
+  assert.equal(f.hint(registry, "SystemContent.musicReactive"), "4");
   assert.equal(
     f.hint(registry, "SystemContent.musicReactiveDetails"),
-    "SHIFT+6",
+    "SHIFT+4",
   );
   assert.equal(
-    f.matchesHint(registry, "SystemContent.musicReactive", 54, 0, Qt),
+    f.matchesHint(registry, "SystemContent.musicReactive", 52, 0, Qt),
     true,
   );
   assert.equal(
@@ -346,7 +372,7 @@ test("reactive and scene actions have direct positional shortcuts", () => {
     f.matchesHint(
       registry,
       "SystemContent.musicReactiveDetails",
-      54,
+      52,
       Qt.ShiftModifier,
       Qt,
     ),
@@ -356,7 +382,7 @@ test("reactive and scene actions have direct positional shortcuts", () => {
     f.matchesHint(
       registry,
       "SystemContent.musicReactiveDetails",
-      94,
+      36,
       Qt.ShiftModifier,
       Qt,
     ),
@@ -417,7 +443,7 @@ test("dashboard keys use ordinary positions without collisions or modifier fallt
     "themes",
     "wallpaper",
     "windowTransparency",
-    ...["crt", "hologram", "glitch", "film", "monochrome"].flatMap((mode) => [
+    ...["crt", "glitch", "monochrome"].flatMap((mode) => [
       mode + "Toggle",
       mode + "Details",
     ]),
@@ -540,7 +566,7 @@ test("paired Controls actions retain their spatial key relationships", () => {
     ["network", "networkDetails", "F"],
     ["bluetooth", "bluetoothDetails", "G"],
     ["nightLight", "nightLightDetails", "T"],
-    ["musicReactive", "musicReactiveDetails", "6"],
+    ["musicReactive", "musicReactiveDetails", "4"],
   ]) {
     assert.equal(f.hint(registry, "SystemContent." + primary), key, primary);
     assert.equal(

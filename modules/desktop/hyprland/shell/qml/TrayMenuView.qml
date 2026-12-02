@@ -133,7 +133,7 @@ Item {
         glyph: "◇"
         eyebrow: "Tray / " + view.stack.map(level => level.label.toUpperCase()).join(" / ")
         title: view.currentTitle
-        detail: "↑↓ Select · Enter Open · Backspace Back · Esc Close"
+        detail: view.runtime.shellHint("TrayMenuView.select") + " Select · " + view.runtime.shellHint("TrayMenuView.open") + " Open · " + view.runtime.shellHint("TrayMenuView.back") + " Back · " + view.runtime.shellHint("TrayMenuView.close") + " Close"
     }
 
     ListView {

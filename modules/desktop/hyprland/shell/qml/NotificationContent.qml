@@ -25,6 +25,7 @@ FocusScope {
     property ConfirmationState clearConfirmation: ConfirmationState {
         id: internalClearConfirmation
     }
+    readonly property bool clearConfirmPending: clearConfirmation.pending.length > 0
 
     readonly property var items: [...(notificationState.history || [])].reverse()
     // Group the single notification server's history by application and conversation.
@@ -248,7 +249,12 @@ FocusScope {
     }
 
     function requestClearAll(): void {
-        if (!clearConfirmation.request("all"))
+        if (notificationState.count > 0 && !clearConfirmation.pending)
+            clearConfirmation.request("all");
+    }
+
+    function confirmClearAll(): void {
+        if (!clearConfirmation.confirm("all"))
             return;
         notificationState.clearAll();
         selectedIndex = 0;
@@ -427,16 +433,38 @@ FocusScope {
                         theme: center.theme
                         motion: center.motion
                         compact: true
-                        enabled: center.notificationState.count > 0
+                        enabled: center.notificationState.count > 0 && !center.clearConfirmation.pending
                         width: Math.max(center.theme.minActionTarget, implicitWidth)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
                         icon: "󰆴"
-                        title: center.clearConfirmation.pending ? "Confirm clear all" : "Clear all"
-                        active: center.clearConfirmation.pending.length > 0
+                        title: "Clear all"
                         shortcut: center.runtime.shellHint("NotificationContent.clearAll")
                         iconHint: true
                         onActivated: center.requestClearAll()
+                    }
+                    ShellAction {
+                        visible: center.clearConfirmation.pending.length > 0
+                        runtime: center.runtime
+                        theme: center.theme
+                        motion: center.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Confirm clear"
+                        icon: "󰄬"
+                        actionId: "NotificationContent.confirmClear"
+                        onActivated: center.confirmClearAll()
+                    }
+                    ShellAction {
+                        visible: center.clearConfirmation.pending.length > 0
+                        runtime: center.runtime
+                        theme: center.theme
+                        motion: center.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Cancel"
+                        actionId: "NotificationContent.cancelClear"
+                        onActivated: center.clearConfirmation.cancel()
                     }
                 }
             }
@@ -445,7 +473,7 @@ FocusScope {
                 visible: center.clearConfirmation.pending.length > 0
                 runtime: center.runtime
                 theme: center.theme
-                text: "Clear saved notifications? Press C or Enter again within 5 seconds; Esc cancels."
+                text: "Clear saved notifications? Confirm with " + center.runtime.shellHint("NotificationContent.confirmClear") + " within 5 seconds or " + center.runtime.shellHint("NotificationContent.cancelClear") + " to cancel."
                 color: center.theme.readableRoleColor("warning")
                 wrapMode: Text.WordWrap
             }
@@ -723,17 +751,17 @@ FocusScope {
                     event.accepted = true;
                     return;
                 }
-                if (center.runtime.shellMatchesHint("NotificationContent.apps", event.key, event.modifiers)) {
-                    if (!event.isAutoRepeat)
-                        applicationSettingsAction.trigger();
+                if (center.clearConfirmation.pending) {
+                    if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationContent.confirmClear", event.key, event.modifiers))
+                        center.confirmClearAll();
+                    else if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationContent.cancelClear", event.key, event.modifiers))
+                        center.clearConfirmation.cancel();
                     event.accepted = true;
                     return;
                 }
-                if (center.clearConfirmation.pending) {
-                    if (!event.isAutoRepeat && (center.runtime.shellMatchesHint("NotificationContent.clearAll", event.key, event.modifiers) || event.key === center.runtime.shellKeyCode("activity", "Return") || event.key === center.runtime.shellKeyCode("activity", "Enter")))
-                        center.requestClearAll();
-                    else
-                        center.clearConfirmation.cancel();
+                if (center.runtime.shellMatchesHint("NotificationContent.apps", event.key, event.modifiers)) {
+                    if (!event.isAutoRepeat)
+                        applicationSettingsAction.trigger();
                     event.accepted = true;
                     return;
                 }
