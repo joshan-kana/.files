@@ -15,6 +15,7 @@ ShellRoot {
     readonly property Theme themeRef: qmlTheme
     readonly property Motion motionRef: qmlMotion
     readonly property MediaState mediaRef: qmlMedia
+    readonly property LyricsState lyricsRef: qmlLyrics
     readonly property SpectrumState spectrumRef: qmlSpectrum
     readonly property MusicReactiveState reactiveRef: reactive
     readonly property MusicReactiveState atmosphereReactiveRef: atmosphereReactive
@@ -124,6 +125,7 @@ ShellRoot {
         MediaContent {
             appearance: qmlAppearance
             media: root.mediaRef
+            lyrics: root.lyricsRef
             spectrum: root.spectrumRef
             runtime: root.runtimeRef
             theme: root.themeRef
@@ -175,6 +177,7 @@ ShellRoot {
             motion: root.motionRef
             system: root.systemRef
             media: root.mediaRef
+            lyrics: root.lyricsRef
             spectrum: root.spectrumRef
             reactive: root.reactiveRef
             wallpaperReactive: root.atmosphereReactiveRef
@@ -247,6 +250,15 @@ ShellRoot {
     MediaState {
         id: qmlMedia
         appearance: qmlAppearance
+    }
+
+    LyricsState {
+        id: qmlLyrics
+        media: root.mediaRef
+        appearance: qmlAppearance
+        runtime: root.runtimeRef
+        active: qmlAppearance.wallpaperLyricsEnabled || qmlAppearance.mediaLyricsVisible
+        rendering: (qmlExpansionState.hasCurrent && qmlExpansionState.currentName === "media" && qmlAppearance.mediaLyricsVisible) || wallpaperVisuals.lyricsEligible
     }
 
     SystemState {
@@ -367,6 +379,7 @@ ShellRoot {
         motion: qmlMotion
         appearance: qmlAppearance
         reactive: root.atmosphereReactiveRef
+        lyrics: root.lyricsRef
         locked: qmlNotifications.locked
     }
 

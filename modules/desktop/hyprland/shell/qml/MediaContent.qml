@@ -8,6 +8,7 @@ FocusScope {
     id: content
 
     required property MediaState media
+    required property LyricsState lyrics
     required property SpectrumState spectrum
     required property RuntimeConfig runtime
     required property Theme theme
@@ -44,7 +45,7 @@ FocusScope {
         },
         {
             key: content.runtime.shellHint("MediaContent.lyrics"),
-            action: "Overlay local synchronised lyrics (.lrc)"
+            action: "Show synchronized lyrics"
         },
         {
             key: content.runtime.shellHint("MediaContent.shuffle"),
@@ -103,7 +104,7 @@ FocusScope {
     Timer {
         interval: 250
         repeat: true
-        running: content.engaged && content.media.playing && content.media.available
+        running: content.engaged && content.media.playing && content.media.available && !content.lyricsVisible
         onTriggered: content.media.refreshPosition()
     }
 
@@ -378,7 +379,7 @@ FocusScope {
 
                 MediaLyrics {
                     anchors.fill: parent
-                    media: content.media
+                    lyrics: content.lyrics
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion

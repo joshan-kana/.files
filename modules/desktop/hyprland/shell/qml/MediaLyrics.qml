@@ -1,132 +1,144 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Io
 import "Lyrics.js" as Lyrics
 
 Item {
     id: root
-    required property MediaState media
+
+    required property LyricsState lyrics
     required property RuntimeConfig runtime
     required property Theme theme
     required property Motion motion
     property bool active: false
-    property var lines: []
-    readonly property int currentLine: Lyrics.currentIndex(lines, media.position)
-    readonly property bool hasLyrics: lines.length > 0
-    readonly property int rowHeight: Math.max(56, theme.fontSize(17) * 3)
+    property bool wallpaper: false
+    readonly property int currentLine: lyrics.currentIndex
+    readonly property int lineHeight: Math.max(theme.fontSize(70), theme.fontSize(wallpaper ? 29 : 18) * 3)
+    readonly property int lyricFont: theme.fontSize(wallpaper ? 29 : 18)
+    readonly property color lyricAccent: theme.roleColor("media")
     property int previousLine: -1
 
-    FileView {
-        id: sidecar
-        // Only read a local media-side .lrc file while the user requests it.
-        path: root.active ? root.media.lyricsPath : ""
-        blockLoading: false
-        printErrors: false
-        onLoadedChanged: {
-            if (loaded)
-                root.lines = Lyrics.parse(text());
-        }
-        onPathChanged: root.lines = []
-        onFileChanged: reload()
-    }
-
     onCurrentLineChanged: {
-        // Normal progression uses the ListView's built-in highlight motion.
-        // On an initial load or a long seek, jump straight to the new verse
-        // instead of animating through dozens of unrelated lines.
-        if (active && hasLyrics && (previousLine < 0 || Math.abs(currentLine - previousLine) > 3)) {
+        if (!active || !lyrics.hasLyrics)
+            return;
+        if (previousLine < 0 || Math.abs(currentLine - previousLine) > 3)
             Qt.callLater(() => {
-                if (root.active && root.hasLyrics && root.currentLine >= 0)
+                if (root.active && root.lyrics.hasLyrics && root.currentLine >= 0)
                     lyricList.positionViewAtIndex(root.currentLine, ListView.Center);
             });
-        }
         previousLine = currentLine;
     }
 
-    Column {
+    ListView {
+        id: lyricList
         anchors.fill: parent
-        anchors.margins: root.theme.spacing3
+        visible: root.active && root.lyrics.hasLyrics
+        clip: true
+        interactive: root.lyrics.quality === "plain" && !root.wallpaper
+        focus: false
+        reuseItems: true
+        model: root.active && root.lyrics.hasLyrics ? root.lyrics.lines : []
+        currentIndex: root.currentLine
         spacing: root.theme.spacing2
-        visible: root.active
+        highlightRangeMode: ListView.StrictlyEnforceRange
+        preferredHighlightBegin: Math.max(0, (height - root.lineHeight) / 2)
+        preferredHighlightEnd: preferredHighlightBegin + root.lineHeight
+        highlightMoveVelocity: -1
+        highlightMoveDuration: root.motion.spatialSlow
 
-        Item {
-            width: parent.width
-            height: parent.height
-            clip: true
+        delegate: Item {
+            id: lineRow
+            required property int index
+            required property var modelData
+            readonly property bool current: index === root.currentLine
+            readonly property var segments: root.lyrics.quality === "word" && modelData.words && modelData.words.length > 0 ? modelData.words : [
+                {
+                    text: modelData.text,
+                    from: modelData.at,
+                    to: modelData.end
+                }
+            ]
+            width: lyricList.width
+            height: root.lineHeight
+            opacity: root.lyrics.quality === "plain" ? 0.82 : current ? 1 : Math.abs(index - root.currentLine) === 1 ? 0.5 : 0.25
+            scale: root.lyrics.quality === "plain" || current ? 1 : 0.86
 
-            ListView {
-                id: lyricList
-                anchors.fill: parent
-                clip: true
-                interactive: false
-                focus: false
-                model: root.active && root.hasLyrics ? root.lines : []
-                currentIndex: root.currentLine
-                spacing: root.theme.spacing2
-                reuseItems: true
-                // Keep the current lyric centered as the actual list glides
-                // through its neighbours. Reused delegates stay inexpensive
-                // even for long LRC files.
-                highlightRangeMode: ListView.StrictlyEnforceRange
-                preferredHighlightBegin: Math.max(0, (height - root.rowHeight) / 2)
-                preferredHighlightEnd: preferredHighlightBegin + root.rowHeight
-                highlightMoveVelocity: -1
-                highlightMoveDuration: root.motion.spatialNormal
-
-                delegate: Item {
-                    id: lineRow
-                    required property int index
-                    required property var modelData
-                    readonly property bool current: index === root.currentLine
-                    width: lyricList.width
-                    height: root.rowHeight
-                    opacity: current ? 1 : 0.55
-                    scale: current ? 1 : 0.86
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: root.motion.contentFade
-                            easing.type: root.motion.enterType
-                            easing.bezierCurve: root.motion.enterCurve
-                        }
-                    }
-                    Behavior on scale {
-                        NumberAnimation {
-                            duration: root.motion.spatialNormal
-                            easing.type: root.motion.spatialType
-                            easing.bezierCurve: root.motion.spatialCurve
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        width: parent.width
-                        text: lineRow.modelData.words
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        color: lineRow.current ? root.theme.textStrong : root.theme.textMuted
-                        font.family: root.runtime.fontSans
-                        font.pixelSize: root.theme.fontSize(17)
-                        font.weight: lineRow.current ? Font.DemiBold : Font.Normal
-                    }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: root.motion.contentFade
+                    easing.type: root.motion.enterType
+                    easing.bezierCurve: root.motion.enterCurve
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: root.motion.spatialNormal
+                    easing.type: root.motion.spatialType
+                    easing.bezierCurve: root.motion.spatialCurve
                 }
             }
 
-            Text {
+            Row {
+                id: textRow
                 anchors.centerIn: parent
-                width: parent.width
-                visible: !root.hasLyrics
-                text: root.media.lyricsPath.length > 0 ? "No synced lyrics found · Add a .lrc beside this track" : "No local track · Lyrics are never fetched online"
-                textFormat: Text.PlainText
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                color: root.theme.textMuted
-                font.family: root.runtime.fontSans
-                font.pixelSize: root.theme.fontSize(12)
+                spacing: 0
+                // Long verses retain all words. Scale only the lyric row if it
+                // exceeds the available width; never clip or elide a lyric.
+                scale: Math.min(1, (lineRow.width - root.theme.spacing4) / Math.max(1, implicitWidth))
+                transformOrigin: Item.Center
+
+                Repeater {
+                    model: lineRow.segments
+                    delegate: Item {
+                        id: word
+                        required property var modelData
+                        readonly property real fill: root.lyrics.quality === "word" ? Lyrics.progress(modelData.from, modelData.to, root.lyrics.position) : root.lyrics.quality === "line" && lineRow.current ? 1 : 0
+                        readonly property bool singing: root.lyrics.quality === "word" && root.lyrics.playing && lineRow.current && fill > 0 && fill < 1
+                        implicitWidth: baseText.implicitWidth
+                        implicitHeight: baseText.implicitHeight
+                        width: implicitWidth
+                        height: implicitHeight
+                        transform: Translate {
+                            y: word.singing && root.motion.enabled ? -Math.sin(word.fill * Math.PI) * root.theme.fontSize(2) : 0
+                        }
+
+                        Text {
+                            id: baseText
+                            text: String(word.modelData.text || "")
+                            textFormat: Text.PlainText
+                            color: root.theme.textStrong
+                            font.family: root.runtime.fontSans
+                            font.pixelSize: root.lyricFont
+                            font.weight: lineRow.current ? Font.DemiBold : Font.Normal
+                            wrapMode: Text.NoWrap
+                        }
+                        Item {
+                            width: baseText.implicitWidth * word.fill
+                            height: baseText.implicitHeight
+                            clip: true
+                            Text {
+                                text: baseText.text
+                                textFormat: Text.PlainText
+                                color: root.lyricAccent
+                                font: baseText.font
+                                wrapMode: Text.NoWrap
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    Text {
+        anchors.centerIn: parent
+        width: parent.width - root.theme.spacing4 * 2
+        visible: root.active && !root.wallpaper && !root.lyrics.hasLyrics
+        text: root.lyrics.status === "loading" ? "Finding synchronized lyrics…" : root.lyrics.status === "error" ? "Lyrics lookup failed" : root.lyrics.status === "unavailable" ? "No matching lyrics found" : "Play music to see synchronized lyrics"
+        textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        color: root.theme.textMuted
+        font.family: root.runtime.fontSans
+        font.pixelSize: root.theme.fontSupporting
     }
 }

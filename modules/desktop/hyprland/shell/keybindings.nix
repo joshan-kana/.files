@@ -209,6 +209,10 @@
           "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
         };
         controls = {
+          # Both lyric tile actions remain keyboard-reachable with Tab/Enter
+          # without taking over navigation or existing direct widget actions.
+          "SystemContent.lyricsToggle" = "";
+          "SystemContent.lyricsDetails" = "";
           "AudioDeviceControl.chooser" = "P";
           "AudioDeviceControl.mute" = "M";
           "AudioDeviceControl.muteMicrophone" = "X";
