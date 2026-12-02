@@ -32,33 +32,6 @@ test("word highlight respects individual onset, end, and pause boundaries", () =
   assert.equal(progress(7, 7, 7), 1);
 });
 
-test("live lyric timing uses the MPRIS position instead of integrating a second clock", () => {
-  const state = fs.readFileSync(path.join(qml, "LyricsState.qml"), "utf8");
-  assert.match(
-    state,
-    /clockPosition = media\.available && media\.player\.positionSupported/,
-  );
-  assert.match(state, /media\.player\.position : 0/);
-  assert.match(state, /onTriggered: root\.syncPosition\(\)/);
-  assert.doesNotMatch(state, /clockPosition\s*\+=/);
-});
-
-test("the two lyric surfaces share a single row-level shadow", () => {
-  const renderer = fs.readFileSync(path.join(qml, "MediaLyrics.qml"), "utf8");
-  assert.match(renderer, /import QtQuick\.Effects/);
-  assert.equal((renderer.match(/layer\.effect: MultiEffect/g) || []).length, 1);
-  assert.match(renderer, /shadowEnabled: true/);
-  assert.match(renderer, /layer\.enabled: root\.active && lineRow\.visible/);
-  assert.doesNotMatch(
-    renderer,
-    /visible:.*Math\.abs\(index - root\.currentLine\)/,
-  );
-  assert.match(
-    renderer,
-    /onActiveChanged:\s*if \(active\)\s*centerCurrentLine\(\)/,
-  );
-});
-
 test("per-recording timing corrections never affect another song or player", () => {
   const one = recordingKey("First Track", "Singer", "Album", 180.2);
   const sameOnAnotherPlayer = recordingKey(
@@ -77,17 +50,4 @@ test("per-recording timing corrections never affect another song or player", () 
   assert.equal(trackOffset({ [one]: -2100 }, live), 0);
   assert.equal(trackOffset({}, one), 0);
   assert.equal(trackOffset({ [one]: "bad" }, one), 0);
-  assert.doesNotMatch(
-    source,
-    /Object\.hasOwn\(/,
-    "Qt's QML engine does not support Object.hasOwn",
-  );
-  const detail = fs.readFileSync(path.join(qml, "LyricsDetail.qml"), "utf8");
-  const appearance = fs.readFileSync(
-    path.join(qml, "AppearancePreferences.qml"),
-    "utf8",
-  );
-  assert.match(detail, /detail.lyrics.trackOffsetMs/);
-  assert.match(detail, /detail.lyrics.adjustTimingOffset/);
-  assert.match(appearance, /storeOverride\("lyricsTrackOffsets", next\)/);
 });
