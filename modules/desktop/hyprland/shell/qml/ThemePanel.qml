@@ -152,14 +152,11 @@ Item {
     property string operationTarget: ""
     property string operationLog: ""
     property bool logRefreshPending: false
-    readonly property bool operationLogExpanded: operationBanner.logExpanded
-    function closeOperationLog(): void {
-        operationBanner.logExpanded = false;
-        keyboardRequested();
-    }
     function toggleOperationLog(): void {
-        if (operationBanner.hasLog)
+        if (operationBanner.hasLog) {
             operationBanner.logExpanded = !operationBanner.logExpanded;
+            keyboardRequested();
+        }
     }
     // A completed request remains in history after a later system activation.
     readonly property string presentedStatusText: {
@@ -394,6 +391,7 @@ Item {
         if (!open)
             return;
         open = false;
+        operationBanner.logExpanded = false;
         searchField.text = "";
         statusText = "";
         statusError = false;
@@ -571,6 +569,7 @@ Item {
         logText: panel.operationLog
         logTitle: "Theme build & activation"
         logShortcut: panel.runtime.shellHint("ThemePanel.logs")
+        onLogToggled: panel.keyboardRequested()
         idleMessage: "Choose a theme to preview or apply"
         phase: panel.operationRunning ? "busy" : panel.presentedStatusText.length === 0 ? "idle" : panel.statusError || panel.operationPhase === "failed" ? "error" : panel.operationPhase === "cancelled" ? "warning" : panel.operationPhase === "completed" ? "success" : "idle"
         cancellable: panel.operationRunning && (panel.operationPhase === "building" || panel.operationPhase === "preparing")

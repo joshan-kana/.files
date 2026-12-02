@@ -746,6 +746,7 @@ Item {
             message: panel.statusText
             logText: panel.lastOperationLog
             logTitle: "Wallpaper operation"
+            onLogToggled: panel.keyboardRequested()
             phase: !panel.outputAvailable || /fail|error|invalid|disconnected|could not/i.test(panel.statusText) ? "error" : panel.busy || panel.loading ? "busy" : /applied|restored/i.test(panel.statusText) ? "success" : "idle"
         }
 

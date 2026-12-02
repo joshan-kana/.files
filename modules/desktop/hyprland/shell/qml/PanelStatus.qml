@@ -32,6 +32,7 @@ Item {
     readonly property color semanticColor: phase === "error" ? theme.readableRoleColor("critical") : phase === "warning" ? theme.readableRoleColor("warning") : phase === "success" ? theme.readableRoleColor("positive") : theme.textMuted
 
     signal cancelRequested
+    signal logToggled
 
     implicitHeight: summaryHeight + (hasLog ? history.height + theme.spacing2 : 0)
     Accessible.role: Accessible.StatusBar
@@ -203,7 +204,10 @@ Item {
                 title: status.logExpanded ? "Show recent output" : "Show full operation log"
                 shortcut: status.logShortcut
                 iconHint: status.logShortcut.length > 0
-                onActivated: status.logExpanded = !status.logExpanded
+                onActivated: {
+                    status.logExpanded = !status.logExpanded;
+                    status.logToggled();
+                }
             }
         }
 
