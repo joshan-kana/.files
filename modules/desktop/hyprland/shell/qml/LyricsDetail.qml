@@ -103,27 +103,27 @@ Column {
             runtime: detail.runtime
             theme: detail.theme
             motion: detail.motion
-            title: "Lyrics offset"
-            readback: (detail.appearance.lyricsTimingOffsetMs > 0 ? "+" : "") + detail.appearance.lyricsTimingOffsetMs + " ms"
+            title: "Recording offset"
+            readback: (detail.lyrics.trackOffsetMs > 0 ? "+" : "") + detail.lyrics.trackOffsetMs + " ms"
             decreaseShortcut: ""
             increaseShortcut: ""
-            canDecrease: detail.appearance.lyricsTimingOffsetMs > -5000
-            canIncrease: detail.appearance.lyricsTimingOffsetMs < 5000
-            onDecreased: detail.appearance.adjustLyricsTimingOffset(-1)
-            onIncreased: detail.appearance.adjustLyricsTimingOffset(1)
+            canDecrease: detail.lyrics.media.available && detail.lyrics.trackOffsetMs > detail.runtime.constraints.appearance.lyricsTimingOffsetMs.min
+            canIncrease: detail.lyrics.media.available && detail.lyrics.trackOffsetMs < detail.runtime.constraints.appearance.lyricsTimingOffsetMs.max
+            onDecreased: detail.lyrics.adjustTimingOffset(-1)
+            onIncreased: detail.lyrics.adjustTimingOffset(1)
         }
 
         ShellUtilityAction {
             anchors.verticalCenter: parent.verticalCenter
-            visible: detail.appearance.hasOverride("lyricsTimingOffsetMs")
+            visible: detail.lyrics.hasTimingOverride
             width: visible ? implicitWidth : 0
             height: visible ? implicitHeight : 0
             runtime: detail.runtime
             theme: detail.theme
             motion: detail.motion
             icon: DesktopIcons.actionGlyph("reset")
-            title: "Restore declared lyrics synchronization"
-            onActivated: detail.appearance.resetLyricsTimingOffset()
+            title: "Reset timing for this recording"
+            onActivated: detail.lyrics.resetTimingOffset()
         }
     }
 

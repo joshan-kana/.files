@@ -14,7 +14,10 @@ QtObject {
 
     readonly property string trackKey: media.available ? JSON.stringify([media.player.dbusName, media.title, media.artist, media.album, media.length, media.lyricsPath]) : ""
     readonly property bool onlineEnabled: appearance.lyricsOnlineEnabled
-    readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + appearance.lyricsTimingOffsetMs / 1000))
+    readonly property string recordingKey: media.available ? Lyrics.recordingKey(media.title, media.artist, media.album, media.length) : ""
+    readonly property int trackOffsetMs: Lyrics.trackOffset(appearance.lyricsTrackOffsets, recordingKey)
+    readonly property bool hasTimingOverride: Object.prototype.hasOwnProperty.call(appearance.lyricsTrackOffsets, recordingKey)
+    readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + (appearance.lyricsTimingOffsetMs + trackOffsetMs) / 1000))
     readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(lines, position)
     readonly property bool hasLyrics: status === "ready" && lines.length > 0
     readonly property bool playing: media.playing
@@ -72,6 +75,17 @@ QtObject {
 
     function retry(): void {
         reload(true);
+    }
+    function adjustTimingOffset(direction: int): void {
+        if (!recordingKey || !direction)
+            return;
+        const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
+        const next = Math.max(bounds.min, Math.min(bounds.max, trackOffsetMs + Math.sign(direction) * 100));
+        appearance.setLyricsTrackOffset(recordingKey, next);
+    }
+
+    function resetTimingOffset(): void {
+        appearance.setLyricsTrackOffset(recordingKey, 0);
     }
 
     onTrackKeyChanged: {

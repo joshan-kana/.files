@@ -552,7 +552,7 @@ Item {
             return;
         }
         if (kind === "lyrics") {
-            for (const key of ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs"])
+            for (const key of ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs", "lyricsTrackOffsets"])
                 appearance.clearOverride(key);
             return;
         }

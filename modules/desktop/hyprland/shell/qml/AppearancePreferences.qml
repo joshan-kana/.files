@@ -15,6 +15,16 @@ QtObject {
         category: "Appearance"
         defaults: appearance.runtime.appearanceDefaults
         constraints: appearance.runtime.constraints.appearance
+        validators: {
+            return {
+                lyricsTrackOffsets: values => {
+                    if (!values || typeof values !== "object" || Array.isArray(values))
+                        return false;
+                    const bounds = appearance.runtime.constraints.appearance.lyricsTimingOffsetMs;
+                    return Object.entries(values).every(([key, offset]) => key.length > 0 && Number.isInteger(offset) && offset >= bounds.min && offset <= bounds.max);
+                }
+            };
+        }
         objectConstraints: {
             const bounds = appearance.runtime.constraints.appearance;
             return {
@@ -594,6 +604,7 @@ QtObject {
     readonly property bool wallpaperLyricsEnabled: effective("wallpaperLyricsEnabled")
     readonly property bool lyricsOnlineEnabled: effective("lyricsOnlineEnabled")
     readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
+    readonly property var lyricsTrackOffsets: effective("lyricsTrackOffsets")
     readonly property bool mediaLyricsVisible: effective("mediaLyricsVisible")
     readonly property var seekIntervals: runtime.constraints.appearance.mediaSeekSeconds.values
     readonly property string mediaPreferredPlayer: effective("mediaPreferredPlayer")
@@ -1098,15 +1109,19 @@ QtObject {
         storeOverride("lyricsOnlineEnabled", !lyricsOnlineEnabled);
     }
 
-    function adjustLyricsTimingOffset(direction: int): void {
+    function setLyricsTrackOffset(recordingKey: string, milliseconds: int): void {
         const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
-        const value = Math.max(bounds.min, Math.min(bounds.max, lyricsTimingOffsetMs + Math.sign(direction) * 100));
-        if (value !== lyricsTimingOffsetMs)
-            storeOverride("lyricsTimingOffsetMs", value);
-    }
-
-    function resetLyricsTimingOffset(): void {
-        clearOverride("lyricsTimingOffsetMs");
+        if (!recordingKey || !Number.isInteger(milliseconds) || milliseconds < bounds.min || milliseconds > bounds.max)
+            return;
+        const next = Object.assign({}, lyricsTrackOffsets);
+        if (milliseconds === 0)
+            delete next[recordingKey];
+        else
+            next[recordingKey] = milliseconds;
+        if (Object.keys(next).length > 0)
+            storeOverride("lyricsTrackOffsets", next);
+        else
+            clearOverride("lyricsTrackOffsets");
     }
 
     function toggleMediaLyrics(): void {
