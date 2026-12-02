@@ -113,11 +113,10 @@ PanelWindow {
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
-    // Nested collections use their own paging. Other details may reserve U/D
-    // for local actions (such as media speed, weather units or session state),
-    // while PgUp/PgDn can still page the host's overflowing viewport.
+    // Nested collections own their paging. Media and some system details
+    // reserve U/D for actions; weather uses them for overflow scrolling.
     readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && (!systemContent || !systemContent.mixerOpen)
-    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && expansionState.currentName !== "media" && expansionState.currentName !== "weather" && !(systemContent && systemContent.detailReservesScrollLetters)
+    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && expansionState.currentName !== "media" && !(weatherContent && weatherContent.locationEditing) && !(systemContent && systemContent.detailReservesScrollLetters)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
     readonly property var otherHelpKeys: expansionState.currentName === "activity" ? [
@@ -185,16 +184,28 @@ PanelWindow {
         }
     ] : expansionState.currentName === "weather" ? [
         {
-            key: host.runtime.shellHint("ShellExpansionHost.legend.browse_forecast_days"),
-            action: "Browse forecast days"
+            key: host.runtime.shellHint("WeatherContent.location"),
+            action: "Change forecast location"
         },
         {
-            key: host.runtime.shellHint("ShellExpansionHost.legend.return_to_calendar"),
-            action: "Return to calendar"
+            key: host.runtime.shellHint("WeatherContent.units"),
+            action: "Change weather units"
+        },
+        {
+            key: host.runtime.shellHint("WeatherContent.refresh"),
+            action: "Refresh forecast"
+        },
+        {
+            key: host.runtime.shellHint("WeatherContent.reset"),
+            action: "Restore weather defaults"
+        },
+        {
+            key: host.runtime.shellHint("ShellExpansionHost.scroll"),
+            action: "Scroll forecast when overflowing"
         },
         {
             key: host.runtime.shellHint("ShellExpansionHost.legend.close_weather"),
-            action: "Close weather"
+            action: "Back / close weather"
         }
     ] : [
         {
@@ -509,7 +520,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.helpOpen")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent && !host.mediaContent && !(host.activityContent && host.activityContent.replyEditing)
+        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent && !host.mediaContent && !(host.activityContent && host.activityContent.replyEditing) && !(host.weatherContent && host.weatherContent.locationEditing)
         onActivated: host.toggleHelp()
     }
 

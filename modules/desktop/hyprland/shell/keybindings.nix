@@ -643,7 +643,6 @@
           "ShellExpansionHost.helpPgUp" = "PgUp";
           "ShellExpansionHost.helpScroll" = "NAV_VERTICAL";
           "ShellExpansionHost.helpUp" = "NAV_KEY_UP_PRIMARY";
-          "ShellExpansionHost.legend.browse_forecast_days" = "NAV_ALL";
           "ShellExpansionHost.legend.choose_visible_calendars" = {
             actions = [ "CalendarContent.calendars" ];
           };
@@ -671,7 +670,6 @@
           "ShellExpansionHost.legend.refresh_forecast" = {
             actions = [ "WeatherContent.refresh" ];
           };
-          "ShellExpansionHost.legend.return_to_calendar" = "C / BACKSPACE";
           "ShellExpansionHost.legend.select_a_notification_group" = "NAV_HORIZONTAL";
           "ShellExpansionHost.legend.toggle_read_mark_all_read" = {
             actions = [
@@ -793,10 +791,10 @@
         };
         weather = {
           "WeatherContent.refresh" = "R";
-          "WeatherContent.location" = "F";
+          "WeatherContent.location" = "C";
           "WeatherContent.applyLocation" = "ENTER";
-          "WeatherContent.units" = "U";
-          "WeatherContent.reset" = "D";
+          "WeatherContent.units" = "SHIFT+U";
+          "WeatherContent.reset" = "SHIFT+D";
         };
       };
     in
