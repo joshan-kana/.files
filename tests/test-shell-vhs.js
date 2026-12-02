@@ -1,4 +1,5 @@
 const test = require("node:test");
+const compositorTest = process.platform === "linux" ? test : test.skip;
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -11,7 +12,7 @@ const prefs = fs.readFileSync(
   "utf8",
 );
 const defaultsNix = fs.readFileSync(path.join(root, "default.nix"), "utf8");
-const names = ["crt", "hologram", "glitch", "film", "monochrome", "vhs"];
+const names = ["crt", "glitch", "monochrome", "vhs"];
 const keys = [
   "intensity",
   "shape",
@@ -129,140 +130,162 @@ function compositor(fn) {
   }
 }
 
-test("composes multiple independent effects and restores original compositor settings", () => {
-  compositor(({ dir, run, state }) => {
-    assert.equal(run("apply", payload(["crt", "film", "vhs"])).status, 0);
-    const shader = state()[2];
-    assert.match(shader, /screen-compositions-test-session/);
-    const code = fs.readFileSync(shader, "utf8");
-    for (const name of ["crt", "film", "vhs"])
-      assert.match(
-        code,
-        new RegExp("stage_" + name + "\\(v_texcoord, colour\\)"),
+compositorTest(
+  "composes multiple independent effects and restores original compositor settings",
+  () => {
+    compositor(({ dir, run, state }) => {
+      assert.equal(run("apply", payload(["crt", "glitch", "vhs"])).status, 0);
+      const shader = state()[2];
+      assert.match(shader, /screen-compositions-test-session/);
+      const code = fs.readFileSync(shader, "utf8");
+      for (const name of ["crt", "glitch", "vhs"])
+        assert.match(
+          code,
+          new RegExp("stage_" + name + "\\(v_texcoord, colour\\)"),
+        );
+      assert.doesNotMatch(code, /stage_monochrome\(v_texcoord, colour\)/);
+      assert.deepEqual(state().slice(0, 2), ["0", "false"]);
+      assert.equal(run("apply", payload(["glitch", "monochrome"])).status, 0);
+      assert.notEqual(state()[2], shader);
+      assert.equal(run("off").status, 0);
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.ok(
+        !fs.existsSync(path.join(dir, "desktop-shell/vhs-state-test-session")),
       );
-    assert.doesNotMatch(code, /stage_hologram\(v_texcoord, colour\)/);
-    assert.deepEqual(state().slice(0, 2), ["0", "false"]);
-    assert.equal(run("apply", payload(["film", "monochrome"])).status, 0);
-    assert.notEqual(state()[2], shader);
-    assert.equal(run("off").status, 0);
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.ok(
-      !fs.existsSync(path.join(dir, "desktop-shell/vhs-state-test-session")),
-    );
-  });
-});
-
-test("static effects and zero-intensity effects preserve redraw policy", () => {
-  compositor(({ run, state }) => {
-    assert.equal(run("apply", payload(["monochrome"])).status, 0);
-    assert.deepEqual(state().slice(0, 2), ["2", "true"]);
-    assert.equal(
-      run("apply", payload(["crt"], { crt: { intensity: 0 } })).status,
-      0,
-    );
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.equal(
-      run("apply", payload(["film", "crt"], { crt: { intensity: 0 } })).status,
-      0,
-    );
-    assert.doesNotMatch(
-      fs.readFileSync(state()[2], "utf8"),
-      /stage_crt\(v_texcoord, colour\)/,
-    );
-  });
-});
-
-test("emergency shutdown suspends automatic reapplication until explicit resume", () => {
-  compositor(({ dir, run, state }) => {
-    assert.equal(run("apply", payload(["crt", "film"])).status, 0);
-    assert.equal(run("emergency-off").status, 0);
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    const marker = path.join(
-      dir,
-      "desktop-shell/screen-effects-paused-test-session",
-    );
-    assert.ok(fs.existsSync(marker));
-    assert.equal(run("apply", payload(["vhs"])).status, 0);
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.equal(
-      run("apply", { ...payload(["vhs", "film"]), resume: true }).status,
-      0,
-    );
-    assert.ok(!fs.existsSync(marker));
-    assert.match(state()[2], /screen-compositions-test-session/);
-  });
-});
-
-test("failed compilation, invalid payload and rejected compositor writes preserve state", () => {
-  compositor(({ run, state }) => {
-    assert.equal(
-      run("apply", payload(["crt"], { crt: { intensity: 5 } })).status,
-      2,
-    );
-    assert.equal(
-      run("apply", { enabled: { crt: true }, tuning: {} }).status,
-      2,
-    );
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.equal(
-      run("apply", payload(["crt"]), { MOCK_BAD_SHADER: "1" }).status,
-      1,
-    );
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.equal(
-      run("apply", payload(["crt"]), { MOCK_REJECT_CONFIG: "1" }).status,
-      1,
-    );
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-  });
-});
-
-test("VHS tuning survives composition with other effects without parameter leakage", () => {
-  compositor(({ run, state }) => {
-    const data = payload(["vhs", "crt"], {
-      vhs: { vhsIntensity: 0.85, vhsNoise: 0.6, vhsDropouts: 0 },
-      crt: { intensity: 0.3, speed: 1.4 },
     });
-    assert.equal(run("apply", data).status, 0);
-    const content = fs.readFileSync(state()[2], "utf8");
-    assert.match(content, /const float VHS_VHS_INTENSITY = 0\.85;/);
-    assert.match(content, /const float VHS_VHS_NOISE = 0\.60;/);
-    assert.match(content, /const float VHS_VHS_DROPOUTS = 0\.00;/);
-    assert.match(content, /const float CRT_FX_INTENSITY = 0\.30;/);
-    assert.match(content, /const float CRT_FX_SPEED = 1\.40;/);
-    assert.match(content, /stage_crt\(v_texcoord, colour\)/);
-    assert.match(content, /stage_vhs\(v_texcoord, colour\)/);
-    assert.equal(run("apply", payload(["vhs"], data.tuning)).status, 0);
-    assert.doesNotMatch(
-      fs.readFileSync(state()[2], "utf8"),
-      /stage_crt\(v_texcoord, colour\)/,
-    );
-    assert.equal(run("off").status, 0);
-  });
-});
+  },
+);
 
-test("unowned external shaders are not removed without a recovery record", () => {
-  compositor(({ dir, run, state }) => {
-    assert.equal(run("off").status, 0);
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.ok(
-      !fs.existsSync(path.join(dir, "desktop-shell/vhs-state-test-session")),
-    );
-  });
-});
+compositorTest(
+  "static effects and zero-intensity effects preserve redraw policy",
+  () => {
+    compositor(({ run, state }) => {
+      assert.equal(run("apply", payload(["monochrome"])).status, 0);
+      assert.deepEqual(state().slice(0, 2), ["2", "true"]);
+      assert.equal(
+        run("apply", payload(["crt"], { crt: { intensity: 0 } })).status,
+        0,
+      );
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.equal(
+        run("apply", payload(["glitch", "crt"], { crt: { intensity: 0 } }))
+          .status,
+        0,
+      );
+      assert.doesNotMatch(
+        fs.readFileSync(state()[2], "utf8"),
+        /stage_crt\(v_texcoord, colour\)/,
+      );
+    });
+  },
+);
 
-test("a corrupted recovery record cannot silently destroy the previous shader", () => {
-  compositor(({ dir, run, state }) => {
-    assert.equal(run("apply", payload(["crt"])).status, 0);
-    const previous = state();
-    const recovery = path.join(dir, "desktop-shell/vhs-state-test-session");
-    fs.writeFileSync(recovery, "invalid\n");
-    assert.notEqual(run("off").status, 0);
-    assert.ok(fs.existsSync(recovery));
-    assert.deepEqual(state(), previous);
-    fs.writeFileSync(recovery, "2\ntrue\n/external.frag\n");
-    assert.equal(run("off").status, 0);
-    assert.deepEqual(state(), ["2", "true", "/external.frag"]);
-    assert.ok(!fs.existsSync(recovery));
-  });
-});
+compositorTest(
+  "emergency shutdown suspends automatic reapplication until explicit resume",
+  () => {
+    compositor(({ dir, run, state }) => {
+      assert.equal(run("apply", payload(["crt", "glitch"])).status, 0);
+      assert.equal(run("emergency-off").status, 0);
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      const marker = path.join(
+        dir,
+        "desktop-shell/screen-effects-paused-test-session",
+      );
+      assert.ok(fs.existsSync(marker));
+      assert.equal(run("apply", payload(["vhs"])).status, 0);
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.equal(
+        run("apply", { ...payload(["vhs", "glitch"]), resume: true }).status,
+        0,
+      );
+      assert.ok(!fs.existsSync(marker));
+      assert.match(state()[2], /screen-compositions-test-session/);
+    });
+  },
+);
+
+compositorTest(
+  "failed compilation, invalid payload and rejected compositor writes preserve state",
+  () => {
+    compositor(({ run, state }) => {
+      assert.equal(
+        run("apply", payload(["crt"], { crt: { intensity: 5 } })).status,
+        2,
+      );
+      assert.equal(
+        run("apply", { enabled: { crt: true }, tuning: {} }).status,
+        2,
+      );
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.equal(
+        run("apply", payload(["crt"]), { MOCK_BAD_SHADER: "1" }).status,
+        1,
+      );
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.equal(
+        run("apply", payload(["crt"]), { MOCK_REJECT_CONFIG: "1" }).status,
+        1,
+      );
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+    });
+  },
+);
+
+compositorTest(
+  "VHS tuning survives composition with other effects without parameter leakage",
+  () => {
+    compositor(({ run, state }) => {
+      const data = payload(["vhs", "crt"], {
+        vhs: { vhsIntensity: 0.85, vhsNoise: 0.6, vhsDropouts: 0 },
+        crt: { intensity: 0.3, speed: 1.4 },
+      });
+      assert.equal(run("apply", data).status, 0);
+      const content = fs.readFileSync(state()[2], "utf8");
+      assert.match(content, /const float VHS_VHS_INTENSITY = 0\.85;/);
+      assert.match(content, /const float VHS_VHS_NOISE = 0\.60;/);
+      assert.match(content, /const float VHS_VHS_DROPOUTS = 0\.00;/);
+      assert.match(content, /const float CRT_FX_INTENSITY = 0\.30;/);
+      assert.match(content, /const float CRT_FX_SPEED = 1\.40;/);
+      assert.match(content, /stage_crt\(v_texcoord, colour\)/);
+      assert.match(content, /stage_vhs\(v_texcoord, colour\)/);
+      assert.equal(run("apply", payload(["vhs"], data.tuning)).status, 0);
+      assert.doesNotMatch(
+        fs.readFileSync(state()[2], "utf8"),
+        /stage_crt\(v_texcoord, colour\)/,
+      );
+      assert.equal(run("off").status, 0);
+    });
+  },
+);
+
+compositorTest(
+  "unowned external shaders are not removed without a recovery record",
+  () => {
+    compositor(({ dir, run, state }) => {
+      assert.equal(run("off").status, 0);
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.ok(
+        !fs.existsSync(path.join(dir, "desktop-shell/vhs-state-test-session")),
+      );
+    });
+  },
+);
+
+compositorTest(
+  "a corrupted recovery record cannot silently destroy the previous shader",
+  () => {
+    compositor(({ dir, run, state }) => {
+      assert.equal(run("apply", payload(["crt"])).status, 0);
+      const previous = state();
+      const recovery = path.join(dir, "desktop-shell/vhs-state-test-session");
+      fs.writeFileSync(recovery, "invalid\n");
+      assert.notEqual(run("off").status, 0);
+      assert.ok(fs.existsSync(recovery));
+      assert.deepEqual(state(), previous);
+      fs.writeFileSync(recovery, "2\ntrue\n/external.frag\n");
+      assert.equal(run("off").status, 0);
+      assert.deepEqual(state(), ["2", "true", "/external.frag"]);
+      assert.ok(!fs.existsSync(recovery));
+    });
+  },
+);

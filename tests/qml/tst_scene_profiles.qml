@@ -11,9 +11,7 @@ TestCase {
             appearance[key] = key === "atmosphereMode" ? "aurora" : key === "screenEffectsEnabled" ? ({
                     vhs: false,
                     crt: false,
-                    hologram: false,
                     glitch: false,
-                    film: false,
                     monochrome: false
                 }) : false;
         appearance.wallpaperSpectrumEnabled = true;

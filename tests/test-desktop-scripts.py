@@ -785,6 +785,7 @@ esac
         self.assertEqual(result.stdout.strip(), "macos-light")
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
+    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
         """The picker delegates selection to fzf without duplicating registry state."""
         operation = self.state / "desktop-shell/theme-operation"
@@ -832,6 +833,7 @@ printf 'macos-light\tmacOS Light\tlight\n'
             self.assertIn(option, args)
         self.assertIn("macos-light", (operation / "target").read_text())
 
+    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
         operation = self.state / "theme-set"
@@ -853,6 +855,7 @@ printf 'macos-light\tmacOS Light\tlight\n'
         )
         self.assertEqual((operation / "phase").read_text().strip(), "completed")
 
+    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_failed_build_never_activates(self):
         """A failed Darwin build must not advance to the privileged switch."""
         operation = self.state / "theme-set"
@@ -868,6 +871,7 @@ printf 'macos-light\tmacOS Light\tlight\n'
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse(marker.exists())
 
+    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_launcher_and_cancel(self):
         """Launchctl owns the asynchronous Darwin job and its cancellation."""
         operation = self.state / "theme-set"
@@ -904,6 +908,7 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
 
+    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_wait_reports_terminal_result(self):
         """Waiting is synchronous and does not confuse scheduling with success."""
         operation = self.state / "desktop-shell/theme-operation"

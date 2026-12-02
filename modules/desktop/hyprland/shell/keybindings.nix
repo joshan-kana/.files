@@ -104,16 +104,12 @@
     # the corresponding detail without introducing another navigation bank.
     "SystemContent.crtToggle" = "1";
     "SystemContent.crtDetails" = "SHIFT+1";
-    "SystemContent.hologramToggle" = "2";
-    "SystemContent.hologramDetails" = "SHIFT+2";
-    "SystemContent.glitchToggle" = "3";
-    "SystemContent.glitchDetails" = "SHIFT+3";
-    "SystemContent.filmToggle" = "4";
-    "SystemContent.filmDetails" = "SHIFT+4";
-    "SystemContent.monochromeToggle" = "5";
-    "SystemContent.monochromeDetails" = "SHIFT+5";
-    "SystemContent.musicReactive" = "6";
-    "SystemContent.musicReactiveDetails" = "SHIFT+6";
+    "SystemContent.glitchToggle" = "2";
+    "SystemContent.glitchDetails" = "SHIFT+2";
+    "SystemContent.monochromeToggle" = "3";
+    "SystemContent.monochromeDetails" = "SHIFT+3";
+    "SystemContent.musicReactive" = "4";
+    "SystemContent.musicReactiveDetails" = "SHIFT+4";
     "SystemContent.scenes" = "0";
 
     "SystemContent.networkDetails" = "SHIFT+F";
@@ -154,6 +150,8 @@
           "NotificationCard.defaults" = "SHIFT+R";
           "NotificationContent.apps" = "SHIFT+A";
           "NotificationContent.clearAll" = "C";
+          "NotificationContent.confirmClear" = "ENTER";
+          "NotificationContent.cancelClear" = "ESC";
           "NotificationContent.expand" = "E";
           "NotificationContent.groups" = "NAV_HORIZONTAL";
           "NotificationContent.history" = "SHIFT+H";
@@ -220,6 +218,8 @@
           "BluetoothPanel.rename" = "E";
           "BluetoothPanel.wake" = "W";
           "BluetoothPanel.forget" = "F";
+          "BluetoothPanel.confirmForget" = "ENTER";
+          "BluetoothPanel.cancelForget" = "ESC";
           "BluetoothPanel.pair" = "P";
           "BluetoothPanel.radio" = "B";
           "BluetoothPanel.scan" = "SHIFT+D";
@@ -241,6 +241,8 @@
           "NetworkPanel.detail" = "V";
           "NetworkPanel.editProfile" = "E";
           "NetworkPanel.saveProfile" = "SHIFT+S";
+          "NetworkPanel.stageProfileText" = "ENTER";
+          "NetworkPanel.cancelProfileText" = "ESC";
           "NetworkPanel.listScroll" = "NAV_VERTICAL";
           "NetworkPanel.passwordCancel" = "ESC";
           "NetworkPanel.passwordSubmit" = "ENTER";
@@ -251,6 +253,8 @@
           "RecordingLibrary.choose" = "NAV_VERTICAL";
           "RecordingLibrary.copy" = "C";
           "RecordingLibrary.delete" = "D";
+          "RecordingLibrary.confirmDelete" = "ENTER";
+          "RecordingLibrary.cancelDelete" = "ESC";
           "RecordingLibrary.edit" = "E";
           "RecordingLibrary.extend" = "NAV_HORIZONTAL_SHIFT";
           "RecordingLibrary.ocr" = "SHIFT+O";
@@ -297,11 +301,13 @@
           "ResourceDashboard.defaults" = "D";
           "ResourceDashboard.toggleCores" = "C";
           "SessionPanel.confirm" = "ENTER";
+          "SessionPanel.cancel" = "ESC";
           "SessionPanel.defaults" = "R";
           "ScenePanel.save" = "S";
           "ScenePanel.stop" = "X";
           "ScenePanel.remove" = "SHIFT+X";
           "ScenePanel.apply" = "ENTER";
+          "ScenePanel.cancel" = "ESC";
           "ScenePanel.select" = "NAV_VERTICAL";
           "SessionPanel.lock" = "Q";
           "SessionPanel.logout" = "E";
@@ -525,6 +531,10 @@
           "SystemContent.themes" = "Q";
           "SystemContent.trayNavigate" = "[ / ]";
           "SystemContent.trayOpen" = "ENTER";
+          "TrayMenuView.select" = "NAV_VERTICAL";
+          "TrayMenuView.open" = "ENTER";
+          "TrayMenuView.back" = "BACKSPACE";
+          "TrayMenuView.close" = "ESC";
           "SystemContent.wallpaper" = "W";
           "VhsPanel.adjust" = "NAV_HORIZONTAL";
           "VhsPanel.toggle" = "T";

@@ -20,9 +20,7 @@ function profile(name = "Focus") {
           ? "aurora"
           : key === "screenEffectsEnabled"
             ? Object.fromEntries(
-                ["vhs", "crt", "hologram", "glitch", "film", "monochrome"].map(
-                  (k) => [k, false],
-                ),
+                ["vhs", "crt", "glitch", "monochrome"].map((k) => [k, false]),
               )
             : false,
       ]),
@@ -79,4 +77,18 @@ test("old scenes do not override visualisers they never captured", () => {
   assert.equal(f.appearanceValues(next).screenEffectsEnabled.crt, false);
   next.appearance.mediaVisualizerEnabled = "off";
   assert.equal(f.validProfile(next), false);
+});
+
+test("historic scene effects are pruned without losing the scene", () => {
+  const old = profile("Legacy");
+  old.appearance.screenEffectsEnabled.hologram = true;
+  old.appearance.screenEffectsEnabled.film = true;
+  assert.equal(f.validProfile(old), true);
+  const migrated = f.cleanProfiles([old])[0];
+  assert.equal(migrated.name, "Legacy");
+  assert.deepEqual(
+    Object.keys(migrated.appearance.screenEffectsEnabled).sort(),
+    ["crt", "glitch", "monochrome", "vhs"],
+  );
+  assert.equal("film" in f.appearanceValues(old).screenEffectsEnabled, false);
 });

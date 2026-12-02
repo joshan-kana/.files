@@ -354,15 +354,15 @@ Column {
             motion: panel.motion
             title: modelData.title
             description: modelData.key === "opacity" ? "Blend strength" : "Motion"
-            readback: Math.round(panel.style[modelData.key] * 100) + "%"
-            from: modelData.bounds.min * 100
-            to: modelData.bounds.max * 100
-            value: panel.style[modelData.key] * 100
+            readback: modelData.key === "speed" ? panel.style.speed.toFixed(2) + "×" : Math.round(panel.style.opacity * 100) + "%"
+            from: modelData.bounds.min * (modelData.key === "speed" ? 1 : 100)
+            to: modelData.bounds.max * (modelData.key === "speed" ? 1 : 100)
+            value: panel.style[modelData.key] * (modelData.key === "speed" ? 1 : 100)
             adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
             resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
             selectedParameter: panel.selectedParameter === index
             onSelectedRequested: panel.selectedParameter = index
-            onValueRequested: next => panel.appearance.setAtmosphereParameter(panel.mode, modelData.key, next / 100)
+            onValueRequested: next => panel.appearance.setAtmosphereParameter(panel.mode, modelData.key, next / (modelData.key === "speed" ? 1 : 100))
             onResetRequested: panel.appearance.resetAtmosphereParameter(panel.mode, modelData.key)
         }
     }
@@ -378,15 +378,15 @@ Column {
             motion: panel.motion
             title: modelData.title
             description: "Audio response"
-            readback: Math.round(panel.appearance.atmosphereReactive[modelData.key] * 100) + "%"
-            from: panel.runtime.constraints.appearance[modelData.constraint].min * 100
-            to: panel.runtime.constraints.appearance[modelData.constraint].max * 100
-            value: panel.appearance.atmosphereReactive[modelData.key] * 100
+            readback: modelData.key === "smoothing" ? Math.round(panel.appearance.atmosphereReactive.smoothing * 100) + "%" : panel.appearance.atmosphereReactive[modelData.key].toFixed(2) + "×"
+            from: panel.runtime.constraints.appearance[modelData.constraint].min * (modelData.key === "smoothing" ? 100 : 1)
+            to: panel.runtime.constraints.appearance[modelData.constraint].max * (modelData.key === "smoothing" ? 100 : 1)
+            value: panel.appearance.atmosphereReactive[modelData.key] * (modelData.key === "smoothing" ? 100 : 1)
             adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
             resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
             selectedParameter: panel.selectedAudioParameter === index
             onSelectedRequested: panel.selectedAudioParameter = index
-            onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, next / 100)
+            onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, next / (modelData.key === "smoothing" ? 100 : 1))
             onResetRequested: panel.appearance.setAtmosphereReactiveParameter(modelData.key, panel.runtime.appearanceDefaults.atmosphereReactive[modelData.key])
         }
     }

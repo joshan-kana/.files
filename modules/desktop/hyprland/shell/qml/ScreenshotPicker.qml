@@ -762,7 +762,7 @@ Item {
                     }
                     Text {
                         width: parent.width
-                        text: picker.countingDown ? "STARTING IN " + picker.remaining + "s · ESC CANCEL" : picker.statusText.length > 0 ? picker.statusText : "DRAG TO SELECT · RELEASE TO ADJUST"
+                        text: picker.countingDown ? "STARTING IN " + picker.remaining + "s · " + picker.runtime.shellHint("ScreenshotPicker.cancel") + " CANCEL" : picker.statusText.length > 0 ? picker.statusText : "DRAG TO SELECT · RELEASE TO ADJUST"
                         color: picker.theme.textMuted
                         font.family: picker.runtime.fontSans
                         font.pixelSize: picker.theme.fontSize(11)

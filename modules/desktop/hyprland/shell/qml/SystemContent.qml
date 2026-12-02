@@ -81,8 +81,8 @@ FocusScope {
     function startDefaultReset(): void {
         if (!resetConfirmPending || resetRunning)
             return;
-        resetConfirmation.cancel();
-        shellActions.restoreDesktopDefaults();
+        if (resetConfirmation.confirm("desktop"))
+            shellActions.restoreDesktopDefaults();
     }
 
     property string requestedView: ""
@@ -127,6 +127,7 @@ FocusScope {
     readonly property bool networkOpen: networkPanel.open
     readonly property bool networkPasswordPending: networkPanel.open && networkPanel.passwordPrompt
     readonly property bool recordingDeletePending: recordingsPanel.open && recordingsPanel.deletePending.length > 0
+    readonly property bool bluetoothForgetPending: bluetoothPanel.open && !!bluetoothPanel.panel && bluetoothPanel.panel.forgetAddress.length > 0
     readonly property bool detailSearchFocused: (themePanel.open && themePanel.panel && themePanel.panel.searching) || (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.searching)
     readonly property bool bluetoothOpen: bluetoothPanel.open
     readonly property bool themeOpen: themePanel.open
@@ -706,12 +707,12 @@ FocusScope {
             recordingsPanel.invoke("cancelDelete");
         } else if (sessionPanel.open && sessionPanel.armedAction.length > 0) {
             sessionPanel.invoke("cancelConfirmation");
+        } else if (bluetoothForgetPending) {
+            bluetoothPanel.invoke("cancelForget");
         } else if (bluetoothPanel.open && bluetoothPanel.panel && bluetoothPanel.panel.renaming) {
             bluetoothPanel.invoke("finishRename", false);
         } else if (bluetoothPanel.open && bluetoothPanel.panel && bluetoothPanel.panel.deviceDetail) {
             bluetoothPanel.invoke("toggleDeviceDetail");
-        } else if (bluetoothPanel.open && bluetoothPanel.panel && bluetoothPanel.panel.forgetAddress.length > 0) {
-            bluetoothPanel.invoke("clearTransientState");
         } else if (networkPanel.open && networkPanel.detailView) {
             networkPanel.invoke("toggleDetailView");
         } else if (networkPanel.open && networkPanel.savedView) {
@@ -1428,21 +1429,29 @@ FocusScope {
                                 font.family: root.runtime.fontSans
                                 font.pixelSize: root.theme.fontSize(11)
                             }
-                            KeyHintStrip {
+                            Row {
                                 visible: root.resetConfirmPending
-                                width: parent.width
-                                runtime: root.runtime
-                                theme: root.theme
-                                hints: [
-                                    {
-                                        shortcut: root.runtime.shellHint("SystemContent.resetConfirm"),
-                                        label: "Restore"
-                                    },
-                                    {
-                                        shortcut: root.runtime.shellHint("SystemContent.resetCancel"),
-                                        label: "Cancel"
-                                    }
-                                ]
+                                spacing: root.theme.spacing2
+                                ShellAction {
+                                    runtime: root.runtime
+                                    theme: root.theme
+                                    motion: root.motion
+                                    compact: true
+                                    horizontalCompact: true
+                                    title: "Confirm restore"
+                                    shortcut: root.runtime.shellHint("SystemContent.resetConfirm")
+                                    onActivated: root.startDefaultReset()
+                                }
+                                ShellAction {
+                                    runtime: root.runtime
+                                    theme: root.theme
+                                    motion: root.motion
+                                    compact: true
+                                    horizontalCompact: true
+                                    title: "Cancel"
+                                    shortcut: root.runtime.shellHint("SystemContent.resetCancel")
+                                    onActivated: root.resetConfirmation.cancel()
+                                }
                             }
                         }
                     }
@@ -1565,29 +1574,7 @@ FocusScope {
                         }
 
                         ScreenEffectTile {
-                            mode: "hologram"
-                            width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
-                        }
-
-                        ScreenEffectTile {
                             mode: "glitch"
-                            width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
-                        }
-
-                        ScreenEffectTile {
-                            mode: "film"
                             width: visualTiles.cellWidth(this)
                             height: Math.max(root.dashboardTileHeight, implicitHeight)
                             runtime: root.runtime
@@ -2304,6 +2291,14 @@ FocusScope {
                 }
 
                 if (recordingsPanel.open) {
+                    if (recordingsPanel.deletePending.length > 0) {
+                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("RecordingLibrary.confirmDelete", event.key, event.modifiers))
+                            recordingsPanel.invoke("confirmDelete");
+                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("RecordingLibrary.cancelDelete", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
+                            recordingsPanel.invoke("cancelDelete");
+                        event.accepted = true;
+                        return;
+                    }
                     if (recordingsPanel.panel && recordingsPanel.panel.handleLocationKey(event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                         return;
@@ -2377,6 +2372,14 @@ FocusScope {
                 }
 
                 if (bluetoothPanel.open) {
+                    if (bluetoothPanel.panel && bluetoothPanel.panel.forgetAddress.length > 0) {
+                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("BluetoothPanel.confirmForget", event.key, event.modifiers))
+                            bluetoothPanel.invoke("confirmForget");
+                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("BluetoothPanel.cancelForget", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
+                            bluetoothPanel.invoke("cancelForget");
+                        event.accepted = true;
+                        return;
+                    }
                     if (bluetoothPanel.panel && bluetoothPanel.panel.renaming)
                         return;
                     if (root.runtime.shellMatchesHint("BluetoothPanel.detail", event.key, event.modifiers)) {
@@ -2442,6 +2445,14 @@ FocusScope {
                 }
 
                 if (sessionPanel.open) {
+                    if (sessionPanel.armedAction.length > 0) {
+                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("SessionPanel.confirm", event.key, event.modifiers))
+                            sessionPanel.invoke("confirmSelected");
+                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("SessionPanel.cancel", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
+                            sessionPanel.invoke("cancelConfirmation");
+                        event.accepted = true;
+                        return;
+                    }
                     if (sessionPanel.invoke("activateShortcut", event.key, event.modifiers, event.isAutoRepeat) === true) {
                         event.accepted = true;
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
@@ -2560,7 +2571,8 @@ FocusScope {
                         networkPanel.invoke("moveHalfPage", (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp")) ? -1 : 1);
                         event.accepted = true;
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        networkPanel.invoke("activateSelected");
+                        if (!event.isAutoRepeat)
+                            networkPanel.invoke("activateSelected");
                         event.accepted = true;
                     } else if (root.runtime.shellMatchesHint("NetworkPanel.detail", event.key, event.modifiers)) {
                         networkPanel.invoke("toggleDetailView");
@@ -2715,7 +2727,8 @@ FocusScope {
                 } else if (event.key === root.runtime.shellKeyCode("controls", "BracketRight") && root.system.trayCount > 0) {
                     root.trayIndex = (root.trayIndex + 1) % root.system.trayCount;
                 } else if ((event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) && root.system.trayCount > 0) {
-                    root.activateTrayItem();
+                    if (!event.isAutoRepeat)
+                        root.activateTrayItem();
                 } else {
                     return;
                 }

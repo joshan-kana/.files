@@ -22,31 +22,42 @@ TestCase {
         expiration.clear();
     }
 
-    function test_armsAndConfirmsOnlyTheSameAction(): void {
-        compare(confirmation.request(""), false);
+    function test_onlyExplicitConfirmationCommits(): void {
+        confirmation.request("");
         compare(confirmation.pending, "");
-        compare(confirmation.request("poweroff"), false);
+        confirmation.request("poweroff");
         compare(confirmation.pending, "poweroff");
-        compare(confirmation.request("restart"), false);
-        compare(confirmation.pending, "restart");
-        compare(confirmation.request("poweroff"), false);
-        compare(confirmation.request("poweroff"), true);
+        confirmation.request("poweroff");
+        compare(confirmation.pending, "poweroff");
+        compare(confirmation.confirm("restart"), false);
+        compare(confirmation.pending, "poweroff");
+        compare(confirmation.confirm(""), false);
+        compare(confirmation.pending, "poweroff");
+        compare(confirmation.confirm("poweroff"), true);
         compare(confirmation.pending, "");
-        compare(confirmation.request("poweroff"), false);
+        compare(confirmation.confirm("poweroff"), false);
+    }
+
+    function test_newActionReplacesPendingConfirmation(): void {
+        confirmation.request("poweroff");
+        confirmation.request("restart");
+        compare(confirmation.pending, "restart");
+        compare(confirmation.confirm("poweroff"), false);
+        compare(confirmation.confirm("restart"), true);
     }
 
     function test_cancelDisarms(): void {
-        compare(confirmation.request("restart"), false);
+        confirmation.request("restart");
         confirmation.cancel();
         compare(confirmation.pending, "");
-        compare(confirmation.request("restart"), false);
+        compare(confirmation.confirm("restart"), false);
     }
 
     function test_expirationDisarmsAndSignals(): void {
         confirmation.timeoutMs = 20;
-        compare(confirmation.request("restart"), false);
+        confirmation.request("restart");
         tryCompare(confirmation, "pending", "", 1000);
         compare(expiration.count, 1);
-        compare(confirmation.request("restart"), false);
+        compare(confirmation.confirm("restart"), false);
     }
 }
