@@ -14,7 +14,7 @@ QtObject {
 
     readonly property string trackKey: media.available ? JSON.stringify([media.title, media.artist, media.album, media.length, media.lyricsPath]) : ""
     readonly property bool onlineEnabled: appearance.lyricsOnlineEnabled
-    readonly property real position: Math.max(0, clockPosition + appearance.lyricsTimingOffsetMs / 1000)
+    readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + appearance.lyricsTimingOffsetMs / 1000))
     readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(lines, position)
     readonly property bool hasLyrics: status === "ready" && lines.length > 0
     readonly property bool playing: media.playing
@@ -137,7 +137,7 @@ QtObject {
     property Timer positionPoll: Timer {
         interval: 250
         repeat: true
-        running: root.rendering && root.active && root.playing && root.media.positionSupported
+        running: root.rendering && root.active && root.playing && root.media.available && root.media.player.positionSupported
         onTriggered: root.media.refreshPosition()
     }
 
@@ -149,7 +149,7 @@ QtObject {
     }
 
     property FrameAnimation frames: FrameAnimation {
-        running: root.rendering && root.active && root.playing && root.hasLyrics
+        running: root.rendering && root.active && root.playing && root.hasLyrics && (root.media.length <= 0 || root.clockPosition < root.media.length + 0.5)
         onTriggered: root.clockPosition += Math.max(0, Math.min(0.2, frameTime)) * root.playbackRate
     }
 }
