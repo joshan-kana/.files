@@ -348,7 +348,7 @@ test("compact detail open actions follow remapped keys in labels and dispatch", 
   }
 });
 
-test("reactive and scene actions have direct positional shortcuts", () => {
+test("reactive and spectrum actions have direct positional shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.musicReactive"), "4");
   assert.equal(
     f.hint(registry, "SystemContent.musicReactiveDetails"),
@@ -390,15 +390,6 @@ test("reactive and scene actions have direct positional shortcuts", () => {
   );
   assert.equal(
     f.matchesHint(registry, "SystemContent.musicReactiveDetails", 54, 0, Qt),
-    false,
-  );
-  assert.equal(f.hint(registry, "SystemContent.scenes"), "0");
-  assert.equal(
-    f.matchesHint(registry, "SystemContent.scenes", 48, 0, Qt),
-    true,
-  );
-  assert.equal(
-    f.matchesHint(registry, "SystemContent.scenes", 48, Qt.ShiftModifier, Qt),
     false,
   );
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
@@ -530,7 +521,7 @@ test("dashboard keys use ordinary positions without collisions or modifier fallt
   );
   for (const action of actions) {
     const key = f.hint(registry, action);
-    assert.match(key, /^(?:SHIFT\+)?[A-Z0-9]$/, action);
+    assert.match(key, /^(?:SHIFT\+)?[A-Z0-9=-]$/, action);
     assert.ok(!seen.has(key), action + " collides with " + seen.get(key));
     seen.set(key, action);
   }
@@ -612,10 +603,12 @@ test("Controls tile actions have direct keyboard shortcuts", () => {
     const binding = f.hint(registry, action);
     assert.ok(binding, action + " has no direct shortcut");
     const key = binding.replace(/^SHIFT\+/, "");
-    assert.match(key, /^[A-Z0-9]$/, action);
+    assert.match(key, /^[A-Z0-9=-]$/, action);
     const modifiers = binding.startsWith("SHIFT+") ? Qt.ShiftModifier : 0;
+    const qtKey =
+      { "-": Qt.Key_Minus, "=": Qt.Key_Equal }[key] ?? key.charCodeAt(0);
     assert.equal(
-      f.matchesHint(registry, action, key.charCodeAt(0), modifiers, Qt),
+      f.matchesHint(registry, action, qtKey, modifiers, Qt),
       true,
       action + " must dispatch through the canonical registry",
     );
