@@ -209,10 +209,8 @@
           "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
         };
         controls = {
-          # Both lyric tile actions remain keyboard-reachable with Tab/Enter
-          # without taking over navigation or existing direct widget actions.
-          "SystemContent.lyricsToggle" = "";
-          "SystemContent.lyricsDetails" = "";
+          "SystemContent.lyricsToggle" = "U";
+          "SystemContent.lyricsDetails" = "SHIFT+U";
           "AudioDeviceControl.chooser" = "P";
           "AudioDeviceControl.mute" = "M";
           "AudioDeviceControl.muteMicrophone" = "X";
@@ -324,6 +322,11 @@
           "SessionPanel.restoreWindows" = "D";
           "SessionPanel.shutdown" = "S";
           "SessionPanel.suspend" = "W";
+          "LyricsDetail.online" = "O";
+          "LyricsDetail.offsetDecrease" = "H";
+          "LyricsDetail.offsetIncrease" = "L";
+          "LyricsDetail.offsetReset" = "SHIFT+R";
+          "LyricsDetail.refresh" = "F";
           "SettingsDetail.toggle" = "T";
           "SpectrumDetail.off" = "Q";
           "SpectrumDetail.bars" = "W";

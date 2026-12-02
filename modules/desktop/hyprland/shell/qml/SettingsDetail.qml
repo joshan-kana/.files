@@ -123,7 +123,7 @@ Item {
             stay: "Stay awake",
             power: "Power profiles",
             spectrum: "Spectrum",
-            lyrics: "Cinematic lyrics",
+            lyrics: "Lyrics",
             reactive: "Music-reactive shell",
             bar: "Desktop bar",
             frame: "Desktop frame",
@@ -139,7 +139,7 @@ Item {
             stay: "Idle inhibition and timeout",
             power: "Choose a system power profile",
             spectrum: "",
-            lyrics: "Automatic word-synchronized wallpaper lyrics",
+            lyrics: "Synced lyrics over your wallpaper",
             reactive: "Audio-driven tint and response",
             bar: "Desktop islands and bar layout",
             frame: "Connected desktop contour and thickness",
@@ -666,6 +666,8 @@ Item {
             return displayDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "scenes")
             return sceneDetails.handleKey(key, modifiers, autoRepeat);
+        if (kind === "lyrics" && lyricsDetails.handleKey(key, modifiers, autoRepeat))
+            return true;
         if (kind === "stay" && runtime.shellMatchesHint("SettingsDetail.inhibitorsRefresh", key, modifiers)) {
             if (!autoRepeat)
                 refreshInhibitorsAction.trigger();
@@ -993,6 +995,7 @@ Item {
         }
 
         LyricsDetail {
+            id: lyricsDetails
             width: parent.width
             visible: panel.kind === "lyrics"
             runtime: panel.runtime

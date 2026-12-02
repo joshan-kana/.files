@@ -1529,7 +1529,6 @@ FocusScope {
                             switchControl: true
                             detailActionId: "SystemContent.lyricsDetails"
                             detailName: "Lyrics settings"
-                            showUnassignedQuickAction: true
                             active: root.appearance.wallpaperLyricsEnabled
                             activeColor: root.theme.roleColor("spectrum")
                             onActivated: root.appearance.toggleWallpaperLyrics()
