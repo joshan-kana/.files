@@ -77,7 +77,7 @@ Item {
     }
     readonly property string idleStatus: !system.idleInhibited ? "Idle allowed" : system.idleInhibitDeadline <= 0 ? "Inhibited until disabled" : Math.max(0, Math.ceil((system.idleInhibitDeadline - clockMs) / 60000)) + " min remaining"
     visible: open
-    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "power" ? theme.richDetailWidth : theme.compactDetailWidth
+    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion"].includes(kind)
@@ -328,7 +328,7 @@ Item {
     }
 
     function displayScale(key: string): real {
-        return parameters.find(entry => entry.key === key)?.suffix === "×" ? 1 : 100;
+        return parameters.find(entry => entry.key === key)?.suffix === "%" ? 100 : 1;
     }
 
     function currentValue(key: string): real {
@@ -1362,7 +1362,7 @@ Item {
                 id: batteryCard
                 visible: panel.powerProfile.batteryAvailable
                 width: parent.width
-                height: visible ? batteryContent.implicitHeight + panel.theme.spacing4 * 2 : 0
+                height: visible ? batteryContent.implicitHeight + panel.theme.spacing3 * 2 : 0
                 theme: panel.theme
                 motion: panel.motion
                 surfaceLayer: ShellSurface.Group
@@ -1372,15 +1372,15 @@ Item {
                 fillColor: panel.theme.blend(panel.theme.groupBase, chargeColor, 0.09)
                 Column {
                     id: batteryContent
-                    width: parent.width - panel.theme.spacing4 * 2
+                    width: parent.width - panel.theme.spacing3 * 2
                     anchors.centerIn: parent
-                    spacing: panel.theme.spacing2
+                    spacing: panel.theme.spacing1
                     Row {
                         width: parent.width
                         spacing: panel.theme.spacing3
                         Item {
-                            width: panel.theme.fontSize(112)
-                            height: panel.theme.fontSize(52)
+                            width: panel.theme.fontSize(76)
+                            height: panel.theme.fontSize(34)
                             anchors.verticalCenter: parent.verticalCenter
                             Rectangle {
                                 width: parent.width - panel.theme.spacing2
@@ -1408,13 +1408,13 @@ Item {
                             }
                         }
                         Column {
-                            width: Math.max(1, parent.width - panel.theme.fontSize(112) - parent.spacing)
+                            width: Math.max(1, parent.width - panel.theme.fontSize(76) - parent.spacing)
                             anchors.verticalCenter: parent.verticalCenter
                             ShellText {
                                 runtime: panel.runtime
                                 theme: panel.theme
                                 text: Math.round(batteryCard.charge * 100) + "%"
-                                textRole: ShellText.Display
+                                textRole: ShellText.Readback
                                 color: batteryCard.chargeColor
                             }
                             ShellText {
@@ -1458,7 +1458,7 @@ Item {
                         required property int index
                         required property string modelData
                         width: Math.floor((profileFlow.width - (profileFlow.columns - 1) * profileFlow.spacing) / profileFlow.columns)
-                        height: Math.max(panel.theme.fontSize(82), implicitHeight)
+                        height: Math.max(panel.theme.fontSize(60), implicitHeight)
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion

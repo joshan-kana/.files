@@ -87,6 +87,17 @@ function cleanProfiles(items) {
     });
 }
 
+function validLibrary(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Array.isArray(value.items) &&
+    value.items.length <= 12 &&
+    cleanProfiles(value.items).length === value.items.length
+  );
+}
+
 function appearanceValues(profile) {
   const values = {};
   for (const key of [...requiredAppearanceKeys, ...optionalAppearanceKeys])

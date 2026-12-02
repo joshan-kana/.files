@@ -316,7 +316,7 @@ Item {
                 motion: panel.motion
                 icon: modelData.icon
                 lockGlyph: modelData.id === "lock"
-                shortcut: modelData.shortcut
+                shortcut: panel.armedAction.length > 0 ? "" : modelData.shortcut
                 label: modelData.label
                 accentColor: panel.theme.roleColor(modelData.accentRole)
                 active: modelData.id === "restore" && panel.restoreWindowsOnExit
