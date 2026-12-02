@@ -1040,3 +1040,58 @@ test("host paging yields conflicting letter shortcuts to the active view", () =>
     /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.page"\)/,
   );
 });
+
+test("visible settings resets retain their declarative Shift-letter activation", () => {
+  const details = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  const resets = {
+    resetMaster: "SHIFT+T",
+    resetBlur: "SHIFT+B",
+    resetEmphasis: "SHIFT+F",
+    resetQuietHours: "SHIFT+Q",
+    resetQuietDays: "SHIFT+D",
+    resetPresentation: "SHIFT+P",
+    resetHistory: "SHIFT+Y",
+  };
+  for (const [name, shortcut] of Object.entries(resets)) {
+    const action = "SettingsDetail." + name;
+    assert.equal(f.hint(registry, action), shortcut);
+    assert.ok(
+      details.includes('shortcut: panel.runtime.shellHint("' + action + '")'),
+    );
+    assert.ok(details.includes('["' + action + '", ' + name + "Action]"));
+  }
+  assert.match(
+    details,
+    /button.visible && runtime.shellMatchesHint\(action, key, modifiers\)/,
+  );
+  assert.match(details, /if \(!autoRepeat\)\s*targetedReset\[1\].trigger\(\)/);
+});
+
+test("spectrum presentation reset keeps a dedicated button-owned shortcut", () => {
+  const detail = fs.readFileSync(
+    path.join(qmlDir, "SpectrumDetail.qml"),
+    "utf8",
+  );
+  const settings = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  assert.equal(f.hint(registry, "SpectrumDetail.resetPresentation"), "SHIFT+V");
+  assert.match(
+    detail,
+    /shortcut: detail.previewIndex === row.index \? detail.runtime.shellHint\("SpectrumDetail.resetPresentation"\) : ""/,
+  );
+  assert.match(detail, /function resetSelectedPresentation\(\): bool/);
+  assert.match(detail, /resetAction.trigger\(\)/);
+  assert.match(
+    settings,
+    /runtime.shellMatchesHint\("SpectrumDetail.resetPresentation", key, modifiers\)/,
+  );
+  assert.match(
+    settings,
+    /if \(!autoRepeat\)\s*spectrumDetails.resetSelectedPresentation\(\)/,
+  );
+});

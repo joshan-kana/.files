@@ -109,7 +109,7 @@ PanelWindow {
     readonly property bool helpVisible: systemContent ? systemContent.helpOpen : (mediaContent ? mediaContent.helpOpen : otherHelpOpen)
     readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !(systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.detailSearchFocused || systemContent.audioChooserOpen)) && !(activityContent && (activityContent.replyEditing || activityContent.clearConfirmPending)) && !(weatherContent && weatherContent.locationEditing)
     readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending)) || (!!activityContent && activityContent.clearConfirmPending)
-    readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : helpVisible || detailVisible || (systemContent && (systemContent.audioChooserOpen || systemContent.selectedSlider.length > 0)) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
+    readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : systemContent && systemContent.dashboardFocusActive ? "Exit focus" : helpVisible || detailVisible || (systemContent && systemContent.audioChooserOpen) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
@@ -577,6 +577,17 @@ PanelWindow {
         context: Qt.ApplicationShortcut
         enabled: host.otherHelpOpen
         onActivated: scopedHelp.scrollHints(4)
+    }
+
+    // Native Tab focus can move from Controls' key sink to sibling buttons.
+    // Intercept Escape at the window, not only at the key sink, while a
+    // dashboard action has focus. Normal Escape remains routed by the view.
+    Shortcut {
+        sequence: host.runtime.shellSequence("ShellExpansionHost.back")
+        autoRepeat: false
+        context: Qt.WindowShortcut
+        enabled: !!host.systemContent && host.systemContent.dashboardFocusActive && host.expansionState.hasCurrent
+        onActivated: host.systemContent.navigateBack()
     }
 
     Shortcut {

@@ -36,13 +36,15 @@ Item {
         id: interaction
         // Only the visible switch or cycle control receives pointer input.
         // Its shortcut hint stays outside this hit target.
-        feedbackParent: action.switchControl ? null : action.control
-        showHover: !action.switchControl
+        // Switches, cycle buttons and their keyboard triggers share the
+        // same local hover/press feedback on the painted control.
+        feedbackParent: action.control
+        showHover: true
         theme: action.theme
         motion: action.motion
-        cornerRadius: Math.min(11, action.control.height / 3)
-        hoverOpacity: 0.14
-        pressOpacity: 0.24
+        cornerRadius: action.switchControl ? action.control.height / 2 : Math.min(11, action.control.height / 3)
+        hoverOpacity: 0.09
+        pressOpacity: 0.16
         stateColor: action.emphasisColor
         selected: action.selected
         disabled: !action.available

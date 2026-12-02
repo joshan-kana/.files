@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "AudioTiming.js" as AudioTiming
 
 QtObject {
     id: reactive
@@ -63,7 +64,7 @@ QtObject {
         const difference = bass - bassBaseline;
         const range = Math.max(0.07, bassVariation * 2.7);
         const relativeBass = clamp(0.5 + difference / range);
-        const attack = clamp((Math.max(0, difference) / range * 0.9 + Math.max(0, peak - peakBaseline) * 1.4) * attackMultiplier);
+        const onset = presence * clamp(Math.max(0, difference) / range * 0.9 + Math.max(0, peak - peakBaseline) * 1.4);
         bassVariation += (Math.abs(difference) - bassVariation) * follow(0.09);
         bassBaseline += difference * follow(0.027);
         peakBaseline += (peak - peakBaseline) * follow(0.045);
@@ -76,7 +77,8 @@ QtObject {
         const targetSustain = presence * clamp(0.10 + bass * 0.16 + relativeBass * 0.43 + mid * 0.10 + emphasis);
         const smoothingAlpha = smoothing <= 0 ? 1 : 1 - Math.pow(smoothing, elapsed * 15);
         sustain += (targetSustain - sustain) * smoothingAlpha;
-        beatPulse = presence * clamp(Math.max(attack, beatPulse * Math.pow(0.52, elapsed * 15 * releaseMultiplier)));
+        const pulseRate = onset > beatPulse ? AudioTiming.beatAttackRate * attackMultiplier : AudioTiming.beatReleaseRate * releaseMultiplier;
+        beatPulse += (onset - beatPulse) * (1 - Math.exp(-elapsed * pulseRate));
         treble = presence * high;
     }
 
