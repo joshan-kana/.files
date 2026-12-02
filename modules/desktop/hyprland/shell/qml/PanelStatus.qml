@@ -33,7 +33,7 @@ Item {
 
     signal cancelRequested
 
-    implicitHeight: summaryHeight + (hasLog ? history.implicitHeight + theme.spacing2 : 0)
+    implicitHeight: summaryHeight + (hasLog ? history.height + theme.spacing2 : 0)
     Accessible.role: Accessible.StatusBar
     Accessible.name: hasMessage ? (message || idleMessage) : ""
 
@@ -172,7 +172,7 @@ Item {
             rightMargin: status.theme.spacing3
         }
         spacing: status.theme.spacing1
-        implicitHeight: visible ? historyHeader.height + outputViewport.height + spacing + status.theme.spacing2 : 0
+        height: visible ? historyHeader.height + outputViewport.height + spacing + status.theme.spacing2 : 0
 
         Row {
             id: historyHeader

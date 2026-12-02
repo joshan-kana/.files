@@ -14,7 +14,7 @@ function lines(output, limit = 96) {
     .replace(/\r\n?/g, "\n");
   return text
     .split("\n")
-    .map((line) => line.trimEnd().slice(0, 320))
+    .map((line) => line.replace(/\s+$/, "").slice(0, 320))
     .filter((line) => line.trim().length > 0)
     .slice(-Math.max(1, limit));
 }
