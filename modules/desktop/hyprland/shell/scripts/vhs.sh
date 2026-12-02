@@ -43,8 +43,7 @@ verifyConfig() {
 
 managedShader() {
   [[ "$1" == "$cacheDir/"* || "$1" == "$runtimeDir/vhs.frag/"* ||
-    "$1" == "$runtimeDir/crt.frag/"* || "$1" == "$runtimeDir/hologram.frag/"* ||
-    "$1" == "$runtimeDir/glitch.frag/"* || "$1" == "$runtimeDir/film.frag/"* ||
+    "$1" == "$runtimeDir/crt.frag/"* || "$1" == "$runtimeDir/glitch.frag/"* ||
     "$1" == "$runtimeDir/monochrome.frag/"* ]]
 }
 
