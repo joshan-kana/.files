@@ -554,13 +554,18 @@ FocusScope {
                     key: root.runtime.shellHint("SystemContent.legend.apply_selected_theme_cancel_applying"),
                     action: "Apply selected theme / cancel applying"
                 },
-                ...(themePanel.panel?.galleryActions || []).map(entry => ({
+                ...(themePanel.panel?.operationLog?.length > 0 ? [
+                        {
+                            key: root.runtime.shellHint("ThemePanel.logs"),
+                            action: "Expand / collapse operation log"
+                        }
+                    ] : []), ...(themePanel.panel?.galleryActions || []).map(entry => ({
                             key: root.runtime.shellHint(entry.action),
                             action: entry.title
                         })),
                 {
                     key: root.runtime.shellHint("SystemContent.legend.esc_37"),
-                    action: root.returnToControls ? "Back to Controls" : "Close"
+                    action: themePanel.panel?.operationLogExpanded ? "Collapse operation log" : root.returnToControls ? "Back to Controls" : "Close"
                 }
             ] : (sessionPanel.open ? [
                     {
@@ -708,6 +713,8 @@ FocusScope {
             if (sessionPanel.open && sessionPanel.armedAction.length > 0)
                 sessionPanel.invoke("cancelConfirmation");
             helpOpen = false;
+        } else if (themePanel.open && themePanel.panel && themePanel.panel.operationLogExpanded) {
+            themePanel.invoke("closeOperationLog");
         } else if (themePanel.open && themePanel.panel && themePanel.panel.searching) {
             themePanel.invoke("leaveSearch");
         } else if (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.searching) {
@@ -2534,39 +2541,12 @@ FocusScope {
                 }
 
                 if (themePanel.open) {
-                    if (themePanel.panel && themePanel.panel.handleGalleryKey(event.key, event.modifiers, event.isAutoRepeat)) {
+                    if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
+                        root.navigateBack();
                         event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Slash")) {
-                        themePanel.invoke("enterSearch");
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        root.backFromDetail();
-                        event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers))) {
-                        themePanel.invoke("moveGrid", 0, -1);
-                        event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers))) {
-                        themePanel.invoke("moveGrid", 0, 1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers)) {
-                        themePanel.invoke("moveGrid", -1, 0);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers)) {
-                        themePanel.invoke("moveGrid", 1, 0);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp") || event.key === root.runtime.shellKeyCode("controls", "PageDown") || (event.key === root.runtime.shellKeyCode("controls", "D") && !(root.runtime.shellModifier("controls", "Shift", event.modifiers)))) {
-                        themePanel.invoke("moveHalfPage", (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp")) ? -1 : 1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("ThemePanel.cancel", event.key, event.modifiers) && themePanel.operationRunning) {
-                        if (!event.isAutoRepeat)
-                            themePanel.invoke("cancelOperation");
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            themePanel.invoke("activateSelected");
+                    } else if (themePanel.panel && themePanel.panel.handleKey(event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                     }
-
                     return;
                 }
 

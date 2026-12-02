@@ -182,13 +182,19 @@ Column {
         }
 
         StateLayer {
-            visible: !panel.agenda.configured && !panel.agenda.loading
+            visible: !panel.agenda.loading && (panel.agenda.errorMessage.length > 0 || !panel.agenda.configured)
             theme: panel.theme
             motion: panel.motion
             cornerRadius: panel.theme.radiusMedium
             Accessible.role: Accessible.Button
-            Accessible.name: "Create local calendar"
-            onActivated: panel.agenda.setup()
+            Accessible.name: panel.agenda.errorMessage.length > 0 ? "Retry calendar query" : "Create local calendar"
+            keyboardFocusable: true
+            onActivated: {
+                if (panel.agenda.errorMessage.length > 0)
+                    panel.agenda.refresh();
+                else
+                    panel.agenda.setup();
+            }
         }
 
         MouseArea {

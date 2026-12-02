@@ -564,6 +564,7 @@
           "SystemContent.windowTransparency" = "6";
           "ThemePanel.apply" = "ENTER";
           "ThemePanel.cancel" = "X";
+          "ThemePanel.logs" = "G";
           "ThemePanel.columns" = "NAV_HORIZONTAL";
           "ThemePanel.page" = "U/D · PGUP/PGDN";
           "ThemePanel.rows" = "NAV_VERTICAL";

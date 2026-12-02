@@ -122,6 +122,7 @@ def agenda(start):
             capture_output=True,
             text=True,
             check=True,
+            timeout=30,
         ).stdout
     known = {feed["id"]: feed["name"] for feed in feeds}
     events = []
@@ -186,6 +187,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.TimeoutExpired:
+        print("Calendar query timed out", file=sys.stderr)
+        sys.exit(1)
     except Exception:
         # Never print private event contents or feed URLs to journald.
         print("Calendar query failed", file=sys.stderr)

@@ -103,6 +103,35 @@ Item {
             break;
         }
     }
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (handleGalleryKey(key, modifiers, autoRepeat))
+            return true;
+        if (runtime.shellMatchesHint("ThemePanel.logs", key, modifiers)) {
+            if (!autoRepeat)
+                toggleOperationLog();
+        } else if (key === runtime.shellKeyCode("controls", "Slash")) {
+            enterSearch();
+        } else if (runtime.shellNavigates("controls", "up", key, "all", modifiers)) {
+            moveGrid(0, -1);
+        } else if (runtime.shellNavigates("controls", "down", key, "all", modifiers)) {
+            moveGrid(0, 1);
+        } else if (runtime.shellNavigates("controls", "left", key, "all", modifiers)) {
+            moveGrid(-1, 0);
+        } else if (runtime.shellNavigates("controls", "right", key, "all", modifiers)) {
+            moveGrid(1, 0);
+        } else if (key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") || key === runtime.shellKeyCode("controls", "PageDown") || (key === runtime.shellKeyCode("controls", "D") && !runtime.shellModifier("controls", "Shift", modifiers))) {
+            moveHalfPage(key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") ? -1 : 1);
+        } else if (runtime.shellMatchesHint("ThemePanel.cancel", key, modifiers) && operationRunning) {
+            if (!autoRepeat)
+                cancelOperation();
+        } else if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
+            if (!autoRepeat)
+                activateSelected();
+        } else {
+            return false;
+        }
+        return true;
+    }
     property string searchText: ""
     readonly property var filteredThemes: themes.filter(entry => ((entry.label || entry.name).toLowerCase().includes(searchText.toLowerCase()) || entry.name.toLowerCase().includes(searchText.toLowerCase())) && (!favoritesOnly || savedGallery.favorites.includes(entry.name)) && (polarityFilter === 0 || entry.polarity === (polarityFilter === 1 ? "dark" : "light")))
     readonly property bool searching: searchField.activeFocus
@@ -122,6 +151,16 @@ Item {
     property string operationPhase: "idle"
     property string operationTarget: ""
     property string operationLog: ""
+    property bool logRefreshPending: false
+    readonly property bool operationLogExpanded: operationBanner.logExpanded
+    function closeOperationLog(): void {
+        operationBanner.logExpanded = false;
+        keyboardRequested();
+    }
+    function toggleOperationLog(): void {
+        if (operationBanner.hasLog)
+            operationBanner.logExpanded = !operationBanner.logExpanded;
+    }
     // A completed request remains in history after a later system activation.
     readonly property string presentedStatusText: {
         if (operationRunning || operationPhase !== "completed" || statusText !== "THEME ACTIVATED")
@@ -209,6 +248,7 @@ Item {
                 } else if (status.phase === "completed" || status.phase === "failed" || status.phase === "cancelled") {
                     panel.statusText = status.phase === "completed" ? "THEME ACTIVATED" : status.phase === "cancelled" ? "THEME BUILD CANCELLED" : "LAST THEME ACTIVATION FAILED";
                     panel.statusError = status.phase === "failed";
+                    panel.requestLogs();
                 }
             } catch (error) {
                 panel.setError("", "THEME OPERATION STATE UNAVAILABLE");
@@ -218,8 +258,12 @@ Item {
     property Process logProcess: Process {
         stdout: panel.logOutput
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0)
-                panel.operationLog = panel.logOutput.text.replace(/\x1b\[[0-9;]*K/g, "\n").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "\n").trim();
+            if (exitCode === 0 && !panel.logRefreshPending)
+                panel.operationLog = panel.logOutput.text;
+            if (panel.logRefreshPending) {
+                panel.logRefreshPending = false;
+                Qt.callLater(panel.requestLogs);
+            }
         }
     }
     property Timer operationPoll: Timer {
@@ -229,13 +273,22 @@ Item {
         running: panel.operationRunning
         onTriggered: panel.refreshOperation()
     }
+    function requestLogs(): void {
+        if (runtime.themeSet.length === 0)
+            return;
+        if (logProcess.running) {
+            logRefreshPending = true;
+            return;
+        }
+        logProcess.exec([runtime.themeSet, "logs"]);
+    }
     function refreshOperation(): void {
         if (runtime.themeSet.length === 0)
             return;
         if (!statusProcess.running)
             statusProcess.exec([runtime.themeSet, "status"]);
-        if (!logProcess.running && (operationRunning || operationPhase === "failed"))
-            logProcess.exec([runtime.themeSet, "logs"]);
+        if (operationRunning)
+            requestLogs();
     }
     function cancelOperation(): void {
         if (!operationRunning || (operationPhase !== "preparing" && operationPhase !== "building"))
@@ -392,6 +445,9 @@ Item {
 
         statusText = "APPLYING " + (selected.label || selected.name).toUpperCase() + "…";
         statusError = false;
+        operationLog = "";
+        logRefreshPending = logProcess.running;
+        operationBanner.logExpanded = false;
         operationRunning = true;
         operationPhase = "preparing";
         operationTarget = selected.name;
@@ -512,7 +568,9 @@ Item {
         theme: panel.theme
         motion: panel.motion
         message: panel.presentedStatusText
-        detail: panel.operationRunning || panel.operationPhase === "failed" ? panel.operationLog.split("\n").slice(-1)[0] : ""
+        logText: panel.operationLog
+        logTitle: "Theme build & activation"
+        logShortcut: panel.runtime.shellHint("ThemePanel.logs")
         idleMessage: "Choose a theme to preview or apply"
         phase: panel.operationRunning ? "busy" : panel.presentedStatusText.length === 0 ? "idle" : panel.statusError || panel.operationPhase === "failed" ? "error" : panel.operationPhase === "cancelled" ? "warning" : panel.operationPhase === "completed" ? "success" : "idle"
         cancellable: panel.operationRunning && (panel.operationPhase === "building" || panel.operationPhase === "preparing")

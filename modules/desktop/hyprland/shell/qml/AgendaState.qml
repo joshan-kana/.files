@@ -117,7 +117,7 @@ QtObject {
                     agenda.errorMessage = "Could not read calendar events";
                 }
             } else {
-                agenda.errorMessage = "Calendar source unavailable";
+                agenda.errorMessage = agenda.queryError.text.includes("Calendar query timed out") ? "Calendar timed out · activate to retry" : "Calendar source unavailable · activate to retry";
             }
 
             if (agenda.refreshPending) {
