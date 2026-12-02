@@ -118,7 +118,9 @@ Variants {
 
         MediaLyrics {
             z: 2
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: Math.min(parent.width * 0.88, 1200)
+            height: Math.min(parent.height * 0.64, visuals.theme.fontSize(29) * 9 + visuals.theme.spacing4 * 2)
             active: wallpaperLayer.fullCanvas && wallpaperLayer.visible && visuals.lyricsVisible
             visible: active
             wallpaper: true
