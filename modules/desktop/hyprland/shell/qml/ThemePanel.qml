@@ -569,7 +569,7 @@ Item {
         logText: panel.operationLog
         logTitle: "Theme build & activation"
         logShortcut: panel.runtime.shellHint("ThemePanel.logs")
-        onLogToggled: panel.keyboardRequested()
+        onLogToggled: Qt.callLater(panel.keyboardRequested)
         idleMessage: "Choose a theme to preview or apply"
         phase: panel.operationRunning ? "busy" : panel.presentedStatusText.length === 0 ? "idle" : panel.statusError || panel.operationPhase === "failed" ? "error" : panel.operationPhase === "cancelled" ? "warning" : panel.operationPhase === "completed" ? "success" : "idle"
         cancellable: panel.operationRunning && (panel.operationPhase === "building" || panel.operationPhase === "preparing")
