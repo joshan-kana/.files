@@ -185,6 +185,21 @@ class CalendarSyncTests(unittest.TestCase):
         self.assertEqual(len(agenda["events"]), 2)
         self.assertEqual({event["calendar"] for event in agenda["events"]}, {"Work", "Local"})
 
+    def test_calendar_query_has_a_deadline_and_keeps_commands_private(self):
+        """An unresponsive calendar backend must not leave Home loading indefinitely."""
+        fake = mock.Mock(stdout="[]")
+        with (
+            mock.patch.object(query, "CONFIG", self.config),
+            mock.patch.object(query, "SUBSCRIPTIONS", self.data / "calendars/subscriptions"),
+            mock.patch.object(query, "calendars", return_value=[]),
+            mock.patch.object(query.subprocess, "run", return_value=fake) as launched,
+            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.runtime)}),
+        ):
+            self.assertEqual(query.agenda("2026-12-03")["events"], [])
+        self.assertEqual(launched.call_args.kwargs["timeout"], 30)
+        self.assertTrue(launched.call_args.kwargs["check"])
+        self.assertTrue(launched.call_args.kwargs["capture_output"])
+
     def test_missing_subscription_collection_keeps_other_calendars_available(self):
         """A missing subscription does not prevent reading local or synchronized events."""
         available = "b" * 24
