@@ -565,7 +565,7 @@ FocusScope {
                         })),
                 {
                     key: root.runtime.shellHint("SystemContent.legend.esc_37"),
-                    action: themePanel.panel?.operationLogExpanded ? "Collapse operation log" : root.returnToControls ? "Back to Controls" : "Close"
+                    action: root.returnToControls ? "Back to Controls" : "Close"
                 }
             ] : (sessionPanel.open ? [
                     {
@@ -713,8 +713,6 @@ FocusScope {
             if (sessionPanel.open && sessionPanel.armedAction.length > 0)
                 sessionPanel.invoke("cancelConfirmation");
             helpOpen = false;
-        } else if (themePanel.open && themePanel.panel && themePanel.panel.operationLogExpanded) {
-            themePanel.invoke("closeOperationLog");
         } else if (themePanel.open && themePanel.panel && themePanel.panel.searching) {
             themePanel.invoke("leaveSearch");
         } else if (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.searching) {
