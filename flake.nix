@@ -841,7 +841,7 @@
                   with pkgs;
                   [
                     nodejs
-                    python3
+                    (python3.withPackages (ps: [ ps.pyyaml ]))
                     glslang
                     bash
                     nix
@@ -863,6 +863,7 @@
                 python3 tests/test-clipboard-operations.py
                 python3 tests/test-palette-index.py
                 python3 tests/test-calendar-sync.py
+                python3 tests/test-lyrics-resolver.py
                 touch "$out"
               '';
           git-attributes =

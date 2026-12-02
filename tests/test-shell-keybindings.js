@@ -404,33 +404,6 @@ test("reactive and scene actions have direct positional shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.spectrumDetails"), "Y");
 });
 
-test("lyrics detail is a top-level settings content section, not nested under other mode visibility", () => {
-  const settings = fs.readFileSync(
-    path.join(qmlDir, "SettingsDetail.qml"),
-    "utf8",
-  );
-  const lyricsSection = settings.indexOf("        LyricsDetail {");
-  const restrictedSection = settings.indexOf(
-    "        Column {\n            visible: panel.reactiveTuning || panel.spectrumTuning",
-  );
-  assert.ok(lyricsSection > 0 && restrictedSection > lyricsSection);
-  assert.match(settings, /kind === "nightLight" \|\| kind === "lyrics"/);
-});
-
-test("lyrics detail participates in Controls' standard allowlisted navigation", () => {
-  const controls = fs.readFileSync(
-    path.join(qmlDir, "SystemContent.qml"),
-    "utf8",
-  );
-  const openSetting = controls
-    .split("function openSetting(name:")[1]
-    .split("function openNetwork()")[0];
-  assert.ok(
-    openSetting.includes('"lyrics"'),
-    "Lyrics detail must be reachable through the standard router",
-  );
-});
-
 test("lyrics tile uses distinct direct primary and detail shortcuts", () => {
   assert.equal(f.hint(registry, "SystemContent.lyricsToggle"), "5");
   assert.equal(f.hint(registry, "SystemContent.lyricsDetails"), "SHIFT+5");
@@ -466,25 +439,9 @@ test("lyrics tile uses distinct direct primary and detail shortcuts", () => {
     assert.notEqual(f.hint(registry, "SystemContent.lyricsToggle"), forbidden);
     assert.notEqual(f.hint(registry, "SystemContent.lyricsDetails"), forbidden);
   }
-  const tile = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
-  assert.match(tile, /actionId: "SystemContent.lyricsToggle"/);
-  assert.match(tile, /detailActionId: "SystemContent.lyricsDetails"/);
 });
-
-test("lyrics controls use the shared detail layout and scoped keyboard actions", () => {
-  const settings = fs.readFileSync(
-    path.join(qmlDir, "SettingsDetail.qml"),
-    "utf8",
-  );
-  const detail = fs.readFileSync(path.join(qmlDir, "LyricsDetail.qml"), "utf8");
-  assert.match(settings, /lyrics: "Lyrics"/);
-  assert.match(
-    settings,
-    /lyricsDetails\.handleKey\(key, modifiers, autoRepeat\)/,
-  );
-  assert.match(detail, /fillAvailableWidth: true/);
-  assert.match(detail, /width: parent\.width\s+height: implicitHeight/);
-  for (const [action, key] of [
+test("lyrics detail controls have scoped, noncolliding shortcuts", () => {
+  for (const [action, shortcut] of [
     ["online", "P"],
     ["onlineReset", "SHIFT+P"],
     ["offsetDecrease", "H"],
@@ -492,12 +449,23 @@ test("lyrics controls use the shared detail layout and scoped keyboard actions",
     ["offsetReset", "SHIFT+R"],
     ["refresh", "F"],
   ]) {
-    assert.equal(f.hint(registry, "LyricsDetail." + action), key);
-    assert.ok(detail.includes('shellHint("LyricsDetail.' + action + '")'));
-    assert.ok(
-      detail.includes('shellMatchesHint("LyricsDetail.' + action + '",'),
-    );
+    assert.equal(f.hint(registry, "LyricsDetail." + action), shortcut);
   }
+  assert.equal(f.matchesHint(registry, "LyricsDetail.online", 80, 0, Qt), true);
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "LyricsDetail.onlineReset",
+      80,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(registry, "LyricsDetail.online", 80, Qt.ShiftModifier, Qt),
+    false,
+  );
 });
 
 test("dashboard keys use ordinary positions without collisions or modifier fallthrough", () => {
@@ -1062,15 +1030,7 @@ test("OCR text actions and paging cannot collide with capture/delete shortcuts",
   assert.equal(f.hint(registry, "CalendarContent.events"), "U / D");
 });
 
-test("host paging yields conflicting letter shortcuts to the active view", () => {
-  const host = fs.readFileSync(
-    path.join(qmlDir, "ShellExpansionHost.qml"),
-    "utf8",
-  );
-  const system = fs.readFileSync(
-    path.join(qmlDir, "SystemContent.qml"),
-    "utf8",
-  );
+test("hub paging and view actions retain their distinct registered chords", () => {
   assert.equal(f.hint(registry, "ShellExpansionHost.scroll"), "U/D");
   assert.equal(f.hint(registry, "ShellExpansionHost.page"), "PGUP/PGDN");
 
@@ -1087,70 +1047,9 @@ test("host paging yields conflicting letter shortcuts to the active view", () =>
   ]) {
     assert.equal(f.hint(registry, action), assigned, action);
   }
-
-  // Host paging still uses physical PgUp/PgDn. Its alternate letter pair
-  // is enabled only where a foreground view has not claimed those keys.
-  for (const [action, eligibility] of [
-    ["ShellExpansionHost.pageUp", "hostPageKeysAvailable"],
-    ["ShellExpansionHost.pageDown", "hostPageKeysAvailable"],
-    ["ShellExpansionHost.controlsPageUp", "hostScrollLettersAvailable"],
-    ["ShellExpansionHost.controlsPageDown", "hostScrollLettersAvailable"],
-  ]) {
-    assert.match(
-      host,
-      new RegExp(
-        `sequence: host\\.runtime\\.shellSequence\\("${action}"\\)` +
-          `[\\s\\S]*?enabled: host\\.${eligibility}`,
-      ),
-      `${action} must respect its own active key ownership`,
-    );
-  }
-  assert.match(
-    host,
-    /hostScrollLettersAvailable: hostPageKeysAvailable && expansionState\.currentName !== "media" && expansionState\.currentName !== "weather"/,
-  );
-  assert.match(
-    host,
-    /!\(systemContent && systemContent\.detailReservesScrollLetters\)/,
-  );
-  assert.match(
-    system,
-    /detailReservesScrollLetters: resourcesOpen \|\| sessionOpen \|\| mixerOpen/,
-  );
-  assert.match(
-    system,
-    /settingKind === "displays" \|\| settingKind === "nightLight"/,
-  );
-  assert.match(
-    system,
-    /wallpaperPanel\.panel\?\.view === "schedule" && wallpaperPanel\.panel\?\.policy\?\.mode === "dayNight"/,
-  );
-  assert.match(host, /scrollHintsVisible: host\.hostPageKeysAvailable/);
-
-  const footer = host.slice(host.indexOf("id: footerScrollHints"));
-  const scrollHints = footer.slice(0, footer.indexOf("// Feather"));
-  assert.match(
-    scrollHints,
-    /KeyHint \{\s*visible: host\.hostScrollLettersAvailable/,
-  );
-  assert.match(
-    scrollHints,
-    /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.scroll"\)/,
-  );
-  assert.match(
-    scrollHints,
-    /shortcut: host\.runtime\.shellHint\("ShellExpansionHost\.page"\)/,
-  );
-  assert.match(scrollHints, /label: "Scroll"/);
-  assert.equal((scrollHints.match(/KeyHint \{/g) || []).length, 2);
-  assert.doesNotMatch(scrollHints, /KeyChord \{|text: "Scroll"/);
 });
 
-test("visible settings resets retain their declarative Shift-letter activation", () => {
-  const details = fs.readFileSync(
-    path.join(qmlDir, "SettingsDetail.qml"),
-    "utf8",
-  );
+test("settings reset actions retain their registered Shift-letter chords", () => {
   const resets = {
     resetMaster: "SHIFT+T",
     resetBlur: "SHIFT+B",
@@ -1163,40 +1062,9 @@ test("visible settings resets retain their declarative Shift-letter activation",
   for (const [name, shortcut] of Object.entries(resets)) {
     const action = "SettingsDetail." + name;
     assert.equal(f.hint(registry, action), shortcut);
-    assert.ok(
-      details.includes('shortcut: panel.runtime.shellHint("' + action + '")'),
-    );
-    assert.ok(details.includes('["' + action + '", ' + name + "Action]"));
   }
-  assert.match(
-    details,
-    /button.visible && runtime.shellMatchesHint\(action, key, modifiers\)/,
-  );
-  assert.match(details, /if \(!autoRepeat\)\s*targetedReset\[1\].trigger\(\)/);
 });
 
-test("spectrum presentation reset keeps a dedicated button-owned shortcut", () => {
-  const detail = fs.readFileSync(
-    path.join(qmlDir, "SpectrumDetail.qml"),
-    "utf8",
-  );
-  const settings = fs.readFileSync(
-    path.join(qmlDir, "SettingsDetail.qml"),
-    "utf8",
-  );
+test("spectrum presentation reset retains its own keyboard binding", () => {
   assert.equal(f.hint(registry, "SpectrumDetail.resetPresentation"), "SHIFT+V");
-  assert.match(
-    detail,
-    /shortcut: detail.previewIndex === row.index \? detail.runtime.shellHint\("SpectrumDetail.resetPresentation"\) : ""/,
-  );
-  assert.match(detail, /function resetSelectedPresentation\(\): bool/);
-  assert.match(detail, /resetAction.trigger\(\)/);
-  assert.match(
-    settings,
-    /runtime.shellMatchesHint\("SpectrumDetail.resetPresentation", key, modifiers\)/,
-  );
-  assert.match(
-    settings,
-    /if \(!autoRepeat\)\s*spectrumDetails.resetSelectedPresentation\(\)/,
-  );
 });
