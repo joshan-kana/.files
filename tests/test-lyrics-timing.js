@@ -6,9 +6,10 @@ const vm = require("node:vm");
 
 const qml = path.join(__dirname, "../modules/desktop/hyprland/shell/qml");
 const source = fs.readFileSync(path.join(qml, "Lyrics.js"), "utf8");
-const { currentIndex, progress } = vm.runInNewContext(
-  source + "\n({currentIndex,progress})",
-);
+const { currentIndex, progress, recordingKey, trackOffset } =
+  vm.runInNewContext(
+    source + "\n({currentIndex,progress,recordingKey,trackOffset})",
+  );
 
 test("line selection follows source timestamps, not the next lyric or estimated word spacing", () => {
   const lines = [{ at: 10 }, { at: 25 }, { at: 37 }];
@@ -56,4 +57,32 @@ test("the two lyric surfaces share a single row-level shadow", () => {
     renderer,
     /onActiveChanged:\s*if \(active\)\s*centerCurrentLine\(\)/,
   );
+});
+
+test("per-recording timing corrections never affect another song or player", () => {
+  const one = recordingKey("First Track", "Singer", "Album", 180.2);
+  const sameOnAnotherPlayer = recordingKey(
+    "FIRST TRACK",
+    "singer",
+    "album",
+    180.2,
+  );
+  const live = recordingKey("First Track", "Singer", "Album", 197);
+  const another = recordingKey("Second Track", "Singer", "Album", 180.2);
+  assert.equal(one, sameOnAnotherPlayer);
+  assert.notEqual(one, live);
+  assert.notEqual(one, another);
+  assert.equal(trackOffset({ [one]: -2100 }, one), -2100);
+  assert.equal(trackOffset({ [one]: -2100 }, another), 0);
+  assert.equal(trackOffset({ [one]: -2100 }, live), 0);
+  assert.equal(trackOffset({}, one), 0);
+  assert.equal(trackOffset({ [one]: "bad" }, one), 0);
+  const detail = fs.readFileSync(path.join(qml, "LyricsDetail.qml"), "utf8");
+  const appearance = fs.readFileSync(
+    path.join(qml, "AppearancePreferences.qml"),
+    "utf8",
+  );
+  assert.match(detail, /detail.lyrics.trackOffsetMs/);
+  assert.match(detail, /detail.lyrics.adjustTimingOffset/);
+  assert.match(appearance, /storeOverride\("lyricsTrackOffsets", next\)/);
 });
