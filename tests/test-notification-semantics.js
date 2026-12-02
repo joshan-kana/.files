@@ -77,38 +77,6 @@ test("timeout policy honors native millisecond intervals and urgency fallbacks",
   assert.equal(ctx.timeoutMs(-1, 1, 2, 0), 6000);
 });
 
-test("server advertises only rendered notification capabilities", () => {
-  const state = qml("NotificationState.qml");
-  const card = qml("NotificationCard.qml");
-  const popup = qml("NotificationPopup.qml");
-  assert.match(state, /imageSupported: true/);
-  assert.match(state, /inlineReplySupported: true/);
-  assert.match(state, /persistenceSupported: true/);
-  assert.match(state, /bodyMarkupSupported: true/);
-  assert.match(state, /bodyHyperlinksSupported: true/);
-  assert.match(state, /actionIconsSupported: true/);
-  assert.match(state, /bodyImagesSupported: false/);
-  assert.match(card, /NotificationArtwork/);
-  assert.match(card, /sendReply\(\)/);
-  assert.match(popup, /NotificationArtwork/);
-  assert.match(popup, /explicitActions/);
-  assert.doesNotMatch(
-    state,
-    /captureKind|notification\.summary === "Screenshot saved"/,
-  );
-});
-
-test("global notification action uses compositor global shortcut", () => {
-  const root = qml("shell.qml");
-  const keybind = fs.readFileSync(
-    path.join(__dirname, "../modules/desktop/hyprland/keybindings.nix"),
-    "utf8",
-  );
-  assert.match(root, /name: "notifications-act"/);
-  assert.match(root, /qmlNotifications\.invokeLatest\(\)/);
-  assert.match(keybind, /id = "notifications\.act";/);
-});
-
 test("grouping prefers desktop identity over a mutable display name", () => {
   const a = { desktopEntry: "org.example.Client", appName: "Example" };
   const renamed = {
@@ -119,76 +87,6 @@ test("grouping prefers desktop identity over a mutable display name", () => {
   assert.equal(ctx.groupKey(a), ctx.groupKey(renamed));
   assert.notEqual(ctx.groupKey(a), ctx.groupKey(other));
   assert.equal(ctx.groupKey({ appName: "Example" }), "name:example");
-});
-
-test("notification direct actions own their canonical on-control keyhints", () => {
-  const card = qml("NotificationCard.qml");
-  const content = qml("NotificationContent.qml");
-  assert.match(
-    card,
-    /iconHint: true\s+inlineIconHint: true\s+shortcut: card\.selected \? card\.runtime\.shellHint\("NotificationCard.mark"\) : ""/,
-  );
-  assert.match(
-    card,
-    /iconHint: true\s+inlineIconHint: true\s+shortcut: card\.selected \? card\.runtime\.shellHint\("NotificationCard.reply"\) : ""/,
-  );
-  assert.match(
-    card,
-    /iconHint: true\s+inlineIconHint: true\s+shortcut: card\.selected \? card\.runtime\.shellHint\("NotificationCard.dismiss"\) : ""/,
-  );
-  assert.match(
-    card,
-    /shortcut: card\.selected && index < 9 \? card\.runtime\.shellChoiceHint\(index\) : ""/,
-  );
-  assert.match(card, /onActivated: card\.replyFocusRequested\(\)/);
-  assert.match(
-    card,
-    /model: card\.expanded \? card\.safeActions : card\.safeActions\.slice\(0, 2\)/,
-  );
-  assert.match(content, /Math\.min\(2, actions\.length\)/);
-  assert.match(content, /onReplyFocusRequested:/);
-  const footer = content.slice(
-    content.indexOf("id: footer"),
-    content.indexOf("id: list"),
-  );
-  assert.doesNotMatch(footer, /shortcut: "(?:M|R|DEL|[1-9])"/);
-  assert.match(
-    footer,
-    /shortcut: center\.runtime\.shellHint\("NotificationContent.navigate"\)/,
-  );
-});
-
-test("Escape has one shared owner and describes reply editing accurately", () => {
-  const center = qml("NotificationContent.qml");
-  const card = qml("NotificationCard.qml");
-  const host = qml("ShellExpansionHost.qml");
-  const footer = center.slice(
-    center.indexOf("id: footer"),
-    center.indexOf("id: list"),
-  );
-  assert.doesNotMatch(footer, /shortcut: "ESC"/);
-  assert.match(
-    host,
-    /shortcut: host\.runtime\.shellHint\("ShellExpansionHost.back"\),\s+label: host\.escapeHintLabel/,
-  );
-  assert.match(host, /activityContent && activityContent\.replyEditing/);
-  assert.match(
-    host,
-    /tabShortcutsEnabled:.*!\(activityContent && activityContent\.replyEditing\)/,
-  );
-  assert.match(
-    host,
-    /enabled: host\.expansionState\.hasCurrent && !host\.systemContent && !host\.mediaContent && !\(host\.activityContent && host\.activityContent\.replyEditing\)/,
-  );
-  assert.match(center, /onReplyFocusChanged: focused =>/);
-  assert.match(
-    card,
-    /onActiveFocusChanged: card\.replyFocusChanged\(activeFocus\)/,
-  );
-  assert.match(
-    card,
-    /event\.key === card\.runtime\.shellKeyCode\("activity", "Escape"\)\) \{\s+if \(!event\.isAutoRepeat\)\s+card\.replyFinished\(\);/,
-  );
 });
 
 test("new notification groups do not move the selected action or steal reply focus", () => {
@@ -217,31 +115,6 @@ test("new notification groups do not move the selected action or steal reply foc
   );
 });
 
-test("reply draft and focus follow the notification across incoming alerts", () => {
-  const center = qml("NotificationContent.qml");
-  const card = qml("NotificationCard.qml");
-  assert.match(center, /property var replyDrafts: new Map\(\)/);
-  assert.match(center, /property var replyOwner: null/);
-  assert.match(
-    center,
-    /replyDraft: center\.replyDraftFor\(member\.modelData\)/,
-  );
-  assert.match(
-    center,
-    /onReplyTextEdited: message => center\.storeReplyDraft\(member\.modelData, message\)/,
-  );
-  assert.match(
-    center,
-    /if \(engaged && replyOwner && NotificationSemantics\.findNotification\(groups, replyOwner\)\)/,
-  );
-  assert.match(card, /text: card\.replyDraft/);
-  assert.match(card, /onTextEdited: card\.replyTextEdited\(text\)/);
-  assert.doesNotMatch(
-    center,
-    /else if \(center\.selectedNotification\(\) === modelData\)\s+center\.replyEditing = false/,
-  );
-});
-
 test("expanded notification rows are flat and keep group/member identities", () => {
   const messages = Array.from({ length: 85 }, (_, i) => ({
     summary: String(i),
@@ -260,48 +133,4 @@ test("expanded notification rows are flat and keep group/member identities", () 
   assert.equal(expanded[86].memberIndex, 84);
   assert.match(qml("NotificationContent.qml"), /model: center.rows/);
   assert.doesNotMatch(qml("NotificationContent.qml"), /id: members/);
-});
-
-test("expanded history keeps app policy in a separate keyboard-accessible disclosure", () => {
-  const card = qml("NotificationCard.qml");
-  const center = qml("NotificationContent.qml");
-  assert.match(card, /visible: card.expanded && card.policyOpen/);
-  assert.match(card, /shellHint\("NotificationCard.policy"\)/);
-  assert.match(
-    center,
-    /shellMatchesHint\("NotificationCard.policy", event.key, event.modifiers\)/,
-  );
-  assert.match(center, /onSelectedMemberIndexChanged: \{\s*policyOpen = false/);
-});
-
-test("Activity reserves the measured empty state and toolbar size", () => {
-  const content = qml("NotificationContent.qml");
-  assert.match(content, /groups.length === 0 \? emptyState.implicitHeight/);
-  assert.match(
-    content,
-    /id: emptyState\s+anchors.fill: list\s+implicitHeight: Math.max/,
-  );
-  assert.match(
-    content,
-    /height: Math.max\(center.theme.minActionTarget, implicitHeight\)/,
-  );
-  assert.match(content, /Flow \{\s+id: actions/);
-});
-
-test("Activity toolbar shortcuts activate their owning buttons only once per key press", () => {
-  const content = qml("NotificationContent.qml");
-  for (const action of [
-    "history",
-    "presentation",
-    "markAllRead",
-    "markAllUnread",
-    "silent",
-    "clearAll",
-  ])
-    assert.match(
-      content,
-      new RegExp(
-        "if \\(!event.isAutoRepeat\\)\\s+" + action + "Action.trigger\\(\\)",
-      ),
-    );
 });

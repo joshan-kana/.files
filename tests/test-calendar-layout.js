@@ -42,3 +42,32 @@ test("calendar month offsets remain numerical and preserve the current-date iden
   assert.equal(future.getFullYear(), 2027);
   assert.equal(future.getMonth(), 1);
 });
+
+test("clock formatting handles midnight, noon, and day boundaries", () => {
+  const clock = vm.runInNewContext(
+    fs.readFileSync(
+      path.join(
+        __dirname,
+        "../modules/desktop/hyprland/shell/qml/ClockFormatting.js",
+      ),
+      "utf8",
+    ) + "\n({ minutesLabel, wallClock, displayTime })",
+  );
+  for (const [minute, label] of [
+    [0, "12:00 AM"],
+    [7 * 60, "7:00 AM"],
+    [720, "12:00 PM"],
+    [22 * 60, "10:00 PM"],
+    [1439, "11:59 PM"],
+  ]) {
+    assert.equal(clock.minutesLabel(minute), label);
+    assert.equal(
+      clock.wallClock(
+        new Date(2026, 0, 1, Math.floor(minute / 60), minute % 60),
+      ),
+      label,
+    );
+  }
+  assert.equal(clock.displayTime("00:00"), "12:00 AM");
+  assert.equal(clock.displayTime("23:59"), "11:59 PM");
+});

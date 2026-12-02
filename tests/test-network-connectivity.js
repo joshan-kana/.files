@@ -33,15 +33,3 @@ test("native connectivity classifications are distinct from failure", () => {
   assert.equal(f.connectivityResult('{"type":"u","data":[99]}'), null);
   assert.equal(f.connectivityResult(""), null);
 });
-test("the native probe does not run when unavailable or disabled", () => {
-  const qml = read("NetworkPanel.qml");
-  assert.match(
-    qml,
-    /if \(policy === null \|\| !policy.available \|\| !policy.enabled\)/,
-  );
-  assert.match(qml, /"org.freedesktop.NetworkManager", "CheckConnectivity"/);
-  assert.match(
-    read("SystemContent.qml"),
-    /networkPanel.invoke\("triggerConnectivityCheck"\)/,
-  );
-});

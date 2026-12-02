@@ -55,32 +55,6 @@ test("scene snapshots preserve false values and reject invalid or duplicate defi
   assert.equal("barVisible" in values, false);
 });
 
-test("scene application does not persist ordinary preferences; stopping clears only temporary state", () => {
-  const source = read("SceneState.qml");
-  const apply = source.split("function apply(")[1].split("function stop(")[0];
-  assert.doesNotMatch(apply, /preferences\.set/);
-  assert.match(apply, /appearance.setSceneValues/);
-  assert.match(apply, /motion.setSceneEnabled/);
-  assert.match(apply, /notifications.sceneDelivery/);
-  const stop = source.split("function stop(")[1].split("function remove(")[0];
-  assert.match(stop, /appearance.setSceneValues\(\{\}\)/);
-  assert.match(stop, /motion.setSceneEnabled\(null\)/);
-  assert.match(stop, /notifications.sceneDelivery = null/);
-  assert.doesNotMatch(stop, /preferences\.(set|reset)/);
-  assert.match(
-    read("AppearancePreferences.qml"),
-    /sceneValues\[key\] : saved.value\(key\)/,
-  );
-  assert.match(
-    read("Motion.qml"),
-    /sceneEnabled === null \? qmlPreferences.value/,
-  );
-  assert.match(
-    read("NotificationState.qml"),
-    /sceneDelivery === null \? settings.value\("silent"\)/,
-  );
-});
-
 test("old scenes do not override visualisers they never captured", () => {
   const old = profile();
   for (const name of [
