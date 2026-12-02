@@ -1127,6 +1127,20 @@ ShellRoot {
             return qmlMedia.available ? Math.round(qmlMedia.position) : -1;
         }
 
+        // Stable media diagnostics allow external controls to verify the
+        // displayed lyric clock without imposing sampling on the shell.
+        function lyricsPositionMs(): int {
+            return Math.round(qmlLyrics.position * 1000);
+        }
+
+        function lyricsLineIndex(): int {
+            return qmlLyrics.currentIndex;
+        }
+
+        function lyricsSource(): string {
+            return qmlLyrics.source;
+        }
+
         function mediaShuffleSupported(): bool {
             return qmlMedia.available && qmlMedia.player.shuffleSupported;
         }
