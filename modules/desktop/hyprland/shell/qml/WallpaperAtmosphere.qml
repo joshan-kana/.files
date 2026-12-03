@@ -195,20 +195,20 @@ Column {
         textRole: ShellText.Section
     }
 
-    Flow {
+    BalancedTileFlow {
         id: modeFlow
         visible: !panel.audioDetailsOpen
         width: parent.width
         spacing: panel.theme.spacing2
-        // Preserve the physical QWE/ASD/ZXC choice layout at every width.
-        readonly property int columns: 3
+        textScale: panel.theme.textScale
+        itemCount: modeRepeater.count
         Repeater {
             id: modeRepeater
             model: panel.modes
             delegate: ShellChoice {
                 required property int index
                 required property string modelData
-                width: (modeFlow.width - (modeFlow.columns - 1) * modeFlow.spacing) / modeFlow.columns
+                width: modeFlow.cellWidthAt(index)
                 height: Math.max(panel.theme.fontSize(60), implicitHeight)
                 runtime: panel.runtime
                 theme: panel.theme
