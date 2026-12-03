@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "ClockFormatting.js" as ClockFormatting
 import "DesktopIcons.js" as DesktopIcons
+import "NumericValue.js" as NumericValue
 import Quickshell
 import Quickshell.Io
 
@@ -361,7 +362,7 @@ Item {
                 break;
             }
         case "WallpaperPolicy.period":
-            intervalButton.trigger();
+            rotationIntervalSelector.toggle();
             break;
         case "WallpaperPolicy.favorites":
             favoriteSwitch.trigger();
@@ -381,6 +382,13 @@ Item {
     }
 
     function handlePolicyKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (rotationIntervalSelector.editing)
+            return false;
+        if (policyView && runtime.shellMatchesHint("WallpaperPolicy.editPeriod", key, modifiers)) {
+            if (!autoRepeat && rotationIntervalSelector.visible && rotationIntervalSelector.enabled)
+                rotationIntervalSelector.beginExactEdit();
+            return true;
+        }
         if (view === "atmosphere")
             return atmosphereLayout.handleKey(key, modifiers, autoRepeat);
         const actions = policyView ? scheduleActions : galleryPolicyActions;
@@ -1225,7 +1233,7 @@ Item {
                     width: parent.width
                     spacing: panel.theme.spacing2
                     Column {
-                        width: Math.max(1, parent.width - intervalButton.width - parent.spacing)
+                        width: Math.max(1, parent.width - rotationIntervalSelector.width - parent.spacing)
                         anchors.verticalCenter: parent.verticalCenter
                         ShellText {
                             runtime: panel.runtime
@@ -1241,36 +1249,28 @@ Item {
                             textRole: ShellText.Supporting
                         }
                     }
-                    ShellAction {
-                        id: intervalButton
-                        width: implicitWidth
-                        height: implicitHeight
-                        anchors.verticalCenter: parent.verticalCenter
+                    ShellValueSelector {
+                        id: rotationIntervalSelector
+                        width: Math.min(panel.theme.fontSize(295), Math.max(panel.theme.fontSize(160), parent.width * 0.47))
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: panel.policy.intervalMinutes + " min interval"
-                        icon: "󰥔"
+                        title: "Rotation interval"
                         shortcut: panel.runtime.shellHint("WallpaperPolicy.period")
+                        confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
+                        exactEditable: true
+                        editShortcut: panel.runtime.shellHint("WallpaperPolicy.editPeriod")
+                        readonly property var values: [...new Set([...panel.runtime.constraints.wallpaperRotation.intervalMinutes.values, panel.policy.intervalMinutes])].sort((a, b) => a - b)
+                        options: values.map(minutes => minutes + " min")
+                        selectedIndex: values.indexOf(panel.policy.intervalMinutes)
+                        exactText: panel.policy.intervalMinutes + " min"
+                        editText: String(panel.policy.intervalMinutes)
+                        validateExact: text => NumericValue.parse(text, panel.runtime.constraints.wallpaperRotation.intervalMinutes.min, panel.runtime.constraints.wallpaperRotation.intervalMinutes.max, true)
                         enabled: panel.policyActionEnabled("WallpaperPolicy.period")
-                        onActivated: panel.invokePolicyAction("WallpaperPolicy.period")
+                        onExactCommitted: minutes => panel.setPolicy("intervalMinutes", Number(minutes))
+                        onChosen: index => panel.setPolicy("intervalMinutes", values[index])
+                        onEditEnded: panel.keyboardRequested()
                     }
-                }
-                ShellNumericInput {
-                    width: Math.min(parent.width, panel.theme.fontSize(280))
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Exact rotation interval"
-                    unit: "min"
-                    value: panel.policy.intervalMinutes
-                    minimum: panel.runtime.constraints.wallpaperRotation.intervalMinutes.min
-                    maximum: panel.runtime.constraints.wallpaperRotation.intervalMinutes.max
-                    enabled: panel.policyActionEnabled("WallpaperPolicy.period")
-                    onValueCommitted: minutes => panel.setPolicy("intervalMinutes", minutes)
-                    onEditEnded: panel.keyboardRequested()
                 }
                 LevelTrack {
                     width: parent.width
