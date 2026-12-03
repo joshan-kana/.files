@@ -169,6 +169,10 @@ FocusScope {
     // List/gallery views own their own paging. Static editors share the hub
     // viewport when their measured content exceeds the monitor budget.
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
+    // Collection details consume U/D and PgUp/PgDn themselves rather than
+    // delegating to the hub viewport. The shared footer still names their keys.
+    readonly property bool detailUsesLocalPaging: recordingsOpen || themeOpen || networkOpen || bluetoothOpen || trayMenuOpen || (wallpaperOpen && wallpaperPanel.panel?.view === "gallery")
+    readonly property bool detailPagingEditorOpen: detailSearchFocused || networkPasswordPending || (networkOpen && !!networkPanel.panel && (networkPanel.panel.profileEditing || networkPanel.panel.profileTextEditing)) || (bluetoothOpen && !!bluetoothPanel.panel && bluetoothPanel.panel.renaming)
     // Session keeps its positional six-action grid; collections page locally.
     readonly property bool detailReservesScrollLetters: mixerOpen
     readonly property bool recordingsOpen: recordingsPanel.open
