@@ -3,7 +3,7 @@ import QtQuick
 import "DesktopIcons.js" as DesktopIcons
 
 Column {
-    id: detail
+    id: lyricsDetail
 
     required property RuntimeConfig runtime
     required property Theme theme
@@ -47,44 +47,44 @@ Column {
 
     ShellSurface {
         width: parent.width
-        height: recordingInfo.implicitHeight + detail.theme.spacing4 * 2
-        theme: detail.theme
-        motion: detail.motion
+        height: recordingInfo.implicitHeight + lyricsDetail.theme.spacing4 * 2
+        theme: lyricsDetail.theme
+        motion: lyricsDetail.motion
         surfaceLayer: ShellSurface.Group
 
         Column {
             id: recordingInfo
-            x: detail.theme.spacing4
-            y: detail.theme.spacing4
-            width: Math.max(1, parent.width - detail.theme.spacing4 * 2)
-            spacing: detail.theme.spacing1
+            x: lyricsDetail.theme.spacing4
+            y: lyricsDetail.theme.spacing4
+            width: Math.max(1, parent.width - lyricsDetail.theme.spacing4 * 2)
+            spacing: lyricsDetail.theme.spacing1
 
             ShellText {
                 width: parent.width
-                runtime: detail.runtime
-                theme: detail.theme
+                runtime: lyricsDetail.runtime
+                theme: lyricsDetail.theme
                 text: "Now playing"
                 textRole: ShellText.Section
             }
 
             ShellText {
                 width: parent.width
-                runtime: detail.runtime
-                theme: detail.theme
-                text: detail.lyrics.media.available ? detail.lyrics.media.title + " · " + detail.lyrics.media.artist : "No active media player"
+                runtime: lyricsDetail.runtime
+                theme: lyricsDetail.theme
+                text: lyricsDetail.lyrics.media.available ? lyricsDetail.lyrics.media.title + " · " + lyricsDetail.lyrics.media.artist : "No active media player"
                 textRole: ShellText.Action
                 wrapMode: Text.WordWrap
             }
 
             ShellText {
                 width: parent.width
-                runtime: detail.runtime
-                theme: detail.theme
-                text: detail.lyrics.status === "loading" ? "Finding lyrics" : detail.lyrics.status === "error" ? "Lyrics unavailable" : detail.lyrics.status === "unavailable" ? "No matching lyrics" : detail.lyrics.status === "ready" ? detail.lyrics.source + " · " + ({
+                runtime: lyricsDetail.runtime
+                theme: lyricsDetail.theme
+                text: lyricsDetail.lyrics.status === "loading" ? "Finding lyrics" : lyricsDetail.lyrics.status === "error" ? "Lyrics unavailable" : lyricsDetail.lyrics.status === "unavailable" ? "No matching lyrics" : lyricsDetail.lyrics.status === "ready" ? lyricsDetail.lyrics.source + " · " + ({
                         word: "Word-synced",
                         line: "Line-synced",
                         plain: "Untimed"
-                    })[detail.lyrics.quality] : "Waiting for music"
+                    })[lyricsDetail.lyrics.quality] : "Waiting for music"
                 textRole: ShellText.Supporting
                 wrapMode: Text.WordWrap
             }
@@ -93,35 +93,35 @@ Column {
 
     ShellSurface {
         width: parent.width
-        height: Math.max(onlineRow.implicitHeight + detail.theme.spacing3 * 2, detail.theme.minActionTarget + detail.theme.spacing3)
-        theme: detail.theme
-        motion: detail.motion
+        height: Math.max(onlineRow.implicitHeight + lyricsDetail.theme.spacing3 * 2, lyricsDetail.theme.minActionTarget + lyricsDetail.theme.spacing3)
+        theme: lyricsDetail.theme
+        motion: lyricsDetail.motion
         surfaceLayer: ShellSurface.Group
 
         Row {
             id: onlineRow
-            x: detail.theme.spacing4
+            x: lyricsDetail.theme.spacing4
             y: (parent.height - height) / 2
-            width: Math.max(1, parent.width - detail.theme.spacing4 * 2)
-            spacing: detail.theme.spacing2
+            width: Math.max(1, parent.width - lyricsDetail.theme.spacing4 * 2)
+            spacing: lyricsDetail.theme.spacing2
 
             Column {
                 width: Math.max(1, parent.width - onlineToggle.width - onlineResetSlot.width - parent.spacing * 2)
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: detail.theme.spacing1
+                spacing: lyricsDetail.theme.spacing1
 
                 ShellText {
                     width: parent.width
-                    runtime: detail.runtime
-                    theme: detail.theme
+                    runtime: lyricsDetail.runtime
+                    theme: lyricsDetail.theme
                     text: "Online lyrics"
                     textRole: ShellText.Action
                 }
 
                 ShellText {
                     width: parent.width
-                    runtime: detail.runtime
-                    theme: detail.theme
+                    runtime: lyricsDetail.runtime
+                    theme: lyricsDetail.theme
                     text: "Finds matching lyrics automatically using song metadata"
                     textRole: ShellText.Supporting
                     wrapMode: Text.WordWrap
@@ -133,16 +133,16 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: implicitWidth
                 height: implicitHeight
-                runtime: detail.runtime
-                theme: detail.theme
-                motion: detail.motion
-                title: detail.appearance.lyricsOnlineEnabled ? "Disable online lyrics" : "Enable online lyrics"
-                shortcut: detail.runtime.shellHint("LyricsDetail.online")
-                active: detail.appearance.lyricsOnlineEnabled
+                runtime: lyricsDetail.runtime
+                theme: lyricsDetail.theme
+                motion: lyricsDetail.motion
+                title: lyricsDetail.appearance.lyricsOnlineEnabled ? "Disable online lyrics" : "Enable online lyrics"
+                shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.online")
+                active: lyricsDetail.appearance.lyricsOnlineEnabled
                 switchControl: true
                 iconOnly: true
                 compact: true
-                onActivated: detail.appearance.toggleLyricsOnline()
+                onActivated: lyricsDetail.appearance.toggleLyricsOnline()
             }
 
             Item {
@@ -154,14 +154,14 @@ Column {
                 ShellUtilityAction {
                     id: onlineReset
                     anchors.centerIn: parent
-                    visible: detail.appearance.hasOverride("lyricsOnlineEnabled")
-                    runtime: detail.runtime
-                    theme: detail.theme
-                    motion: detail.motion
+                    visible: lyricsDetail.appearance.hasOverride("lyricsOnlineEnabled")
+                    runtime: lyricsDetail.runtime
+                    theme: lyricsDetail.theme
+                    motion: lyricsDetail.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Reset online lyrics"
-                    shortcut: detail.runtime.shellHint("LyricsDetail.onlineReset")
-                    onActivated: detail.appearance.clearOverride("lyricsOnlineEnabled")
+                    shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.onlineReset")
+                    onActivated: lyricsDetail.appearance.clearOverride("lyricsOnlineEnabled")
                 }
             }
         }
@@ -169,29 +169,29 @@ Column {
 
     ShellSection {
         width: parent.width
-        runtime: detail.runtime
-        theme: detail.theme
+        runtime: lyricsDetail.runtime
+        theme: lyricsDetail.theme
         title: "Timing"
 
         Row {
             width: parent.width
-            spacing: detail.theme.spacing2
+            spacing: lyricsDetail.theme.spacing2
 
             ShellStepper {
                 id: timing
                 width: Math.max(1, parent.width - offsetResetSlot.width - parent.spacing)
-                runtime: detail.runtime
-                theme: detail.theme
-                motion: detail.motion
+                runtime: lyricsDetail.runtime
+                theme: lyricsDetail.theme
+                motion: lyricsDetail.motion
                 title: "Recording offset"
-                readback: (detail.lyrics.trackOffsetMs > 0 ? "+" : "") + detail.lyrics.trackOffsetMs + " ms"
-                decreaseShortcut: detail.runtime.shellHint("LyricsDetail.offsetDecrease")
-                increaseShortcut: detail.runtime.shellHint("LyricsDetail.offsetIncrease")
+                readback: (lyricsDetail.lyrics.trackOffsetMs > 0 ? "+" : "") + lyricsDetail.lyrics.trackOffsetMs + " ms"
+                decreaseShortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetDecrease")
+                increaseShortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetIncrease")
                 fillAvailableWidth: true
-                canDecrease: detail.lyrics.media.available && detail.lyrics.trackOffsetMs > detail.runtime.constraints.appearance.lyricsTimingOffsetMs.min
-                canIncrease: detail.lyrics.media.available && detail.lyrics.trackOffsetMs < detail.runtime.constraints.appearance.lyricsTimingOffsetMs.max
-                onDecreased: detail.lyrics.adjustTimingOffset(-1)
-                onIncreased: detail.lyrics.adjustTimingOffset(1)
+                canDecrease: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.trackOffsetMs > lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.min
+                canIncrease: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.trackOffsetMs < lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.max
+                onDecreased: lyricsDetail.lyrics.adjustTimingOffset(-1)
+                onIncreased: lyricsDetail.lyrics.adjustTimingOffset(1)
             }
 
             Item {
@@ -203,22 +203,22 @@ Column {
                 ShellUtilityAction {
                     id: offsetReset
                     anchors.centerIn: parent
-                    visible: detail.lyrics.hasTimingOverride
-                    runtime: detail.runtime
-                    theme: detail.theme
-                    motion: detail.motion
+                    visible: lyricsDetail.lyrics.hasTimingOverride
+                    runtime: lyricsDetail.runtime
+                    theme: lyricsDetail.theme
+                    motion: lyricsDetail.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Reset recording offset"
-                    shortcut: detail.runtime.shellHint("LyricsDetail.offsetReset")
-                    onActivated: detail.lyrics.resetTimingOffset()
+                    shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetReset")
+                    onActivated: lyricsDetail.lyrics.resetTimingOffset()
                 }
             }
         }
 
         ShellText {
             width: parent.width
-            runtime: detail.runtime
-            theme: detail.theme
+            runtime: lyricsDetail.runtime
+            theme: lyricsDetail.theme
             text: "Applies only to this recording"
             textRole: ShellText.Supporting
         }
@@ -228,15 +228,15 @@ Column {
         id: refreshAction
         width: parent.width
         height: implicitHeight
-        runtime: detail.runtime
-        theme: detail.theme
-        motion: detail.motion
+        runtime: lyricsDetail.runtime
+        theme: lyricsDetail.theme
+        motion: lyricsDetail.motion
         title: "Refresh lyrics"
         icon: DesktopIcons.actionGlyph("refresh")
-        shortcut: detail.runtime.shellHint("LyricsDetail.refresh")
+        shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.refresh")
         horizontalCompact: true
         compact: true
-        enabled: detail.lyrics.media.available && detail.lyrics.status !== "loading"
-        onActivated: detail.lyrics.retry()
+        enabled: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.status !== "loading"
+        onActivated: lyricsDetail.lyrics.retry()
     }
 }
