@@ -871,6 +871,7 @@ FocusScope {
                     theme: mixer.theme
                     motion: mixer.motion
                     value: (mixer.balancePosition + 1) / 2
+                    referencePositions: [0.5]
                     Accessible.name: "Stereo balance"
                     onValueRequested: value => mixer.system.setBalance(mixer.balanceNode, value * 2 - 1)
                 }

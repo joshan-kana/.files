@@ -41,7 +41,7 @@ Item {
     // measures our own implicitHeight to choose the expansion size.
     readonly property real contentTopInset: Math.max(theme.spacing3, theme.spacing2 * 2 + theme.keycapHeight)
     readonly property real controlsHeight: heroSize + (media.available ? theme.spacing2 * 2 + Math.max(24, progressSlider.implicitHeight) + transportRow.implicitHeight : 0)
-    implicitHeight: Math.max(media.available ? 178 : 152, controlsHeight + contentTopInset + theme.spacing3)
+    implicitHeight: Math.max(178, controlsHeight + contentTopInset + theme.spacing3)
     StateLayer {
         id: cardHit
         growOnHover: true
