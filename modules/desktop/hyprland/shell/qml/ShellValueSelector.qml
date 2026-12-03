@@ -16,19 +16,19 @@ Column {
     property var disabledIndices: []
     property bool highlighted: false
     property bool showField: true
+    property bool showTitle: true
     property bool exactEditable: false
     property string editShortcut: ""
     property string exactText: options[selectedIndex] || ""
     property string editText: exactText
     property var validateExact: null
-    property string exactError: ""
-    property bool exactEditing: false
-    readonly property bool editing: exactEditing || exactInput.activeFocus
+    readonly property bool editing: exactEditable && exactField.editing
     signal exactCommitted(string value)
     signal editEnded
     readonly property bool canChoose: options.some((value, index) => index !== selectedIndex && !disabledIndices.includes(index))
-    onCanChooseChanged: if (!canChoose)
-        cancel()
+    readonly property real controlHeight: exactEditable ? exactRow.height : canChoose ? field.height : singleSurface.height
+    onCanChooseChanged: if (!canChoose && expanded)
+        expanded = false
 
     onOptionsChanged: {
         if (!canChoose)
@@ -52,48 +52,11 @@ Column {
         if (!exactEditable || !enabled)
             return;
         expanded = false;
-        exactError = "";
-        exactEditing = true;
-        exactInput.text = editText;
-        Qt.callLater(() => {
-            if (selector.exactEditing) {
-                exactInput.forceActiveFocus();
-                exactInput.selectAll();
-            }
-        });
-    }
-    function cancelExact(): bool {
-        if (!editing)
-            return false;
-        exactEditing = false;
-        exactError = "";
-        exactInput.text = editText;
-        exactInput.focus = false;
-        editEnded();
-        return true;
-    }
-    function commitExact(): bool {
-        if (!exactEditing)
-            return false;
-        const parsed = validateExact ? validateExact(exactInput.text) : {
-            valid: !!exactInput.text.trim(),
-            value: exactInput.text.trim(),
-            reason: "Enter a value"
-        };
-        if (!parsed.valid) {
-            exactError = parsed.reason || "Invalid value";
-            return false;
-        }
-        exactEditing = false;
-        exactError = "";
-        exactCommitted(String(parsed.value));
-        exactInput.focus = false;
-        editEnded();
-        return true;
+        exactField.beginEdit();
     }
     function cancel(): bool {
         if (editing)
-            return cancelExact();
+            return exactField.cancel();
         if (!expanded)
             return false;
         expanded = false;
@@ -124,6 +87,7 @@ Column {
     }
 
     ShellText {
+        visible: selector.showTitle
         width: parent.width
         runtime: selector.runtime
         theme: selector.theme
@@ -131,6 +95,7 @@ Column {
         textRole: ShellText.Supporting
     }
     ShellSurface {
+        id: singleSurface
         visible: selector.showField && !selector.canChoose && !selector.exactEditable
         width: parent.width
         height: visible ? Math.max(selector.theme.fontSize(44), singleValue.implicitHeight + selector.theme.spacing2 * 2) : 0
@@ -183,112 +148,47 @@ Column {
             }
         }
     }
-    // The current value owns exact text entry. Its independent right-hand
-    // action owns preset selection and keeps the canonical shortcut keycap.
+    // Exact entry and preset selection share one field without duplicating
+    // text parsing, focus ownership or keyboard lifecycle.
     Row {
+        id: exactRow
         visible: selector.showField && selector.exactEditable
         width: parent.width
-        height: visible ? Math.max(selector.theme.minActionTarget, presetAction.implicitHeight) : 0
+        height: visible ? Math.max(selector.theme.minActionTarget, presetAction.implicitHeight, exactField.implicitHeight) : 0
         spacing: selector.theme.spacing1
 
-        ShellSurface {
-            id: exactSurface
+        ShellNumericInput {
+            id: exactField
             width: Math.max(1, parent.width - presetAction.width - (presetAction.visible ? parent.spacing : 0))
-            height: parent.height
+            height: implicitHeight
+            runtime: selector.runtime
             theme: selector.theme
             motion: selector.motion
-            surfaceLayer: ShellSurface.Control
-            cornerRadius: selector.theme.radiusMedium
-            fillColor: selector.theme.expressiveSurfaceStrong
-            outlined: exactInput.activeFocus || selector.exactError.length > 0
-            borderWidth: outlined ? selector.theme.borderFocus : 0
-            borderColor: selector.exactError.length > 0 ? selector.theme.warning : selector.theme.focusColor
-            activeFocusOnTab: selector.enabled
-            Accessible.role: Accessible.Button
-            Accessible.name: "Edit " + selector.title + ", " + selector.exactText
-            Accessible.onPressAction: selector.beginExactEdit()
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                    if (!event.isAutoRepeat)
-                        selector.beginExactEdit();
-                    event.accepted = true;
-                }
-            }
-            ShellText {
-                visible: !selector.exactEditing
-                anchors {
-                    fill: parent
-                    leftMargin: selector.theme.spacing3
-                    rightMargin: selector.theme.spacing3 + (editHint.visible ? editHint.implicitWidth + selector.theme.spacing1 : 0)
-                }
-                verticalAlignment: Text.AlignVCenter
-                runtime: selector.runtime
-                theme: selector.theme
-                text: selector.exactText
-                textRole: ShellText.Readback
-                elide: Text.ElideRight
-            }
-            KeyHint {
-                id: editHint
-                visible: selector.editShortcut.length > 0 && !selector.exactEditing
-                anchors.right: parent.right
-                anchors.rightMargin: selector.theme.spacing2
-                anchors.verticalCenter: parent.verticalCenter
-                runtime: selector.runtime
-                theme: selector.theme
-                shortcut: selector.editShortcut
-                compact: true
-                available: selector.enabled
-            }
-            TextInput {
-                id: exactInput
-                visible: selector.exactEditing
-                anchors {
-                    fill: parent
-                    leftMargin: selector.theme.spacing3
-                    rightMargin: selector.theme.spacing3
-                }
-                color: selector.theme.textStrong
-                selectedTextColor: selector.theme.onColor(selector.theme.selectionFill)
-                selectionColor: selector.theme.selectionFill
-                font.family: selector.runtime.fontMono
-                font.pixelSize: selector.theme.fontSize(12)
-                verticalAlignment: TextInput.AlignVCenter
-                enabled: selector.enabled
-                activeFocusOnTab: true
-                selectByMouse: true
-                Accessible.role: Accessible.EditableText
-                Accessible.name: "Exact " + selector.title
-                onActiveFocusChanged: if (!activeFocus && selector.exactEditing)
-                    selector.cancelExact()
-                Keys.priority: Keys.BeforeItem
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        if (!event.isAutoRepeat)
-                            selector.commitExact();
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Escape) {
-                        if (!event.isAutoRepeat)
-                            selector.cancelExact();
-                        event.accepted = true;
-                    } else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) {
-                        event.accepted = true;
-                    }
-                }
-            }
-            MouseArea {
-                anchors.fill: parent
-                enabled: selector.enabled && !selector.exactEditing
-                hoverEnabled: true
-                cursorShape: Qt.IBeamCursor
-                onClicked: selector.beginExactEdit()
-            }
+            title: selector.title
+            inlineReadback: true
+            inlineFilled: true
+            inlineAlignment: Text.AlignLeft
+            inlineMinimumHeight: Math.max(selector.theme.minActionTarget, presetAction.implicitHeight)
+            readbackText: selector.exactText
+            editText: selector.editText
+            editShortcut: selector.editShortcut
+            enabled: selector.enabled
+            validateText: selector.validateExact || (text => {
+                    const value = String(text).trim();
+                    return {
+                        valid: value.length > 0,
+                        value,
+                        reason: "Enter a value"
+                    };
+                })
+            onTextCommitted: value => selector.exactCommitted(value)
+            onEditEnded: selector.editEnded()
         }
         ShellAction {
             id: presetAction
             visible: selector.canChoose
             width: visible ? implicitWidth : 0
-            height: parent.height
+            height: Math.max(selector.theme.minActionTarget, implicitHeight)
             runtime: selector.runtime
             theme: selector.theme
             motion: selector.motion
@@ -298,7 +198,7 @@ Column {
             icon: DesktopIcons.actionGlyph(selector.expanded ? "collapse" : "expand")
             title: "Choose " + selector.title.toLowerCase() + " preset"
             shortcut: selector.shortcut
-            enabled: selector.canChoose && !selector.exactEditing
+            enabled: selector.canChoose && !selector.editing
             active: selector.expanded
             onActivated: {
                 selector.expanded = !selector.expanded;
@@ -308,16 +208,6 @@ Column {
                 }
             }
         }
-    }
-    ShellText {
-        visible: selector.exactError.length > 0
-        width: parent.width
-        runtime: selector.runtime
-        theme: selector.theme
-        text: selector.exactError
-        color: selector.theme.warning
-        textRole: ShellText.Supporting
-        wrapMode: Text.WordWrap
     }
     ShellSurface {
         width: parent.width
