@@ -381,9 +381,19 @@ in
     {
       config,
       lib,
+      osConfig,
+      pkgs,
       ...
     }:
     {
+      home.packages = [
+        (import ./package.nix {
+          inherit lib pkgs configurationName;
+          inherit (osConfig.my.paths) repoPath;
+          configuredTheme = scopeConfig.name;
+          expectedUser = osConfig.my.users.primary.name;
+        })
+      ];
       home.activation.themeWarmCache = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         cacheDir=${lib.escapeShellArg "${config.xdg.stateHome}/nix-theme-warm/${configurationName}"}
         if [ -d "$cacheDir" ] && [ "$(cat "$cacheDir/.revision" 2>/dev/null)" != ${lib.escapeShellArg (toString inputs.self.outPath)} ]; then
