@@ -1056,10 +1056,6 @@ Item {
                     label: "Rows"
                 },
                 {
-                    shortcut: panel.runtime.shellHint("WallpaperPanel.page"),
-                    label: "Page"
-                },
-                {
                     shortcut: panel.runtime.shellHint("WallpaperPanel.search"),
                     label: "Search"
                 },

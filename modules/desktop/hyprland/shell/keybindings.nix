@@ -256,12 +256,6 @@
           "RecordingLibrary.extend" = "NAV_HORIZONTAL_SHIFT";
           "RecordingLibrary.ocr" = "SHIFT+O";
           "RecordingLibrary.open" = "ENTER";
-          "RecordingLibrary.page" = {
-            actions = [
-              "RecordingLibrary.pageUp"
-              "RecordingLibrary.pageDown"
-            ];
-          };
           "RecordingLibrary.pageUp" = "U";
           "RecordingLibrary.pageDown" = "D";
           "RecordingLibrary.ocrCopy" = "CTRL+C";
@@ -343,8 +337,8 @@
           "SettingsDetail.resetMaster" = "SHIFT+T";
           "SettingsDetail.resetBlur" = "SHIFT+B";
           "SettingsDetail.resetEmphasis" = "SHIFT+F";
-          "SettingsDetail.resetQuietHours" = "SHIFT+Q";
-          "SettingsDetail.resetQuietDays" = "SHIFT+D";
+          "SettingsDetail.resetQuietHours" = "SHIFT+H";
+          "SettingsDetail.resetQuietDays" = "SHIFT+F";
           "SettingsDetail.resetPresentation" = "SHIFT+P";
           "SettingsDetail.resetHistory" = "SHIFT+Y";
           "SettingsDetail.adjust" = "NAV_HORIZONTAL";
@@ -575,7 +569,6 @@
           "ThemePanel.cancel" = "X";
           "ThemePanel.logs" = "G";
           "ThemePanel.columns" = "NAV_HORIZONTAL";
-          "ThemePanel.page" = "U/D · PGUP/PGDN";
           "ThemePanel.rows" = "NAV_VERTICAL";
           "ThemePanel.search" = "/";
           "ThemePanel.favorite" = "V";
@@ -614,7 +607,6 @@
           "WallpaperPanel.default" = "R";
           "WallpaperPanel.display" = "M";
           "WallpaperPanel.fit" = "F";
-          "WallpaperPanel.page" = "U/D · PGUP/PGDN";
           "WallpaperPanel.rows" = "NAV_VERTICAL";
           "WallpaperPanel.search" = "/";
           "WallpaperPanel.set" = "ENTER";

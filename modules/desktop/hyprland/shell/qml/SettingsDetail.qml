@@ -681,7 +681,7 @@ Item {
         if (["alerts", "stay", "nightLight"].includes(kind) && runtime.shellMatchesHint("SettingsDetail.editDuration", key, modifiers)) {
             if (!autoRepeat) {
                 const field = kind === "alerts" ? customSilenceMinutes : kind === "stay" ? customStayMinutes : customPauseMinutes;
-                if (field.enabled && (field.visible || (kind === "alerts" && customSilenceAction.visible)))
+                if (field.visible && field.enabled)
                     field.beginEdit();
             }
             return true;
@@ -1393,9 +1393,11 @@ Item {
                     }
                 }
             }
-            Row {
+            Flow {
+                id: nightPauseRow
                 width: parent.width
-                height: 40
+                readonly property int columns: width >= panel.theme.fontSize(600) ? 4 : 2
+                readonly property real cellWidth: Math.max(1, (width - (columns - 1) * spacing) / columns)
                 spacing: panel.theme.spacing2
                 Repeater {
                     id: nightPauses
@@ -1403,8 +1405,8 @@ Item {
                     delegate: ShellAction {
                         required property int index
                         required property int modelData
-                        width: (panel.width - panel.theme.spacing2 * 2) / 3
-                        height: 40
+                        width: nightPauseRow.cellWidth
+                        height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
@@ -1416,10 +1418,28 @@ Item {
                         onActivated: panel.nightLight.change("pause", String(modelData))
                     }
                 }
+                ShellEditableAction {
+                    id: customPauseMinutes
+                    width: nightPauseRow.cellWidth
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Custom pause duration"
+                    minimumHeight: 40
+                    readbackText: "Custom · " + customPauseMinutes.value + " min"
+                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                    unit: "min"
+                    value: 30
+                    minimum: 1
+                    maximum: 525600
+                    enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
+                    onValueCommitted: minutes => panel.nightLight.change("pause", String(minutes))
+                    onEditEnded: panel.keyboardRequested()
+                }
                 ShellAction {
                     id: resumeAction
-                    width: (panel.width - panel.theme.spacing2 * 2) / 3
-                    height: 40
+                    width: nightPauseRow.cellWidth
+                    height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
                     runtime: panel.runtime
                     theme: panel.theme
                     motion: panel.motion
@@ -1430,23 +1450,6 @@ Item {
                     enabled: panel.masterAvailable && panel.nightLight.temporaryOverride.length > 0
                     onActivated: panel.nightLight.change("resume", "")
                 }
-            }
-            ShellNumericInput {
-                id: customPauseMinutes
-                width: parent.width
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Custom pause duration"
-                showEditHint: true
-                editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                unit: "min"
-                value: 30
-                minimum: 1
-                maximum: 525600
-                enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
-                onValueCommitted: minutes => panel.nightLight.change("pause", String(minutes))
-                onEditEnded: panel.keyboardRequested()
             }
             ShellAction {
                 id: pauseUntilAction
@@ -1693,18 +1696,15 @@ Item {
                             onActivated: panel.system.setIdleInhibitMinutes(modelData)
                         }
                     }
-                    ShellNumericInput {
+                    ShellEditableAction {
                         id: customStayMinutes
                         width: durationFlow.width - Math.floor((durationFlow.width - durationFlow.spacing) / 2) - durationFlow.spacing
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
                         title: "Custom stay-awake duration"
-                        inlineReadback: true
-                        inlineFilled: true
-                        inlineMinimumHeight: panel.theme.fontSize(44)
-                        readbackText: "Custom · " + value + " min"
-                        showEditHint: true
+                        minimumHeight: panel.theme.fontSize(44)
+                        readbackText: "Custom · " + customStayMinutes.value + " min"
                         editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
                         unit: "min"
                         value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
@@ -1790,7 +1790,7 @@ Item {
                             required property int index
                             required property int modelData
                             width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
-                            height: 40
+                            height: alertDurationRow.height
                             runtime: panel.runtime
                             theme: panel.theme
                             motion: panel.motion
@@ -1801,43 +1801,22 @@ Item {
                             onActivated: panel.notifications.silenceFor(modelData)
                         }
                     }
-                    Item {
+                    ShellEditableAction {
+                        id: customSilenceMinutes
                         width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
-                        height: alertDurationRow.height
-                        ShellAction {
-                            id: customSilenceAction
-                            anchors.fill: parent
-                            visible: !customSilenceMinutes.inlineEditing
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            title: customSilenceMinutes.readbackText
-                            shortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                            compact: true
-                            horizontalCompact: true
-                            onActivated: customSilenceMinutes.beginEdit()
-                        }
-                        ShellNumericInput {
-                            id: customSilenceMinutes
-                            width: parent.width
-                            visible: inlineEditing
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            title: "Custom silence duration"
-                            inlineReadback: true
-                            inlineFilled: true
-                            inlineMinimumHeight: 40
-                            readbackText: "Custom · " + value + " min"
-                            showEditHint: true
-                            editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                            unit: "min"
-                            value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
-                            minimum: 1
-                            maximum: 100000000
-                            onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
-                            onEditEnded: panel.keyboardRequested()
-                        }
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Custom silence duration"
+                        minimumHeight: 40
+                        readbackText: "Custom · " + customSilenceMinutes.value + " min"
+                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                        unit: "min"
+                        value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
+                        minimum: 1
+                        maximum: 100000000
+                        onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
+                        onEditEnded: panel.keyboardRequested()
                     }
                 }
             }

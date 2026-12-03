@@ -212,6 +212,18 @@ Item {
                 available: chip.primaryAvailable
             }
         }
+        // A single-action tile owns its shortcut at the top-left too.
+        // Dual-action tiles already display it beneath their primary control.
+        TileKeyHint {
+            visible: chip.hasPrimary && !chip.hasDetails && chip.primaryHintFits
+            shortcut: chip.shortcut
+            compact: true
+            runtime: chip.runtime
+            motion: chip.motion
+            theme: chip.theme
+            available: chip.primaryAvailable
+            emphasisColor: chip.activeColor
+        }
         TileKeyHint {
             id: detailHint
             visible: chip.detailHintFits

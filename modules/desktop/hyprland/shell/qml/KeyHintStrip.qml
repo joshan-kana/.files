@@ -13,6 +13,17 @@ Item {
     property int groupSpacing: theme.spacing2
 
     property var measuredItems: []
+    readonly property real oneLineWidth: {
+        let width = 0;
+        let count = 0;
+        for (const item of measuredItems) {
+            if (!item || item.modelData.visible === false)
+                continue;
+            width += (count > 0 ? groupSpacing : 0) + item.implicitWidth;
+            count++;
+        }
+        return width;
+    }
     implicitHeight: hintRows.implicitHeight
 
     // Measure actual keycaps using the same component and font settings as

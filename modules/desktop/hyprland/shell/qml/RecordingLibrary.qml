@@ -1065,10 +1065,6 @@ Item {
                 {
                     shortcut: library.runtime.shellHint("RecordingLibrary.choose"),
                     label: "Choose"
-                },
-                {
-                    shortcut: library.runtime.shellHint("RecordingLibrary.page"),
-                    label: "Page"
                 }
             ]
         }

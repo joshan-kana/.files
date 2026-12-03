@@ -477,8 +477,13 @@ FocusScope {
                 color: center.theme.readableRoleColor("warning")
                 wrapMode: Text.WordWrap
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+            ShellText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                runtime: center.runtime
+                theme: center.theme
+                textRole: ShellText.Supporting
                 text: "Couldn't save notification history"
                 color: center.theme.readableRoleColor("critical")
                 visible: center.notificationState.persistenceError.length > 0
