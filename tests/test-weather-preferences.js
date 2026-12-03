@@ -49,3 +49,39 @@ test("media selection distinguishes the current session from persistent app iden
   assert.equal(f.choosePlayer([second], "", "player-a"), second);
   assert.equal(f.choosePlayer([], "", "player-a"), null);
 });
+
+test("media aliases require verified common process and matching track", () => {
+  const distinct = vm.runInNewContext(
+    source("MediaSelection.js") + "\ndistinctPlayers",
+  );
+  const canonical = {
+    dbusName: "org.mpris.MediaPlayer2.vlc",
+    identity: "VLC",
+    isPlaying: true,
+    metadata: { "xesam:url": "file:///music.wav", "mpris:trackid": "/track/1" },
+  };
+  const alias = { ...canonical, dbusName: canonical.dbusName + ".instance42" };
+  const owners = { [canonical.dbusName]: 42, [alias.dbusName]: 42 };
+  assert.deepEqual(Array.from(distinct([alias, canonical], owners)), [
+    canonical,
+  ]);
+  assert.equal(distinct([canonical, alias], {}).length, 2);
+  assert.equal(
+    distinct([canonical, alias], { ...owners, [alias.dbusName]: 43 }).length,
+    2,
+  );
+  assert.equal(
+    distinct(
+      [
+        canonical,
+        {
+          ...alias,
+          metadata: { ...alias.metadata, "xesam:url": "file:///other.wav" },
+        },
+      ],
+      owners,
+    ).length,
+    2,
+  );
+  assert.equal(distinct([alias], owners).length, 1);
+});
