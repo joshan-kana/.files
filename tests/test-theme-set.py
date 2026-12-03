@@ -147,7 +147,7 @@ fi
         self.executable("systemd-run", 'printf "%s\\n" "$@" > "$SYSTEMD_RUN_ARGUMENTS"\n')
         source = self.theme_runner(operation)
 
-        result = self.run_script(source, "switch", "fixture-dark")
+        result = self.run_script(source, "switch", "fixture-dark", "--detach")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "preparing")
         invocation = arguments.read_text().splitlines()
@@ -178,34 +178,34 @@ fi
 esac
 """,
                 )
-                first = self.run_script(source, "switch", "fixture-dark")
+                first = self.run_script(source, "switch", "fixture-dark", "--detach")
                 self.assertEqual(first.returncode, 0, first.stderr)
-                second = self.run_script(source, "switch", "fixture-light")
+                second = self.run_script(source, "switch", "fixture-light", "--detach")
                 self.assertNotEqual(second.returncode, 0, second.stderr)
                 self.assertEqual(marker.read_text().splitlines(), ["launch"])
                 self.assertEqual((operation / "target").read_text().strip(), "fixture-dark")
-                state = json.loads(self.run_script(source, "status").stdout)
+                state = json.loads(self.run_script(source, "status", "--json").stdout)
                 self.assertTrue(state["running"])
                 self.assertEqual(state["phase"], "preparing")
 
                 # The fixture deliberately never starts a worker. Make its launch stale.
                 (operation / "launched-at").write_text("1\n")
-                state = json.loads(self.run_script(source, "status").stdout)
+                state = json.loads(self.run_script(source, "status", "--json").stdout)
                 self.assertFalse(state["running"])
                 self.assertEqual(state["phase"], "failed")
-                retry = self.run_script(source, "switch", "fixture-light")
+                retry = self.run_script(source, "switch", "fixture-light", "--detach")
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_pending_wait_allows_cancellation(self):
-        """Waiting must release the launch lock so cancellation can finish."""
+        """Synchronous switching must release the launch lock so cancellation can finish."""
         operation = self.state / "theme-operation"
         source = self.theme_runner(operation)
         self.executable("systemctl", "exit 1\n")
         self.executable("systemd-run", "exit 0\n")
         with subprocess.Popen(
-            ["bash", str(source), "switch", "fixture-dark", "--wait"],
+            ["bash", str(source), "switch", "fixture-dark"],
             env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -222,7 +222,7 @@ esac
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_abandoned_launch_fails_and_can_be_retried(self):
-        """--wait reconciles an absent worker rather than leaving a locked request."""
+        """A default synchronous switch reconciles an absent worker and permits retry."""
         operation = self.state / "theme-operation"
         source = self.theme_runner(operation)
         self.executable("systemctl", "exit 1\n")
@@ -230,10 +230,10 @@ esac
         marker = self.home / "launch-count"
         self.env["THEME_LAUNCH_LOG"] = str(marker)
         self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
-        failed = self.run_script(source, "switch", "fixture-dark", "--wait")
+        failed = self.run_script(source, "switch", "fixture-dark")
         self.assertEqual(failed.returncode, 1, failed.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
-        retry = self.run_script(source, "switch", "fixture-light")
+        retry = self.run_script(source, "switch", "fixture-light", "--detach")
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
@@ -314,6 +314,57 @@ esac
         result = self.run_script(source, "current")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "fixture-light")
+
+    def test_read_only_commands_work_on_unsupported_host(self):
+        """Host validation protects activation, not CLI discovery."""
+        source = self.theme_runner(self.state / "theme-set")
+        source.write_text(source.read_text().replace("allowedHosts=()", "allowedHosts=(other-host)"))
+        for args in [("--help",), ("list",), ("list", "--json"), ("current",), ("status",), ("status", "--json"), ("logs",)]:
+            with self.subTest(args=args):
+                result = self.run_script(source, *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        rejected = self.run_script(source, "switch", "fixture-light", "--detach")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("no theme configuration", rejected.stderr)
+
+    def test_standalone_current_requires_an_installed_theme(self):
+        """A standalone app must not claim the registry default is activated."""
+        source = self.theme_runner(self.state / "theme-set")
+        source.write_text(
+            source.read_text()
+            .replace("configuredTheme=fixture-dark", "configuredTheme=")
+            .replace(f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}", "expectedUser=")
+        )
+        result = self.run_script(source, "current")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("unavailable", result.stderr)
+        self.assertEqual(self.run_script(source, "list", "--json").returncode, 0)
+
+    def test_status_readable_default_and_machine_json(self):
+        """Human output and the documented JSON payload agree."""
+        operation = self.state / "theme-set"
+        operation.mkdir()
+        (operation / "phase").write_text("completed\n")
+        (operation / "target").write_text("fixture-light\n")
+        source = self.theme_runner(operation)
+        result = self.run_script(source, "status")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "completed: fixture-light")
+        state = self.run_script(source, "status", "--json")
+        self.assertEqual(json.loads(state.stdout)["phase"], "completed")
+        self.assertEqual(json.loads(state.stdout)["target"], "fixture-light")
+        self.assertNotEqual(self.run_script(source, "status", "--bad").returncode, 0)
+
+    def test_complete_logs_do_not_truncate(self):
+        """--all supplies unmodified diagnostics; compact logs remain bounded."""
+        operation = self.state / "theme-set"
+        operation.mkdir()
+        lines = [f"Step {n}: " + "x" * 400 + "\n" for n in range(110)]
+        (operation / "output.log").write_text("".join(lines))
+        source = self.theme_runner(operation)
+        self.assertEqual(self.run_script(source, "logs", "--all").stdout, "".join(lines))
+        self.assertNotEqual(self.run_script(source, "logs", "--bad").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
@@ -423,7 +474,7 @@ case "$1" in
 esac
 """,
         )
-        result = self.run_script(source, "switch", "fixture-light")
+        result = self.run_script(source, "switch", "fixture-light", "--detach")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "preparing")
         self.assertEqual(
@@ -431,7 +482,7 @@ esac
             ["switch", "fixture-light", "--worker"],
         )
         self.assertIn("-l\ntheme-set-apply", marker.read_text())
-        status = json.loads(self.run_script(source, "status").stdout)
+        status = json.loads(self.run_script(source, "status", "--json").stdout)
         self.assertEqual(status["target"], "fixture-light")
         self.assertTrue(status["running"])
         result = self.run_script(source, "cancel")
@@ -440,8 +491,8 @@ esac
         self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
 
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_wait_reports_terminal_result(self):
-        """Waiting is synchronous and does not confuse scheduling with success."""
+    def test_theme_synchronous_switch_reports_terminal_result(self):
+        """The default switch reports activation success or failure, not just scheduling."""
         operation = self.state / "theme-set"
         source = self.theme_runner(operation)
         self.executable("systemctl", "exit 1\n")
@@ -449,14 +500,14 @@ esac
             "systemd-run",
             f"printf 'completed\n' > '{operation}/phase'\n",
         )
-        result = self.run_script(source, "switch", "fixture-dark", "--wait")
+        result = self.run_script(source, "switch", "fixture-dark")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Activated fixture-dark", result.stdout)
         self.executable(
             "systemd-run",
             f"printf 'failed\n' > '{operation}/phase'\n",
         )
-        result = self.run_script(source, "switch", "fixture-dark", "--wait")
+        result = self.run_script(source, "switch", "fixture-dark")
         self.assertEqual(result.returncode, 1)
         self.assertIn("failed", result.stderr)
 
@@ -471,11 +522,11 @@ esac
                 operation.mkdir(exist_ok=True)
                 (operation / "phase").write_text(phase + "\n")
                 source = self.theme_runner(operation)
-                state = json.loads(self.run_script(source, "status").stdout)
+                state = json.loads(self.run_script(source, "status", "--json").stdout)
                 self.assertFalse(state["running"])
                 self.assertEqual(state["phase"], "failed")
                 self.assertEqual((operation / "phase").read_text().strip(), "failed")
-                retry = self.run_script(source, "switch", "fixture-light")
+                retry = self.run_script(source, "switch", "fixture-light", "--detach")
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual((operation / "phase").read_text().strip(), "preparing")
 
@@ -485,7 +536,7 @@ esac
         self.executable("systemctl", 'test "$3" = is-active\n')
         source = self.theme_runner(self.state / "theme-set")
         self.executable("systemd-run", "exit 0\n")
-        first = self.run_script(source, "switch", "fixture-dark")
+        first = self.run_script(source, "switch", "fixture-dark", "--detach")
         self.assertNotEqual(first.returncode, 0)
         self.assertFalse((self.state / "theme-set/target").exists())
 

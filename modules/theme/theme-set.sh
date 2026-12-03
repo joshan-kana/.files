@@ -9,9 +9,9 @@ Without arguments, open the interactive theme picker in a terminal.
 Commands:
   list [--json]         List available themes
   current               Print the configured theme
-  switch NAME [--wait]  Build and activate a theme; optionally wait for completion
-  status                Report the background operation as JSON
-  logs                  Show the latest operation output
+  switch NAME [--detach]  Build and activate a theme (wait for completion by default)
+  status [--json]        Show the operation state
+  logs [--all]           Show recent or complete operation output
   cancel                Cancel an operation before activation
   -h, --help            Show this help
 
@@ -50,6 +50,22 @@ finish_operation() {
 validate_theme() {
   jq -e --arg selected "$1" '.themes | any(.name == $selected)' "$manifest" >/dev/null ||
     fail "unknown theme: $1"
+}
+
+validate_host() {
+  if [ -z "$configurationName" ]; then
+    configurationName="$(hostname -s)"
+  fi
+  if (("${#allowedHosts[@]}" > 0)); then
+    local host supported=false
+    for host in "${allowedHosts[@]}"; do
+      if [ "$configurationName" = "$host" ]; then
+        supported=true
+        break
+      fi
+    done
+    [ "$supported" = true ] || fail "no theme configuration for host $configurationName"
+  fi
 }
 
 worker_active() {
@@ -125,22 +141,9 @@ if [ -z "$expectedUser" ]; then
   fi
 fi
 
-if [ -z "$configurationName" ]; then
-  configurationName="$(hostname -s)"
-fi
-if (("${#allowedHosts[@]}" > 0)); then
-  supported=false
-  for host in "${allowedHosts[@]}"; do
-    if [ "$configurationName" = "$host" ]; then
-      supported=true
-      break
-    fi
-  done
-  [ "$supported" = true ] || fail "no theme configuration for host $configurationName"
-fi
-
 if (($# == 0)); then
   [ -t 0 ] && [ -t 1 ] || fail 'specify a command when not running in a terminal'
+  validate_host
   export THEME_SET_EXEC="$0"
   # shellcheck disable=SC2016 # fzf runs the quoted preview in its own shell.
   choice="$(
@@ -159,7 +162,7 @@ if (($# == 0)); then
   }
   [ -n "$choice" ] || exit 0
   selected="${choice%%$'\t'*}"
-  exec "$0" switch "$selected" --wait
+  exec "$0" switch "$selected"
 fi
 
 case "$1" in
@@ -189,10 +192,11 @@ preview)
   ;;
 current)
   (($# == 1)) || fail 'expected: current'
+  [ -n "$configuredTheme" ] || fail 'current theme unavailable: no installed configuration found'
   printf '%s\n' "$configuredTheme"
   ;;
 status)
-  (($# == 1)) || fail 'expected: status'
+  [[ $# -eq 1 || ($# -eq 2 && ${2:-} == --json) ]] || fail 'expected: status [--json]'
   phase="$(cat "$operationDir/phase" 2>/dev/null || printf idle)"
   target="$(cat "$operationDir/target" 2>/dev/null || :)"
   active=false
@@ -222,11 +226,27 @@ status)
     fi
   fi
   previous="$(cat "$operationDir/previous" 2>/dev/null || :)"
-  jq -n --arg phase "$phase" --arg target "$target" --arg previous "$previous" --argjson running "$active" '{phase:$phase,target:$target,previous:$previous,running:$running}'
+  if [ "${2:-}" = --json ]; then
+    jq -n --arg phase "$phase" --arg target "$target" --arg previous "$previous" --argjson running "$active" '{phase:$phase,target:$target,previous:$previous,running:$running}'
+  else
+    if [ "$active" = true ]; then
+      printf '%s: %s (running)\n' "$phase" "$target"
+    elif [ -n "$target" ]; then
+      printf '%s: %s\n' "$phase" "$target"
+    else
+      printf '%s\n' "$phase"
+    fi
+  fi
   ;;
 logs)
-  (($# == 1)) || fail 'expected: logs'
-  if [ -f "$operationDir/output.log" ]; then tail -n 96 "$operationDir/output.log" | cut -c1-320; fi
+  [[ $# -eq 1 || ($# -eq 2 && ${2:-} == --all) ]] || fail 'expected: logs [--all]'
+  if [ -f "$operationDir/output.log" ]; then
+    if [ "${2:-}" = --all ]; then
+      cat "$operationDir/output.log"
+    else
+      tail -n 96 "$operationDir/output.log" | cut -c1-320
+    fi
+  fi
   ;;
 cancel)
   (($# == 1)) || fail 'expected: cancel'
@@ -248,12 +268,13 @@ cancel)
   flock -u 8
   ;;
 switch)
-  (($# >= 2 && $# <= 3)) || fail 'expected: switch NAME [--wait]'
+  (($# >= 2 && $# <= 3)) || fail 'expected: switch NAME [--detach]'
   selected="$2"
   case "${3:-}" in
-  '' | --wait | --worker) ;;
-  *) fail 'expected: switch NAME [--wait]' ;;
+  '' | --detach | --worker) ;;
+  *) fail 'expected: switch NAME [--detach]' ;;
   esac
+  validate_host
   validate_theme "$selected"
   if [ -n "$expectedUser" ] && [ "$(id -un)" != "$expectedUser" ]; then
     fail "theme chooser is configured for user $expectedUser"
@@ -289,14 +310,14 @@ switch)
         set_phase failed
         exit 1
       fi
-    elif ! systemd-run --user --quiet --collect --service-type=exec --unit=theme-set-apply --description="Activate theme $selected" -- "$0" switch "$selected" --worker; then
+    elif ! systemd-run --user --quiet --collect --service-type=exec --unit="$operationLabel" --description="Activate theme $selected" -- "$0" switch "$selected" --worker; then
       flock -x 9
       if [ "$(cat "$operationDir/phase" 2>/dev/null || :)" != cancelled ]; then set_phase failed; fi
       flock -u 9
       exit 1
     fi
     flock -u 8
-    if [ "${3:-}" = --wait ]; then wait_for_operation; fi
+    if [ "${3:-}" != --detach ]; then wait_for_operation; fi
     exit 0
   fi
   exec >>"$operationDir/output.log" 2>&1

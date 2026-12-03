@@ -56,9 +56,7 @@ pkgs.writeShellApplication {
     ]
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.systemd ];
   text = ''
-    configuredTheme=${
-      lib.escapeShellArg (if configuredTheme == null then registry.default else configuredTheme)
-    }
+    configuredTheme=${lib.escapeShellArg (if configuredTheme == null then "" else configuredTheme)}
     configurationName=${lib.escapeShellArg configurationName}
     allowedHosts=(${lib.escapeShellArgs allowedHosts})
     repoPath=${lib.escapeShellArg (toString repoPath)}
