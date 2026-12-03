@@ -292,11 +292,11 @@ def prepare_change(current, rule, target):
         or abs(y) > 32768
     ):
         raise ValueError("Invalid display geometry")
-    if not any(
-        same_mode(mode, candidate) for candidate in [mode_value(current), *current.get("availableModes", [])] if MODE.fullmatch(candidate)
-    ):
-        raise ValueError("Mode is not advertised by this output")
-    width, height, _ = mode_parts(mode)
+    # Exact custom numbers use the same timed, verified preview as advertised
+    # modes. Unsupported hardware modes fail readback and are rolled back.
+    width, height, rate = mode_parts(mode)
+    if not (320 <= width <= 16384 and 200 <= height <= 8640 and 20 <= rate <= 1000):
+        raise ValueError("Display resolution or refresh rate is outside supported numeric limits")
     if any(abs(size / scale - round(size / scale)) > 0.001 for size in (width, height)):
         raise ValueError("Scale does not divide the advertised mode into logical pixels")
     return {

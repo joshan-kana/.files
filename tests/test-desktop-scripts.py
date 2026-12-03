@@ -81,7 +81,7 @@ class DesktopScriptTests(unittest.TestCase):
                 "DESKTOP_WALLPAPER_POLICY_CONSTRAINTS": json.dumps(
                     {
                         "mode": {"values": ["off", "interval", "dayNight"]},
-                        "intervalMinutes": {"values": [5, 15, 30, 60, 120]},
+                        "intervalMinutes": {"min": 1, "max": 525600, "values": [5, 15, 30, 60, 120]},
                         "dayStart": {"min": 0, "max": 1439},
                         "nightStart": {"min": 0, "max": 1439},
                     }
@@ -233,6 +233,10 @@ esac
         self.assertEqual(json.loads(run("state"))["temperature"], 4100)
         run("pause", "30")
         self.assertFalse(json.loads(run("state"))["active"])
+        run("resume")
+        self.assertTrue(json.loads(run("state"))["active"])
+        run("pause", "47")
+        self.assertFalse(json.loads(run("state"))["active"])
         run("toggle")
         self.assertTrue(json.loads(run("state"))["active"])
         defaults = json.loads(self.env["DESKTOP_NIGHT_LIGHT_DEFAULTS"])
@@ -302,6 +306,10 @@ esac
         with mock.patch.dict(rotation.DEFAULTS, intervalMinutes=120):
             self.assertEqual(rotation.resolved(state)["intervalMinutes"], 5)
             self.assertEqual(rotation.resolved({})["intervalMinutes"], 120)
+            state["overrides"]["intervalMinutes"] = 47
+            self.assertEqual(rotation.resolved(state)["intervalMinutes"], 47)
+            state["overrides"]["intervalMinutes"] = 525601
+            self.assertEqual(rotation.resolved(state)["intervalMinutes"], 120)
 
     def test_display_preview_preserves_native_layout(self):
         """A display preview never persists until verified confirmation."""
@@ -346,6 +354,9 @@ esac
             self.assertEqual(config.read_text(), original)
             self.assertIn("scale = 1.0", apply.call_args.args[0])
             self.assertIsNone(display.pending())
+            display.preview(["Virtual-1", "1600x900@73.5", "1.25", "0", "0", "0"])
+            self.assertIn('mode = "1600x900@73.5"', apply.call_args.args[0])
+            display.rollback(display.pending())
             display.preview(["Virtual-1", "1280x720@60", "1.0", "0", "0", "0"])
             display.confirm(display.pending())
             self.assertIn('mode = "1280x720@60"', config.read_text())

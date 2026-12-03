@@ -81,6 +81,7 @@ FocusScope {
     signal playerWindowActivated
 
     implicitWidth: 920
+    property bool exactSeekOpen: false
     // Keep every action reachable without paging away from its controls on
     // 768p/compact screens; larger viewports retain the immersive spectrum.
     readonly property bool compactHeight: height < 760
@@ -649,6 +650,41 @@ FocusScope {
                     canIncrease: content.media.canIncreaseSeekInterval
                     onDecreased: content.media.adjustSeekStep(-1)
                     onIncreased: content.media.adjustSeekStep(1)
+                }
+                ShellAction {
+                    width: implicitWidth
+                    height: seekStepper.height
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    compact: true
+                    iconOnly: true
+                    icon: DesktopIcons.actionGlyph("edit")
+                    title: "Set exact seek interval"
+                    onActivated: {
+                        content.exactSeekOpen = !content.exactSeekOpen;
+                        if (content.exactSeekOpen)
+                            Qt.callLater(() => seekInput.beginEdit());
+                    }
+                }
+            }
+            ShellNumericInput {
+                id: seekInput
+                visible: content.exactSeekOpen
+                width: Math.min(parent.width, content.theme.fontSize(260))
+                anchors.horizontalCenter: parent.horizontalCenter
+                runtime: content.runtime
+                theme: content.theme
+                motion: content.motion
+                title: "Exact seek interval"
+                unit: "sec"
+                value: content.media.seekSeconds
+                minimum: content.runtime.constraints.appearance.mediaSeekSeconds.min
+                maximum: content.runtime.constraints.appearance.mediaSeekSeconds.max
+                onValueCommitted: seconds => content.media.appearance.setMediaSeekSeconds(seconds)
+                onEditEnded: {
+                    content.exactSeekOpen = false;
+                    content.forceActiveFocus();
                 }
             }
             CenteredActionFlow {
