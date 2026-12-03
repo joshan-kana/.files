@@ -681,7 +681,7 @@ Item {
         if (["alerts", "stay", "nightLight"].includes(kind) && runtime.shellMatchesHint("SettingsDetail.editDuration", key, modifiers)) {
             if (!autoRepeat) {
                 const field = kind === "alerts" ? customSilenceMinutes : kind === "stay" ? customStayMinutes : customPauseMinutes;
-                if (field.visible && field.enabled)
+                if (field.enabled && (field.visible || (kind === "alerts" && customSilenceAction.visible)))
                     field.beginEdit();
             }
             return true;
@@ -1801,25 +1801,43 @@ Item {
                             onActivated: panel.notifications.silenceFor(modelData)
                         }
                     }
-                    ShellNumericInput {
-                        id: customSilenceMinutes
+                    Item {
                         width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Custom silence duration"
-                        inlineReadback: true
-                        inlineFilled: true
-                        inlineMinimumHeight: 40
-                        readbackText: "Custom · " + value + " min"
-                        showEditHint: true
-                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                        unit: "min"
-                        value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
-                        minimum: 1
-                        maximum: 100000000
-                        onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
-                        onEditEnded: panel.keyboardRequested()
+                        height: alertDurationRow.height
+                        ShellAction {
+                            id: customSilenceAction
+                            anchors.fill: parent
+                            visible: !customSilenceMinutes.inlineEditing
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: customSilenceMinutes.readbackText
+                            shortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                            compact: true
+                            horizontalCompact: true
+                            onActivated: customSilenceMinutes.beginEdit()
+                        }
+                        ShellNumericInput {
+                            id: customSilenceMinutes
+                            width: parent.width
+                            visible: inlineEditing
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Custom silence duration"
+                            inlineReadback: true
+                            inlineFilled: true
+                            inlineMinimumHeight: 40
+                            readbackText: "Custom · " + value + " min"
+                            showEditHint: true
+                            editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                            unit: "min"
+                            value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
+                            minimum: 1
+                            maximum: 100000000
+                            onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
+                            onEditEnded: panel.keyboardRequested()
+                        }
                     }
                 }
             }
