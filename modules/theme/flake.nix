@@ -1,5 +1,5 @@
 {
-  description = "Theme-selectable NixOS and Darwin configurations";
+  description = "Theme-selectable host configurations";
 
   outputs =
     { self }:
