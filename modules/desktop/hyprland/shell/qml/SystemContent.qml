@@ -1352,7 +1352,8 @@ FocusScope {
                                 batteryAvailable: root.system.batteryAvailable,
                                 batteryLevelIcon: root.system.batteryLevelIcon
                             })
-                            title: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Power") + (root.system.batteryAvailable ? " " + root.system.batteryPercent + "%" : "")
+                            title: "Power"
+                            subtitle: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Unavailable") + (root.system.batteryAvailable ? " · " + root.system.batteryPercent + "%" : "")
                             actionId: "SystemContent.powerProfile"
                             primaryName: "Toggle Power saver"
                             switchControl: true

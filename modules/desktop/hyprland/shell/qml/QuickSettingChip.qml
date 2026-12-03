@@ -10,6 +10,7 @@ Item {
     required property Theme theme
     required property Motion motion
     property string title: ""
+    property string subtitle: ""
     property string icon: ""
     property string actionId: ""
     property string shortcut: actionId.length > 0 ? runtime.shellHint(actionId) : ""
@@ -17,6 +18,7 @@ Item {
     property string detailShortcut: detailActionId.length > 0 ? runtime.shellHint(detailActionId) : ""
     property string detailName: "Open " + title + " details"
     readonly property bool hasDetails: detailActionId.length > 0
+    readonly property bool hasPrimary: actionId.length > 0
     signal detailsRequested
     property bool primaryAvailable: true
     property bool active: false
@@ -51,7 +53,7 @@ Item {
     function trigger(): void {
         if (!enabled || !primaryAvailable)
             return;
-        if (hasDetails && shortcut.length > 0)
+        if (hasDetails && hasPrimary)
             quickAction.trigger();
         else
             press.trigger();
@@ -64,7 +66,7 @@ Item {
     }
 
     implicitWidth: Math.max(140 * theme.textScale, labelMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
-    implicitHeight: Math.max(72, tileContent.implicitHeight + theme.spacing3 + 3 + theme.spacing2)
+    implicitHeight: Math.max(72, tileContent.implicitHeight + (subtitle.length > 0 ? theme.spacing2 : theme.spacing3) + 3 + theme.spacing2)
     TextMetrics {
         id: labelMetrics
         text: chip.title
@@ -105,10 +107,10 @@ Item {
                 fill: parent
                 leftMargin: chip.theme.spacing2
                 rightMargin: chip.theme.spacing2
-                topMargin: chip.theme.spacing3 + 3
+                topMargin: (chip.subtitle.length > 0 ? chip.theme.spacing2 : chip.theme.spacing3) + 3
                 bottomMargin: chip.theme.spacing2
             }
-            spacing: chip.theme.spacing2
+            spacing: chip.subtitle.length > 0 ? chip.theme.spacing1 : chip.theme.spacing2
 
             Item {
                 width: parent.width
@@ -137,13 +139,24 @@ Item {
                 font.pixelSize: chip.theme.fontCompactAction
                 font.weight: chip.active ? Font.DemiBold : Font.Medium
             }
+            ShellText {
+                visible: chip.subtitle.length > 0
+                width: parent.width
+                runtime: chip.runtime
+                theme: chip.theme
+                text: chip.subtitle
+                textRole: ShellText.Utility
+                color: chip.theme.textMuted
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+            }
         }
         // Shortcut hints identify keys, not pointer targets. The switch or
         // cycle control owns the action; the remaining tile opens details.
         Item {
             id: primaryAffordance
-            visible: chip.shortcut.length > 0
-            width: Math.max(chip.hasDetails ? Math.max(switchVisual.width, cycleVisual.width) : 0, primaryHint.implicitWidth)
+            visible: chip.hasPrimary && chip.hasDetails
+            width: Math.max(Math.max(switchVisual.width, cycleVisual.width), chip.shortcut.length > 0 ? primaryHint.implicitWidth : 0)
             height: (chip.hasDetails ? Math.max(switchVisual.height, cycleVisual.height) + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
             anchors {
                 top: parent.top
@@ -162,6 +175,7 @@ Item {
                 theme: chip.theme
                 motion: chip.motion
                 checked: chip.checked
+                pressed: quickAction.visualPressed
                 accentColor: chip.activeColor
             }
             ShellSurface {
@@ -224,6 +238,7 @@ Item {
         manualHover: quickAction.visible && quickAction.pointerHovered
         Accessible.role: Accessible.Button
         Accessible.name: chip.hasDetails ? chip.detailName + " · " + chip.title : chip.title
+        Accessible.description: chip.subtitle
         Accessible.onPressAction: press.trigger()
         stateColor: chip.theme.textStrong
         hoverOpacity: 0.05
@@ -234,6 +249,7 @@ Item {
 
     TileQuickAction {
         id: quickAction
+        visible: chip.hasPrimary && chip.hasDetails
         control: chip.switchControl ? switchVisual : cycleVisual
         runtime: chip.runtime
         theme: chip.theme

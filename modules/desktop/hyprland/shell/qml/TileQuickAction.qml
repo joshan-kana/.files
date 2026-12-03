@@ -25,7 +25,6 @@ Item {
         interaction.trigger();
     }
 
-    visible: shortcut.length > 0
     readonly property point controlPosition: control.mapToItem(parent, 0, 0)
     width: control.width
     height: control.height

@@ -1046,10 +1046,10 @@ Item {
                         }
                         ShellText {
                             anchors.centerIn: parent
-                            visible: panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off"
+                            visible: !panel.spectrum.connected || !panel.spectrum.hasEnergy || (panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off")
                             runtime: panel.runtime
                             theme: panel.theme
-                            text: "Visualiser off"
+                            text: !panel.spectrum.connected ? "Analyser disconnected" : panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off" ? "Visualiser off" : "Play audio to preview"
                             textRole: ShellText.Supporting
                         }
                     }

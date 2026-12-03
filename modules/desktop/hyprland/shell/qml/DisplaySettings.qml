@@ -158,11 +158,19 @@ Column {
         positionX = output.x;
         positionY = output.y;
     }
-    function cycleOutput(): void {
-        if (busy || previewActive || changed || monitors.length < 2)
+    function selectOutput(name: string): void {
+        if (!canRefresh || monitors.length < 2)
             return;
-        outputIndex = (outputIndex + 1) % monitors.length;
+        const index = monitors.findIndex(entry => entry.name === name);
+        if (index < 0 || index === outputIndex)
+            return;
+        outputIndex = index;
         loadValues();
+    }
+    function cycleOutput(): void {
+        if (!canRefresh || monitors.length < 2)
+            return;
+        selectOutput(monitors[(outputIndex + 1) % monitors.length].name);
     }
     function selectMode(value: string): void {
         if (!editable || !modes.includes(value))
@@ -354,7 +362,7 @@ Column {
                     borderColor: modelData.selected ? panel.theme.focusColor : panel.theme.subtleBorder
                     borderWidth: modelData.selected ? panel.theme.borderFocus : panel.theme.borderThin
                     fillColor: modelData.selected ? panel.theme.choiceFill(panel.theme.choiceColor) : panel.theme.controlBase
-                    Accessible.role: Accessible.StaticText
+                    Accessible.role: panel.monitors.length > 1 ? Accessible.Grouping : Accessible.StaticText
                     Accessible.name: modelData.name + (modelData.selected ? ", selected" : "") + ", " + Math.round(modelData.width) + " by " + Math.round(modelData.height) + " logical pixels"
                     ShellText {
                         anchors.centerIn: parent
@@ -366,6 +374,19 @@ Column {
                         text: outputShape.modelData.name
                         textRole: ShellText.Action
                         elide: Text.ElideRight
+                    }
+                    StateLayer {
+                        visible: panel.monitors.length > 1
+                        theme: panel.theme
+                        motion: panel.motion
+                        selected: outputShape.modelData.selected
+                        disabled: !panel.canRefresh
+                        stateColor: panel.theme.choiceColor
+                        cornerRadius: outputShape.cornerRadius
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Select " + outputShape.modelData.name + " display"
+                        Accessible.onPressAction: panel.selectOutput(outputShape.modelData.name)
+                        onActivated: panel.selectOutput(outputShape.modelData.name)
                     }
                 }
             }

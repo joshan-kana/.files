@@ -9,6 +9,7 @@ Item {
     required property Theme theme
     required property Motion motion
     property bool checked: false
+    property bool pressed: false
     property color accentColor: theme.toggleColor
 
     implicitWidth: Math.max(42, theme.fontSize(42))
@@ -37,9 +38,9 @@ Item {
 
         Rectangle {
             id: thumb
-            width: parent.height - control.theme.spacing1 * 2
-            height: width
-            radius: width / 2
+            height: parent.height - control.theme.spacing1 * 2
+            width: height + (control.pressed && control.motion.enabled ? control.theme.spacing1 * 1.5 : 0)
+            radius: height / 2
             x: control.checked ? parent.width - width - control.theme.spacing1 : control.theme.spacing1
             anchors.verticalCenter: parent.verticalCenter
             color: control.checked ? control.theme.contrastColor(control.accentColor, parent.color, 3) : control.theme.textMuted
@@ -51,6 +52,12 @@ Item {
                 }
             }
             Behavior on x {
+                Anim {
+                    motion: control.motion
+                    type: Anim.FastSpatial
+                }
+            }
+            Behavior on width {
                 Anim {
                     motion: control.motion
                     type: Anim.FastSpatial

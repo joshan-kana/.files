@@ -273,6 +273,7 @@ Item {
                     theme: root.theme
                     motion: root.motion
                     checked: root.active
+                    pressed: root.visualPressed
                     accentColor: root.activeColor
                 }
                 Text {
