@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 
@@ -82,16 +83,31 @@ def preserve_description(issue_id, source, original):
         youtrack(f"/api/issues/{issue_id}/comments?fields=id", "POST", {"text": marker + "\n\n" + content})
 
 
-def link_review(issue_id, number, source):
-    """Add a unique pull request backlink to the issue description."""
+def link_review(issue_id, number, source, generated_description=None):
+    """Synchronize the review backlink and its optional generated description."""
     issue = youtrack(f"/api/issues/{issue_id}?fields=description")
-    description = issue.get("description") or ""
+    original = issue.get("description") or ""
+    description = original
     backlink = f"- [PR #{number}]({source})"
-    if backlink in description:
-        return
-    section = "" if "Code reviews\n" in description else "Code reviews\n\n"
-    description = description.rstrip() + "\n\n" + section + backlink
-    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
+    if backlink not in description:
+        section = "" if "Code reviews\n" in description else "Code reviews\n\n"
+        description = description.rstrip() + "\n\n" + section + backlink
+
+    if generated_description is not None:
+        start = f"<!-- generated-pr-description:{number} -->"
+        end = f"<!-- /generated-pr-description:{number} -->"
+        report = f"{start}\n\n{generated_description.strip()}\n\n{end}"
+        if start in description or end in description:
+            before, opening, remainder = description.partition(start)
+            _, closing, after = remainder.partition(end)
+            if not opening or not closing or description.count(start) != 1 or description.count(end) != 1:
+                raise ValueError("Invalid generated description markers")
+            description = before + report + after
+        else:
+            description = report + "\n\n" + description
+
+    if description != original:
+        youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
 def sync_review_status(issue_id, source, event):
@@ -128,7 +144,7 @@ def sync_review_status(issue_id, source, event):
     )
 
 
-def link(number, complete=False, suggested_summary=None, review_event=None):
+def link(number, complete=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url")
@@ -166,7 +182,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None):
         raise ValueError("Work item identity mismatch")
     issue_id = issue["idReadable"]
 
-    link_review(issue_id, number, source)
+    link_review(issue_id, number, source, generated_description)
     sync_review_status(issue_id, source, review_event)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
@@ -204,8 +220,10 @@ if __name__ == "__main__":
     parser.add_argument("number", type=int)
     parser.add_argument("--complete-on-merge", action="store_true")
     parser.add_argument("--summary")
+    parser.add_argument("--description", help="Markdown description, or - to read from stdin")
     parser.add_argument("--review-event", choices=("ready_for_review", "converted_to_draft"))
     args = parser.parse_args()
     if not os.environ.get("YOUTRACK_TOKEN"):
         raise SystemExit("YOUTRACK_TOKEN is not configured")
-    link(args.number, args.complete_on_merge, args.summary, args.review_event)
+    description = sys.stdin.read() if args.description == "-" else args.description
+    link(args.number, args.complete_on_merge, args.summary, args.review_event, description)

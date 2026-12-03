@@ -139,7 +139,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --base "$default_branch" \
               --head "$UPDATE_BRANCH" \
-              --title "chore: update system" \
+              --title "Update system" \
               --body ""
           fi
 
@@ -164,7 +164,7 @@ jobs:
           report="$RUNNER_TEMP/system-update-report.md"
           nix run .#system-diff -- --base "origin/$default_branch" > "$report"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          python3 .github/scripts/youtrack-pr.py "$pr_number" --complete-on-merge --summary "Update system dependencies"
+          python3 .github/scripts/youtrack-pr.py "$pr_number" --complete-on-merge --summary "Update system" --description - < "$report"
 
       - name: Upload update report
         if: >-
