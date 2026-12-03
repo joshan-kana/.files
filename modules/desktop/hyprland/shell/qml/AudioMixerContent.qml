@@ -406,7 +406,7 @@ FocusScope {
         }
         const picker = outputDevice.chooserOpen ? outputDevice : inputDevice.chooserOpen ? inputDevice : null;
         if (picker) {
-            if (key === mixer.runtime.shellKeyCode("mixer", "Escape") || key === mixer.runtime.shellKeyCode("mixer", "Backspace") || key === mixer.runtime.shellKeyCode("mixer", "D")) {
+            if (key === mixer.runtime.shellKeyCode("mixer", "Escape") || key === mixer.runtime.shellKeyCode("mixer", "Backspace") || mixer.runtime.shellMatchesHint("AudioDeviceControl.chooser", key, modifiers)) {
                 picker.chooserOpen = false;
             } else if (mixer.runtime.shellNavigates("mixer", "down", key, "all", modifiers)) {
                 picker.moveDeviceSelection(1);

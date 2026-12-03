@@ -165,15 +165,10 @@
           "CalendarContent.calendars" = "C";
           "CalendarContent.closeCalendars" = "ESC";
           "CalendarContent.days" = "NAV_HORIZONTAL";
-          "CalendarContent.events" = {
-            actions = [
-              "CalendarContent.scrollUp"
-              "CalendarContent.scrollDown"
-            ];
-          };
+          "CalendarContent.events" = "U/D · PGUP/PGDN";
           "CalendarContent.scrollUp" = "U";
           "CalendarContent.scrollDown" = "D";
-          "CalendarContent.months" = "NAV_VERTICAL · PGUP/PGDN";
+          "CalendarContent.months" = "NAV_VERTICAL";
           "CalendarContent.selectCalendar" = "NAV_VERTICAL";
           "CalendarContent.today" = "T";
           "CalendarContent.refresh" = "R";
@@ -254,7 +249,7 @@
           "NetworkPanel.toggleWifi" = "W";
           "RecordingLibrary.choose" = "NAV_VERTICAL";
           "RecordingLibrary.copy" = "C";
-          "RecordingLibrary.delete" = "D";
+          "RecordingLibrary.delete" = "SHIFT+D";
           "RecordingLibrary.confirmDelete" = "ENTER";
           "RecordingLibrary.cancelDelete" = "ESC";
           "RecordingLibrary.edit" = "E";
@@ -268,7 +263,7 @@
             ];
           };
           "RecordingLibrary.pageUp" = "U";
-          "RecordingLibrary.pageDown" = "SHIFT+D";
+          "RecordingLibrary.pageDown" = "D";
           "RecordingLibrary.ocrCopy" = "CTRL+C";
           "RecordingLibrary.ocrSelectAll" = "CTRL+A";
           "RecordingLibrary.refresh" = "R";
@@ -276,7 +271,7 @@
           "RecordingLibrary.videoDestination" = "SHIFT+V";
           "RecordingLibrary.destinationDefaults" = "SHIFT+R";
           "RecordingLibrary.word" = "NAV_HORIZONTAL";
-          "DisplaySettings.output" = "D";
+          "DisplaySettings.output" = "SHIFT+D";
           "DisplaySettings.refresh" = "R";
           "DisplaySettings.native" = "E";
           "DisplaySettings.mode" = "M";
@@ -309,7 +304,7 @@
           "ResourceDashboard.disk" = "F";
           "ResourceDashboard.processes" = "P";
           "ResourceDashboard.sort" = "S";
-          "ResourceDashboard.defaults" = "D";
+          "ResourceDashboard.defaults" = "SHIFT+D";
           "ResourceDashboard.toggleCores" = "C";
           "SessionPanel.confirm" = "ENTER";
           "SessionPanel.cancel" = "ESC";
@@ -326,7 +321,7 @@
           "SessionPanel.logout" = "E";
           "SessionPanel.move" = "NAV_ALL";
           "SessionPanel.reboot" = "A";
-          "SessionPanel.restoreWindows" = "D";
+          "SessionPanel.restoreWindows" = "SHIFT+D";
           "SessionPanel.shutdown" = "S";
           "SessionPanel.suspend" = "W";
           "LyricsDetail.online" = "P";
@@ -359,7 +354,7 @@
           "SettingsDetail.history" = "Y";
           "SettingsDetail.quietHours" = "Q";
           "SettingsDetail.nightResume" = "N";
-          "SettingsDetail.nightPauseUntil" = "U";
+          "SettingsDetail.nightPauseUntil" = "SHIFT+U";
           "SystemContent.alerts" = "A";
           "SystemContent.audioAdjust" = "NAV_HORIZONTAL";
           "SystemContent.audioLevel" = "NAV_HORIZONTAL";
@@ -413,7 +408,13 @@
           "SystemContent.legend.choose_theme_in_the_grid" = "NAV_ALL";
           "SystemContent.legend.choose_thumbnail" = "NAV_ALL";
           "SystemContent.legend.close" = "ESC";
-          "SystemContent.legend.confirm_move_to_trash" = "D · ENTER";
+          "SystemContent.legend.confirm_move_to_trash" = {
+            actions = [
+              "RecordingLibrary.delete"
+              "RecordingLibrary.confirmDelete"
+            ];
+            separator = " · ";
+          };
           "SystemContent.legend.connect_disconnect" = {
             actions = [ "BluetoothPanel.activate" ];
           };
@@ -510,7 +511,7 @@
             actions = [ "WallpaperPanel.search" ];
           };
           "SystemContent.legend.select_activate_tray_app" = "[ / ] · ENTER";
-          "SystemContent.legend.select_clip_half_page" = "NAV_VERTICAL · U/⇧D · PGUP/PGDN";
+          "SystemContent.legend.select_clip_half_page" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_device" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_device_21" = "ESC";
           "SystemContent.legend.select_item" = "NAV_VERTICAL · U/D · PGUP/PGDN";
@@ -601,7 +602,7 @@
           "WallpaperPolicy.editPeriod" = "SHIFT+P";
           "WallpaperPolicy.favorites" = "B";
           "WallpaperPolicy.collection" = "C";
-          "WallpaperPolicy.day" = "D";
+          "WallpaperPolicy.day" = "SHIFT+D";
           "WallpaperPolicy.night" = "N";
           "WallpaperPolicy.dayEarlier" = "Q";
           "WallpaperPolicy.dayLater" = "E";
@@ -621,7 +622,7 @@
         help = {
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
-          "ShortcutCheatsheet.halfPage" = "U/D";
+          "ShortcutCheatsheet.halfPage" = "U/D · PGUP/PGDN";
           "ShortcutCheatsheet.legend.focus_search" = "/";
           "ShortcutCheatsheet.legend.half_page_up_down" = "U / D";
           "ShortcutCheatsheet.legend.leave_search_then_close" = "Esc";
@@ -673,7 +674,7 @@
             actions = [ "WeatherSummary.forecast" ];
           };
           "ShellExpansionHost.legend.previous_next_day" = "NAV_HORIZONTAL";
-          "ShellExpansionHost.legend.previous_next_month" = "NAV_VERTICAL · PGUP/PGDN";
+          "ShellExpansionHost.legend.previous_next_month" = "NAV_VERTICAL";
           "ShellExpansionHost.legend.refresh_agenda" = {
             actions = [ "CalendarContent.refresh" ];
           };
@@ -707,8 +708,8 @@
           "MediaContent.raise" = "E";
           "MediaContent.prefer" = "F";
           "MediaContent.preferReset" = "SHIFT+F";
-          "MediaContent.rateDown" = "A";
-          "MediaContent.rateUp" = "D";
+          "MediaContent.rateDown" = "SHIFT+A";
+          "MediaContent.rateUp" = "SHIFT+D";
           "MediaContent.editSeek" = "T";
           "MediaContent.editRate" = "SHIFT+T";
           "MediaContent.repeat" = "R";
@@ -729,7 +730,7 @@
           "AudioHardwareSettings.refresh" = "R";
           "AudioHardwareSettings.select" = "NAV_VERTICAL";
           "AudioHardwareSettings.device" = "NAV_HORIZONTAL";
-          "AudioHardwareSettings.devicePicker" = "D";
+          "AudioHardwareSettings.devicePicker" = "SHIFT+D";
           "AudioHardwareSettings.apply" = "ENTER";
           "AudioMixerContent.balanceLeft" = "NAV_KEY_LEFT_PRIMARY_SHIFT";
           "AudioMixerContent.balanceRight" = "NAV_KEY_RIGHT_PRIMARY_SHIFT";
@@ -767,13 +768,13 @@
           "CommandPalette.help" = "?";
           "CommandPalette.legendEnter" = "ENTER";
           "CommandPalette.legendModes" = "ALT+1–4";
-          "CommandPalette.legendPage" = "U/D";
+          "CommandPalette.legendPage" = "U/D · PGUP/PGDN";
           "CommandPalette.legendSelect" = "NAV_VERTICAL";
           "CommandPalette.legendShiftEnter" = "SHIFT+ENTER";
           "CommandPalette.legendTab" = "TAB";
           "CommandPalette.navigate" = "TAB";
           "CommandPalette.navigateSearch" = "NAV_VERTICAL_ARROWS";
-          "CommandPalette.pageResults" = "U/D";
+          "CommandPalette.pageResults" = "U/D · PGUP/PGDN";
           "CommandPalette.resultActions" = "ALT+ENTER";
           "CommandPalette.resultBack" = "ESC";
           "CommandPalette.select" = "NAV_VERTICAL";

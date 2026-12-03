@@ -250,6 +250,7 @@ ShellRoot {
     MediaState {
         id: qmlMedia
         appearance: qmlAppearance
+        runtime: root.runtimeRef
     }
 
     LyricsState {

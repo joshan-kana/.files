@@ -169,9 +169,8 @@ FocusScope {
     // List/gallery views own their own paging. Static editors share the hub
     // viewport when their measured content exceeds the monitor budget.
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
-    // Foreground actions retain U/D when their view uses those keys. The
-    // expansion host can still offer PgUp/PgDn for overflow in these views.
-    readonly property bool detailReservesScrollLetters: resourcesOpen || sessionOpen || mixerOpen || (settingsOpen && (settingKind === "displays" || settingKind === "nightLight")) || (wallpaperOpen && wallpaperPanel.panel?.view === "schedule" && wallpaperPanel.panel?.policy?.mode === "dayNight")
+    // Session keeps its positional six-action grid; collections page locally.
+    readonly property bool detailReservesScrollLetters: mixerOpen
     readonly property bool recordingsOpen: recordingsPanel.open
     // Read the rendered tiles instead of maintaining another shortcut catalog.
     // A keycap omitted for lack of space remains actionable and moves to the

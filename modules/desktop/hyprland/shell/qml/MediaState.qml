@@ -1,16 +1,56 @@
 import QtQuick
 import Quickshell.Services.Mpris
+import Quickshell.Io
 import "MediaSelection.js" as Selection
 
 QtObject {
     id: media
 
     required property AppearancePreferences appearance
+    required property RuntimeConfig runtime
     readonly property int seekSeconds: appearance.mediaSeekSeconds
     readonly property bool canDecreaseSeekInterval: appearance.seekIntervals.some(value => value < seekSeconds)
     readonly property bool canIncreaseSeekInterval: appearance.seekIntervals.some(value => value > seekSeconds)
 
-    readonly property var players: Mpris.players.values
+    readonly property var rawPlayers: Mpris.players.values
+    property var playerOwners: ({})
+    property string ownerQueryNames: ""
+    readonly property string playerNames: rawPlayers.map(candidate => candidate.dbusName).sort().join(" ")
+    readonly property var players: Selection.distinctPlayers(rawPlayers, playerOwners)
+
+    function refreshPlayerOwners(): void {
+        playerOwners = ({});
+        if (ownerQuery.running || !rawPlayers.some(candidate => /\.instance[0-9]+$/.test(candidate.dbusName)))
+            return;
+        ownerQueryNames = playerNames;
+        ownerQuery.exec([runtime.busctl, "--user", "--json=short", "list"]);
+    }
+    onPlayerNamesChanged: refreshPlayerOwners()
+    Component.onCompleted: refreshPlayerOwners()
+
+    property Process ownerQuery: Process {
+        stdout: StdioCollector {
+            id: ownerOutput
+        }
+        onExited: (code, status) => {
+            if (media.ownerQueryNames !== media.playerNames) {
+                Qt.callLater(() => media.refreshPlayerOwners());
+                return;
+            }
+            if (code !== 0)
+                return;
+            try {
+                const owners = {};
+                for (const entry of JSON.parse(ownerOutput.text)) {
+                    if (entry.name.startsWith("org.mpris.MediaPlayer2.") && Number.isInteger(entry.pid))
+                        owners[entry.name] = entry.pid;
+                }
+                media.playerOwners = owners;
+            } catch (_) {
+                media.playerOwners = ({});
+            }
+        }
+    }
     property string preferredPlayerId: ""
     readonly property var player: selectPlayer()
 
