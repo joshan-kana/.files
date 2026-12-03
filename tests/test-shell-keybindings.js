@@ -989,20 +989,14 @@ test("OCR text actions and paging cannot collide with capture/delete shortcuts",
     ["RecordingLibrary.copy", 67, 0],
     ["RecordingLibrary.ocrCopy", 67, Qt.ControlModifier],
     ["RecordingLibrary.ocrSelectAll", 65, Qt.ControlModifier],
-    ["RecordingLibrary.delete", 68, 0],
-    ["RecordingLibrary.pageDown", 68, Qt.ShiftModifier],
+    ["RecordingLibrary.delete", 68, Qt.ShiftModifier],
+    ["RecordingLibrary.pageDown", 68, 0],
     ["BluetoothPanel.scan", 68, Qt.ShiftModifier],
   ];
   for (const [action, key, modifiers] of cases)
     assert.equal(f.matchesHint(registry, action, key, modifiers, Qt), true);
   assert.equal(
-    f.matchesHint(
-      registry,
-      "RecordingLibrary.delete",
-      68,
-      Qt.ShiftModifier,
-      Qt,
-    ),
+    f.matchesHint(registry, "RecordingLibrary.delete", 68, 0, Qt),
     false,
   );
   assert.equal(
@@ -1019,8 +1013,8 @@ test("OCR text actions and paging cannot collide with capture/delete shortcuts",
     f.matchesHint(registry, "RecordingLibrary.ocrCopy", 67, 0, Qt),
     false,
   );
-  assert.equal(f.hint(registry, "RecordingLibrary.page"), "U / SHIFT+D");
-  assert.equal(f.hint(registry, "CalendarContent.events"), "U / D");
+  assert.equal(f.hint(registry, "RecordingLibrary.page"), "U / D");
+  assert.equal(f.hint(registry, "CalendarContent.events"), "U/D · PGUP/PGDN");
 });
 
 test("hub paging and view actions retain their distinct registered chords", () => {
@@ -1029,12 +1023,12 @@ test("hub paging and view actions retain their distinct registered chords", () =
 
   // These actions can be visible while the containing hub still needs paging.
   for (const [action, assigned] of [
-    ["MediaContent.rateUp", "D"],
-    ["ResourceDashboard.defaults", "D"],
-    ["SessionPanel.restoreWindows", "D"],
-    ["DisplaySettings.output", "D"],
-    ["SettingsDetail.nightPauseUntil", "U"],
-    ["WallpaperPolicy.day", "D"],
+    ["MediaContent.rateUp", "SHIFT+D"],
+    ["ResourceDashboard.defaults", "SHIFT+D"],
+    ["SessionPanel.restoreWindows", "SHIFT+D"],
+    ["DisplaySettings.output", "SHIFT+D"],
+    ["SettingsDetail.nightPauseUntil", "SHIFT+U"],
+    ["WallpaperPolicy.day", "SHIFT+D"],
   ]) {
     assert.equal(f.hint(registry, action), assigned, action);
   }
@@ -1063,33 +1057,51 @@ test("spectrum presentation reset retains its own keyboard binding", () => {
 test("precise editor shortcuts remain distinct from sibling actions", () => {
   const contexts = {
     displays: [
-      "DisplaySettings.mode", "DisplaySettings.refreshRate",
-      "DisplaySettings.editResolution", "DisplaySettings.editRefresh",
-      "DisplaySettings.scale", "DisplaySettings.previousScale",
-      "DisplaySettings.editScale", "DisplaySettings.editPositionX",
-      "DisplaySettings.editPositionY", "DisplaySettings.orientation",
-      "DisplaySettings.moveLeft", "DisplaySettings.moveRight",
-      "DisplaySettings.moveUp", "DisplaySettings.moveDown",
+      "DisplaySettings.mode",
+      "DisplaySettings.refreshRate",
+      "DisplaySettings.editResolution",
+      "DisplaySettings.editRefresh",
+      "DisplaySettings.scale",
+      "DisplaySettings.previousScale",
+      "DisplaySettings.editScale",
+      "DisplaySettings.editPositionX",
+      "DisplaySettings.editPositionY",
+      "DisplaySettings.orientation",
+      "DisplaySettings.moveLeft",
+      "DisplaySettings.moveRight",
+      "DisplaySettings.moveUp",
+      "DisplaySettings.moveDown",
     ],
     resources: [
-      "ResourceDashboard.refresh", "ResourceDashboard.interval",
-      "ResourceDashboard.history", "ResourceDashboard.editInterval",
-      "ResourceDashboard.editHistory", "ResourceDashboard.processes",
-      "ResourceDashboard.sort", "ResourceDashboard.defaults",
+      "ResourceDashboard.refresh",
+      "ResourceDashboard.interval",
+      "ResourceDashboard.history",
+      "ResourceDashboard.editInterval",
+      "ResourceDashboard.editHistory",
+      "ResourceDashboard.processes",
+      "ResourceDashboard.sort",
+      "ResourceDashboard.defaults",
       "ResourceDashboard.disk",
     ],
     media: [
-      "MediaContent.editSeek", "MediaContent.editRate",
-      "MediaContent.rateDown", "MediaContent.rateUp",
-      "MediaContent.shorter", "MediaContent.longer",
+      "MediaContent.editSeek",
+      "MediaContent.editRate",
+      "MediaContent.rateDown",
+      "MediaContent.rateUp",
+      "MediaContent.shorter",
+      "MediaContent.longer",
     ],
     wallpaperSchedule: [
-      "WallpaperPolicy.target", "WallpaperPolicy.period",
-      "WallpaperPolicy.editPeriod", "WallpaperPolicy.mode",
+      "WallpaperPolicy.target",
+      "WallpaperPolicy.period",
+      "WallpaperPolicy.editPeriod",
+      "WallpaperPolicy.mode",
     ],
     timedSettings: [
-      "SettingsDetail.toggle", "SettingsDetail.editDuration",
-      "SettingsDetail.reset", "SettingsDetail.resetParameter",
+      "SettingsDetail.toggle",
+      "SettingsDetail.editDuration",
+      "SettingsDetail.reset",
+      "SettingsDetail.resetParameter",
     ],
   };
   for (const [context, actions] of Object.entries(contexts)) {
@@ -1097,8 +1109,17 @@ test("precise editor shortcuts remain distinct from sibling actions", () => {
     for (const action of actions) {
       const key = f.hint(registry, action);
       assert.ok(key, context + ": missing " + action);
-      assert.equal(seen.get(key), undefined,
-        context + ": " + action + " collides with " + seen.get(key) + " at " + key);
+      assert.equal(
+        seen.get(key),
+        undefined,
+        context +
+          ": " +
+          action +
+          " collides with " +
+          seen.get(key) +
+          " at " +
+          key,
+      );
       seen.set(key, action);
     }
   }

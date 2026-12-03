@@ -124,7 +124,7 @@ Column {
                 rightMargin: field.theme.spacing3
             }
             spacing: field.theme.spacing1
-            TextInput {
+            ExactTextInput {
                 id: entry
                 visible: !field.inlineReadback || field.inlineEditing
                 width: Math.max(1, parent.width - (unitLabel.visible ? unitLabel.width + parent.spacing : 0) - (hintSlot.visible ? hintSlot.width + parent.spacing : 0))
@@ -150,20 +150,8 @@ Column {
                         field.cancel();
                     }
                 }
-                Keys.priority: Keys.BeforeItem
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        if (!event.isAutoRepeat)
-                            field.commit();
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Escape) {
-                        if (!event.isAutoRepeat)
-                            field.cancel();
-                        event.accepted = true;
-                    } else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) {
-                        event.accepted = true;
-                    }
-                }
+                onCommitRequested: field.commit()
+                onCancelRequested: field.cancel()
             }
             ShellText {
                 id: readbackStatic
