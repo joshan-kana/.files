@@ -241,7 +241,7 @@ def main(argv):
             minutes = int(argv[1])
             if config["mode"] == "off":
                 raise ValueError("Night Light is off")
-            if minutes not in (0, 30, 60):
+            if not 0 <= minutes <= 525600:
                 raise ValueError("Invalid pause duration")
             _, boundary, _ = effective(now, config, saved)
             saved["override"] = "off"

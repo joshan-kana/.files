@@ -13,18 +13,29 @@ ShellSurface {
     required property real value
     property bool adjustable: true
     property bool temperatureTrack: false
+    property bool exactWholeNumber: false
+    property bool exactEditorOpen: false
     property bool resetAvailable: true
     property string adjustShortcut: ""
     property string resetShortcut: ""
     property bool selectedParameter: false
     signal selectedRequested
     signal valueRequested(real next)
+    signal exactValueRequested(real next)
     signal resetRequested
     function triggerReset(): void {
         resetAction.trigger();
     }
     function beginKeyboardAdjustment(): void {
         parameterSlider.beginKeyboardAdjustment();
+    }
+    function cancelExactEntry(): bool {
+        if (exactValue.editing)
+            return exactValue.cancel();
+        if (!exactEditorOpen)
+            return false;
+        exactEditorOpen = false;
+        return true;
     }
 
     implicitHeight: parameterContent.implicitHeight + theme.spacing3 * 2
@@ -66,7 +77,7 @@ ShellSurface {
 
             Item {
                 id: parameterCopy
-                width: Math.max(1, parent.width - valueReadback.implicitWidth - parameterHint.implicitWidth - resetSlot.width - parameterHeading.spacing * 3)
+                width: Math.max(1, parent.width - valueReadback.implicitWidth - parameterHint.implicitWidth - editExact.width - resetSlot.width - parameterHeading.spacing * 4)
                 implicitHeight: copy.implicitHeight
                 height: parent.height
                 Column {
@@ -111,6 +122,27 @@ ShellSurface {
                 textRole: ShellText.Readback
                 color: card.theme.readableColor(card.theme.valueColor, card.fillColor)
             }
+            ShellAction {
+                id: editExact
+                width: implicitWidth
+                height: implicitHeight
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: card.runtime
+                theme: card.theme
+                motion: card.motion
+                compact: true
+                quietAction: true
+                iconOnly: true
+                icon: DesktopIcons.actionGlyph("edit")
+                title: "Enter exact " + card.title.toLowerCase()
+                active: card.exactEditorOpen
+                enabled: card.adjustable
+                onActivated: {
+                    card.exactEditorOpen = !card.exactEditorOpen;
+                    if (card.exactEditorOpen)
+                        Qt.callLater(() => exactValue.beginEdit());
+                }
+            }
             Item {
                 id: resetSlot
                 width: card.resetShortcut.length > 0 ? resetAction.implicitWidth : 0
@@ -137,6 +169,26 @@ ShellSurface {
             }
         }
 
+        ShellNumericInput {
+            id: exactValue
+            visible: card.exactEditorOpen
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            runtime: card.runtime
+            theme: card.theme
+            motion: card.motion
+            title: card.title === "Quiet hours start" || card.title === "Quiet hours end" || card.title === "Schedule start" || card.title === "Schedule end" ? "Exact local minute (00:00 = 0)" : "Exact value"
+            value: card.value
+            minimum: card.from
+            maximum: card.to
+            wholeNumber: card.exactWholeNumber
+            enabled: card.adjustable
+            onValueCommitted: next => card.exactValueRequested(next)
+            onEditEnded: {
+                card.exactEditorOpen = false;
+                card.selectedRequested();
+            }
+        }
         ShellSlider {
             id: parameterSlider
             width: parent.width

@@ -153,7 +153,7 @@ QtObject {
     }
 
     function silenceFor(minutes: int): void {
-        if (![15, 30, 60].includes(minutes))
+        if (!Number.isSafeInteger(minutes) || minutes <= 0 || minutes * 60000 > 8640000000000000 - Date.now())
             return;
         clockMs = Date.now();
         temporarySilentUntil = clockMs + minutes * 60000;

@@ -197,6 +197,8 @@ let
         max = 5000;
       };
       mediaSeekSeconds = {
+        min = 1;
+        max = 3600;
         values = [
           5
           10
@@ -215,6 +217,8 @@ let
         ];
       };
       intervalMinutes = {
+        min = 1;
+        max = 525600;
         values = [
           5
           15
@@ -341,6 +345,8 @@ let
     };
     resourceSampling = {
       intervalSeconds = {
+        min = 1;
+        max = 60;
         values = [
           1
           2
@@ -348,6 +354,8 @@ let
         ];
       };
       historyLength = {
+        min = 10;
+        max = 1200;
         values = [
           30
           60
@@ -1061,7 +1069,7 @@ in
           description = "Preferred MPRIS desktop entry or stable application identity; empty selects automatically.";
         };
         mediaSeekSeconds = lib.mkOption {
-          type = lib.types.enum constraints.appearance.mediaSeekSeconds.values;
+          type = lib.types.ints.between constraints.appearance.mediaSeekSeconds.min constraints.appearance.mediaSeekSeconds.max;
           default = 10;
           description = "Number of seconds to move forward or backward with the media seek actions.";
         };
@@ -1083,7 +1091,7 @@ in
           default = "all";
         };
         intervalMinutes = lib.mkOption {
-          type = lib.types.enum constraints.wallpaperRotation.intervalMinutes.values;
+          type = lib.types.ints.between constraints.wallpaperRotation.intervalMinutes.min constraints.wallpaperRotation.intervalMinutes.max;
           default = 60;
         };
         favoritesOnly = lib.mkOption {
@@ -1365,11 +1373,11 @@ in
     type = lib.types.submodule {
       options = {
         intervalSeconds = lib.mkOption {
-          type = lib.types.enum constraints.resourceSampling.intervalSeconds.values;
+          type = lib.types.ints.between constraints.resourceSampling.intervalSeconds.min constraints.resourceSampling.intervalSeconds.max;
           default = 2;
         };
         historyLength = lib.mkOption {
-          type = lib.types.enum constraints.resourceSampling.historyLength.values;
+          type = lib.types.ints.between constraints.resourceSampling.historyLength.min constraints.resourceSampling.historyLength.max;
           default = 30;
         };
       };

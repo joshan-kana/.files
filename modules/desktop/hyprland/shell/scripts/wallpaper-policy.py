@@ -72,8 +72,8 @@ def validate(key, value):
         return value
     if key == "target" and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
         return value
-    if key == "intervalMinutes" and type(value) is int and value in CONSTRAINTS[key]["values"]:
-        return int(value)
+    if key == "intervalMinutes" and type(value) is int and CONSTRAINTS[key]["min"] <= value <= CONSTRAINTS[key]["max"]:
+        return value
     if key == "favoritesOnly" and isinstance(value, bool):
         return value
     if key in ("dayStart", "nightStart") and type(value) is int and CONSTRAINTS[key]["min"] <= value <= CONSTRAINTS[key]["max"]:

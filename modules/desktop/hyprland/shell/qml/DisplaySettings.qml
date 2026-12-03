@@ -13,6 +13,7 @@ Column {
     readonly property bool canOpenNative: canRefresh && runtime.displaySettings.length > 0
     signal refreshRequested
     signal nativeRequested
+    signal keyboardRequested
     property var monitors: []
     property int outputIndex: 0
     property var profiles: []
@@ -40,7 +41,7 @@ Column {
     readonly property bool foregroundBusy: busy && activeCommand !== "status"
     readonly property bool busy: worker.running
     readonly property bool editable: !!output?.editable && !busy && !previewActive
-    readonly property var modes: output ? [...new Set([output.currentMode, ...(output.availableModes || [])].filter(value => !!value))] : []
+    readonly property var modes: output ? [...new Set([output.currentMode, ...(output.availableModes || []), mode].filter(value => !!value))] : []
     readonly property var resolutions: [...new Set(modes.map(value => value.split("@")[0]))]
     readonly property var refreshModes: modes.filter(value => value.split("@")[0] === mode.split("@")[0])
     readonly property var openSelector: resolutionSelector.expanded ? resolutionSelector : refreshSelector.expanded ? refreshSelector : profileSelector.expanded ? profileSelector : null
@@ -186,10 +187,33 @@ Column {
         if (matching.length)
             selectMode(matching.reduce((best, entry) => Math.abs(Number.parseFloat(entry.split("@")[1]) - rate) < Math.abs(Number.parseFloat(best.split("@")[1]) - rate) ? entry : best));
     }
+    function scaleFits(value: real): bool {
+        const dimensions = mode.split("@")[0].split("x").map(Number);
+        return dimensions.length === 2 && dimensions.every(size => size > 0 && Math.abs(size / value - Math.round(size / value)) < 0.001);
+    }
+    function stageScale(value: real): void {
+        if (!editable)
+            return;
+        if (!scaleFits(value)) {
+            error = "Scale must produce whole logical pixels at this resolution";
+            return;
+        }
+        error = "";
+        scaleValue = value;
+    }
+    function stageMode(width: int, height: int, rate: real): void {
+        if (!editable)
+            return;
+        mode = width + "x" + height + "@" + Number(rate.toFixed(3));
+        if (!scaleFits(scaleValue))
+            scaleValue = 1;
+        error = "";
+    }
     function cycleScale(delta: int): void {
         if (!editable || scales.length === 0)
             return;
-        const next = Math.max(0, Math.min(scales.length - 1, scales.indexOf(scaleValue) + delta));
+        const current = scales.indexOf(scaleValue);
+        const next = Math.max(0, Math.min(scales.length - 1, (current >= 0 ? current : scales.findIndex(value => value > scaleValue)) + delta));
         scaleValue = scales[next];
     }
     function cycleOrientation(): void {
@@ -212,7 +236,12 @@ Column {
             return;
         run("delete-profile", [String(profileIndex)]);
     }
+    readonly property var exactFields: [widthInput, heightInput, rateInput, scaleInput, positionXInput, positionYInput]
+    readonly property bool textEditing: exactFields.some(field => field.editing)
     function cancelNested(): bool {
+        const editingField = exactFields.find(field => field.editing);
+        if (editingField)
+            return editingField.cancel();
         if (deletePending.length > 0) {
             profileDeletion.cancel();
             return true;
@@ -230,6 +259,8 @@ Column {
         return busy;
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (textEditing)
+            return false;
         if (deletePending.length > 0) {
             if (!autoRepeat && runtime.shellMatchesHint("DisplaySettings.confirmDelete", key, modifiers))
                 confirmDeleteProfile();
@@ -514,6 +545,68 @@ Column {
                     }
                 }
             }
+            ShellNumericInput {
+                id: widthInput
+                width: displayParameters.fieldWidth
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact width"
+                unit: "px"
+                value: Number(panel.mode.split("@")[0].split("x")[0]) || 0
+                minimum: 320
+                maximum: 16384
+                enabled: panel.editable
+                onValueCommitted: width => panel.stageMode(width, Number(panel.mode.split("@")[0].split("x")[1]), Number(panel.mode.split("@")[1]))
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellNumericInput {
+                id: heightInput
+                width: displayParameters.fieldWidth
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact height"
+                unit: "px"
+                value: Number(panel.mode.split("@")[0].split("x")[1]) || 0
+                minimum: 200
+                maximum: 8640
+                enabled: panel.editable
+                onValueCommitted: height => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), height, Number(panel.mode.split("@")[1]))
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellNumericInput {
+                id: rateInput
+                width: displayParameters.fieldWidth
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact refresh rate"
+                unit: "Hz"
+                value: Number(panel.mode.split("@")[1]) || 0
+                minimum: 20
+                maximum: 1000
+                wholeNumber: false
+                enabled: panel.editable
+                onValueCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), rate)
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellNumericInput {
+                id: scaleInput
+                width: displayParameters.fieldWidth
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact scale"
+                unit: "×"
+                value: panel.scaleValue
+                minimum: 0.75
+                maximum: 3
+                wholeNumber: false
+                enabled: panel.editable
+                onValueCommitted: scale => panel.stageScale(scale)
+                onEditEnded: panel.keyboardRequested()
+            }
         }
     }
     ShellText {
@@ -575,6 +668,42 @@ Column {
                         panel.positionY = Math.min(32768, panel.positionY + 100);
                 }
             }
+        }
+    }
+    Row {
+        visible: panel.monitors.length > 1
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        spacing: panel.theme.spacing2
+        ShellNumericInput {
+            id: positionXInput
+            width: (parent.width - parent.spacing) / 2
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            title: "Exact horizontal position"
+            unit: "px"
+            value: panel.positionX
+            minimum: -32768
+            maximum: 32768
+            enabled: panel.editable
+            onValueCommitted: value => panel.positionX = value
+            onEditEnded: panel.keyboardRequested()
+        }
+        ShellNumericInput {
+            id: positionYInput
+            width: (parent.width - parent.spacing) / 2
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            title: "Exact vertical position"
+            unit: "px"
+            value: panel.positionY
+            minimum: -32768
+            maximum: 32768
+            enabled: panel.editable
+            onValueCommitted: value => panel.positionY = value
+            onEditEnded: panel.keyboardRequested()
         }
     }
     Row {
