@@ -11,11 +11,11 @@ let
   registry = import ./registry.nix { inherit lib pkgs; };
   platformConfig =
     lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-      nhCommand = "os";
+      os = "os";
       runtimeInputs = [ pkgs.systemd ];
     }
     // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-      nhCommand = "darwin";
+      os = "darwin";
     };
   manifest = pkgs.writeText "nix-theme-registry.json" (
     builtins.toJSON {
@@ -71,10 +71,9 @@ pkgs.writeShellApplication {
     themeFlakeRef="path:$repoPath?dir=modules/theme"
     manifest=${lib.escapeShellArg (toString manifest)}
     expectedUser=${lib.escapeShellArg expectedUser}
-    nhCommand=${
+    os=${
       lib.escapeShellArg (
-        platformConfig.nhCommand
-          or (throw "theme-set: unsupported platform ${pkgs.stdenv.hostPlatform.system}")
+        platformConfig.os or (throw "theme-set: unsupported platform ${pkgs.stdenv.hostPlatform.system}")
       )
     }
     operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/theme-set"

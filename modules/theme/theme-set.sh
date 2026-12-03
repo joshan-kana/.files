@@ -69,7 +69,7 @@ validate_host() {
 }
 
 worker_active() {
-  if [ "$nhCommand" = darwin ]; then
+  if [ "$os" = darwin ]; then
     launchctl list 2>/dev/null |
       awk -v label="$operationLabel" '$3 == label && $1 ~ /^[0-9]+$/ { found = 1 } END { exit !found }'
   else
@@ -91,7 +91,7 @@ worker_active_or_pending() {
 }
 
 stop_worker() {
-  if [ "$nhCommand" = darwin ]; then
+  if [ "$os" = darwin ]; then
     launchctl remove "$operationLabel"
   else
     systemctl --user stop "$operationUnit"
@@ -303,7 +303,7 @@ switch)
     chmod 600 "$operationDir/output.log" "$operationDir/target" "$operationDir/launched-at"
     set_phase preparing
     flock -u 9
-    if [ "$nhCommand" = darwin ]; then
+    if [ "$os" = darwin ]; then
       # launchd retains completed labels; discard only an inactive old job.
       launchctl remove "$operationLabel" >/dev/null 2>&1 || true
       if ! launchctl submit -l "$operationLabel" -o "$operationDir/output.log" -e "$operationDir/output.log" -- "$0" switch "$selected" --worker; then
@@ -332,7 +332,7 @@ switch)
   set_phase building
   flock -u 9
   printf 'Building %s...\n' "$selected"
-  nh "$nhCommand" build "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
+  nh "$os" build "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
   flock -x 9
   if [ "$(cat "$operationDir/phase" 2>/dev/null || :)" = cancelled ]; then
     flock -u 9
@@ -342,7 +342,7 @@ switch)
   flock -u 9
   printf 'Requesting permission to activate %s...\n' "$selected"
   set_phase activating
-  nh "$nhCommand" switch "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
+  nh "$os" switch "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
   if [ "$configuredTheme" != "$selected" ]; then
     printf '%s\n' "$configuredTheme" >"$operationDir/previous"
   fi

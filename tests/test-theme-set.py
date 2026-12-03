@@ -70,7 +70,7 @@ class ThemeSetTests(unittest.TestCase):
             f"themeFlakeRef=path:/tmp/theme\nmanifest={manifest}\n"
             f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}\n"
             "configurationName=fixture\nallowedHosts=()\n"
-            f"nhCommand={nh_command}\noperationLabel=theme-set-apply\n"
+            f"os={nh_command}\noperationLabel=theme-set-apply\n"
             f"operationDir={operation}\noperationUnit=theme-set-apply.service\n" + THEME.read_text()
         )
         source.chmod(0o700)
