@@ -16,14 +16,30 @@ Column {
     width: parent ? parent.width : implicitWidth
     spacing: theme.spacing2
 
-    Row {
+    // Shared measured header: labels and hints share a baseline when they fit,
+    // otherwise the complete right-hand group moves below without clipping.
+    Item {
+        id: heading
         width: parent.width
-        height: Math.max(titleText.implicitHeight, detailText.implicitHeight, headerHints.implicitHeight, headerActions.implicitHeight)
-        spacing: root.theme.spacing2
+        readonly property bool hasActions: headerActions.implicitWidth > 0
+        readonly property bool hasHints: !hasActions && root.hints.some(hint => hint.visible !== false)
+        readonly property bool hasDetail: !hasActions && !hasHints && root.detail.length > 0
+        readonly property bool hasTrailing: hasActions || hasHints || hasDetail
+        readonly property real trailingDesired: hasActions ? headerActions.implicitWidth : hasHints ? headerHints.oneLineWidth : hasDetail ? detailText.implicitWidth : 0
+        readonly property bool stacked: hasTrailing && titleMeasure.advanceWidth + trailingDesired + root.theme.spacing2 > width
+        readonly property real trailingHeight: Math.max(hasActions ? headerActions.implicitHeight : 0, hasHints ? headerHints.implicitHeight : 0, hasDetail ? detailText.implicitHeight : 0)
+        height: stacked ? titleText.height + root.theme.spacing1 + rightContent.height : Math.max(titleText.height, rightContent.height)
+
+        TextMetrics {
+            id: titleMeasure
+            font: titleText.font
+            text: root.title
+        }
 
         ShellText {
             id: titleText
-            anchors.verticalCenter: parent.verticalCenter
+            y: heading.stacked ? 0 : Math.max(0, (heading.height - height) / 2)
+            width: heading.stacked || !heading.hasTrailing ? heading.width : Math.max(1, heading.width - heading.trailingDesired - root.theme.spacing2)
             runtime: root.runtime
             theme: root.theme
             text: root.title
@@ -31,39 +47,47 @@ Column {
             font.pixelSize: theme.fontSection
             font.weight: Font.DemiBold
             font.letterSpacing: 0
+            wrapMode: Text.WordWrap
         }
 
         Item {
-            width: Math.max(0, parent.width - titleText.implicitWidth - (headerActions.implicitWidth > 0 ? headerActions.implicitWidth : headerHints.visible ? headerHints.width : detailText.implicitWidth) - parent.spacing * 2)
-            height: 1
-        }
+            id: rightContent
+            x: heading.width - width
+            y: heading.stacked ? titleText.height + root.theme.spacing1 : Math.max(0, (heading.height - height) / 2)
+            width: heading.stacked ? heading.width : heading.trailingDesired
+            height: heading.trailingHeight
 
-        ShellText {
-            id: detailText
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.detail.length > 0 && root.hints.length === 0 && headerActions.implicitWidth === 0
-            runtime: root.runtime
-            theme: root.theme
-            text: root.detail
-            color: theme.textMuted
-            font.pixelSize: theme.fontSupporting
-        }
+            ShellText {
+                id: detailText
+                anchors.verticalCenter: parent.verticalCenter
+                visible: heading.hasDetail
+                width: parent.width
+                horizontalAlignment: Text.AlignRight
+                wrapMode: Text.WordWrap
+                runtime: root.runtime
+                theme: root.theme
+                text: root.detail
+                color: theme.textMuted
+                font.pixelSize: theme.fontSupporting
+            }
 
-        KeyHintStrip {
-            id: headerHints
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.hints.length > 0 && headerActions.implicitWidth === 0
-            width: visible ? Math.max(0, parent.width - titleText.implicitWidth - parent.spacing * 2) : 0
-            runtime: root.runtime
-            theme: root.theme
-            hints: root.hints
-            trailing: true
-        }
+            KeyHintStrip {
+                id: headerHints
+                visible: heading.hasHints
+                width: parent.width
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: root.runtime
+                theme: root.theme
+                hints: root.hints
+                trailing: true
+            }
 
-        Row {
-            id: headerActions
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: root.theme.spacing1
+            Row {
+                id: headerActions
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: root.theme.spacing1
+            }
         }
     }
 

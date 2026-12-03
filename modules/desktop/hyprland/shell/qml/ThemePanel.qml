@@ -930,10 +930,6 @@ Item {
                     label: "Rows"
                 },
                 {
-                    shortcut: panel.runtime.shellHint("ThemePanel.page"),
-                    label: "Page"
-                },
-                {
                     shortcut: panel.runtime.shellHint("ThemePanel.search"),
                     label: "Search"
                 },

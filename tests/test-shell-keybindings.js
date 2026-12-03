@@ -1013,8 +1013,160 @@ test("OCR text actions and paging cannot collide with capture/delete shortcuts",
     f.matchesHint(registry, "RecordingLibrary.ocrCopy", 67, 0, Qt),
     false,
   );
-  assert.equal(f.hint(registry, "RecordingLibrary.page"), "U / D");
+  assert.equal(f.hint(registry, "RecordingLibrary.pageUp"), "U");
+  assert.equal(f.hint(registry, "RecordingLibrary.pageDown"), "D");
   assert.equal(f.hint(registry, "CalendarContent.events"), "U/D · PGUP/PGDN");
+});
+
+test("nested galleries and captures have a single paging hint in the hub footer", () => {
+  for (const [file, action] of [
+    ["RecordingLibrary.qml", "RecordingLibrary.page"],
+    ["ThemePanel.qml", "ThemePanel.page"],
+    ["WallpaperPanel.qml", "WallpaperPanel.page"],
+  ]) {
+    const body = fs.readFileSync(path.join(qmlDir, file), "utf8");
+    assert.ok(
+      !body.includes('shellHint("' + action + '")'),
+      file + " repeats the paging footer",
+    );
+    assert.equal(
+      hints[action],
+      undefined,
+      action + " leaves a dead registry entry",
+    );
+  }
+  const host = fs.readFileSync(
+    path.join(qmlDir, "ShellExpansionHost.qml"),
+    "utf8",
+  );
+  assert.match(host, /footerPageKeysAvailable/);
+  assert.match(host, /footerScrollLettersAvailable/);
+});
+
+test("Calendar event paging has one contextual footer owner", () => {
+  const calendar = fs.readFileSync(
+    path.join(qmlDir, "CalendarContent.qml"),
+    "utf8",
+  );
+  const host = fs.readFileSync(
+    path.join(qmlDir, "ShellExpansionHost.qml"),
+    "utf8",
+  );
+  const calendarHints = calendar
+    .split("id: calendarHints")[1]
+    .split("hints: [")[1]
+    .split("]")[0];
+  assert.doesNotMatch(
+    calendarHints,
+    /CalendarContent\.events/,
+    "the calendar must not duplicate the footer's event-navigation keys",
+  );
+  assert.match(host, /label: host\.calendarContent \? "Events" : "Page"/);
+  assert.match(host, /calendarContent\.calendarPickerOpen/);
+  for (const [binding, key] of [
+    ["CalendarContent.scrollUp", 85],
+    ["CalendarContent.scrollDown", 68],
+  ])
+    assert.equal(f.matchesHint(registry, binding, key, 0, Qt), true);
+});
+
+test("simultaneously visible Controls actions have distinct chords", () => {
+  const panel = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
+  const controls = panel.slice(
+    panel.indexOf("id: controlsHeading"),
+    panel.indexOf("id: keyboardFocus"),
+  );
+  const namedActions = Array.from(
+    controls.matchAll(/(?:detailActionId|actionId):\s*"([^"]+)"/g),
+    (match) => match[1],
+  );
+  const actionBindings = namedActions.map((action) => [
+    action,
+    f.hint(registry, action),
+  ]);
+  const directActions = [
+    "SystemContent.brightnessFocus",
+    "AudioMixerContent.open",
+    "MediaTransport.playCompact",
+    "MediaTransport.previousCompact",
+    "MediaTransport.nextCompact",
+    "ControlsMediaCard.open",
+    "AudioDeviceControl.mute",
+    "ControlsMediaCard.shuffle",
+    "ControlsMediaCard.repeat",
+    "AudioDeviceControl.muteMicrophone",
+    "AudioDeviceControl.chooser",
+  ].map((action) => [action, f.hint(registry, action)]);
+  const seen = new Map();
+  for (const [action, chord] of [...actionBindings, ...directActions]) {
+    assert.ok(chord, action + " has no binding");
+    assert.ok(
+      !seen.has(chord),
+      action + " (" + chord + ") conflicts with " + seen.get(chord),
+    );
+    seen.set(chord, action);
+  }
+});
+
+test("Notification presets do not collide with their reset actions", () => {
+  const choices = registry.widgetChoices.slice(0, 6);
+  const resetActions = [
+    "SettingsDetail.resetMaster",
+    "SettingsDetail.resetQuietHours",
+    "SettingsDetail.resetQuietDays",
+    "SettingsDetail.resetPresentation",
+    "SettingsDetail.resetHistory",
+    "SettingsDetail.resetParameter",
+  ];
+  for (const reset of resetActions) {
+    const chord = f.hint(registry, reset);
+    assert.ok(chord);
+    assert.ok(
+      !choices.includes(chord),
+      reset + " (" + chord + ") masks a preset choice",
+    );
+  }
+  assert.equal(f.hint(registry, "SettingsDetail.resetQuietHours"), "SHIFT+H");
+  assert.equal(f.hint(registry, "SettingsDetail.resetQuietDays"), "SHIFT+F");
+  const settings = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  assert.match(
+    settings,
+    /"SettingsDetail.resetQuietHours", resetQuietHoursAction/,
+  );
+  assert.match(
+    settings,
+    /"SettingsDetail.resetQuietDays", resetQuietDaysAction/,
+  );
+});
+
+test("same-key capture and mixer controls are separated by active subview", () => {
+  const capture = fs.readFileSync(
+    path.join(qmlDir, "ScreenshotPicker.qml"),
+    "utf8",
+  );
+  assert.equal(f.hint(registry, "ScreenshotPicker.codec"), "C");
+  assert.equal(f.hint(registry, "ScreenshotPicker.cursor"), "C");
+  assert.match(capture, /const fields = record \? \[/);
+  assert.match(capture, /key: "codec"/);
+  assert.match(capture, /key: "cursor"/);
+  const mixer = fs.readFileSync(
+    path.join(qmlDir, "AudioMixerContent.qml"),
+    "utf8",
+  );
+  assert.equal(f.hint(registry, "AudioHardwareSettings.refresh"), "R");
+  assert.equal(f.hint(registry, "AudioMixerContent.effectsRefresh"), "R");
+  const dispatch = mixer.slice(mixer.indexOf("function handleKey("));
+  const nestedHardware = dispatch.indexOf("if (hardwareOpen)");
+  const effectsRefresh = dispatch.indexOf(
+    'shellMatchesHint("AudioMixerContent.effectsRefresh"',
+  );
+  assert.ok(
+    nestedHardware >= 0 && effectsRefresh > nestedHardware,
+    "hardware controls must own R before the effects panel can receive it",
+  );
 });
 
 test("hub paging and view actions retain their distinct registered chords", () => {
@@ -1039,8 +1191,8 @@ test("settings reset actions retain their registered Shift-letter chords", () =>
     resetMaster: "SHIFT+T",
     resetBlur: "SHIFT+B",
     resetEmphasis: "SHIFT+F",
-    resetQuietHours: "SHIFT+Q",
-    resetQuietDays: "SHIFT+D",
+    resetQuietHours: "SHIFT+H",
+    resetQuietDays: "SHIFT+F",
     resetPresentation: "SHIFT+P",
     resetHistory: "SHIFT+Y",
   };

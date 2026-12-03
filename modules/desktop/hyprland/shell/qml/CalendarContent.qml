@@ -415,10 +415,6 @@ FocusScope {
                     {
                         shortcut: calendar.runtime.shellHint("CalendarContent.days"),
                         label: "Days"
-                    },
-                    {
-                        shortcut: calendar.runtime.shellHint("CalendarContent.events"),
-                        label: "Events"
                     }
                 ]
             }
