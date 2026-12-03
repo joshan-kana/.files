@@ -11,11 +11,11 @@ _: {
         inherit (hostPlatform) system isDarwin isLinux;
         release = {
           version = "26.1123.101703";
-          hash = "sha256-LBZnH8qtUpGi9r4TXhKClh1TQmOcPbVVFKGvGogd3m8=";
+          hash = "sha256-Jy7erha8cCtuJe6wQBU7EM3iZgRkXorxTune0LyP40o=";
         };
         linuxHashes = {
           x86_64 = "sha256-hHHgk2K3ZlE2M87CoOmK533SNyzJmdVVU3e6mNzIWQo=";
-          aarch64 = "sha256-ZEO2UVfPOXPGyAMgDPgXaDY7EiD1b5rhHyossnaGnYs=";
+          aarch64 = "sha256-5i8w6jkUrCMI1rtAKIc1boI0C/qBn1fFIFnNCaiWWBo=";
         };
         inherit (release) version;
         linuxArch = hostPlatform.parsed.cpu.name;
