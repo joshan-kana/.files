@@ -1059,3 +1059,47 @@ test("settings reset actions retain their registered Shift-letter chords", () =>
 test("spectrum presentation reset retains its own keyboard binding", () => {
   assert.equal(f.hint(registry, "SpectrumDetail.resetPresentation"), "SHIFT+V");
 });
+
+test("precise editor shortcuts remain distinct from sibling actions", () => {
+  const contexts = {
+    displays: [
+      "DisplaySettings.mode", "DisplaySettings.refreshRate",
+      "DisplaySettings.editResolution", "DisplaySettings.editRefresh",
+      "DisplaySettings.scale", "DisplaySettings.previousScale",
+      "DisplaySettings.editScale", "DisplaySettings.editPositionX",
+      "DisplaySettings.editPositionY", "DisplaySettings.orientation",
+      "DisplaySettings.moveLeft", "DisplaySettings.moveRight",
+      "DisplaySettings.moveUp", "DisplaySettings.moveDown",
+    ],
+    resources: [
+      "ResourceDashboard.refresh", "ResourceDashboard.interval",
+      "ResourceDashboard.history", "ResourceDashboard.editInterval",
+      "ResourceDashboard.editHistory", "ResourceDashboard.processes",
+      "ResourceDashboard.sort", "ResourceDashboard.defaults",
+      "ResourceDashboard.disk",
+    ],
+    media: [
+      "MediaContent.editSeek", "MediaContent.editRate",
+      "MediaContent.rateDown", "MediaContent.rateUp",
+      "MediaContent.shorter", "MediaContent.longer",
+    ],
+    wallpaperSchedule: [
+      "WallpaperPolicy.target", "WallpaperPolicy.period",
+      "WallpaperPolicy.editPeriod", "WallpaperPolicy.mode",
+    ],
+    timedSettings: [
+      "SettingsDetail.toggle", "SettingsDetail.editDuration",
+      "SettingsDetail.reset", "SettingsDetail.resetParameter",
+    ],
+  };
+  for (const [context, actions] of Object.entries(contexts)) {
+    const seen = new Map();
+    for (const action of actions) {
+      const key = f.hint(registry, action);
+      assert.ok(key, context + ": missing " + action);
+      assert.equal(seen.get(key), undefined,
+        context + ": " + action + " collides with " + seen.get(key) + " at " + key);
+      seen.set(key, action);
+    }
+  }
+});
