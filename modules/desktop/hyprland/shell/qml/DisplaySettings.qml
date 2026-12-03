@@ -799,9 +799,18 @@ Column {
             text: "No saved layouts"
             textRole: ShellText.Supporting
         }
+        ShellText {
+            visible: panel.profiles.length > 0
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: "Layout"
+            textRole: ShellText.Supporting
+        }
         Row {
             visible: panel.profiles.length > 0
             width: parent.width
+            height: visible ? implicitHeight : 0
             spacing: panel.theme.spacing2
             ShellValueSelector {
                 id: profileSelector
@@ -810,6 +819,7 @@ Column {
                 theme: panel.theme
                 motion: panel.motion
                 title: "Layout"
+                showTitle: false
                 shortcut: panel.runtime.shellHint("DisplaySettings.nextProfile")
                 confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
                 options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
@@ -823,6 +833,7 @@ Column {
             }
             ShellUtilityAction {
                 id: loadProfileAction
+                height: profileSelector.controlHeight
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -834,6 +845,7 @@ Column {
             }
             ShellUtilityAction {
                 id: deleteProfileAction
+                height: profileSelector.controlHeight
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
