@@ -61,6 +61,19 @@ worker_active() {
   fi
 }
 
+# A scheduled worker can briefly be invisible to launchd/systemd.
+# Keep that startup window bounded so dead requests can still be retried.
+pending_launch() {
+  [[ "$phase" = preparing ]] || return 1
+  local started
+  started="$(cat "$operationDir/launched-at" 2>/dev/null || :)"
+  [[ "$started" =~ ^[0-9]+$ ]] && (($(date +%s) - started < 6))
+}
+
+worker_active_or_pending() {
+  worker_active || pending_launch
+}
+
 stop_worker() {
   if [ "$platform" = darwin ]; then
     launchctl remove "$operationLabel"
@@ -87,12 +100,11 @@ wait_for_operation() {
       return 1
       ;;
     esac
-    # A worker may not be visible immediately after the launch request.
-    if worker_active; then missing=0; else missing=$((missing + 1)); fi
-    if ((missing >= 20)); then
+    if worker_active_or_pending; then missing=0; else missing=$((missing + 1)); fi
+    if ((missing >= 20)) || [[ "$phase" = preparing && "$missing" -gt 0 ]]; then
       flock -x 9
       phase="$(cat "$operationDir/phase" 2>/dev/null || :)"
-      if ! worker_active && [[ "$phase" = preparing || "$phase" = building || "$phase" = authorizing || "$phase" = activating ]]; then
+      if ! worker_active_or_pending && [[ "$phase" = preparing || "$phase" = building || "$phase" = authorizing || "$phase" = activating ]]; then
         set_phase failed
       fi
       flock -u 9
@@ -185,7 +197,7 @@ status)
   target="$(cat "$operationDir/target" 2>/dev/null || :)"
   active=false
   if [[ "$phase" = preparing || "$phase" = building || "$phase" = authorizing || "$phase" = activating ]]; then
-    if worker_active; then
+    if worker_active_or_pending; then
       active=true
     else
       # A launch may be between writing its phase and starting the worker.
@@ -196,7 +208,7 @@ status)
         exec 9>"$operationDir/operation.lock"
         flock -x 9
         phase="$(cat "$operationDir/phase" 2>/dev/null || :)"
-        if worker_active; then
+        if worker_active_or_pending; then
           active=true
         elif [[ "$phase" = preparing || "$phase" = building || "$phase" = authorizing || "$phase" = activating ]]; then
           set_phase failed
@@ -259,14 +271,15 @@ switch)
     exec 9>"$operationDir/operation.lock"
     flock -x 9
     phase="$(cat "$operationDir/phase" 2>/dev/null || :)"
-    if worker_active; then
+    if worker_active_or_pending; then
       flock -u 9
       printf 'A theme activation is already running.\n' >&2
       exit 1
     fi
     printf '%s\n' "$selected" >"$operationDir/target"
     : >"$operationDir/output.log"
-    chmod 600 "$operationDir/output.log" "$operationDir/target"
+    date +%s >"$operationDir/launched-at"
+    chmod 600 "$operationDir/output.log" "$operationDir/target" "$operationDir/launched-at"
     set_phase preparing
     flock -u 9
     if [ "$platform" = darwin ]; then
@@ -276,7 +289,7 @@ switch)
         set_phase failed
         exit 1
       fi
-    elif ! systemd-run --user --quiet --collect --service-type=exec --unit=theme-set-apply --description="Apply desktop theme $selected" -- "$0" switch "$selected" --worker; then
+    elif ! systemd-run --user --quiet --collect --service-type=exec --unit=theme-set-apply --description="Activate theme $selected" -- "$0" switch "$selected" --worker; then
       flock -x 9
       if [ "$(cat "$operationDir/phase" 2>/dev/null || :)" != cancelled ]; then set_phase failed; fi
       flock -u 9

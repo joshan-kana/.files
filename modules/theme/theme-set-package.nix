@@ -67,8 +67,8 @@ pkgs.writeShellApplication {
     expectedUser=${lib.escapeShellArg expectedUser}
     platform=${lib.escapeShellArg (if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "os")}
     operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/theme-set"
-    operationUnit=theme-set-apply.service
     operationLabel=theme-set-apply
+    operationUnit="$operationLabel.service"
   ''
   + builtins.readFile ./theme-set.sh;
 }

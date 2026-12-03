@@ -389,8 +389,8 @@ in
       home.packages = [
         (import ./theme-set-package.nix {
           inherit lib pkgs configurationName;
+          inherit (osConfig.my.paths) repoPath;
           configuredTheme = scopeConfig.name;
-          repoPath = osConfig.my.paths.repoPath;
           expectedUser = osConfig.my.users.primary.name;
         })
       ];

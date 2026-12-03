@@ -158,6 +158,45 @@ fi
         self.assertNotIn("--scope", invocation)
         self.assertEqual(invocation[-3:], ["switch", "fixture-dark", "--worker"])
 
+    @unittest.skipUnless(shutil.which("flock"), "flock is required")
+    def test_theme_pending_launch_serializes_and_expires(self):
+        """An accepted launch remains exclusive until its worker starts or its startup grace expires."""
+        for platform in ("os", "darwin"):
+            with self.subTest(platform=platform):
+                operation = self.state / platform
+                source = self.theme_runner(operation, platform)
+                marker = self.home / f"{platform}-launches"
+                self.env["THEME_LAUNCH_LOG"] = str(marker)
+                self.executable("systemctl", "exit 1\n")
+                self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
+                self.executable(
+                    "launchctl",
+                    """case "$1" in
+  list) printf 'PID\tStatus\tLabel\n' ;;
+  submit) printf 'launch\n' >> "$THEME_LAUNCH_LOG" ;;
+  remove) exit 0 ;;
+esac
+""",
+                )
+                first = self.run_script(source, "switch", "fixture-dark")
+                self.assertEqual(first.returncode, 0, first.stderr)
+                second = self.run_script(source, "switch", "fixture-light")
+                self.assertNotEqual(second.returncode, 0, second.stderr)
+                self.assertEqual(marker.read_text().splitlines(), ["launch"])
+                self.assertEqual((operation / "target").read_text().strip(), "fixture-dark")
+                state = json.loads(self.run_script(source, "status").stdout)
+                self.assertTrue(state["running"])
+                self.assertEqual(state["phase"], "preparing")
+
+                # The fixture deliberately never starts a worker. Make its launch stale.
+                (operation / "launched-at").write_text("1\n")
+                state = json.loads(self.run_script(source, "status").stdout)
+                self.assertFalse(state["running"])
+                self.assertEqual(state["phase"], "failed")
+                retry = self.run_script(source, "switch", "fixture-light")
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
+
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_pending_wait_allows_cancellation(self):
         """Waiting must release the launch lock so cancellation can finish."""
