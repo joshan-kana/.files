@@ -15,9 +15,16 @@ Column {
     property real minimum: 0
     property real maximum: 100
     property bool wholeNumber: true
+    property bool timeOfDay: false
+    property string editShortcut: ""
+    property bool showEditHint: true
     property string errorText: ""
     property bool editStarted: false
-    readonly property bool editing: entry.activeFocus
+    property bool inlineReadback: false
+    property bool inlineEditing: false
+    property string readbackText: NumericValue.display(value, wholeNumber) + (unit ? " " + unit : "")
+    readonly property bool editing: entry.activeFocus || inlineEditing
+    readonly property real preferredWidth: Math.max(theme.fontSize(72), readbackStatic.implicitWidth + (editShortcut ? editHint.implicitWidth + theme.spacing1 : 0) + theme.spacing2 * 2)
     signal valueCommitted(real next)
     signal editEnded
 
@@ -26,23 +33,32 @@ Column {
     function beginEdit(): void {
         if (!enabled)
             return;
-        entry.forceActiveFocus();
-        entry.selectAll();
+        if (inlineReadback)
+            inlineEditing = true;
+        if (timeOfDay)
+            entry.text = readbackText;
+        Qt.callLater(() => {
+            if (!field.enabled)
+                return;
+            entry.forceActiveFocus();
+            entry.selectAll();
+        });
     }
 
     function cancel(): bool {
-        if (!editStarted)
+        if (!editStarted && !inlineEditing)
             return false;
         editStarted = false;
         errorText = "";
-        entry.text = NumericValue.display(value, wholeNumber);
+        entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber);
+        inlineEditing = false;
         entry.focus = false;
         editEnded();
         return true;
     }
 
     function commit(): bool {
-        const parsed = NumericValue.parse(entry.text, minimum, maximum, wholeNumber);
+        const parsed = timeOfDay ? NumericValue.parseClock(entry.text) : NumericValue.parse(entry.text, minimum, maximum, wholeNumber);
         if (!parsed.valid) {
             errorText = parsed.reason;
             return false;
@@ -50,35 +66,49 @@ Column {
         editStarted = false;
         errorText = "";
         valueCommitted(parsed.value);
+        inlineEditing = false;
         entry.focus = false;
         editEnded();
         return true;
     }
 
     onValueChanged: if (!editStarted)
-        entry.text = NumericValue.display(value, wholeNumber)
+        entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
 
-    Component.onCompleted: entry.text = NumericValue.display(value, wholeNumber)
+    Component.onCompleted: entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
 
     ShellText {
+        visible: !field.inlineReadback && field.title.length > 0
         width: parent.width
         runtime: field.runtime
         theme: field.theme
         text: field.title
         textRole: ShellText.Supporting
+        wrapMode: Text.WordWrap
     }
     ShellSurface {
         id: valueSurface
         width: parent.width
-        height: Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
+        height: field.inlineReadback ? Math.max(field.theme.fontSize(28), readbackStatic.implicitHeight + field.theme.spacing1 * 2) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
         theme: field.theme
         motion: field.motion
         surfaceLayer: ShellSurface.Control
         cornerRadius: field.theme.radiusMedium
-        fillColor: field.theme.expressiveSurfaceStrong
+        fillColor: field.inlineReadback ? "transparent" : field.theme.expressiveSurfaceStrong
         outlined: entry.activeFocus || field.errorText.length > 0
         borderWidth: outlined ? field.theme.borderFocus : 0
         borderColor: field.errorText.length > 0 ? field.theme.warning : field.theme.focusColor
+        activeFocusOnTab: field.inlineReadback && field.enabled
+        Accessible.role: field.inlineReadback ? Accessible.Button : Accessible.EditableText
+        Accessible.name: "Edit " + field.title + ", " + field.readbackText
+        Accessible.onPressAction: field.beginEdit()
+        Keys.onPressed: event => {
+            if (field.inlineReadback && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+                if (!event.isAutoRepeat)
+                    field.beginEdit();
+                event.accepted = true;
+            }
+        }
         Row {
             anchors {
                 fill: parent
@@ -88,17 +118,18 @@ Column {
             spacing: field.theme.spacing1
             TextInput {
                 id: entry
-                width: Math.max(1, parent.width - unitLabel.width - (unitLabel.visible ? parent.spacing : 0))
+                visible: !field.inlineReadback || field.inlineEditing
+                width: Math.max(1, parent.width - (unitLabel.visible ? unitLabel.width + parent.spacing : 0) - (hintSlot.visible ? hintSlot.width + parent.spacing : 0))
                 anchors.verticalCenter: parent.verticalCenter
                 color: field.theme.textStrong
                 selectedTextColor: field.theme.onColor(field.theme.selectionFill)
                 selectionColor: field.theme.selectionFill
                 font.family: field.runtime.fontMono
                 font.pixelSize: field.theme.fontSize(12)
-                horizontalAlignment: TextInput.AlignRight
+                horizontalAlignment: field.inlineReadback ? TextInput.AlignHCenter : TextInput.AlignRight
                 selectByMouse: true
                 activeFocusOnTab: true
-                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                inputMethodHints: field.timeOfDay ? Qt.ImhNone : Qt.ImhFormattedNumbersOnly
                 enabled: field.enabled
                 Accessible.role: Accessible.EditableText
                 Accessible.name: field.title + ", " + field.unit
@@ -111,6 +142,7 @@ Column {
                         field.cancel();
                     }
                 }
+                Keys.priority: Keys.BeforeItem
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         if (!event.isAutoRepeat)
@@ -120,18 +152,59 @@ Column {
                         if (!event.isAutoRepeat)
                             field.cancel();
                         event.accepted = true;
+                    } else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) {
+                        event.accepted = true;
                     }
                 }
             }
             ShellText {
+                id: readbackStatic
+                visible: field.inlineReadback && !field.inlineEditing
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(1, parent.width - (hintSlot.visible ? hintSlot.width + parent.spacing : 0))
+                runtime: field.runtime
+                theme: field.theme
+                text: field.readbackText
+                textRole: ShellText.Readback
+                color: field.enabled ? field.theme.valueColor : field.theme.textMuted
+                horizontalAlignment: Text.AlignHCenter
+                font.underline: readbackArea.containsMouse
+                Accessible.role: Accessible.Button
+                Accessible.name: "Edit " + field.title + ", current " + field.readbackText
+                Accessible.onPressAction: field.beginEdit()
+            }
+            Item {
+                id: hintSlot
+                visible: field.editShortcut.length > 0
+                width: visible ? editHint.implicitWidth : 0
+                height: parent.height
+                KeyHint {
+                    id: editHint
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: field.editShortcut.length > 0 && field.showEditHint && !field.inlineEditing
+                    runtime: field.runtime
+                    theme: field.theme
+                    shortcut: field.editShortcut
+                    compact: true
+                }
+            }
+            ShellText {
                 id: unitLabel
-                visible: field.unit.length > 0
+                visible: field.unit.length > 0 && (!field.inlineReadback || field.inlineEditing)
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: field.runtime
                 theme: field.theme
                 text: field.unit
                 textRole: ShellText.Utility
             }
+        }
+        MouseArea {
+            id: readbackArea
+            anchors.fill: parent
+            enabled: field.inlineReadback && !field.inlineEditing && field.enabled
+            hoverEnabled: true
+            cursorShape: Qt.IBeamCursor
+            onClicked: field.beginEdit()
         }
     }
     ShellText {

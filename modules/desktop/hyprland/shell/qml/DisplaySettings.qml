@@ -191,6 +191,43 @@ Column {
         const dimensions = mode.split("@")[0].split("x").map(Number);
         return dimensions.length === 2 && dimensions.every(size => size > 0 && Math.abs(size / value - Math.round(size / value)) < 0.001);
     }
+    function parseResolution(value: string): var {
+        const match = String(value).trim().match(/^(\d+)\s*[x×]\s*(\d+)$/i);
+        if (!match)
+            return {
+                valid: false,
+                reason: "Enter width × height, such as 2560 × 1440"
+            };
+        const width = Number(match[1]);
+        const height = Number(match[2]);
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 320 || width > 16384 || height < 200 || height > 8640)
+            return {
+                valid: false,
+                reason: "Width 320–16384 px; height 200–8640 px"
+            };
+        return {
+            valid: true,
+            value: width + "x" + height
+        };
+    }
+    function parseRefresh(value: string): var {
+        const match = String(value).trim().match(/^(\d+(?:\.\d+)?)\s*(?:hz)?$/i);
+        if (!match)
+            return {
+                valid: false,
+                reason: "Enter a refresh rate, such as 59.94 Hz"
+            };
+        const rate = Number(match[1]);
+        if (!Number.isFinite(rate) || rate < 20 || rate > 1000)
+            return {
+                valid: false,
+                reason: "Refresh rate must be 20–1000 Hz"
+            };
+        return {
+            valid: true,
+            value: String(Number(rate.toFixed(3)))
+        };
+    }
     function stageScale(value: real): void {
         if (!editable)
             return;
@@ -212,9 +249,9 @@ Column {
     function cycleScale(delta: int): void {
         if (!editable || scales.length === 0)
             return;
-        const current = scales.indexOf(scaleValue);
-        const next = Math.max(0, Math.min(scales.length - 1, (current >= 0 ? current : scales.findIndex(value => value > scaleValue)) + delta));
-        scaleValue = scales[next];
+        const candidates = scales.filter(value => delta < 0 ? value < scaleValue : value > scaleValue);
+        if (candidates.length)
+            stageScale(delta < 0 ? candidates[candidates.length - 1] : candidates[0]);
     }
     function cycleOrientation(): void {
         (orientationChoices.itemAt((orientation + 1) % 4) as ShellAction)?.trigger();
@@ -236,9 +273,15 @@ Column {
             return;
         run("delete-profile", [String(profileIndex)]);
     }
-    readonly property var exactFields: [widthInput, heightInput, rateInput, scaleInput, positionXInput, positionYInput]
-    readonly property bool textEditing: exactFields.some(field => field.editing)
+    readonly property var exactFields: [positionXInput, positionYInput]
+    readonly property bool textEditing: resolutionSelector.editing || refreshSelector.editing || scaleStepper.editing || exactFields.some(field => field.editing)
     function cancelNested(): bool {
+        if (resolutionSelector.editing)
+            return resolutionSelector.cancel();
+        if (refreshSelector.editing)
+            return refreshSelector.cancel();
+        if (scaleStepper.editing)
+            return scaleStepper.cancelEdit();
         const editingField = exactFields.find(field => field.editing);
         if (editingField)
             return editingField.cancel();
@@ -270,6 +313,16 @@ Column {
         }
         if (autoRepeat && key === runtime.shellKeyCode("controls", "Escape"))
             return true;
+        const exact = [["DisplaySettings.editResolution", resolutionSelector], ["DisplaySettings.editRefresh", refreshSelector], ["DisplaySettings.editScale", scaleStepper], ["DisplaySettings.editPositionX", positionXInput], ["DisplaySettings.editPositionY", positionYInput]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
+        if (exact) {
+            if (!autoRepeat && editable) {
+                if (exact[1] === resolutionSelector || exact[1] === refreshSelector)
+                    exact[1].beginExactEdit();
+                else if (exact[1].visible)
+                    exact[1].beginEdit();
+            }
+            return true;
+        }
         if (openSelector) {
             if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
                 openSelector.moveHighlight(-1);
@@ -457,7 +510,14 @@ Column {
                 confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
                 options: panel.resolutions.map(value => value.replace("x", " × "))
                 selectedIndex: panel.resolutions.indexOf(panel.mode.split("@")[0])
+                exactEditable: true
+                editShortcut: panel.runtime.shellHint("DisplaySettings.editResolution")
+                exactText: panel.mode.split("@")[0].replace("x", " × ")
+                editText: panel.mode.split("@")[0]
+                validateExact: text => panel.parseResolution(text)
                 enabled: panel.editable
+                onExactCommitted: resolution => panel.stageMode(Number(resolution.split("x")[0]), Number(resolution.split("x")[1]), Number(panel.mode.split("@")[1]))
+                onEditEnded: panel.keyboardRequested()
                 onOpened: {
                     refreshSelector.cancel();
                     profileSelector.cancel();
@@ -475,7 +535,14 @@ Column {
                 confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
                 options: panel.refreshModes.map(value => panel.formatRate(value))
                 selectedIndex: panel.refreshModes.indexOf(panel.mode)
+                exactEditable: true
+                editShortcut: panel.runtime.shellHint("DisplaySettings.editRefresh")
+                exactText: panel.formatRate(panel.mode)
+                editText: panel.mode.split("@")[1] || ""
+                validateExact: text => panel.parseRefresh(text)
                 enabled: panel.editable
+                onExactCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), Number(rate))
+                onEditEnded: panel.keyboardRequested()
                 onOpened: {
                     resolutionSelector.cancel();
                     profileSelector.cancel();
@@ -493,10 +560,18 @@ Column {
                 readback: Math.round(panel.scaleValue * 100) + "%"
                 decreaseShortcut: panel.runtime.shellHint("DisplaySettings.previousScale")
                 increaseShortcut: panel.runtime.shellHint("DisplaySettings.scale")
-                canDecrease: panel.editable && panel.scales.indexOf(panel.scaleValue) > 0
-                canIncrease: panel.editable && panel.scales.indexOf(panel.scaleValue) < panel.scales.length - 1
+                canDecrease: panel.editable && panel.scales.some(value => value < panel.scaleValue)
+                canIncrease: panel.editable && panel.scales.some(value => value > panel.scaleValue)
                 onDecreased: panel.cycleScale(-1)
                 onIncreased: panel.cycleScale(1)
+                editable: panel.editable
+                editShortcut: panel.runtime.shellHint("DisplaySettings.editScale")
+                numericValue: panel.scaleValue * 100
+                minimum: 75
+                maximum: 300
+                wholeNumber: false
+                onValueCommitted: percent => panel.stageScale(percent / 100)
+                onEditEnded: panel.keyboardRequested()
             }
             Column {
                 width: displayParameters.fieldWidth
@@ -544,68 +619,6 @@ Column {
                         }
                     }
                 }
-            }
-            ShellNumericInput {
-                id: widthInput
-                width: displayParameters.fieldWidth
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact width"
-                unit: "px"
-                value: Number(panel.mode.split("@")[0].split("x")[0]) || 0
-                minimum: 320
-                maximum: 16384
-                enabled: panel.editable
-                onValueCommitted: width => panel.stageMode(width, Number(panel.mode.split("@")[0].split("x")[1]), Number(panel.mode.split("@")[1]))
-                onEditEnded: panel.keyboardRequested()
-            }
-            ShellNumericInput {
-                id: heightInput
-                width: displayParameters.fieldWidth
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact height"
-                unit: "px"
-                value: Number(panel.mode.split("@")[0].split("x")[1]) || 0
-                minimum: 200
-                maximum: 8640
-                enabled: panel.editable
-                onValueCommitted: height => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), height, Number(panel.mode.split("@")[1]))
-                onEditEnded: panel.keyboardRequested()
-            }
-            ShellNumericInput {
-                id: rateInput
-                width: displayParameters.fieldWidth
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact refresh rate"
-                unit: "Hz"
-                value: Number(panel.mode.split("@")[1]) || 0
-                minimum: 20
-                maximum: 1000
-                wholeNumber: false
-                enabled: panel.editable
-                onValueCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), rate)
-                onEditEnded: panel.keyboardRequested()
-            }
-            ShellNumericInput {
-                id: scaleInput
-                width: displayParameters.fieldWidth
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact scale"
-                unit: "×"
-                value: panel.scaleValue
-                minimum: 0.75
-                maximum: 3
-                wholeNumber: false
-                enabled: panel.editable
-                onValueCommitted: scale => panel.stageScale(scale)
-                onEditEnded: panel.keyboardRequested()
             }
         }
     }
@@ -682,6 +695,8 @@ Column {
             theme: panel.theme
             motion: panel.motion
             title: "Exact horizontal position"
+            editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionX")
+            showEditHint: true
             unit: "px"
             value: panel.positionX
             minimum: -32768
@@ -697,6 +712,8 @@ Column {
             theme: panel.theme
             motion: panel.motion
             title: "Exact vertical position"
+            editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionY")
+            showEditHint: true
             unit: "px"
             value: panel.positionY
             minimum: -32768

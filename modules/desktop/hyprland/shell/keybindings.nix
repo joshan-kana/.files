@@ -282,6 +282,11 @@
           "DisplaySettings.mode" = "M";
           "DisplaySettings.refreshRate" = "SHIFT+M";
           "DisplaySettings.scale" = "S";
+          "DisplaySettings.editResolution" = "SHIFT+G";
+          "DisplaySettings.editRefresh" = "SHIFT+F";
+          "DisplaySettings.editScale" = "G";
+          "DisplaySettings.editPositionX" = "SHIFT+H";
+          "DisplaySettings.editPositionY" = "SHIFT+J";
           "DisplaySettings.previousScale" = "SHIFT+S";
           "DisplaySettings.orientation" = "T";
           "DisplaySettings.moveLeft" = "H";
@@ -299,6 +304,8 @@
           "ResourceDashboard.refresh" = "R";
           "ResourceDashboard.interval" = "T";
           "ResourceDashboard.history" = "H";
+          "ResourceDashboard.editInterval" = "SHIFT+T";
+          "ResourceDashboard.editHistory" = "SHIFT+H";
           "ResourceDashboard.disk" = "F";
           "ResourceDashboard.processes" = "P";
           "ResourceDashboard.sort" = "S";
@@ -346,6 +353,7 @@
           "SettingsDetail.resetPresentation" = "SHIFT+P";
           "SettingsDetail.resetHistory" = "SHIFT+Y";
           "SettingsDetail.adjust" = "NAV_HORIZONTAL";
+          "SettingsDetail.editDuration" = "G";
           "SettingsDetail.select" = "NAV_VERTICAL";
           "SettingsDetail.presentation" = "P";
           "SettingsDetail.history" = "Y";
@@ -590,6 +598,7 @@
           "WallpaperPolicy.mode" = "M";
           "WallpaperPolicy.target" = "G";
           "WallpaperPolicy.period" = "P";
+          "WallpaperPolicy.editPeriod" = "SHIFT+P";
           "WallpaperPolicy.favorites" = "B";
           "WallpaperPolicy.collection" = "C";
           "WallpaperPolicy.day" = "D";
@@ -700,6 +709,8 @@
           "MediaContent.preferReset" = "SHIFT+F";
           "MediaContent.rateDown" = "A";
           "MediaContent.rateUp" = "D";
+          "MediaContent.editSeek" = "T";
+          "MediaContent.editRate" = "SHIFT+T";
           "MediaContent.repeat" = "R";
           "MediaContent.shorter" = "-";
           "MediaContent.shuffle" = "S";

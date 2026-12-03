@@ -72,6 +72,11 @@ QtObject {
         appearance.resetMediaPreferredPlayer();
     }
 
+    function setRate(value: real): void {
+        if (rateAvailable && Number.isFinite(value) && value >= player.minRate && value <= player.maxRate)
+            player.rate = value;
+    }
+
     function adjustRate(delta: real): void {
         if (!rateAvailable)
             return;

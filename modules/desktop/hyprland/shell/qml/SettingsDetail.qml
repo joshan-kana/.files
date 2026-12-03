@@ -658,16 +658,34 @@ Item {
     }
 
     function cancelNested(): bool {
+        const card = parameterRepeater.itemAt(selectedIndex) as ParameterCard;
+        if (card?.editing)
+            return card.cancelExactEntry();
+        for (const field of [customSilenceMinutes, customStayMinutes, customPauseMinutes]) {
+            if (field.editing)
+                return field.cancel();
+        }
         return kind === "displays" && displayDetails.cancelNested() || kind === "scenes" && sceneDetails.cancelNested();
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        const card = parameterRepeater.itemAt(selectedIndex) as ParameterCard;
+        if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
+            return false;
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "scenes")
             return sceneDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "lyrics" && lyricsDetails.handleKey(key, modifiers, autoRepeat))
             return true;
+        if (["alerts", "stay", "nightLight"].includes(kind) && runtime.shellMatchesHint("SettingsDetail.editDuration", key, modifiers)) {
+            if (!autoRepeat) {
+                const field = kind === "alerts" ? customSilenceMinutes : kind === "stay" ? customStayMinutes : customPauseMinutes;
+                if (field.visible && field.enabled)
+                    field.beginEdit();
+            }
+            return true;
+        }
         if (kind === "stay" && runtime.shellMatchesHint("SettingsDetail.inhibitorsRefresh", key, modifiers)) {
             if (!autoRepeat)
                 refreshInhibitorsAction.trigger();
@@ -747,6 +765,11 @@ Item {
                 return activateNumber(numberIndex + 1);
         }
         if (parameters.length > 0) {
+            if ((key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) && modifiers === Qt.NoModifier) {
+                if (!autoRepeat)
+                    card?.beginExactEdit();
+                return true;
+            }
             if (key === runtime.shellKeyCode("controls", "Tab") || key === runtime.shellKeyCode("controls", "Backtab")) {
                 selectParameter(selectedIndex + (key === runtime.shellKeyCode("controls", "Backtab") || runtime.shellModifier("controls", "Shift", modifiers) ? -1 : 1));
                 return true;
@@ -1249,6 +1272,7 @@ Item {
                     to: modelData.maximum
                     value: panel.currentValue(modelData.key)
                     temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
+                    exactTimeOfDay: modelData.suffix === "time"
                     exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
                     selectedParameter: panel.selectedIndex === index
                     adjustable: panel.kind !== "nightLight" || panel.nightLight.supported
@@ -1258,6 +1282,7 @@ Item {
                     onSelectedRequested: panel.selectParameter(index)
                     onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
                     onExactValueRequested: next => panel.setValue(modelData.key, next)
+                    onEditFinished: panel.keyboardRequested()
                     onResetRequested: panel.resetParameter()
                     Connections {
                         target: panel
@@ -1407,11 +1432,14 @@ Item {
                 }
             }
             ShellNumericInput {
-                width: Math.min(parent.width, panel.theme.fontSize(290))
+                id: customPauseMinutes
+                width: parent.width
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
                 title: "Custom pause duration"
+                showEditHint: true
+                editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
                 unit: "min"
                 value: 30
                 minimum: 1
@@ -1668,11 +1696,13 @@ Item {
                 }
                 ShellNumericInput {
                     id: customStayMinutes
-                    width: Math.min(parent.width, panel.theme.fontSize(290))
+                    width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
                     motion: panel.motion
                     title: "Custom stay-awake duration"
+                    showEditHint: true
+                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
                     unit: "min"
                     value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
                     minimum: 1
@@ -1769,11 +1799,13 @@ Item {
                 }
                 ShellNumericInput {
                     id: customSilenceMinutes
-                    width: Math.min(parent.width, panel.theme.fontSize(290))
+                    width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
                     motion: panel.motion
                     title: "Custom silence duration"
+                    showEditHint: true
+                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
                     unit: "min"
                     value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
                     minimum: 1

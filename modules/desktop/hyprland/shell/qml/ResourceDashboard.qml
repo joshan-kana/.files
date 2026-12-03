@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "DesktopIcons.js" as DesktopIcons
+import "NumericValue.js" as NumericValue
 
 Item {
     id: panel
@@ -59,15 +60,17 @@ Item {
         }
     }
     function cancelNested(): bool {
-        if (samplingInput.editing)
-            return samplingInput.cancel();
-        if (historyInput.editing)
-            return historyInput.cancel();
         return diskSelector.cancel() || intervalSelector.cancel() || historySelector.cancel();
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
-        if (samplingInput.editing || historyInput.editing)
+        if (diskSelector.editing || intervalSelector.editing || historySelector.editing)
             return false;
+        const editAction = [["ResourceDashboard.editInterval", intervalSelector], ["ResourceDashboard.editHistory", historySelector]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
+        if (editAction) {
+            if (!autoRepeat)
+                editAction[1].beginExactEdit();
+            return true;
+        }
         const selector = diskSelector.expanded ? diskSelector : intervalSelector.expanded ? intervalSelector : historySelector.expanded ? historySelector : null;
         if (selector) {
             if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
@@ -670,6 +673,13 @@ Item {
                 readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.intervalSeconds.values, panel.resourceState.intervalSeconds])].sort((a, b) => a - b)
                 options: values.map(value => value + "s")
                 selectedIndex: values.indexOf(panel.resourceState.intervalSeconds)
+                exactEditable: true
+                editShortcut: panel.runtime.shellHint("ResourceDashboard.editInterval")
+                exactText: panel.resourceState.intervalSeconds + "s"
+                editText: String(panel.resourceState.intervalSeconds)
+                validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.intervalSeconds.min, panel.runtime.constraints.resourceSampling.intervalSeconds.max, true)
+                onExactCommitted: value => panel.resourceState.setInterval(Number(value))
+                onEditEnded: panel.keyboardRequested()
                 onOpened: {
                     historySelector.cancel();
                     diskSelector.cancel();
@@ -689,43 +699,19 @@ Item {
                 readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.historyLength.values, panel.resourceState.historyLength])].sort((a, b) => a - b)
                 options: values.map(value => value + " samples")
                 selectedIndex: values.indexOf(panel.resourceState.historyLength)
+                exactEditable: true
+                editShortcut: panel.runtime.shellHint("ResourceDashboard.editHistory")
+                exactText: panel.resourceState.historyLength + " samples"
+                editText: String(panel.resourceState.historyLength)
+                validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.historyLength.min, panel.runtime.constraints.resourceSampling.historyLength.max, true)
+                onExactCommitted: value => panel.resourceState.setHistory(Number(value))
+                onEditEnded: panel.keyboardRequested()
                 onOpened: {
                     intervalSelector.cancel();
                     diskSelector.cancel();
                     panel.revealSelector(historySelector);
                 }
                 onChosen: index => panel.resourceState.setHistory(values[index])
-            }
-        }
-        Row {
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellNumericInput {
-                id: samplingInput
-                width: Math.max(1, (parent.width - parent.spacing) / 2)
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact sample interval"
-                unit: "s"
-                value: panel.resourceState.intervalSeconds
-                minimum: panel.runtime.constraints.resourceSampling.intervalSeconds.min
-                maximum: panel.runtime.constraints.resourceSampling.intervalSeconds.max
-                onValueCommitted: seconds => panel.resourceState.setInterval(seconds)
-                onEditEnded: panel.keyboardRequested()
-            }
-            ShellNumericInput {
-                id: historyInput
-                width: samplingInput.width
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Exact history samples"
-                value: panel.resourceState.historyLength
-                minimum: panel.runtime.constraints.resourceSampling.historyLength.min
-                maximum: panel.runtime.constraints.resourceSampling.historyLength.max
-                onValueCommitted: count => panel.resourceState.setHistory(count)
-                onEditEnded: panel.keyboardRequested()
             }
         }
     }
