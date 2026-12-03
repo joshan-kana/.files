@@ -43,7 +43,10 @@ QtObject {
         }
         if (typeof value === "number" && (!Number.isFinite(value) || rule?.integer && !Number.isInteger(value) || rule?.min !== undefined && value < rule.min || rule?.max !== undefined && value > rule.max))
             return false;
-        return !rule?.values || rule.values.includes(value);
+        // Numeric bounds determine valid values; lists remain quick presets.
+        if (rule?.values && !(typeof value === "number" && (rule.min !== undefined || rule.max !== undefined)))
+            return rule.values.includes(value);
+        return true;
     }
 
     function valid(key: string, value: var): bool {
