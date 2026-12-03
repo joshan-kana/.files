@@ -121,6 +121,7 @@ in
               '';
               passthru = passthru // {
                 inherit derivation;
+                inherit (derivation) src;
               };
               inherit (derivation) meta;
             };
