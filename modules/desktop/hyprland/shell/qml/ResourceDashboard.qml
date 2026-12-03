@@ -59,9 +59,15 @@ Item {
         }
     }
     function cancelNested(): bool {
+        if (samplingInput.editing)
+            return samplingInput.cancel();
+        if (historyInput.editing)
+            return historyInput.cancel();
         return diskSelector.cancel() || intervalSelector.cancel() || historySelector.cancel();
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (samplingInput.editing || historyInput.editing)
+            return false;
         const selector = diskSelector.expanded ? diskSelector : intervalSelector.expanded ? intervalSelector : historySelector.expanded ? historySelector : null;
         if (selector) {
             if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
@@ -661,7 +667,7 @@ Item {
                 title: "Sampling interval"
                 shortcut: panel.runtime.shellHint("ResourceDashboard.interval")
                 confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
-                readonly property var values: panel.runtime.constraints.resourceSampling.intervalSeconds.values
+                readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.intervalSeconds.values, panel.resourceState.intervalSeconds])].sort((a, b) => a - b)
                 options: values.map(value => value + "s")
                 selectedIndex: values.indexOf(panel.resourceState.intervalSeconds)
                 onOpened: {
@@ -680,7 +686,7 @@ Item {
                 title: "History length"
                 shortcut: panel.runtime.shellHint("ResourceDashboard.history")
                 confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
-                readonly property var values: panel.runtime.constraints.resourceSampling.historyLength.values
+                readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.historyLength.values, panel.resourceState.historyLength])].sort((a, b) => a - b)
                 options: values.map(value => value + " samples")
                 selectedIndex: values.indexOf(panel.resourceState.historyLength)
                 onOpened: {
@@ -689,6 +695,37 @@ Item {
                     panel.revealSelector(historySelector);
                 }
                 onChosen: index => panel.resourceState.setHistory(values[index])
+            }
+        }
+        Row {
+            width: parent.width
+            spacing: panel.theme.spacing2
+            ShellNumericInput {
+                id: samplingInput
+                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact sample interval"
+                unit: "s"
+                value: panel.resourceState.intervalSeconds
+                minimum: panel.runtime.constraints.resourceSampling.intervalSeconds.min
+                maximum: panel.runtime.constraints.resourceSampling.intervalSeconds.max
+                onValueCommitted: seconds => panel.resourceState.setInterval(seconds)
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellNumericInput {
+                id: historyInput
+                width: samplingInput.width
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact history samples"
+                value: panel.resourceState.historyLength
+                minimum: panel.runtime.constraints.resourceSampling.historyLength.min
+                maximum: panel.runtime.constraints.resourceSampling.historyLength.max
+                onValueCommitted: count => panel.resourceState.setHistory(count)
+                onEditEnded: panel.keyboardRequested()
             }
         }
     }

@@ -1316,8 +1316,8 @@ FocusScope {
                             switchControl: true
                             detailActionId: "SystemContent.alertsDetails"
                             onDetailsRequested: root.openSetting("alerts")
-                            active: root.notificationState.silent
-                            checked: root.notificationState.manualSilent
+                            active: !root.notificationState.silent
+                            checked: !root.notificationState.silent
                             activeColor: root.notificationState.silent ? root.theme.roleColor("warning") : root.theme.roleColor("attention")
                             onActivated: root.notificationState.toggleSilent()
                         }
