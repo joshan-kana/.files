@@ -1779,8 +1779,9 @@ Item {
                 title: "Temporary silence"
                 emphasized: true
                 Row {
+                    id: alertDurationRow
                     width: parent.width
-                    height: 40
+                    height: Math.max(40, customSilenceMinutes.implicitHeight)
                     spacing: panel.theme.spacing2
                     Repeater {
                         id: alertPauses
@@ -1788,7 +1789,7 @@ Item {
                         delegate: ShellAction {
                             required property int index
                             required property int modelData
-                            width: (panel.width - panel.theme.spacing2 * 2) / 3
+                            width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
                             height: 40
                             runtime: panel.runtime
                             theme: panel.theme
@@ -1800,22 +1801,26 @@ Item {
                             onActivated: panel.notifications.silenceFor(modelData)
                         }
                     }
-                }
-                ShellNumericInput {
-                    id: customSilenceMinutes
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Custom silence duration"
-                    showEditHint: true
-                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                    unit: "min"
-                    value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
-                    minimum: 1
-                    maximum: 100000000
-                    onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
-                    onEditEnded: panel.keyboardRequested()
+                    ShellNumericInput {
+                        id: customSilenceMinutes
+                        width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Custom silence duration"
+                        inlineReadback: true
+                        inlineFilled: true
+                        inlineMinimumHeight: 40
+                        readbackText: "Custom · " + value + " min"
+                        showEditHint: true
+                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                        unit: "min"
+                        value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
+                        minimum: 1
+                        maximum: 100000000
+                        onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
+                        onEditEnded: panel.keyboardRequested()
+                    }
                 }
             }
             ShellSection {
