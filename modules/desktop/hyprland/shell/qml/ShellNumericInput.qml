@@ -16,16 +16,22 @@ Column {
     property real maximum: 100
     property bool wholeNumber: true
     property bool timeOfDay: false
+    property var validateText: null
+    property string editText: timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
     property string editShortcut: ""
     property bool showEditHint: true
     property string errorText: ""
     property bool editStarted: false
     property bool inlineReadback: false
+    property bool inlineFilled: false
+    property int inlineAlignment: Text.AlignHCenter
+    property real inlineMinimumHeight: theme.fontSize(28)
     property bool inlineEditing: false
     property string readbackText: NumericValue.display(value, wholeNumber) + (unit ? " " + unit : "")
     readonly property bool editing: entry.activeFocus || inlineEditing
     readonly property real preferredWidth: Math.max(theme.fontSize(72), readbackStatic.implicitWidth + (editShortcut ? editHint.implicitWidth + theme.spacing1 : 0) + theme.spacing2 * 2)
     signal valueCommitted(real next)
+    signal textCommitted(string next)
     signal editEnded
 
     spacing: theme.spacing1
@@ -35,8 +41,7 @@ Column {
             return;
         if (inlineReadback)
             inlineEditing = true;
-        if (timeOfDay)
-            entry.text = readbackText;
+        entry.text = editText;
         Qt.callLater(() => {
             if (!field.enabled)
                 return;
@@ -50,7 +55,7 @@ Column {
             return false;
         editStarted = false;
         errorText = "";
-        entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber);
+        entry.text = editText;
         inlineEditing = false;
         entry.focus = false;
         editEnded();
@@ -58,24 +63,27 @@ Column {
     }
 
     function commit(): bool {
-        const parsed = timeOfDay ? NumericValue.parseClock(entry.text) : NumericValue.parse(entry.text, minimum, maximum, wholeNumber);
+        const parsed = validateText ? validateText(entry.text) : timeOfDay ? NumericValue.parseClock(entry.text) : NumericValue.parse(entry.text, minimum, maximum, wholeNumber);
         if (!parsed.valid) {
             errorText = parsed.reason;
             return false;
         }
         editStarted = false;
         errorText = "";
-        valueCommitted(parsed.value);
+        if (validateText)
+            textCommitted(String(parsed.value));
+        else
+            valueCommitted(parsed.value);
         inlineEditing = false;
         entry.focus = false;
         editEnded();
         return true;
     }
 
-    onValueChanged: if (!editStarted)
-        entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
+    onEditTextChanged: if (!editStarted)
+        entry.text = editText
 
-    Component.onCompleted: entry.text = timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
+    Component.onCompleted: entry.text = editText
 
     ShellText {
         visible: !field.inlineReadback && field.title.length > 0
@@ -89,12 +97,12 @@ Column {
     ShellSurface {
         id: valueSurface
         width: parent.width
-        height: field.inlineReadback ? Math.max(field.theme.fontSize(28), readbackStatic.implicitHeight + field.theme.spacing1 * 2) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
+        height: field.inlineReadback ? Math.max(field.inlineMinimumHeight, readbackStatic.implicitHeight + field.theme.spacing1 * 2) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
         theme: field.theme
         motion: field.motion
         surfaceLayer: ShellSurface.Control
         cornerRadius: field.theme.radiusMedium
-        fillColor: field.inlineReadback ? "transparent" : field.theme.expressiveSurfaceStrong
+        fillColor: field.inlineReadback && !field.inlineFilled ? "transparent" : field.theme.expressiveSurfaceStrong
         outlined: entry.activeFocus || field.errorText.length > 0
         borderWidth: outlined ? field.theme.borderFocus : 0
         borderColor: field.errorText.length > 0 ? field.theme.warning : field.theme.focusColor
@@ -126,10 +134,10 @@ Column {
                 selectionColor: field.theme.selectionFill
                 font.family: field.runtime.fontMono
                 font.pixelSize: field.theme.fontSize(12)
-                horizontalAlignment: field.inlineReadback ? TextInput.AlignHCenter : TextInput.AlignRight
+                horizontalAlignment: field.inlineReadback ? field.inlineAlignment : TextInput.AlignRight
                 selectByMouse: true
                 activeFocusOnTab: true
-                inputMethodHints: field.timeOfDay ? Qt.ImhNone : Qt.ImhFormattedNumbersOnly
+                inputMethodHints: field.timeOfDay || field.validateText ? Qt.ImhNone : Qt.ImhFormattedNumbersOnly
                 enabled: field.enabled
                 Accessible.role: Accessible.EditableText
                 Accessible.name: field.title + ", " + field.unit
@@ -167,7 +175,7 @@ Column {
                 text: field.readbackText
                 textRole: ShellText.Readback
                 color: field.enabled ? field.theme.valueColor : field.theme.textMuted
-                horizontalAlignment: Text.AlignHCenter
+                horizontalAlignment: field.inlineAlignment
                 font.underline: readbackArea.containsMouse
                 Accessible.role: Accessible.Button
                 Accessible.name: "Edit " + field.title + ", current " + field.readbackText
