@@ -126,20 +126,26 @@ Column {
                             width: parent.width
                             spacing: panel.theme.spacing2
                             Text {
+                                id: eventDate
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, eventMeta.width * 0.65)
+                                elide: Text.ElideRight
+                                Accessible.name: text
                                 text: (eventRow.modelData.dateKind ? eventRow.modelData.dateKind + " " : "") + (eventRow.modelData.date === Qt.formatDate(new Date(), "yyyy-MM-dd") ? "Today" : eventRow.modelData.date.slice(5)) + (eventRow.modelData.time ? " · " + ClockFormatting.displayTime(eventRow.modelData.time) : "")
                                 color: panel.theme.readableRoleColor("calendar")
                                 font.family: panel.runtime.fontSans
                                 font.pixelSize: panel.theme.fontSize(10)
                             }
                             Item {
-                                width: Math.max(0, eventMeta.width - eventMeta.children[0].implicitWidth - eventSource.implicitWidth - eventMeta.spacing * 2)
+                                width: Math.max(0, eventMeta.width - eventDate.width - eventSource.width - eventMeta.spacing * 2)
                                 height: 1
                             }
                             Text {
                                 id: eventSource
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(1, Math.min(implicitWidth, eventMeta.width - eventDate.width - eventMeta.spacing * 2))
                                 text: eventRow.modelData.calendar || "Local"
+                                Accessible.name: text
                                 color: panel.theme.textMuted
                                 font.family: panel.runtime.fontSans
                                 font.pixelSize: panel.theme.fontSize(10)

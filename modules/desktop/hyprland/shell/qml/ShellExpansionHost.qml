@@ -117,6 +117,11 @@ PanelWindow {
     // reserve U/D for actions; weather uses them for overflow scrolling.
     readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(weatherContent && weatherContent.locationEditing) && !(systemContent && systemContent.detailReservesScrollLetters)
+    // The footer describes the active page owner, not just the hub Flickable:
+    // Activity, Calendar and collection details page within their own views.
+    readonly property bool localPageKeysAvailable: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "activity" || expansionState.currentName === "calendar" || (systemContent && systemContent.detailUsesLocalPaging))
+    readonly property bool footerPageKeysAvailable: (hostPageKeysAvailable || localPageKeysAvailable) && !(weatherContent && weatherContent.locationEditing) && !(calendarContent && calendarContent.calendarPickerOpen) && !(activityContent && activityContent.replyEditing) && !(systemContent && (systemContent.detailPagingEditorOpen || systemContent.mixerOpen || systemContent.audioChooserOpen))
+    readonly property bool footerScrollLettersAvailable: footerPageKeysAvailable && (localPageKeysAvailable || hostScrollLettersAvailable)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
     readonly property var otherHelpKeys: expansionState.currentName === "activity" ? [
@@ -986,10 +991,9 @@ PanelWindow {
                 spacing: host.theme.spacing1
                 onImplicitHeightChanged: geometryUpdate.restart()
 
-                // Global navigation lives here; local widget hints remain
-                // next to their controls in each view.
-                readonly property real scrollBudget: Math.max(1, host.viewportHeight - tabs.implicitHeight - host.theme.spacing4 * 2 - host.theme.spacing3 * 3 - host.footerBottomClearance - footerHints.implicitHeight - (widgetOverflow.visible ? widgetOverflow.implicitHeight + hubFooter.spacing : 0))
-                readonly property bool scrollHintsVisible: host.hostPageKeysAvailable && host.loadedContent && host.loadedContent.implicitHeight > scrollBudget
+                // Footer paging hints belong to the current navigation owner,
+                // including nested collections, not only to overflowing pages.
+                readonly property bool scrollHintsVisible: host.footerPageKeysAvailable
 
                 // Direct-action hints normally stay on their tile. When a
                 // compact layout cannot fit one, this view-local strip owns
@@ -1046,7 +1050,7 @@ PanelWindow {
                     spacing: host.theme.spacing1
 
                     KeyHint {
-                        visible: host.hostScrollLettersAvailable
+                        visible: host.footerScrollLettersAvailable
                         shortcut: host.runtime.shellHint("ShellExpansionHost.scroll")
                         runtime: host.runtime
                         theme: host.theme
@@ -1054,7 +1058,7 @@ PanelWindow {
                     }
                     KeyHint {
                         shortcut: host.runtime.shellHint("ShellExpansionHost.page")
-                        label: "Scroll"
+                        label: host.calendarContent ? "Events" : "Page"
                         runtime: host.runtime
                         theme: host.theme
                         compact: true

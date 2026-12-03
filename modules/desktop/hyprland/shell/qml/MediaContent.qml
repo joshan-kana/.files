@@ -258,7 +258,7 @@ FocusScope {
                         font.family: content.runtime.fontSans
                         font.pixelSize: content.theme.fontSize(12)
                         font.weight: Font.Medium
-                        elide: Text.ElideRight
+                        wrapMode: Text.WordWrap
                     }
                     ShellUtilityAction {
                         id: resetPreferredAction
