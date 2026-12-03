@@ -56,7 +56,7 @@ Item {
     function trigger(): void {
         if (!enabled || !primaryAvailable || pending)
             return;
-        if (detailShortcut.length > 0)
+        if (detailActionId.length > 0 && actionId.length > 0)
             quickAction.trigger();
         else
             interaction.trigger();
@@ -155,7 +155,7 @@ Item {
 
         Item {
             id: primaryAffordance
-            visible: tile.shortcut.length > 0
+            visible: tile.actionId.length > 0
             width: Math.max(switchVisual.width, shortcutHint.implicitWidth)
             height: switchVisual.height + tile.theme.spacing1 + (tile.primaryHintFits ? shortcutHint.implicitHeight : 0)
             anchors {
@@ -173,6 +173,7 @@ Item {
                 theme: tile.theme
                 motion: tile.motion
                 checked: tile.checked
+                pressed: quickAction.visualPressed
                 accentColor: tile.theme.roleColor("connectivity")
                 opacity: tile.primaryAvailable && !tile.pending ? 1 : 0.5
             }
@@ -221,6 +222,7 @@ Item {
 
     TileQuickAction {
         id: quickAction
+        visible: tile.actionId.length > 0
         control: switchVisual
         runtime: tile.runtime
         theme: tile.theme
@@ -229,7 +231,7 @@ Item {
         actionName: tile.primaryName
         switchControl: true
         available: tile.primaryAvailable && !tile.pending
-        selected: tile.connected
+        selected: tile.checked
         emphasisColor: tile.signalColor
         onActivated: tile.activated()
     }

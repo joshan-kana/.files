@@ -9,6 +9,7 @@ Column {
     required property Motion motion
     required property AppearancePreferences appearance
     required property MusicReactiveState reactive
+
     readonly property var modeActions: [
         {
             value: "off",
@@ -33,139 +34,131 @@ Column {
     ]
     property int previewIndex: 0
     readonly property int choiceCount: appearance.spectrumSurfaces.length
-    readonly property var previewSurface: appearance.spectrumSurfaces[previewIndex]
-    readonly property string previewKey: previewSurface.key
+    readonly property var previewSurface: appearance.spectrumSurfaces[previewIndex] || null
+    readonly property string previewKey: previewSurface?.key || ""
+
     function activateChoice(index: int): bool {
-        const row = rows.itemAt(index) as PresentationRow;
-        if (!row)
+        const choice = surfaceChoices.itemAt(index) as ShellChoice;
+        if (!choice)
             return false;
-        row.selectPreview();
+        choice.trigger();
         return true;
     }
-    function chooseMode(index: int): bool {
-        const row = rows.itemAt(previewIndex) as PresentationRow;
-        return !!row && row.selectMode(index);
-    }
-    function resetSelectedPresentation(): bool {
-        const row = rows.itemAt(previewIndex) as PresentationRow;
-        return !!row && row.resetPresentation();
-    }
-    spacing: theme.spacing2
 
-    component PresentationRow: Column {
-        required property ShellAction previewAction
-        required property ShellAction resetAction
-        required property Repeater modeChoices
-        function resetPresentation(): bool {
-            if (!resetAction.visible)
-                return false;
-            resetAction.trigger();
-            return true;
-        }
-        function selectPreview(): void {
-            previewAction.trigger();
-        }
-        function selectMode(index: int): bool {
-            const choice = modeChoices.itemAt(index) as ShellChoice;
-            if (!choice)
-                return false;
-            choice.trigger();
-            return true;
-        }
+    function chooseMode(index: int): bool {
+        const choice = presentationChoices.itemAt(index) as ShellChoice;
+        if (!choice)
+            return false;
+        choice.trigger();
+        return true;
     }
+
+    function resetSelectedPresentation(): bool {
+        if (!previewSurface || !appearance.spectrumPresentationOverridden(previewKey))
+            return false;
+        resetButton.trigger();
+        return true;
+    }
+
+    spacing: theme.spacing2
 
     ShellText {
         runtime: detail.runtime
         theme: detail.theme
-        text: "Visualisers"
+        text: "Visualiser surfaces"
         textRole: ShellText.Section
     }
 
     Grid {
-        id: presentationGrid
+        id: surfaceGrid
         width: parent.width
-        columns: width >= detail.theme.fontSize(650) ? 2 : 1
+        columns: width >= detail.theme.fontSize(650) ? 4 : 2
         spacing: detail.theme.spacing2
+
         Repeater {
-            id: rows
+            id: surfaceChoices
             model: detail.visible ? detail.appearance.spectrumSurfaces : []
-            delegate: PresentationRow {
-                id: row
+            delegate: ShellChoice {
                 required property int index
                 required property var modelData
-                width: (presentationGrid.width - (presentationGrid.columns - 1) * presentationGrid.spacing) / presentationGrid.columns
-                spacing: detail.theme.spacing1
-                previewAction: previewButton
-                resetAction: resetButton
-                modeChoices: modeRepeater
-                Row {
-                    width: parent.width
-                    spacing: detail.theme.spacing2
-                    ShellAction {
-                        id: previewButton
-                        width: Math.max(1, parent.width - resetSlot.width - parent.spacing)
-                        height: implicitHeight
-                        runtime: detail.runtime
-                        theme: detail.theme
-                        motion: detail.motion
-                        horizontalCompact: true
-                        compact: true
-                        quietAction: true
-                        active: detail.previewIndex === row.index
-                        title: row.modelData.title
-                        shortcut: detail.runtime.shellChoiceHint(row.index)
-                        Accessible.description: "Preview " + row.modelData.title.toLowerCase()
-                        onActivated: detail.previewIndex = row.index
-                    }
-                    Item {
-                        id: resetSlot
-                        width: resetButton.visible ? resetButton.implicitWidth : detail.theme.minActionTarget
-                        height: previewButton.height
-                        ShellUtilityAction {
-                            id: resetButton
-                            anchors.centerIn: parent
-                            visible: detail.appearance.spectrumPresentationOverridden(row.modelData.key)
-                            width: visible ? implicitWidth : 0
-                            height: visible ? implicitHeight : 0
-                            runtime: detail.runtime
-                            theme: detail.theme
-                            motion: detail.motion
-                            icon: DesktopIcons.actionGlyph("reset")
-                            title: "Restore declared " + row.modelData.title.toLowerCase() + " visualiser"
-                            shortcut: detail.previewIndex === row.index ? detail.runtime.shellHint("SpectrumDetail.resetPresentation") : ""
-                            onActivated: detail.appearance.resetSpectrumPresentation(row.modelData.key)
-                        }
-                    }
+                width: Math.max(1, (surfaceGrid.width - surfaceGrid.spacing * (surfaceGrid.columns - 1)) / surfaceGrid.columns)
+                height: Math.max(detail.theme.fontSize(68), implicitHeight)
+                runtime: detail.runtime
+                theme: detail.theme
+                motion: detail.motion
+                compact: true
+                joined: false
+                title: modelData.title
+                subtitle: {
+                    const mode = detail.appearance.spectrumPresentation(modelData.key);
+                    return mode.charAt(0).toUpperCase() + mode.slice(1);
                 }
-                Row {
-                    width: parent.width
-                    spacing: detail.theme.spacing1
-                    Repeater {
-                        id: modeRepeater
-                        model: detail.modeActions
-                        delegate: ShellChoice {
-                            required property int index
-                            required property var modelData
-                            width: (row.width - detail.theme.spacing1 * (modeRepeater.count - 1)) / modeRepeater.count
-                            height: implicitHeight
-                            runtime: detail.runtime
-                            theme: detail.theme
-                            motion: detail.motion
-                            horizontalCompact: true
-                            compact: true
-                            choices: modeRepeater
-                            choiceIndex: index
-                            title: modelData.title
-                            shortcut: detail.previewIndex === row.index ? detail.runtime.shellHint(modelData.action) : ""
-                            active: detail.appearance.spectrumPresentation(row.modelData.key) === modelData.value
-                            Accessible.description: row.modelData.title + " · " + title
-                            onActivated: {
-                                detail.previewIndex = row.index;
-                                detail.appearance.setSpectrumPresentation(row.modelData.key, modelData.value);
-                            }
-                        }
-                    }
-                }
+                shortcut: detail.runtime.shellChoiceHint(index)
+                active: detail.previewIndex === index
+                Accessible.description: "Select " + modelData.title + " visualiser; " + subtitle
+                onActivated: detail.previewIndex = index
+            }
+        }
+    }
+
+    Row {
+        width: parent.width
+        height: Math.max(surfaceLabel.implicitHeight, resetButton.implicitHeight)
+        spacing: detail.theme.spacing2
+
+        ShellText {
+            id: surfaceLabel
+            width: Math.max(1, parent.width - resetButton.implicitWidth - parent.spacing)
+            anchors.verticalCenter: parent.verticalCenter
+            runtime: detail.runtime
+            theme: detail.theme
+            text: "Presentation · " + (detail.previewSurface?.title || "")
+            textRole: ShellText.Section
+        }
+
+        ShellUtilityAction {
+            id: resetButton
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !!detail.previewSurface && detail.appearance.spectrumPresentationOverridden(detail.previewKey)
+            width: visible ? implicitWidth : 0
+            height: visible ? implicitHeight : 0
+            runtime: detail.runtime
+            theme: detail.theme
+            motion: detail.motion
+            icon: DesktopIcons.actionGlyph("reset")
+            title: "Restore declared " + (detail.previewSurface?.title || "").toLowerCase() + " visualiser"
+            shortcut: detail.runtime.shellHint("SpectrumDetail.resetPresentation")
+            onActivated: detail.appearance.resetSpectrumPresentation(detail.previewKey)
+        }
+    }
+
+    Row {
+        width: parent.width
+        height: Math.max(detail.theme.minActionTarget, presentationChoices.itemAt(0)?.implicitHeight || 0)
+        spacing: detail.theme.spacing1
+
+        Repeater {
+            id: presentationChoices
+            model: detail.modeActions
+            delegate: ShellChoice {
+                required property int index
+                required property var modelData
+                width: Math.max(1, (detail.width - detail.theme.spacing1 * (presentationChoices.count - 1)) / presentationChoices.count)
+                height: Math.max(detail.theme.minActionTarget, implicitHeight)
+                runtime: detail.runtime
+                theme: detail.theme
+                motion: detail.motion
+                horizontalCompact: true
+                compact: true
+                icon: DesktopIcons.spectrumGlyph(modelData.value)
+                choices: presentationChoices
+                choiceIndex: index
+                title: modelData.title
+                shortcut: detail.runtime.shellHint(modelData.action)
+                active: detail.appearance.spectrumPresentation(detail.previewKey) === modelData.value
+                Accessible.description: (detail.previewSurface?.title || "") + " · " + title
+                onActivated: if (detail.previewSurface)
+                    detail.appearance.setSpectrumPresentation(detail.previewKey, modelData.value)
             }
         }
     }

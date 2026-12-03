@@ -15,6 +15,7 @@ Item {
     property color accentColor: theme.sliderColor
     readonly property color trackColor: theme.contrastColor(accentColor, theme.layer3, 3)
     property bool temperatureTrack: false
+    property var referencePositions: []
     enum Density {
         Compact,
         Standard,
@@ -128,6 +129,19 @@ Item {
         height: root.trackHeight
         radius: height / 2
         color: root.theme.layer3
+    }
+
+    Repeater {
+        model: root.referencePositions
+        delegate: Rectangle {
+            required property real modelData
+            width: Math.max(1, root.theme.borderThin)
+            height: root.trackHeight + root.theme.spacing2
+            radius: width / 2
+            x: root.handleSize / 2 + Math.max(0, Math.min(1, modelData)) * Math.max(1, root.width - root.handleSize) - width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            color: root.theme.textMuted
+        }
     }
 
     Rectangle {
