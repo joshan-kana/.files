@@ -10,11 +10,11 @@ _: {
         inherit (prev.stdenv) hostPlatform;
         inherit (hostPlatform) system isDarwin isLinux;
         release = {
-          version = "26.1120.50957";
+          version = "26.1123.101703";
           hash = "sha256-LBZnH8qtUpGi9r4TXhKClh1TQmOcPbVVFKGvGogd3m8=";
         };
         linuxHashes = {
-          x86_64 = "sha256-wxov9nKr/qSfCw4JDNc/YpOPTXbJ/Bbp6mY53/t+XGM=";
+          x86_64 = "sha256-hHHgk2K3ZlE2M87CoOmK533SNyzJmdVVU3e6mNzIWQo=";
           aarch64 = "sha256-ZEO2UVfPOXPGyAMgDPgXaDY7EiD1b5rhHyossnaGnYs=";
         };
         inherit (release) version;

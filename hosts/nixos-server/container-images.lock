@@ -4,7 +4,7 @@
     "source": "ghcr.io/dicklesworthstone/mcp_agent_mail_rust:latest"
   },
   "n8n": {
-    "digest": "sha256:95f4fabd308669b35761ccf5b0d0a63526da06135e7e44d19d14694dbfd340be",
+    "digest": "sha256:bcd52643198539845200949626d721142a4a37732b2db36c57d1fb55c5c9587d",
     "source": "docker.io/n8nio/n8n:latest"
   },
   "onedev": {
