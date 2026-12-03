@@ -346,6 +346,8 @@ Item {
         if (!policyView) {
             if (action === "WallpaperPanel.default")
                 wallpaperReset.trigger();
+            else if (action === "WallpaperPanel.favorites")
+                (favouriteFilters.itemAt(favoritesOnly ? 0 : 1) as ShellChoice)?.trigger();
             else
                 galleryButtons.triggerAction(action);
             return;
@@ -726,14 +728,51 @@ Item {
             }
         }
 
-        GalleryActionBar {
-            id: galleryButtons
+        Row {
             width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            entries: panel.galleryPolicyActions.filter(entry => entry.action !== "WallpaperPanel.default")
-            onActionRequested: action => panel.invokePolicyAction(action)
+            height: Math.max(favouriteGroup.implicitHeight, galleryButtons.implicitHeight)
+            spacing: panel.theme.spacing2
+
+            Row {
+                id: favouriteGroup
+                width: Math.max(panel.theme.fontSize(260), panel.theme.minActionTarget * 4)
+                spacing: panel.theme.spacing1
+                height: Math.max(panel.theme.minActionTarget, implicitHeight)
+
+                Repeater {
+                    id: favouriteFilters
+                    model: ["All", "Favourites"]
+                    delegate: ShellChoice {
+                        required property int index
+                        required property string modelData
+                        width: Math.max(1, (favouriteGroup.width - favouriteGroup.spacing) / 2)
+                        height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: modelData
+                        shortcut: index === 1 ? panel.runtime.shellHint("WallpaperPanel.favorites") : ""
+                        choices: favouriteFilters
+                        choiceIndex: index
+                        active: panel.favoritesOnly === (index === 1)
+                        onActivated: {
+                            panel.favoritesOnly = index === 1;
+                            panel.selectedIndex = 0;
+                        }
+                    }
+                }
+            }
+            GalleryActionBar {
+                id: galleryButtons
+                width: Math.max(1, parent.width - favouriteGroup.width - parent.spacing)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                entries: panel.galleryPolicyActions.filter(entry => entry.action !== "WallpaperPanel.default" && entry.action !== "WallpaperPanel.favorites" && (entry.action !== "WallpaperPanel.collection" || panel.collections.length > 1))
+                onActionRequested: action => panel.invokePolicyAction(action)
+            }
         }
 
         PanelStatus {
