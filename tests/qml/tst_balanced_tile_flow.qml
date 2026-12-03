@@ -20,6 +20,23 @@ TestCase {
     property real panelWidth: 1120
     property real fontScale: 1
 
+    Desktop.BalancedTileFlow {
+        id: repeatedTiles
+        width: testCase.panelWidth
+        spacing: 8
+        textScale: testCase.fontScale
+        itemCount: styleRepeater.count
+        Repeater {
+            id: styleRepeater
+            model: 7
+            delegate: Rectangle {
+                required property int index
+                width: repeatedTiles.cellWidthAt(index)
+                height: 72
+            }
+        }
+    }
+
     Component {
         id: tileComponent
         Rectangle {
@@ -65,6 +82,49 @@ TestCase {
         for (const tile of added)
             tile.destroy();
         tryVerify(() => tiles.children.length === 0);
+    }
+
+    // Seven atmosphere styles should form two balanced rows at the normal
+    // Controls detail width rather than an orphan third row.
+    function test_atmosphereStyles(): void {
+        panelWidth = 1120;
+        fontScale = 1;
+        const items = [];
+        for (let index = 0; index < 7; index++)
+            items.push(tileComponent.createObject(tiles));
+        tiles.forceLayout();
+        compare(tiles.rows, 2);
+        compare(tiles.columns, 4);
+        for (let index = 0; index < 4; index++)
+            tryCompare(items[index], "y", 0);
+        for (let index = 4; index < 7; index++)
+            tryCompare(items[index], "y", 80);
+        verify(tiles.width - (items[6].x + items[6].width) < 4);
+        for (const item of items)
+            item.destroy();
+        tryVerify(() => tiles.children.length === 0);
+    }
+
+    // Repeater contributes a nonvisual child to Flow; seven visible choices
+    // must still fill two rows, not reserve a phantom eighth slot.
+    function test_repeaterRowsFillAvailableWidth(): void {
+        for (const panel of [1120, 860, 560]) {
+            panelWidth = panel;
+            fontScale = 1;
+            repeatedTiles.forceLayout();
+            const expectedRows = Math.ceil(styleRepeater.count / repeatedTiles.capacity);
+            compare(repeatedTiles.rows, expectedRows);
+            const firstRowCount = repeatedTiles.columns;
+            const lastTile = styleRepeater.itemAt(styleRepeater.count - 1);
+            verify(lastTile !== null);
+            tryVerify(() => repeatedTiles.width - (lastTile.x + lastTile.width) < 5, 5000, "The final row must reach the panel's trailing edge");
+            if (panel === 1120) {
+                compare(firstRowCount, 4);
+                compare(repeatedTiles.rows, 2);
+                compare(lastTile.y, 80);
+                verify(lastTile.width > styleRepeater.itemAt(0).width, "Three items on the last row must each be wider than four on the first");
+            }
+        }
     }
 
     function test_dynamicRows(): void {
