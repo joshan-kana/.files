@@ -396,6 +396,10 @@ in
     lib.optionalAttrs (isDarwin || (isLinux && isx86_64)) {
       home = _: {
         home.packages = [ pkgs.dropbox ];
+        # The session's native XDG autostart machinery owns the Linux client.
+        xdg.autostart.entries = lib.optionals isLinux [
+          "${pkgs.dropbox}/share/applications/dropbox.desktop"
+        ];
       };
     };
 
