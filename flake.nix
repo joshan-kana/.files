@@ -1081,7 +1081,7 @@
           theme-set = {
             type = "app";
             program = lib.getExe (
-              import ./modules/theme/theme-set-package.nix {
+              import ./modules/theme/package.nix {
                 inherit lib pkgs;
                 repoPath = self.outPath;
                 allowedHosts = lib.attrNames (lib.filterAttrs (_: spec: spec.system == system) hostSpecs);

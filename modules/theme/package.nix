@@ -2,7 +2,7 @@
   lib,
   pkgs,
   configurationName ? "",
-  configuredTheme ? null,
+  configuredTheme ? "",
   repoPath,
   expectedUser ? "",
   allowedHosts ? [ ],
@@ -17,7 +17,7 @@ let
         {
           inherit name;
           inherit (value) label;
-          polarity = value.polarity or "dark";
+          inherit (registry.resolve name) polarity;
         }
         // lib.optionalAttrs (value ? colors) {
           preview =
@@ -56,7 +56,7 @@ pkgs.writeShellApplication {
     ]
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.systemd ];
   text = ''
-    configuredTheme=${lib.escapeShellArg (if configuredTheme == null then "" else configuredTheme)}
+    configuredTheme=${lib.escapeShellArg configuredTheme}
     configurationName=${lib.escapeShellArg configurationName}
     allowedHosts=(${lib.escapeShellArgs allowedHosts})
     repoPath=${lib.escapeShellArg (toString repoPath)}
