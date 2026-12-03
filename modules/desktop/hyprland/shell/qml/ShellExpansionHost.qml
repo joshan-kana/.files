@@ -116,7 +116,7 @@ PanelWindow {
     // Nested collections own their paging. Media and some system details
     // reserve U/D for actions; weather uses them for overflow scrolling.
     readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && (!systemContent || !systemContent.mixerOpen)
-    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && expansionState.currentName !== "media" && !(weatherContent && weatherContent.locationEditing) && !(systemContent && systemContent.detailReservesScrollLetters)
+    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(weatherContent && weatherContent.locationEditing) && !(systemContent && systemContent.detailReservesScrollLetters)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
     readonly property var otherHelpKeys: expansionState.currentName === "activity" ? [

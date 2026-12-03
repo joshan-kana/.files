@@ -181,10 +181,10 @@ FocusScope {
             } else if (event.key === calendar.runtime.shellKeyCode("calendar", "Escape")) {
                 calendar.navigateBack();
                 event.accepted = true;
-            } else if (calendar.runtime.shellNavigates("calendar", "up", event.key, "all", event.modifiers) || event.key === calendar.runtime.shellKeyCode("calendar", "PageUp")) {
+            } else if (calendar.runtime.shellNavigates("calendar", "up", event.key, "all", event.modifiers)) {
                 calendar.browseMonths(-1);
                 event.accepted = true;
-            } else if (calendar.runtime.shellNavigates("calendar", "down", event.key, "all", event.modifiers) || event.key === calendar.runtime.shellKeyCode("calendar", "PageDown")) {
+            } else if (calendar.runtime.shellNavigates("calendar", "down", event.key, "all", event.modifiers)) {
                 calendar.browseMonths(1);
                 event.accepted = true;
             } else if (calendar.runtime.shellNavigates("calendar", "left", event.key, "all", event.modifiers)) {
@@ -193,8 +193,8 @@ FocusScope {
             } else if (calendar.runtime.shellNavigates("calendar", "right", event.key, "all", event.modifiers)) {
                 calendar.browseDays(1);
                 event.accepted = true;
-            } else if (calendar.runtime.shellMatchesHint("CalendarContent.scrollUp", event.key, event.modifiers) || calendar.runtime.shellMatchesHint("CalendarContent.scrollDown", event.key, event.modifiers)) {
-                agendaView.scrollEvents(calendar.runtime.shellMatchesHint("CalendarContent.scrollUp", event.key, event.modifiers) ? -1 : 1);
+            } else if (calendar.runtime.shellMatchesHint("CalendarContent.scrollUp", event.key, event.modifiers) || calendar.runtime.shellMatchesHint("CalendarContent.scrollDown", event.key, event.modifiers) || event.key === calendar.runtime.shellKeyCode("calendar", "PageUp") || event.key === calendar.runtime.shellKeyCode("calendar", "PageDown")) {
+                agendaView.scrollEvents(calendar.runtime.shellMatchesHint("CalendarContent.scrollUp", event.key, event.modifiers) || event.key === calendar.runtime.shellKeyCode("calendar", "PageUp") ? -1 : 1);
                 event.accepted = true;
             } else if (calendar.runtime.shellMatchesHint("CalendarContent.refresh", event.key, event.modifiers)) {
                 if (!event.isAutoRepeat)

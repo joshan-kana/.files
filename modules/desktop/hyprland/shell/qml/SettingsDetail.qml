@@ -1679,7 +1679,7 @@ Item {
                         delegate: ShellChoice {
                             required property int index
                             required property int modelData
-                            width: modelData === 0 ? durationFlow.width : Math.floor((durationFlow.width - (durationFlow.columns - 1) * durationFlow.spacing) / durationFlow.columns)
+                            width: modelData === 0 ? Math.floor((durationFlow.width - durationFlow.spacing) / 2) : Math.floor((durationFlow.width - (durationFlow.columns - 1) * durationFlow.spacing) / durationFlow.columns)
                             height: Math.max(panel.theme.fontSize(44), implicitHeight)
                             runtime: panel.runtime
                             theme: panel.theme
@@ -1693,22 +1693,26 @@ Item {
                             onActivated: panel.system.setIdleInhibitMinutes(modelData)
                         }
                     }
-                }
-                ShellNumericInput {
-                    id: customStayMinutes
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Custom stay-awake duration"
-                    showEditHint: true
-                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                    unit: "min"
-                    value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
-                    minimum: 1
-                    maximum: 100000000
-                    onValueCommitted: minutes => panel.system.setIdleInhibitMinutes(minutes)
-                    onEditEnded: panel.keyboardRequested()
+                    ShellNumericInput {
+                        id: customStayMinutes
+                        width: durationFlow.width - Math.floor((durationFlow.width - durationFlow.spacing) / 2) - durationFlow.spacing
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Custom stay-awake duration"
+                        inlineReadback: true
+                        inlineFilled: true
+                        inlineMinimumHeight: panel.theme.fontSize(44)
+                        readbackText: "Custom · " + value + " min"
+                        showEditHint: true
+                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                        unit: "min"
+                        value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
+                        minimum: 1
+                        maximum: 100000000
+                        onValueCommitted: minutes => panel.system.setIdleInhibitMinutes(minutes)
+                        onEditEnded: panel.keyboardRequested()
+                    }
                 }
             }
             ShellSection {

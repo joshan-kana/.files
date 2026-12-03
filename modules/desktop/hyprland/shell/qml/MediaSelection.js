@@ -12,6 +12,39 @@ function playerId(candidate) {
     : "";
 }
 
+// Some players (notably VLC) export both the canonical service and an
+// instance-qualified alias. Only collapse aliases with verified common
+// process ownership and identical media metadata; never collapse apps by
+// DesktopEntry, title or identity alone.
+function distinctPlayers(players, owners) {
+  const byName = new Map(players.map((player) => [player.dbusName, player]));
+  return players.filter((player) => {
+    const name = player.dbusName || "";
+    const match = /^(.*)\.instance([0-9]+)$/.exec(name);
+    if (!match) return true;
+    const canonical = byName.get(match[1]);
+    const pid = owners[name];
+    if (
+      !canonical ||
+      !pid ||
+      owners[match[1]] !== pid ||
+      Number(match[2]) !== pid
+    )
+      return true;
+    const left = player.metadata || {};
+    const right = canonical.metadata || {};
+    // The same process may expose independent playback contexts.
+    const uri = left["xesam:url"];
+    return !(
+      uri &&
+      uri === right["xesam:url"] &&
+      left["mpris:trackid"] === right["mpris:trackid"] &&
+      player.identity === canonical.identity &&
+      player.isPlaying === canonical.isPlaying
+    );
+  });
+}
+
 function choosePlayer(players, sessionChoice, persistentChoice) {
   if (!players.length) return null;
   const selected = players.find(
