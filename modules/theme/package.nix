@@ -9,6 +9,14 @@
 }:
 let
   registry = import ./registry.nix { inherit lib pkgs; };
+  platformConfig =
+    lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      nhCommand = "os";
+      runtimeInputs = [ pkgs.systemd ];
+    }
+    // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+      nhCommand = "darwin";
+    };
   manifest = pkgs.writeText "nix-theme-registry.json" (
     builtins.toJSON {
       inherit (registry) default;
@@ -54,7 +62,7 @@ pkgs.writeShellApplication {
       jq
       nh
     ]
-    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.systemd ];
+    ++ (platformConfig.runtimeInputs or [ ]);
   text = ''
     configuredTheme=${lib.escapeShellArg configuredTheme}
     configurationName=${lib.escapeShellArg configurationName}
@@ -63,7 +71,12 @@ pkgs.writeShellApplication {
     themeFlakeRef="path:$repoPath?dir=modules/theme"
     manifest=${lib.escapeShellArg (toString manifest)}
     expectedUser=${lib.escapeShellArg expectedUser}
-    platform=${lib.escapeShellArg (if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "os")}
+    nhCommand=${
+      lib.escapeShellArg (
+        platformConfig.nhCommand
+          or (throw "theme-set: unsupported platform ${pkgs.stdenv.hostPlatform.system}")
+      )
+    }
     operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/theme-set"
     operationLabel=theme-set-apply
     operationUnit="$operationLabel.service"

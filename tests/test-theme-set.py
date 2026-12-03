@@ -4,7 +4,6 @@ import json
 import os
 import pty
 import pwd
-import shutil
 import subprocess
 import tempfile
 import time
@@ -50,7 +49,7 @@ class ThemeSetTests(unittest.TestCase):
         """Run the real theme shell script without modifying the user session."""
         return subprocess.run(["bash", str(source), *arguments], env=self.env, text=True, capture_output=True, check=False, timeout=8)
 
-    def theme_runner(self, operation, platform="os"):
+    def theme_runner(self, operation, nh_command="os"):
         """Wrap the real theme script with strict shell settings and mock inputs."""
         source = self.home / "theme.sh"
         manifest = self.home / "themes.json"
@@ -71,7 +70,7 @@ class ThemeSetTests(unittest.TestCase):
             f"themeFlakeRef=path:/tmp/theme\nmanifest={manifest}\n"
             f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}\n"
             "configurationName=fixture\nallowedHosts=()\n"
-            f"platform={platform}\noperationLabel=theme-set-apply\n"
+            f"nhCommand={nh_command}\noperationLabel=theme-set-apply\n"
             f"operationDir={operation}\noperationUnit=theme-set-apply.service\n" + THEME.read_text()
         )
         source.chmod(0o700)
@@ -91,7 +90,6 @@ class ThemeSetTests(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("Step 109:"))
         self.assertTrue(all(len(line) <= 320 for line in lines))
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
     def test_theme_cancellation_prevents_worker_build(self):
         """Cancelled work may never re-enter the build or activation phase."""
         operation = self.state / "theme-set"
@@ -102,13 +100,11 @@ class ThemeSetTests(unittest.TestCase):
         self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
         self.env["NH_MARKER"] = str(marker)
         source = self.theme_runner(operation)
-        self.executable("jq", "exit 0\n")
         result = self.run_script(source, "switch", "fixture-dark", "--worker")
         self.assertEqual(result.returncode, 130, result.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
     def test_theme_cancellation_after_build_blocks_activation(self):
         """A cancelled builder cannot cross the activation boundary."""
         operation = self.state / "theme-set"
@@ -126,7 +122,6 @@ if [ "$1" = os ] && [ "$2" = build ]; then
 fi
 """,
         )
-        self.executable("jq", "exit 0\n")
         self.env.update({"NH_MARKER": str(marker), "THEME_OPERATION_DIR": str(operation)})
         source = self.theme_runner(operation)
         result = self.run_script(source, "switch", "fixture-dark", "--worker")
@@ -136,11 +131,9 @@ fi
         self.assertNotIn("os switch", calls)
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_launcher_starts_independent_user_service(self):
         """The chooser returns after systemd accepts an independent worker."""
         operation = self.state / "theme-set"
-        self.executable("jq", "exit 0\n")
         self.executable("systemctl", "exit 1\n")
         arguments = self.home / "systemd-run-arguments"
         self.env["SYSTEMD_RUN_ARGUMENTS"] = str(arguments)
@@ -158,14 +151,13 @@ fi
         self.assertNotIn("--scope", invocation)
         self.assertEqual(invocation[-3:], ["switch", "fixture-dark", "--worker"])
 
-    @unittest.skipUnless(shutil.which("flock"), "flock is required")
     def test_theme_pending_launch_serializes_and_expires(self):
         """An accepted launch remains exclusive until its worker starts or its startup grace expires."""
-        for platform in ("os", "darwin"):
-            with self.subTest(platform=platform):
-                operation = self.state / platform
-                source = self.theme_runner(operation, platform)
-                marker = self.home / f"{platform}-launches"
+        for nh_command in ("os", "darwin"):
+            with self.subTest(nh_command=nh_command):
+                operation = self.state / nh_command
+                source = self.theme_runner(operation, nh_command)
+                marker = self.home / f"{nh_command}-launches"
                 self.env["THEME_LAUNCH_LOG"] = str(marker)
                 self.executable("systemctl", "exit 1\n")
                 self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
@@ -197,7 +189,6 @@ esac
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_pending_wait_allows_cancellation(self):
         """Synchronous switching must release the launch lock so cancellation can finish."""
         operation = self.state / "theme-operation"
@@ -220,7 +211,6 @@ esac
             self.assertEqual(waiting.returncode, 130, (stdout, stderr))
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_abandoned_launch_fails_and_can_be_retried(self):
         """A default synchronous switch reconciles an absent worker and permits retry."""
         operation = self.state / "theme-operation"
@@ -237,7 +227,6 @@ esac
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
     def test_theme_worker_rejects_finished_or_superseded_operation(self):
         """Late workers may never activate or overwrite terminal outcomes."""
         operation = self.state / "theme-operation"
@@ -255,7 +244,6 @@ esac
                 self.assertFalse(marker.exists())
                 self.assertEqual((operation / "phase").read_text().strip(), phase)
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme cancellation")
     def test_theme_cancel_publishes_state_before_stopping_service(self):
         """The worker observes cancellation before systemd stops its service."""
         operation = self.state / "theme-set"
@@ -273,7 +261,6 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual((self.runtime / "stopped-unit").read_text().strip(), "--user stop theme-set-apply.service")
 
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
     def test_theme_failed_build_does_not_attempt_activation(self):
         """A real build failure remains an error and never switches systems."""
         operation = self.state / "theme-set"
@@ -281,7 +268,6 @@ esac
         (operation / "phase").write_text("preparing\n")
         (operation / "target").write_text("fixture-dark\n")
         (operation / "output.log").touch()
-        self.executable("jq", "exit 0\n")
         self.executable("nh", 'if [ "$2" = build ]; then exit 42; fi\ntouch "$NH_MARKER"\n')
         self.env["NH_MARKER"] = str(self.home / "activated")
         source = self.theme_runner(operation)
@@ -367,7 +353,6 @@ esac
         self.assertNotEqual(self.run_script(source, "logs", "--bad").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
         """The picker delegates selection to fzf without duplicating registry state."""
         operation = self.state / "theme-set"
@@ -415,7 +400,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
             self.assertIn(option, args)
         self.assertIn("fixture-light", (operation / "target").read_text())
 
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
         operation = self.state / "theme-set"
@@ -437,7 +421,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
         )
         self.assertEqual((operation / "phase").read_text().strip(), "completed")
 
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_failed_build_never_activates(self):
         """A failed Darwin build must not advance to the privileged switch."""
         operation = self.state / "theme-set"
@@ -453,7 +436,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse(marker.exists())
 
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_launcher_and_cancel(self):
         """Launchctl owns the asynchronous Darwin job and its cancellation."""
         operation = self.state / "theme-set"
@@ -490,7 +472,6 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
 
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_synchronous_switch_reports_terminal_result(self):
         """The default switch reports activation success or failure, not just scheduling."""
         operation = self.state / "theme-set"
@@ -511,7 +492,6 @@ esac
         self.assertEqual(result.returncode, 1)
         self.assertIn("failed", result.stderr)
 
-    @unittest.skipUnless(shutil.which("flock"), "flock is required")
     def test_theme_dead_worker_recovers_during_status_and_allows_retry(self):
         """Orphaned active phases are recoverable without a blocking wait."""
         self.executable("systemctl", "exit 1\n")
@@ -530,7 +510,6 @@ esac
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual((operation / "phase").read_text().strip(), "preparing")
 
-    @unittest.skipUnless(shutil.which("flock"), "flock is required")
     def test_theme_running_worker_prevents_overlapping_switch(self):
         """An active theme worker must serialize concurrent requests."""
         self.executable("systemctl", 'test "$3" = is-active\n')
