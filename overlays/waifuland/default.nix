@@ -10,7 +10,7 @@ _: {
         {
           waifuland = prev.stdenv.mkDerivation {
             pname = "waifuland";
-            version = "0.0.0-unstable-2026-11-11";
+            version = "0-unstable-2026-11-11";
 
             src = prev.fetchFromGitHub {
               owner = "shinkuan";
@@ -84,6 +84,7 @@ _: {
 
             passthru = {
               autoUpdate = false;
+              updateMode = "branch=wlr-layer-shell";
               updateFilename = "overlays/waifuland/default.nix";
             };
 
