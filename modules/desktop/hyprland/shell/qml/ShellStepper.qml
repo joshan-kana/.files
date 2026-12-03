@@ -15,14 +15,37 @@ Row {
     property bool canIncrease: true
     property bool fillAvailableWidth: false
     property real readbackWidth: theme.fontSize(78)
+    property bool editable: false
+    property string editShortcut: ""
+    property real numericValue: 0
+    property real minimum: 0
+    property real maximum: 100
+    property bool wholeNumber: true
+    readonly property bool editing: editable && preciseInput.editing
     signal decreased
     signal increased
+    signal valueCommitted(real next)
+    signal editEnded
     spacing: Math.max(2, theme.spacing1 / 2)
+    opacity: enabled ? 1 : 0.42
+    Behavior on opacity {
+        Anim {
+            motion: stepper.motion
+            type: Anim.FastEffects
+        }
+    }
     function decrease(): void {
         down.trigger();
     }
     function increase(): void {
         up.trigger();
+    }
+    function beginEdit(): void {
+        if (editable)
+            preciseInput.beginEdit();
+    }
+    function cancelEdit(): bool {
+        return editable && preciseInput.cancel();
     }
     ShellAction {
         id: down
@@ -47,7 +70,7 @@ Row {
     }
     ShellSurface {
         id: readbackSurface
-        width: Math.max(stepper.readbackWidth, valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.implicitWidth + stepper.theme.spacing2 * 2, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)
+        width: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.implicitWidth + stepper.theme.spacing2 * 2, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)
         height: Math.max(down.implicitHeight, up.implicitHeight, labels.implicitHeight + stepper.theme.spacing2 * 2)
         anchors.verticalCenter: parent.verticalCenter
         theme: stepper.theme
@@ -55,7 +78,7 @@ Row {
         surfaceLayer: ShellSurface.Control
         fillColor: stepper.theme.expressiveSurfaceStrong
         cornerRadius: stepper.theme.spacing2
-        Accessible.role: Accessible.StaticText
+        Accessible.role: stepper.editable ? Accessible.Button : Accessible.StaticText
         Accessible.name: stepper.title + ", " + stepper.readback
         Column {
             id: labels
@@ -73,13 +96,33 @@ Row {
             }
             ShellText {
                 id: valueText
+                visible: !stepper.editable
+                height: visible ? implicitHeight : 0
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 runtime: stepper.runtime
                 theme: stepper.theme
                 text: stepper.readback
                 textRole: ShellText.Readback
-                color: stepper.theme.readableColor(stepper.theme.valueColor, readbackSurface.fillColor)
+                color: stepper.enabled ? stepper.theme.readableColor(stepper.theme.valueColor, readbackSurface.fillColor) : stepper.theme.textMuted
+            }
+            ShellNumericInput {
+                id: preciseInput
+                visible: stepper.editable
+                width: parent.width
+                runtime: stepper.runtime
+                theme: stepper.theme
+                motion: stepper.motion
+                title: stepper.title
+                value: stepper.numericValue
+                minimum: stepper.minimum
+                maximum: stepper.maximum
+                wholeNumber: stepper.wholeNumber
+                inlineReadback: true
+                readbackText: stepper.readback
+                editShortcut: stepper.editShortcut
+                onValueCommitted: next => stepper.valueCommitted(next)
+                onEditEnded: stepper.editEnded()
             }
         }
     }

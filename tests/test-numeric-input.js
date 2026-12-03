@@ -11,7 +11,7 @@ const numeric = vm.runInNewContext(
       "../modules/desktop/hyprland/shell/qml/NumericValue.js",
     ),
     "utf8",
-  ) + "\n({parse,display})",
+  ) + "\n({parse,display,parseClock})",
 );
 
 test("exact numeric entry accepts arbitrary in-range durations, including former non-presets", () => {
@@ -48,4 +48,22 @@ test("display scale and refresh values preserve decimal precision and reject inv
   assert.equal(numeric.parse("1.2345", 0, 3, false).valid, true);
   assert.equal(numeric.display(59.94, false), "59.94");
   assert.equal(numeric.display(47, true), "47");
+});
+
+test("exact local time entry accepts 12-hour and 24-hour clocks", () => {
+  for (const [input, minutes] of [
+    ["12:00 AM", 0],
+    ["7:05 am", 425],
+    ["10:30 PM", 1350],
+    ["12:00 pm", 720],
+    ["00:01", 1],
+    ["22:35", 1355],
+    ["23:59", 1439],
+  ]) {
+    const parsed = numeric.parseClock(input);
+    assert.equal(parsed.valid, true, input);
+    assert.equal(parsed.value, minutes, input);
+  }
+  for (const invalid of ["24:00", "13:00 PM", "0:05 AM", "12:60", "sunset", ""])
+    assert.equal(numeric.parseClock(invalid).valid, false, invalid);
 });

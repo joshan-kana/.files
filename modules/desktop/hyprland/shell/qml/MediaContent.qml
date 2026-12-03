@@ -81,11 +81,10 @@ FocusScope {
     signal playerWindowActivated
 
     implicitWidth: 920
-    property bool exactSeekOpen: false
     // Keep every action reachable without paging away from its controls on
     // 768p/compact screens; larger viewports retain the immersive spectrum.
     readonly property bool compactHeight: height < 760
-    implicitHeight: visualizerMode === "off" && !lyricsVisible ? header.y + header.implicitHeight + spectrumSlot.anchors.topMargin + transport.anchors.topMargin + transport.implicitHeight + mediaActions.anchors.topMargin + mediaActions.implicitHeight + theme.spacing4 : compactHeight ? 640 : 720
+    implicitHeight: !media.available ? 720 : visualizerMode === "off" && !lyricsVisible ? header.y + header.implicitHeight + spectrumSlot.anchors.topMargin + transport.anchors.topMargin + transport.implicitHeight + mediaActions.anchors.topMargin + mediaActions.implicitHeight + theme.spacing4 : compactHeight ? 640 : 720
     focus: engaged
 
     onEngagedChanged: {
@@ -198,41 +197,6 @@ FocusScope {
             fillColor: content.theme.blend(content.theme.groupBase, content.theme.roleColor("media"), content.media.playing ? 0.07 : content.media.available ? 0.04 : 0.015)
         }
 
-        // The transport stays discoverable without a player, while the
-        // spacious media canvas explains why the spectrum is silent.
-        Column {
-            anchors.centerIn: mediaCanvas
-            anchors.verticalCenterOffset: content.theme.spacing5
-            width: Math.max(1, mediaCanvas.width - content.theme.spacing5 * 2)
-            spacing: content.theme.spacing2
-            visible: opacity > 0.01
-            opacity: !content.media.available && spectrumSlot.visible ? 1 : 0
-            Behavior on opacity {
-                Anim {
-                    motion: content.motion
-                    type: Anim.DefaultEffects
-                }
-            }
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: "Nothing playing"
-                color: content.theme.textStrong
-                font.family: content.runtime.fontSans
-                font.pixelSize: content.theme.fontDetailTitle
-                font.weight: Font.DemiBold
-            }
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: "Play something in a media app to see its spectrum and lyrics"
-                color: content.theme.textMuted
-                font.family: content.runtime.fontSans
-                font.pixelSize: content.theme.fontSupporting
-            }
-        }
-
         Row {
             id: header
             anchors {
@@ -282,12 +246,14 @@ FocusScope {
                 spacing: content.theme.spacing2
 
                 Row {
+                    visible: content.media.available
                     width: parent.width
+                    height: visible ? implicitHeight : 0
                     spacing: content.theme.spacing2
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(1, parent.width - resetPreferredAction.width - parent.spacing)
-                        text: content.media.available ? "Now playing" : "Media"
+                        text: "Now playing"
                         color: content.theme.readableRoleColor("media")
                         font.family: content.runtime.fontSans
                         font.pixelSize: content.theme.fontSize(12)
@@ -309,7 +275,7 @@ FocusScope {
 
                 MarqueeText {
                     width: parent.width
-                    text: content.media.title
+                    text: content.media.available ? content.media.title : "Nothing playing"
                     color: content.theme.textStrong
                     font.family: content.runtime.fontSans
                     font.pixelSize: content.theme.fontSize(content.compactHeight ? 22 : 28)
@@ -318,7 +284,8 @@ FocusScope {
 
                 MarqueeText {
                     width: parent.width
-                    text: content.media.artist || content.media.identity || "No MPRIS player connected"
+                    visible: content.media.available
+                    text: content.media.artist || content.media.identity
                     color: content.theme.textMuted
                     font.family: content.runtime.fontSans
                     font.pixelSize: content.theme.fontSize(13)
@@ -384,9 +351,9 @@ FocusScope {
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
-                    active: content.engaged && content.lyricsVisible
-                    visible: content.lyricsVisible || opacity > 0.01
-                    opacity: content.lyricsVisible ? 1 : 0
+                    active: content.engaged && content.lyricsVisible && content.media.available
+                    visible: content.lyricsVisible && content.media.available || opacity > 0.01
+                    opacity: content.lyricsVisible && content.media.available ? 1 : 0
                     Behavior on opacity {
                         NumberAnimation {
                             duration: content.motion.contentFade
@@ -650,41 +617,13 @@ FocusScope {
                     canIncrease: content.media.canIncreaseSeekInterval
                     onDecreased: content.media.adjustSeekStep(-1)
                     onIncreased: content.media.adjustSeekStep(1)
-                }
-                ShellAction {
-                    width: implicitWidth
-                    height: seekStepper.height
-                    runtime: content.runtime
-                    theme: content.theme
-                    motion: content.motion
-                    compact: true
-                    iconOnly: true
-                    icon: DesktopIcons.actionGlyph("edit")
-                    title: "Set exact seek interval"
-                    onActivated: {
-                        content.exactSeekOpen = !content.exactSeekOpen;
-                        if (content.exactSeekOpen)
-                            Qt.callLater(() => seekInput.beginEdit());
-                    }
-                }
-            }
-            ShellNumericInput {
-                id: seekInput
-                visible: content.exactSeekOpen
-                width: Math.min(parent.width, content.theme.fontSize(260))
-                anchors.horizontalCenter: parent.horizontalCenter
-                runtime: content.runtime
-                theme: content.theme
-                motion: content.motion
-                title: "Exact seek interval"
-                unit: "sec"
-                value: content.media.seekSeconds
-                minimum: content.runtime.constraints.appearance.mediaSeekSeconds.min
-                maximum: content.runtime.constraints.appearance.mediaSeekSeconds.max
-                onValueCommitted: seconds => content.media.appearance.setMediaSeekSeconds(seconds)
-                onEditEnded: {
-                    content.exactSeekOpen = false;
-                    content.forceActiveFocus();
+                    editable: true
+                    editShortcut: content.runtime.shellHint("MediaContent.editSeek")
+                    numericValue: content.media.seekSeconds
+                    minimum: content.runtime.constraints.appearance.mediaSeekSeconds.min
+                    maximum: content.runtime.constraints.appearance.mediaSeekSeconds.max
+                    onValueCommitted: seconds => content.appearance.setMediaSeekSeconds(seconds)
+                    onEditEnded: content.forceActiveFocus()
                 }
             }
             CenteredActionFlow {
@@ -724,30 +663,38 @@ FocusScope {
                 }
                 ShellStepper {
                     id: speedStepper
-                    visible: content.media.rateAvailable
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     title: "Playback speed"
-                    readback: content.media.rate.toFixed(2) + "×"
+                    enabled: content.media.rateAvailable
+                    readback: content.media.rateAvailable ? content.media.rate.toFixed(2) + "×" : "—"
                     decreaseShortcut: content.runtime.shellHint("MediaContent.rateDown")
                     increaseShortcut: content.runtime.shellHint("MediaContent.rateUp")
                     canDecrease: content.media.rateAvailable && content.media.rate > content.media.player.minRate
                     canIncrease: content.media.rateAvailable && content.media.rate < content.media.player.maxRate
                     onDecreased: content.media.adjustRate(-0.25)
                     onIncreased: content.media.adjustRate(0.25)
+                    editable: content.media.rateAvailable
+                    editShortcut: content.runtime.shellHint("MediaContent.editRate")
+                    numericValue: content.media.rate
+                    minimum: content.media.rateAvailable ? content.media.player.minRate : 0.5
+                    maximum: content.media.rateAvailable ? content.media.player.maxRate : 2
+                    wholeNumber: false
+                    onValueCommitted: next => content.media.setRate(next)
+                    onEditEnded: content.forceActiveFocus()
                 }
             }
         }
     }
 
     onActiveFocusChanged: {
-        if (!activeFocus) {
+        if (!activeFocus && !seekStepper.editing && !speedStepper.editing) {
             content.motion.endKeyboardAdjustment();
             // Deactivating the outgoing Controls page can clear the QML
             // window's focus after Media has already acquired it.
             Qt.callLater(() => {
-                if (content.engaged && !content.activeFocus && content.Window.window.active)
+                if (content.engaged && !content.activeFocus && !seekStepper.editing && !speedStepper.editing && content.Window.window.active)
                     content.forceActiveFocus();
             });
         }
@@ -763,7 +710,7 @@ FocusScope {
             event.accepted = true;
             return;
         }
-        if (!content.engaged)
+        if (!content.engaged || seekStepper.editing || speedStepper.editing)
             return;
         content.motion.noteKeyDown(event.key);
         const helpKey = event.key === content.runtime.shellKeyCode("media", "Question") || (event.key === content.runtime.shellKeyCode("media", "Slash") && (content.runtime.shellModifier("media", "Shift", event.modifiers)));
@@ -821,6 +768,14 @@ FocusScope {
         } else if (content.runtime.shellMatchesHint("MediaContent.preferReset", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 resetPreferredAction.trigger();
+            event.accepted = true;
+        } else if (content.runtime.shellMatchesHint("MediaContent.editSeek", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                seekStepper.beginEdit();
+            event.accepted = true;
+        } else if (content.runtime.shellMatchesHint("MediaContent.editRate", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat && content.media.rateAvailable)
+                speedStepper.beginEdit();
             event.accepted = true;
         } else if (content.runtime.shellMatchesHint("MediaContent.rateDown", event.key, event.modifiers)) {
             if (!event.isAutoRepeat && content.media.rateAvailable)
