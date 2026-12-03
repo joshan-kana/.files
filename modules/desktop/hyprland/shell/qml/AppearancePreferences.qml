@@ -1089,12 +1089,17 @@ QtObject {
         applyShellGlass();
     }
 
+    function setMediaSeekSeconds(seconds: int): void {
+        const range = runtime.constraints.appearance.mediaSeekSeconds;
+        if (Number.isSafeInteger(seconds) && seconds >= range.min && seconds <= range.max)
+            storeOverride("mediaSeekSeconds", seconds);
+    }
+
     function adjustMediaSeek(direction: int): void {
-        const current = seekIntervals.indexOf(mediaSeekSeconds);
-        const index = Math.max(0, Math.min(seekIntervals.length - 1, current + direction));
-        if (index === current)
-            return;
-        storeOverride("mediaSeekSeconds", seekIntervals[index]);
+        const sorted = seekIntervals;
+        const candidates = sorted.filter(value => direction < 0 ? value < mediaSeekSeconds : value > mediaSeekSeconds);
+        if (candidates.length)
+            setMediaSeekSeconds(direction < 0 ? candidates[candidates.length - 1] : candidates[0]);
     }
 
     function toggleMediaVisualizer(): void {

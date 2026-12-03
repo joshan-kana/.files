@@ -47,7 +47,7 @@ QtObject {
         }
     }
     function setIdleInhibitMinutes(minutes: int): void {
-        if (minutes < 0 || minutes > 120)
+        if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes * 60000 > 8640000000000000 - Date.now())
             return;
         idleInhibitMinutes = minutes;
         idleInhibitDeadline = minutes > 0 ? Date.now() + minutes * 60000 : 0;

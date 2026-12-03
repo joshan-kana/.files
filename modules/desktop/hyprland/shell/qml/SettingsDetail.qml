@@ -158,7 +158,7 @@ Item {
         case "nightLight":
             return nightLight.mode !== "off";
         case "alerts":
-            return !notifications.manualSilent;
+            return !notifications.silent;
         case "stay":
             return system.idleInhibited;
         case "lyrics":
@@ -906,6 +906,7 @@ Item {
             motion: panel.motion
             onRefreshRequested: refreshDisplayAction.trigger()
             onNativeRequested: nativeDisplayAction.trigger()
+            onKeyboardRequested: panel.keyboardRequested()
         }
 
         Row {
@@ -1248,6 +1249,7 @@ Item {
                     to: modelData.maximum
                     value: panel.currentValue(modelData.key)
                     temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
+                    exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
                     selectedParameter: panel.selectedIndex === index
                     adjustable: panel.kind !== "nightLight" || panel.nightLight.supported
                     adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
@@ -1255,6 +1257,7 @@ Item {
                     resetAvailable: panel.parameterOverridden(modelData.key)
                     onSelectedRequested: panel.selectParameter(index)
                     onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
+                    onExactValueRequested: next => panel.setValue(modelData.key, next)
                     onResetRequested: panel.resetParameter()
                     Connections {
                         target: panel
@@ -1402,6 +1405,20 @@ Item {
                     enabled: panel.masterAvailable && panel.nightLight.temporaryOverride.length > 0
                     onActivated: panel.nightLight.change("resume", "")
                 }
+            }
+            ShellNumericInput {
+                width: Math.min(parent.width, panel.theme.fontSize(290))
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Custom pause duration"
+                unit: "min"
+                value: 30
+                minimum: 1
+                maximum: 525600
+                enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
+                onValueCommitted: minutes => panel.nightLight.change("pause", String(minutes))
+                onEditEnded: panel.keyboardRequested()
             }
             ShellAction {
                 id: pauseUntilAction
@@ -1649,6 +1666,20 @@ Item {
                         }
                     }
                 }
+                ShellNumericInput {
+                    id: customStayMinutes
+                    width: Math.min(parent.width, panel.theme.fontSize(290))
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Custom stay-awake duration"
+                    unit: "min"
+                    value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
+                    minimum: 1
+                    maximum: 100000000
+                    onValueCommitted: minutes => panel.system.setIdleInhibitMinutes(minutes)
+                    onEditEnded: panel.keyboardRequested()
+                }
             }
             ShellSection {
                 runtime: panel.runtime
@@ -1735,6 +1766,20 @@ Item {
                             onActivated: panel.notifications.silenceFor(modelData)
                         }
                     }
+                }
+                ShellNumericInput {
+                    id: customSilenceMinutes
+                    width: Math.min(parent.width, panel.theme.fontSize(290))
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Custom silence duration"
+                    unit: "min"
+                    value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
+                    minimum: 1
+                    maximum: 100000000
+                    onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
+                    onEditEnded: panel.keyboardRequested()
                 }
             }
             ShellSection {
