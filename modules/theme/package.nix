@@ -71,11 +71,7 @@ pkgs.writeShellApplication {
     themeFlakeRef="path:$repoPath?dir=modules/theme"
     manifest=${lib.escapeShellArg (toString manifest)}
     expectedUser=${lib.escapeShellArg expectedUser}
-    os=${
-      lib.escapeShellArg (
-        platformConfig.os or (throw "theme-set: unsupported platform ${pkgs.stdenv.hostPlatform.system}")
-      )
-    }
+    os=${lib.escapeShellArg platformConfig.os}
     operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/theme-set"
     operationLabel=theme-set-apply
     operationUnit="$operationLabel.service"
