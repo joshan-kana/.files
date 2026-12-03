@@ -768,14 +768,22 @@
               builtins.readFile ./.gitattributes == gitAttributesText
             ) "Stale .gitattributes; run nix run .#update-git-attributes";
             pkgs.emptyFile;
-          theme-set = pkgs.runCommand "theme-set-tests" {
-            nativeBuildInputs = with pkgs; [ python3 bash flock jq ];
-          } ''
-            export HOME="$TMPDIR"
-            export THEME_SET_SOURCE=${./modules/theme/theme-set.sh}
-            python3 ${./tests/test-theme-set.py}
-            touch "$out"
-          '';
+          theme-set =
+            pkgs.runCommand "theme-set-tests"
+              {
+                nativeBuildInputs = with pkgs; [
+                  python3
+                  bash
+                  flock
+                  jq
+                ];
+              }
+              ''
+                export HOME="$TMPDIR"
+                export THEME_SET_SOURCE=${./modules/theme/theme-set.sh}
+                python3 ${./tests/test-theme-set.py}
+                touch "$out"
+              '';
           server-app-standards = builtins.seq serverAppStandardsTest pkgs.emptyFile;
           semantic-system-portability = builtins.seq semanticPortabilityTest pkgs.emptyFile;
           semantic-options = builtins.seq semanticOptionsTest pkgs.emptyFile;

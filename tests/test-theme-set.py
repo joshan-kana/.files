@@ -14,8 +14,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 THEME = Path(os.environ.get("THEME_SET_SOURCE", ROOT / "modules/theme/theme-set.sh"))
 
+
 class ThemeSetTests(unittest.TestCase):
+    """Execute the shared chooser against isolated user-service fixtures."""
+
     def setUp(self):
+        """Create isolated runtime, state, and mock executable directories."""
         self.scratch = tempfile.TemporaryDirectory(prefix="theme-set-")
         self.addCleanup(self.scratch.cleanup)
         self.home = Path(self.scratch.name)
@@ -26,10 +30,14 @@ class ThemeSetTests(unittest.TestCase):
         self.state = self.home / "state"
         self.state.mkdir()
         self.env = os.environ.copy()
-        self.env.update({"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime),
-                         "XDG_STATE_HOME": str(self.state),
-                         "PATH": str(self.bin) + os.pathsep + self.env.get("PATH", "")})
-
+        self.env.update(
+            {
+                "HOME": str(self.home),
+                "XDG_RUNTIME_DIR": str(self.runtime),
+                "XDG_STATE_HOME": str(self.state),
+                "PATH": str(self.bin) + os.pathsep + self.env.get("PATH", ""),
+            }
+        )
 
     def executable(self, name, text):
         """Write a mock command to the test-only binary search path."""
@@ -38,11 +46,9 @@ class ThemeSetTests(unittest.TestCase):
         script.chmod(0o755)
         return script
 
-
     def run_script(self, source, *arguments):
-        return subprocess.run(["bash", str(source), *arguments], env=self.env,
-                              text=True, capture_output=True, check=False, timeout=8)
-
+        """Run the real theme shell script without modifying the user session."""
+        return subprocess.run(["bash", str(source), *arguments], env=self.env, text=True, capture_output=True, check=False, timeout=8)
 
     def theme_runner(self, operation, platform="os"):
         """Wrap the real theme script with strict shell settings and mock inputs."""
@@ -71,7 +77,6 @@ class ThemeSetTests(unittest.TestCase):
         source.chmod(0o700)
         return source
 
-
     def test_theme_logs_preserve_bounded_recent_history(self):
         """The shared status UI can inspect more than the final build line."""
         operation = self.state / "theme-set"
@@ -85,7 +90,6 @@ class ThemeSetTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith("Step 14:"))
         self.assertTrue(lines[-1].startswith("Step 109:"))
         self.assertTrue(all(len(line) <= 320 for line in lines))
-
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
     def test_theme_cancellation_prevents_worker_build(self):
@@ -103,7 +107,6 @@ class ThemeSetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 130, result.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
     def test_theme_cancellation_after_build_blocks_activation(self):
@@ -133,7 +136,6 @@ fi
         self.assertNotIn("os switch", calls)
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
 
-
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_launcher_starts_independent_user_service(self):
         """The chooser returns after systemd accepts an independent worker."""
@@ -155,7 +157,6 @@ fi
         self.assertIn("--unit=theme-set-apply", invocation)
         self.assertNotIn("--scope", invocation)
         self.assertEqual(invocation[-3:], ["switch", "fixture-dark", "--worker"])
-
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_pending_wait_allows_cancellation(self):
@@ -180,7 +181,6 @@ fi
             self.assertEqual(waiting.returncode, 130, (stdout, stderr))
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
 
-
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
     def test_theme_abandoned_launch_fails_and_can_be_retried(self):
         """--wait reconciles an absent worker rather than leaving a locked request."""
@@ -197,7 +197,6 @@ fi
         retry = self.run_script(source, "switch", "fixture-light")
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
-
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
     def test_theme_worker_rejects_finished_or_superseded_operation(self):
@@ -217,7 +216,6 @@ fi
                 self.assertFalse(marker.exists())
                 self.assertEqual((operation / "phase").read_text().strip(), phase)
 
-
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme cancellation")
     def test_theme_cancel_publishes_state_before_stopping_service(self):
         """The worker observes cancellation before systemd stops its service."""
@@ -235,7 +233,6 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual((self.runtime / "stopped-unit").read_text().strip(), "--user stop theme-set-apply.service")
-
 
     @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
     def test_theme_failed_build_does_not_attempt_activation(self):
@@ -255,7 +252,6 @@ fi
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse((self.home / "activated").exists())
 
-
     def test_theme_cli_reads_registry_and_rejects_nonterminal_picker(self):
         """The machine-readable interface must not depend on a terminal or fzf."""
         source = self.theme_runner(self.state / "theme-set")
@@ -270,7 +266,6 @@ fi
         self.assertNotEqual(self.run_script(source, "list", "--unknown").returncode, 0)
         self.assertNotEqual(self.run_script(source, "switch", "unknown-theme").returncode, 0)
 
-
     def test_theme_flake_app_reads_the_active_installed_theme(self):
         """The flake app must not mistake its source theme for the active generation."""
         source = self.theme_runner(self.state / "theme-set")
@@ -280,7 +275,6 @@ fi
         result = self.run_script(source, "current")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "fixture-light")
-
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
@@ -331,7 +325,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
             self.assertIn(option, args)
         self.assertIn("fixture-light", (operation / "target").read_text())
 
-
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
@@ -354,7 +347,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
         )
         self.assertEqual((operation / "phase").read_text().strip(), "completed")
 
-
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_failed_build_never_activates(self):
         """A failed Darwin build must not advance to the privileged switch."""
@@ -370,7 +362,6 @@ printf 'fixture-light\tFixture Light\tlight\n'
         self.assertEqual(result.returncode, 41)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse(marker.exists())
-
 
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_darwin_launcher_and_cancel(self):
@@ -409,7 +400,6 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
 
-
     @unittest.skipUnless(shutil.which("flock"), "Requires flock")
     def test_theme_wait_reports_terminal_result(self):
         """Waiting is synchronous and does not confuse scheduling with success."""
@@ -431,9 +421,9 @@ esac
         self.assertEqual(result.returncode, 1)
         self.assertIn("failed", result.stderr)
 
-
     @unittest.skipUnless(shutil.which("flock"), "flock is required")
     def test_theme_dead_worker_recovers_during_status_and_allows_retry(self):
+        """Orphaned active phases are recoverable without a blocking wait."""
         self.executable("systemctl", "exit 1\n")
         self.executable("systemd-run", "exit 0\n")
         for phase in ("preparing", "building", "authorizing", "activating"):
@@ -452,12 +442,14 @@ esac
 
     @unittest.skipUnless(shutil.which("flock"), "flock is required")
     def test_theme_running_worker_prevents_overlapping_switch(self):
+        """An active theme worker must serialize concurrent requests."""
         self.executable("systemctl", 'test "$3" = is-active\n')
         source = self.theme_runner(self.state / "theme-set")
-        self.executable("systemd-run", 'exit 0\n')
+        self.executable("systemd-run", "exit 0\n")
         first = self.run_script(source, "switch", "fixture-dark")
         self.assertNotEqual(first.returncode, 0)
         self.assertFalse((self.state / "theme-set/target").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
