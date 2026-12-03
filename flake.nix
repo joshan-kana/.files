@@ -768,6 +768,14 @@
               builtins.readFile ./.gitattributes == gitAttributesText
             ) "Stale .gitattributes; run nix run .#update-git-attributes";
             pkgs.emptyFile;
+          theme-set = pkgs.runCommand "theme-set-tests" {
+            nativeBuildInputs = with pkgs; [ python3 bash flock jq ];
+          } ''
+            export HOME="$TMPDIR"
+            export THEME_SET_SOURCE=${./modules/theme/theme-set.sh}
+            python3 ${./tests/test-theme-set.py}
+            touch "$out"
+          '';
           server-app-standards = builtins.seq serverAppStandardsTest pkgs.emptyFile;
           semantic-system-portability = builtins.seq semanticPortabilityTest pkgs.emptyFile;
           semantic-options = builtins.seq semanticOptionsTest pkgs.emptyFile;
@@ -1061,6 +1069,17 @@
             type = "app";
             program = lib.getExe updateContainerLock;
             meta.description = "Refresh immutable OCI container image digests";
+          };
+          theme-set = {
+            type = "app";
+            program = lib.getExe (
+              import ./modules/theme/theme-set-package.nix {
+                inherit lib pkgs;
+                repoPath = self.outPath;
+                allowedHosts = lib.attrNames (lib.filterAttrs (_: spec: spec.system == system) hostSpecs);
+              }
+            );
+            meta.description = "Select and activate registered system themes";
           };
           theme-warm = {
             type = "app";
