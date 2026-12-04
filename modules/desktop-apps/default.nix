@@ -49,6 +49,14 @@ in
       };
     };
 
+  domovushka =
+    _:
+    lib.optionalAttrs isLinux {
+      home = _: {
+        home.packages = [ pkgs.domovushka ];
+      };
+    };
+
   neodisk = _: {
     home = _: {
       home.packages = [ pkgs.neodisk ];
