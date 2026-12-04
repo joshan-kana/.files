@@ -58,7 +58,10 @@ _: {
             done
           '';
 
-          passthru.autoUpdate = false;
+          passthru = {
+            autoUpdate = false;
+            updateMode = "branch";
+          };
           meta = {
             description = "Interactive 3D desktop companion for Wayland";
             homepage = "https://github.com/rabfulton/VRM";
