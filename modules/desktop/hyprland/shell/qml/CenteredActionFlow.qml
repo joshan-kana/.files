@@ -9,6 +9,13 @@ Item {
     implicitHeight: layout.height
     height: implicitHeight
 
+    // A content-measured action track can grow in Named and shrink in
+    // Minimal without ever allocating phantom cells or changing action IDs.
+    readonly property real naturalWidth: {
+        const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
+        return items.reduce((sum, item) => sum + (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth), 0) + Math.max(0, items.length - 1) * spacing;
+    }
+
     readonly property var rows: {
         const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
         const limit = Math.max(1, flow.width);
@@ -86,7 +93,7 @@ Item {
                     item: item,
                     x: x,
                     width: itemWidth,
-                    y: y + (rowHeight - targetHeight(entry)) / 2
+                    y: flow.fillWidth ? y : y + (rowHeight - targetHeight(entry)) / 2
                 });
                 x += itemWidth + flow.spacing;
             }

@@ -792,6 +792,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Back to Overview"
+                        icon: "󰅌"
                         shortcut: overview.runtime.shellHint("OverviewPanel.appRules")
                         onActivated: overview.closeAppRules()
                     }

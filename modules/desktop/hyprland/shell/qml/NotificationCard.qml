@@ -548,6 +548,7 @@ SquircleSurface {
                 compact: true
                 horizontalCompact: true
                 title: "Send"
+                icon: "󰒊"
                 shortcut: reply.activeFocus ? card.runtime.shellHint("NotificationCard.submit") : ""
                 width: 126
                 height: 42

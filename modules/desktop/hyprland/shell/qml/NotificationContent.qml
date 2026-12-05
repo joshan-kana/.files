@@ -468,7 +468,8 @@ FocusScope {
                         iconOnly: true
                         animateLayout: true
                         icon: center.notificationState.historyEnabled ? "󰋚" : "󰗨"
-                        title: center.notificationState.historyEnabled ? "Disable saved history" : "Enable saved history"
+                        title: "Saved history"
+                        Accessible.name: center.notificationState.historyEnabled ? "Disable saved history" : "Enable saved history"
                         shortcut: center.runtime.shellHint("NotificationContent.history")
                         iconHint: true
                         onActivated: center.notificationState.toggleHistory()

@@ -29,7 +29,11 @@ Item {
     property bool horizontalCompact: false
     property bool headerEntry: false
     property bool iconOnly: false
-    property bool essentialLabel: false
+    // A switch without its own icon conveys a state, not what that state
+    // controls. Keep the capability name (and supporting description) in
+    // both display modes unless the owner explicitly supplies a nearby name
+    // and requests a bare switch with iconOnly.
+    property bool essentialLabel: switchControl && !iconOnly
     property string readback: ""
     readonly property bool effectiveIconOnly: title.length === 0 ? iconOnly : !essentialLabel && !theme.showActionNames && (icon.length > 0 || iconName.length > 0 || switchControl)
     property bool animateLayout: false
@@ -51,7 +55,7 @@ Item {
         font.family: root.runtime.fontMono
         font.pixelSize: root.theme.fontSupporting
     }
-    readonly property real inlineGlyphWidth: iconName.length > 0 ? theme.fontSize(17) : icon.length > 0 ? inlineIcon.implicitWidth : 0
+    readonly property real inlineGlyphWidth: switchControl ? symbolWidth : iconName.length > 0 ? theme.fontSize(17) : icon.length > 0 ? inlineIcon.implicitWidth : 0
     readonly property real inlineHintWidth: shortcut.length > 0 ? inlineHint.implicitWidth : 0
     readonly property real namedLabelWidth: Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width))
     readonly property real inlineHintReserve: inlineHintWidth > 0 ? inlineHintWidth + theme.spacing2 : 0
@@ -191,8 +195,21 @@ Item {
             anchors.centerIn: parent
             spacing: root.theme.spacing1
 
+            ShellSwitch {
+                visible: root.switchControl
+                width: root.symbolWidth
+                height: visible ? root.symbolHeight : 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                runtime: root.runtime
+                theme: root.theme
+                motion: root.motion
+                checked: root.active
+                pressed: root.visualPressed
+                accentColor: root.activeColor
+            }
+
             Text {
-                visible: root.icon.length > 0
+                visible: !root.switchControl && root.icon.length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.icon
                 rotation: root.iconRotation
@@ -225,7 +242,7 @@ Item {
                 text: root.subtitle
                 color: root.prominentAction ? root.theme.onColor(root.actionFill) : root.active ? root.theme.readableColor(root.theme.textMuted, root.actionFill.a > 0 ? root.actionFill : root.theme.panelBase) : theme.textMuted
                 font.pixelSize: theme.fontSupporting
-                elide: Text.ElideRight
+                wrapMode: Text.WordWrap
             }
         }
 
@@ -263,9 +280,22 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: root.theme.spacing2
 
+                    ShellSwitch {
+                        visible: root.switchControl
+                        width: visible ? root.symbolWidth : 0
+                        height: root.symbolHeight
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: root.runtime
+                        theme: root.theme
+                        motion: root.motion
+                        checked: root.active
+                        pressed: root.visualPressed
+                        accentColor: root.activeColor
+                    }
+
                     Image {
                         id: inlineThemeIcon
-                        visible: root.iconName.length > 0
+                        visible: !root.switchControl && root.iconName.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         width: visible ? root.theme.fontSize(17) : 0
                         height: width
@@ -276,7 +306,7 @@ Item {
 
                     Text {
                         id: inlineIcon
-                        visible: root.iconName.length === 0 && root.icon.length > 0
+                        visible: !root.switchControl && root.iconName.length === 0 && root.icon.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.icon
                         rotation: root.iconRotation
@@ -464,7 +494,7 @@ Item {
         Accessible.role: root.Accessible.role
         Accessible.checkable: root.Accessible.checkable
         Accessible.checked: root.Accessible.checked
-        Accessible.name: root.title.length > 0 ? root.title : "Activate control"
+        Accessible.name: root.Accessible.name.length > 0 ? root.Accessible.name : "Activate control"
         Accessible.onPressAction: root.trigger()
         stateColor: root.active ? root.activeColor : root.theme.textStrong
         effectScaleX: root.bodyScaleX

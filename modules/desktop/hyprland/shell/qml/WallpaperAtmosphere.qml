@@ -156,7 +156,8 @@ Column {
                 iconOnly: true
                 switchControl: true
                 active: panel.audioDetailsOpen ? panel.appearance.atmosphereAudioEnabled : panel.appearance.atmosphereEnabled
-                title: panel.audioDetailsOpen ? active ? "Disable audio sync" : "Enable audio sync" : active ? "Disable atmospheres" : "Enable atmospheres"
+                title: panel.audioDetailsOpen ? "Audio sync" : "Atmospheres"
+                Accessible.name: panel.audioDetailsOpen ? active ? "Disable audio sync" : "Enable audio sync" : active ? "Disable atmospheres" : "Enable atmospheres"
                 shortcut: panel.runtime.shellHint(panel.audioDetailsOpen ? "WallpaperAtmosphere.audio" : "WallpaperAtmosphere.toggle")
                 onActivated: {
                     if (panel.audioDetailsOpen)
@@ -290,7 +291,8 @@ Column {
             compact: true
             iconOnly: true
             switchControl: true
-            title: active ? "Disable audio sync" : "Enable audio sync"
+            title: "Audio sync"
+            Accessible.name: active ? "Disable audio sync" : "Enable audio sync"
             active: panel.appearance.atmosphereAudioEnabled
             shortcut: panel.runtime.shellHint("WallpaperAtmosphere.audio")
             onActivated: panel.appearance.toggleAtmosphereAudio()
@@ -334,7 +336,8 @@ Column {
             compact: true
             iconOnly: true
             switchControl: true
-            title: active ? "Use wallpaper overlay" : "Use theme background"
+            title: "Wallpaper overlay"
+            Accessible.name: active ? "Use theme background" : "Use wallpaper overlay"
             active: panel.appearance.atmosphereBackdrop
             shortcut: panel.runtime.shellHint("WallpaperAtmosphere.backdrop")
             onActivated: panel.appearance.toggleAtmosphereBackdrop()

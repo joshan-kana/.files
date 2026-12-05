@@ -174,7 +174,8 @@ Column {
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion
-                    title: lyricsDetail.appearance.lyricsOnlineEnabled ? "Disable online lyrics" : "Enable online lyrics"
+                    title: "Online lyrics"
+                    Accessible.name: lyricsDetail.appearance.lyricsOnlineEnabled ? "Disable online lyrics" : "Enable online lyrics"
                     shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.online")
                     active: lyricsDetail.appearance.lyricsOnlineEnabled
                     switchControl: true
@@ -403,6 +404,7 @@ Column {
                     compact: true
                     horizontalCompact: true
                     title: "Apply"
+                    icon: DesktopIcons.actionGlyph("confirm")
                     shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.applyColor")
                     enabled: /^#[0-9A-Fa-f]{6}$/.test(hexEntry.text)
                     onActivated: lyricsDetail.applyColorEditor()
@@ -416,6 +418,7 @@ Column {
                     compact: true
                     horizontalCompact: true
                     title: "Cancel"
+                    icon: DesktopIcons.actionGlyph("cancel")
                     shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.cancelColor")
                     onActivated: lyricsDetail.closeColorEditor()
                 }
@@ -432,7 +435,7 @@ Column {
             ShellAction {
                 id: translationAction
                 width: languageFlow.cellWidth(translationAction)
-                height: implicitHeight
+                height: languageFlow.cellHeight(translationAction, lyricsDetail.theme.minActionTarget)
                 runtime: lyricsDetail.runtime
                 theme: lyricsDetail.theme
                 motion: lyricsDetail.motion
@@ -447,7 +450,7 @@ Column {
             ShellAction {
                 id: romanizationAction
                 width: languageFlow.cellWidth(romanizationAction)
-                height: implicitHeight
+                height: languageFlow.cellHeight(romanizationAction, lyricsDetail.theme.minActionTarget)
                 runtime: lyricsDetail.runtime
                 theme: lyricsDetail.theme
                 motion: lyricsDetail.motion
@@ -462,7 +465,7 @@ Column {
             ShellAction {
                 id: backgroundAction
                 width: languageFlow.cellWidth(backgroundAction)
-                height: implicitHeight
+                height: languageFlow.cellHeight(backgroundAction, lyricsDetail.theme.minActionTarget)
                 runtime: lyricsDetail.runtime
                 theme: lyricsDetail.theme
                 motion: lyricsDetail.motion
@@ -477,7 +480,7 @@ Column {
             ShellAction {
                 id: duetAction
                 width: languageFlow.cellWidth(duetAction)
-                height: implicitHeight
+                height: languageFlow.cellHeight(duetAction, lyricsDetail.theme.minActionTarget)
                 runtime: lyricsDetail.runtime
                 theme: lyricsDetail.theme
                 motion: lyricsDetail.motion

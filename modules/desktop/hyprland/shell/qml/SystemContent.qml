@@ -1507,6 +1507,8 @@ FocusScope {
                                     compact: true
                                     horizontalCompact: true
                                     title: "Confirm restore"
+                                    essentialLabel: true
+                                    icon: DesktopIcons.actionGlyph("reset")
                                     shortcut: root.runtime.shellHint("SystemContent.resetConfirm")
                                     onActivated: root.startDefaultReset()
                                 }
@@ -1517,6 +1519,7 @@ FocusScope {
                                     compact: true
                                     horizontalCompact: true
                                     title: "Cancel"
+                                    icon: DesktopIcons.actionGlyph("cancel")
                                     shortcut: root.runtime.shellHint("SystemContent.resetCancel")
                                     onActivated: root.resetConfirmation.cancel()
                                 }

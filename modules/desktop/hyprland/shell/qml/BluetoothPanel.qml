@@ -380,9 +380,11 @@ Item {
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                title: "Allow device to wake computer"
+                title: "Wake computer"
+                Accessible.name: panel.detailDevice?.wakeAllowed ? "Prevent device waking computer" : "Allow device to wake computer"
                 shortcut: panel.runtime.shellHint("BluetoothPanel.wake")
                 horizontalCompact: true
+                switchControl: true
                 active: !!panel.detailDevice?.wakeAllowed
                 activeColor: theme.toggleColor
                 enabled: !!panel.detailDevice?.paired
@@ -614,6 +616,7 @@ Item {
             horizontalCompact: true
             visible: panel.deviceDetail || (panel.adapterAvailable && panel.devices.length > 0)
             title: panel.deviceDetail ? "Back to devices" : "Device settings"
+            icon: panel.deviceDetail ? "󰅌" : DesktopIcons.actionGlyph("settings")
             shortcut: panel.runtime.shellHint("BluetoothPanel.detail")
             onActivated: panel.toggleDeviceDetail()
         }

@@ -1478,6 +1478,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: panel.shareText.length > 0 ? "Hide Wi-Fi QR" : "Share Wi-Fi QR"
+                icon: "󰒖"
                 shortcut: panel.runtime.shellHint("NetworkPanel.shareWifi")
                 active: panel.shareText.length > 0
                 enabled: panel.shareText.length > 0 || panel.shareAvailable && !wifiShare.running
@@ -1607,8 +1608,8 @@ Item {
             }
             ShellAction {
                 id: detailsButton
-                width: 116
-                height: 40
+                width: implicitWidth
+                height: Math.max(40, implicitHeight)
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
