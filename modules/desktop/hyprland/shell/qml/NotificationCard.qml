@@ -403,6 +403,7 @@ SquircleSurface {
                         quietAction: true
                         icon: DesktopIcons.actionGlyph("reset")
                         title: "Restore app defaults"
+                        enabled: card.notificationState.applicationCanReset(card.notification)
                         shortcut: card.selected ? card.runtime.shellHint("NotificationCard.defaults") : ""
                         onActivated: card.notificationState.resetApplicationPreferences(card.notification)
                     }
@@ -421,7 +422,7 @@ SquircleSurface {
                         onActivated: card.notificationState.snoozeApplication(card.notification, card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? 0 : 15)
                     }
                     ShellAction {
-                        visible: card.notificationState.applicationSnoozeRemaining(card.notification) === 0
+                        enabled: card.notificationState.applicationSnoozeRemaining(card.notification) === 0
                         runtime: card.runtime
                         theme: card.theme
                         motion: card.motion

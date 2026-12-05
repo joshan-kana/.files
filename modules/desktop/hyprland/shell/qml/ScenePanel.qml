@@ -154,8 +154,7 @@ Column {
             }
             ShellUtilityAction {
                 id: stopAction
-                visible: panel.scenes.active
-                width: visible ? implicitWidth : 0
+                width: implicitWidth
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: panel.runtime
                 theme: panel.theme
@@ -163,7 +162,7 @@ Column {
                 icon: DesktopIcons.actionGlyph("cancel")
                 title: "Stop scene"
                 shortcut: panel.runtime.shellHint("ScenePanel.stop")
-                enabled: visible && !panel.naming
+                enabled: panel.scenes.active && !panel.naming
                 onActivated: panel.scenes.stop()
             }
         }

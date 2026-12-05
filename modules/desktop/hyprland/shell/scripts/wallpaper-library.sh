@@ -102,6 +102,9 @@ if [ "$action" = motion ]; then
 fi
 
 case "$action" in
+has-override)
+  if [ -f "$state_file" ]; then printf 'true\n'; else printf 'false\n'; fi
+  ;;
 list)
   if [ -d "$library" ]; then
     # The personal library can be a directory symlink into a
@@ -239,14 +242,27 @@ set)
   fi
   ;;
 reset)
-  systemctl --user stop "desktop-shell-wallpaper-video@$output.service" || true
-  rm -f "$state_file"
-  if [ "$output" != all ] && [ -f "$state_dir/all.wall" ]; then
-    case "$(tail -n 1 "$state_dir/all.wall")" in
-    *.mp4 | *.webm | *.mkv | *.mov)
-      systemctl --user restart desktop-shell-wallpaper-video@all.service || true
-      ;;
-    esac
+  if [ "$output" = all ]; then
+    # The all-display default owns every stored output selection, including
+    # those belonging to monitors that are currently disconnected.
+    for selection in "$state_dir"/*.wall; do
+      [ -f "$selection" ] || continue
+      selected_output="${selection##*/}"
+      selected_output="${selected_output%.wall}"
+      systemctl --user stop "desktop-shell-wallpaper-video@$selected_output.service" || true
+      rm -f "$selection"
+    done
+    systemctl --user stop desktop-shell-wallpaper-video@all.service || true
+  else
+    systemctl --user stop "desktop-shell-wallpaper-video@$output.service" || true
+    rm -f "$state_file"
+    if [ -f "$state_dir/all.wall" ]; then
+      case "$(tail -n 1 "$state_dir/all.wall")" in
+      *.mp4 | *.webm | *.mkv | *.mov)
+        systemctl --user restart desktop-shell-wallpaper-video@all.service || true
+        ;;
+      esac
+    fi
   fi
   systemctl --user start --no-block desktop-shell-wallpaper-image.service
   ;;

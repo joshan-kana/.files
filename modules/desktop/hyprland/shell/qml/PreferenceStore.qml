@@ -19,6 +19,11 @@ QtObject {
         property string overridesJson: ""
     }
     readonly property var overrides: objectFromJson(persisted.overridesJson)
+    readonly property bool hasOverrides: Object.keys(overrides).length > 0
+
+    function hasAnyOverrides(keys: var): bool {
+        return keys.some(key => Object.prototype.hasOwnProperty.call(overrides, key));
+    }
 
     function objectFromJson(raw: string): var {
         try {

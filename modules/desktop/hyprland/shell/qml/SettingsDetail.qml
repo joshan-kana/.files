@@ -97,7 +97,34 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPx") || kind === "textScale" && appearance.hasOverride("textScale") || ["bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || ["alerts", "nightLight", "spacing", "textScale", "bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool canReset: {
+        if (screenTuning)
+            return appearance.screenEffectEnabledOverridden(screenKind) || Object.keys(runtime.appearanceDefaults.screenEffectTuning[screenKind] || {}).some(key => appearance.screenEffectParameterOverridden(screenKind, key));
+        if (kind === "windows")
+            return appearance.settings.hasAnyOverrides(["windowTransparencyEnabled", "windowOpacity", "blurEnabled", "blurSize"]);
+        if (kind === "glass")
+            return appearance.settings.hasAnyOverrides(["shellGlassEnabled", "glassOpacity", "blurEnabled", "blurSize"]);
+        if (kind === "spacing" || kind === "textScale")
+            return appearance.hasOverride(kind === "spacing" ? "interfaceSpacingPx" : "textScale");
+        if (kind === "nightLight")
+            return nightLight.overrideFields.length > 0 || nightLight.temporaryOverride.length > 0;
+        if (kind === "alerts")
+            return notifications.preferences.hasAnyOverrides(["silent", "presentation", "historyEnabled", "quiet"]) || notifications.temporarySilentUntil > 0 || notifications.quietPauseUntil > 0;
+        if (kind === "reactive")
+            return appearance.settings.hasAnyOverrides([...appearance.musicReactiveParameterKeys, "musicReactiveEnabled"]);
+        if (spectrumTuning)
+            return appearance.settings.hasAnyOverrides([...appearance.spectrumParameters.map(parameter => parameter.key), ...appearance.spectrumSurfaces.flatMap(surface => [surface.key, surface.enabledKey])]);
+        if (kind === "motion")
+            return motion.preferences.hasOverrides;
+        if (kind === "bar")
+            return appearance.settings.hasAnyOverrides(["barVisible", "barIslandHeight"]);
+        if (kind === "frame")
+            return appearance.settings.hasAnyOverrides(["frameVisible", "frameThickness"]);
+        if (kind === "lyrics")
+            return appearance.settings.hasAnyOverrides(["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]);
+        return false;
+    }
     readonly property bool masterOverridden: {
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind);
@@ -594,6 +621,8 @@ Item {
     }
 
     function resetAppearance(): void {
+        if (!canReset)
+            return;
         if (screenTuning) {
             appearance.resetScreenEffect(screenKind);
             appearance.resetScreenEffectEnabled(screenKind);
@@ -896,7 +925,8 @@ Item {
                 },
                 ShellUtilityAction {
                     id: resetMasterAction
-                    visible: panel.hasMaster && panel.masterOverridden
+                    visible: panel.hasMaster && panel.kind !== "stay"
+                    enabled: panel.masterOverridden
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
@@ -910,6 +940,7 @@ Item {
                 ShellUtilityAction {
                     id: appearanceReset
                     visible: panel.hasReset
+                    enabled: panel.canReset
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
@@ -1036,7 +1067,8 @@ Item {
                 ShellUtilityAction {
                     id: resetBlurAction
                     anchors.centerIn: parent
-                    visible: panel.appearance.hasOverride("blurEnabled")
+                    visible: panel.hasBlur
+                    enabled: panel.appearance.hasOverride("blurEnabled")
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
@@ -1310,7 +1342,8 @@ Item {
                     ShellUtilityAction {
                         id: resetEmphasisAction
                         anchors.centerIn: parent
-                        visible: panel.appearance.hasOverride("musicReactiveEmphasis")
+                        visible: panel.reactiveTuning
+                        enabled: panel.appearance.hasOverride("musicReactiveEmphasis")
                         width: visible ? implicitWidth : 0
                         height: visible ? implicitHeight : 0
                         runtime: panel.runtime
@@ -2004,7 +2037,8 @@ Item {
                         ShellUtilityAction {
                             id: resetQuietHoursAction
                             anchors.centerIn: parent
-                            visible: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "enabled")
+                            visible: panel.kind === "alerts"
+                            enabled: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "enabled")
                             width: visible ? implicitWidth : 0
                             height: visible ? implicitHeight : 0
                             runtime: panel.runtime
@@ -2018,7 +2052,7 @@ Item {
                     }
                 }
                 Row {
-                    visible: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days")
+                    visible: panel.kind === "alerts"
                     width: parent.width
                     height: visible ? panel.theme.minActionTarget : 0
                     spacing: panel.theme.spacing2
@@ -2027,11 +2061,12 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
-                        text: "Active days · custom"
+                        text: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days") ? "Active days · custom" : "Active days · declared"
                         textRole: ShellText.Supporting
                     }
                     ShellUtilityAction {
                         id: resetQuietDaysAction
+                        enabled: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days")
                         width: implicitWidth
                         height: implicitHeight
                         runtime: panel.runtime
@@ -2123,7 +2158,8 @@ Item {
                         ShellUtilityAction {
                             id: resetPresentationAction
                             anchors.centerIn: parent
-                            visible: panel.notifications.sceneDelivery === null && panel.notifications.preferences.has("presentation")
+                            visible: panel.kind === "alerts"
+                            enabled: panel.notifications.sceneDelivery === null && panel.notifications.preferences.has("presentation")
                             width: visible ? implicitWidth : 0
                             height: visible ? implicitHeight : 0
                             runtime: panel.runtime
@@ -2171,7 +2207,8 @@ Item {
                         ShellUtilityAction {
                             id: resetHistoryAction
                             anchors.centerIn: parent
-                            visible: panel.notifications.preferences.has("historyEnabled")
+                            visible: panel.kind === "alerts"
+                            enabled: panel.notifications.preferences.has("historyEnabled")
                             width: visible ? implicitWidth : 0
                             height: visible ? implicitHeight : 0
                             runtime: panel.runtime

@@ -156,9 +156,28 @@ QtObject {
         const rule = runtime.constraints.appearance[option];
         if (rule.values ? !rule.values.includes(value) : !Number.isFinite(value) || value < rule.min || value > rule.max)
             return;
-        storeOverride("atmosphereReactive", Object.assign({}, atmosphereReactive, {
+        storeOverride("atmosphereReactive", Object.assign({}, hasOverride("atmosphereReactive") ? saved.overrides.atmosphereReactive : {}, {
             [name]: value
         }));
+    }
+
+    function atmosphereReactiveParameterOverridden(name: string): bool {
+        return hasOverride("atmosphereReactive") && Object.prototype.hasOwnProperty.call(saved.overrides.atmosphereReactive, name);
+    }
+
+    function resetAtmosphereReactiveParameter(name: string): void {
+        if (!atmosphereReactiveParameterOverridden(name))
+            return;
+        const updated = Object.assign({}, saved.overrides.atmosphereReactive);
+        delete updated[name];
+        if (Object.keys(updated).length > 0)
+            storeOverride("atmosphereReactive", updated);
+        else
+            clearOverride("atmosphereReactive");
+    }
+
+    function atmosphereParameterOverridden(mode: string, name: string): bool {
+        return hasOverride("atmosphereTuning") && Object.prototype.hasOwnProperty.call(saved.overrides.atmosphereTuning?.[mode] || {}, name);
     }
 
     readonly property bool atmosphereAudioEnabled: effective("atmosphereAudioEnabled")

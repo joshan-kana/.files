@@ -119,7 +119,8 @@ Column {
         ShellUtilityAction {
             id: resetButton
             anchors.verticalCenter: parent.verticalCenter
-            visible: !!detail.previewSurface && detail.appearance.spectrumPresentationOverridden(detail.previewKey)
+            visible: !!detail.previewSurface
+            enabled: detail.appearance.spectrumPresentationOverridden(detail.previewKey)
             width: visible ? implicitWidth : 0
             height: visible ? implicitHeight : 0
             runtime: detail.runtime
