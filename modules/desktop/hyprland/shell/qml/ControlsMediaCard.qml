@@ -21,14 +21,6 @@ Item {
         compactTransport.triggerAction(action, autoRepeat);
     }
 
-    function triggerShuffle(): void {
-        shuffleButton.trigger();
-    }
-
-    function triggerRepeat(): void {
-        repeatButton.trigger();
-    }
-
     function triggerOpen(): void {
         cardHit.trigger();
     }
@@ -199,53 +191,7 @@ Item {
                     theme: card.theme
                     motion: card.motion
                     compact: true
-                    simple: false
-                }
-
-                CenteredActionFlow {
-                    id: modeRow
-                    width: parent.width
-                    spacing: card.theme.spacing2
-                    fillWidth: true
-                    ShellAction {
-                        id: shuffleButton
-                        width: modeRow.actionWidth(shuffleButton)
-                        height: Math.max(46, modeRow.rowHeight(shuffleButton))
-                        runtime: card.runtime
-                        theme: card.theme
-                        motion: card.motion
-                        compact: true
-                        iconOnly: true
-                        iconHint: true
-                        icon: "󰒝"
-                        title: "Shuffle"
-                        readback: card.media.shuffled ? "On" : "Off"
-                        shortcut: card.runtime.shellHint("ControlsMediaCard.shuffle")
-                        active: card.media.shuffled
-                        activeColor: theme.toggleColor
-                        enabled: card.media.shuffleAvailable
-                        onActivated: card.media.toggleShuffle()
-                    }
-
-                    ShellAction {
-                        id: repeatButton
-                        width: modeRow.actionWidth(repeatButton)
-                        height: Math.max(46, modeRow.rowHeight(repeatButton))
-                        runtime: card.runtime
-                        theme: card.theme
-                        motion: card.motion
-                        compact: true
-                        iconOnly: true
-                        iconHint: true
-                        icon: card.media.repeatState === 1 ? "󰑘" : "󰑖"
-                        title: "Repeat"
-                        readback: card.media.repeatLabel
-                        shortcut: card.runtime.shellHint("ControlsMediaCard.repeat")
-                        active: card.media.repeatState !== 0
-                        activeColor: theme.toggleColor
-                        enabled: card.media.repeatAvailable
-                        onActivated: card.media.toggleRepeat()
-                    }
+                    simple: true
                 }
             }
         }

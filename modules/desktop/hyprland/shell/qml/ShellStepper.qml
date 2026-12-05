@@ -65,11 +65,12 @@ Item {
         theme: stepper.theme
         motion: stepper.motion
         iconOnly: true
-        inlineIconHint: true
+        inlineIconHint: false
+        bottomHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true
-        restingRadius: height / 2
+        restingRadius: stepper.theme.radiusMedium
         neighborPressed: up.visualPressed
         icon: DesktopIcons.actionGlyph("decrease")
         title: "Decrease"
@@ -101,7 +102,7 @@ Item {
         motion: stepper.motion
         surfaceLayer: ShellSurface.Control
         fillColor: stepper.theme.expressiveSurfaceStrong
-        cornerRadius: stepper.theme.spacing2
+        cornerRadius: stepper.theme.radiusMedium
         Accessible.role: stepper.editable ? Accessible.Button : Accessible.StaticText
         Accessible.name: stepper.title + ", " + stepper.readback
         Column {
@@ -164,11 +165,12 @@ Item {
         theme: stepper.theme
         motion: stepper.motion
         iconOnly: true
-        inlineIconHint: true
+        inlineIconHint: false
+        bottomHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true
-        restingRadius: height / 2
+        restingRadius: stepper.theme.radiusMedium
         neighborPressed: down.visualPressed
         icon: DesktopIcons.actionGlyph("increase")
         title: "Increase"

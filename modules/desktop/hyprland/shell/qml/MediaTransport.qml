@@ -97,9 +97,9 @@ Item {
         case "next":
             return runtime.shellHint(compact ? "MediaTransport.nextCompact" : "MediaTransport.next");
         case "back":
-            return compact ? runtime.shellHint("MediaTransport.backCompact") : runtime.shellHint("MediaTransport.back");
+            return runtime.shellHint("MediaTransport.back");
         case "forward":
-            return compact ? runtime.shellHint("MediaTransport.forwardCompact") : runtime.shellHint("MediaTransport.forward");
+            return runtime.shellHint("MediaTransport.forward");
         default:
             return runtime.shellHint(compact ? "MediaTransport.playCompact" : "MediaTransport.play");
         }
@@ -126,6 +126,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: root.theme.spacing2
         fillWidth: true
+        equalWidth: true
         // A Repeater owns the actual action instances, not a second list of
         // transport state. Geometry follows their current titles and keycaps.
 
@@ -136,9 +137,9 @@ Item {
                 id: transportButton
                 required property var modelData
                 required property int index
-                readonly property real preferredLayoutWidth: Math.max(implicitWidth, root.compact ? (modelData.action === "play" ? 58 : 48) : (modelData.action === "play" ? 86 : 70))
+                readonly property real preferredLayoutWidth: Math.max(implicitWidth, root.compact ? 48 : 70)
                 width: buttons.actionWidth(transportButton)
-                height: Math.max(!root.compact && modelData.action === "play" ? 58 : 46, buttons.rowHeight(transportButton))
+                height: Math.max(46, buttons.rowHeight(transportButton))
                 animateLayout: true
                 runtime: root.runtime
                 theme: root.theme

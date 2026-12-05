@@ -240,65 +240,62 @@ FocusScope {
                 }
             }
 
-            Column {
+            Item {
                 width: header.width - (content.compactHeight ? 120 : 168) - header.spacing
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: content.theme.spacing2
+                height: Math.max(content.compactHeight ? 120 : 168, trackIdentity.implicitHeight + content.theme.spacing3 * 2, resetPreferredAction.height + content.theme.spacing3 * 2)
 
-                Row {
-                    width: parent.width
-                    height: visible ? implicitHeight : 0
+                Column {
+                    id: trackIdentity
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                    }
                     spacing: content.theme.spacing2
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - resetPreferredAction.width - parent.spacing)
-                        text: content.media.available ? "Now playing" : "Media player"
-                        color: content.theme.readableRoleColor("media")
+
+                    MarqueeText {
+                        width: Math.max(1, parent.width - (trackIdentity.y < resetPreferredAction.height ? resetPreferredAction.width + content.theme.spacing2 : 0))
+                        text: content.media.available ? content.media.title : "Nothing playing"
+                        color: content.theme.textStrong
                         font.family: content.runtime.fontSans
-                        font.pixelSize: content.theme.fontSize(12)
-                        font.weight: Font.Medium
-                        wrapMode: Text.WordWrap
+                        font.pixelSize: content.theme.fontSize(content.compactHeight ? 26 : 34)
+                        font.weight: Font.DemiBold
                     }
-                    ShellUtilityAction {
-                        id: resetPreferredAction
-                        width: implicitWidth
-                        runtime: content.runtime
-                        theme: content.theme
-                        motion: content.motion
-                        title: "Restore default player"
-                        icon: DesktopIcons.actionGlyph("reset")
-                        shortcut: content.runtime.shellHint("MediaContent.preferReset")
-                        enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
-                        onActivated: content.media.resetPreferredPlayer()
+
+                    MarqueeText {
+                        width: parent.width
+                        visible: content.media.available
+                        text: content.media.artist || content.media.identity
+                        color: content.theme.textMuted
+                        font.family: content.runtime.fontSans
+                        font.pixelSize: content.theme.fontSize(content.compactHeight ? 15 : 17)
+                    }
+
+                    MarqueeText {
+                        width: parent.width
+                        visible: content.media.album.length > 0
+                        text: content.media.album
+                        color: content.theme.textMuted
+                        opacity: 0.82
+                        font.family: content.runtime.fontSans
+                        font.pixelSize: content.theme.fontSize(content.compactHeight ? 12 : 14)
                     }
                 }
 
-                MarqueeText {
-                    width: parent.width
-                    text: content.media.available ? content.media.title : "Nothing playing"
-                    color: content.theme.textStrong
-                    font.family: content.runtime.fontSans
-                    font.pixelSize: content.theme.fontSize(content.compactHeight ? 22 : 28)
-                    font.weight: Font.DemiBold
-                }
-
-                MarqueeText {
-                    width: parent.width
-                    visible: content.media.available
-                    text: content.media.artist || content.media.identity
-                    color: content.theme.textMuted
-                    font.family: content.runtime.fontSans
-                    font.pixelSize: content.theme.fontSize(13)
-                }
-
-                MarqueeText {
-                    width: parent.width
-                    visible: content.media.album.length > 0
-                    text: content.media.album
-                    color: content.theme.textMuted
-                    opacity: 0.72
-                    font.family: content.runtime.fontSans
-                    font.pixelSize: content.theme.fontSize(10)
+                ShellUtilityAction {
+                    id: resetPreferredAction
+                    anchors {
+                        right: parent.right
+                        top: parent.top
+                    }
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    title: "Restore default player"
+                    icon: DesktopIcons.actionGlyph("reset")
+                    shortcut: content.runtime.shellHint("MediaContent.preferReset")
+                    enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
+                    onActivated: content.media.resetPreferredPlayer()
                 }
             }
         }
@@ -672,7 +669,7 @@ FocusScope {
                     compact: true
                     horizontalCompact: true
                     title: "Open player"
-                    iconName: "window-new"
+                    icon: DesktopIcons.actionGlyph("open")
                     shortcut: content.runtime.shellHint("MediaContent.raise")
                     onActivated: content.openPlayer()
                 }

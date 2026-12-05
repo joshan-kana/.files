@@ -6,6 +6,7 @@ Item {
     default property alias actions: body.data
     property real spacing: 8
     property bool fillWidth: false
+    property bool equalWidth: false
     implicitHeight: layout.height
     height: implicitHeight
 
@@ -118,6 +119,8 @@ Item {
         for (const row of rows) {
             const entry = row.items.find(candidate => candidate.item === item);
             if (entry) {
+                if (equalWidth)
+                    return Math.max(1, (width - (row.items.length - 1) * spacing) / row.items.length);
                 const preferredTotal = row.width - (row.items.length - 1) * spacing;
                 return entry.preferredWidth + Math.max(0, width - row.width) * entry.preferredWidth / preferredTotal;
             }

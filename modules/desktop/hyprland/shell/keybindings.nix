@@ -231,14 +231,10 @@
           "BluetoothPanel.scan" = "SHIFT+D";
           "BluetoothPanel.select" = "NAV_VERTICAL";
           "BluetoothPanel.trust" = "T";
-          "MediaTransport.backCompact" = "NAV_KEY_LEFT_PRIMARY_SHIFT";
-          "MediaTransport.forwardCompact" = "NAV_KEY_RIGHT_PRIMARY_SHIFT";
           "MediaTransport.playCompact" = "SPACE";
           "MediaTransport.previousCompact" = ",";
           "MediaTransport.nextCompact" = ".";
           "ControlsMediaCard.open" = "N";
-          "ControlsMediaCard.repeat" = "B";
-          "ControlsMediaCard.shuffle" = "Z";
           "NetworkPanel.advanced" = "A";
           "NetworkPanel.shareWifi" = "SHIFT+Q";
           "NetworkPanel.hotspot" = "SHIFT+H";
@@ -551,12 +547,6 @@
           "SystemContent.legend.select_network" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_output_input_or_stream_half_page" =
             "NAV_VERTICAL · TAB/SHIFT+TAB · U/D · PGUP/PGDN";
-          "SystemContent.legend.shuffle_repeat_choose_player" = {
-            actions = [
-              "ControlsMediaCard.shuffle"
-              "ControlsMediaCard.repeat"
-            ];
-          };
           "SystemContent.legend.slider_selection" = "NAV_VERTICAL · TAB/SHIFT+TAB";
           "SystemContent.legend.switch_between_sampled_resource_history_and_per_core_cpu_activity" = {
             actions = [ "ResourceDashboard.toggleCores" ];

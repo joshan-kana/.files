@@ -132,7 +132,7 @@ FocusScope {
 
         Row {
             width: parent.width
-            height: 40
+            height: Math.max(panel.theme.minActionTarget, locationButton.implicitHeight, unitsButton.implicitHeight) + panel.theme.spacing2
             spacing: panel.theme.spacing2
             ShellAction {
                 id: locationButton

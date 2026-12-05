@@ -42,6 +42,7 @@ Item {
     property bool quietAction: false
     readonly property bool inlineSymbol: inlineIconHint || switchControl
     property bool inlineIconHint: false
+    property bool bottomHint: false
     property int horizontalPadding: headerEntry ? theme.spacing4 + theme.spacing2 : compact ? theme.spacing3 : theme.spacing4
 
     property bool foregroundBusy: false
@@ -62,7 +63,7 @@ Item {
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
     readonly property real preferredLayoutHeight: Math.max(theme.minActionTarget, implicitHeight)
-    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve * 2 : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
+    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
     implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
     TextMetrics {
@@ -244,6 +245,17 @@ Item {
                 font.pixelSize: theme.fontSupporting
                 wrapMode: Text.WordWrap
             }
+
+            KeyHint {
+                visible: root.bottomHint && root.shortcut.length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                shortcut: root.shortcut
+                compact: true
+                runtime: root.runtime
+                theme: root.theme
+                emphasized: root.active
+                emphasisColor: root.activeColor
+            }
         }
 
         // The 40-pixel header tiles use one line, leaving actual room for their
@@ -273,6 +285,7 @@ Item {
             Column {
                 id: inlineCenter
                 anchors.centerIn: parent
+                anchors.horizontalCenterOffset: -root.inlineHintReserve / 2
                 spacing: root.theme.spacing1
 
                 Row {
@@ -319,7 +332,7 @@ Item {
                         id: inlineLabel
                         anchors.verticalCenter: parent.verticalCenter
                         horizontalAlignment: root.labelAlignment
-                        width: Math.max(1, Math.min(root.namedLabelWidth, inlineContent.width - root.inlineHintReserve * 2 - root.inlineGlyphWidth - (root.inlineGlyphWidth > 0 ? inlineGroup.spacing : 0)))
+                        width: Math.max(1, Math.min(root.namedLabelWidth, inlineContent.width - root.inlineHintReserve - root.inlineGlyphWidth - (root.inlineGlyphWidth > 0 ? inlineGroup.spacing : 0)))
                         text: root.title
                         wrapMode: Text.WordWrap
                         runtime: root.runtime
@@ -333,7 +346,7 @@ Item {
                 ShellText {
                     visible: root.readback.length > 0
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.max(1, Math.min(readbackMetrics.advanceWidth + root.theme.spacing2, inlineContent.width - root.inlineHintReserve * 2))
+                    width: Math.max(1, Math.min(readbackMetrics.advanceWidth + root.theme.spacing2, inlineContent.width - root.inlineHintReserve))
                     runtime: root.runtime
                     theme: root.theme
                     text: root.readback
@@ -469,7 +482,7 @@ Item {
         }
 
         KeyHint {
-            visible: !root.effectiveIconOnly && !root.horizontalCompact && root.shortcut.length > 0
+            visible: !root.effectiveIconOnly && !root.horizontalCompact && !root.bottomHint && root.shortcut.length > 0
             anchors {
                 top: parent.top
                 right: parent.right
