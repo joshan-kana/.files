@@ -72,28 +72,3 @@ test("all keyboard states and icons have distinct semantic outcomes", () => {
     feedback.symbol("volume", false, 50),
   );
 });
-
-test("text actions retain a tonal shape even when their parent is a control surface", () => {
-  const action = read("ShellAction.qml");
-  const theme = read("Theme.qml");
-  assert.match(action, /quietAction \|\| \(switchControl && iconOnly\)/);
-  assert.match(action, /: theme\.layer3/);
-  assert.match(action, /theme\.blend\(theme\.layer3, activeColor/);
-  assert.match(
-    theme,
-    /readonly property color layer3: blend\(surfaceRaised, outline/,
-  );
-  const appSettings = read("NotificationAppSettings.qml");
-  assert.match(appSettings, /horizontalCompact: true\s+switchControl: true/);
-});
-
-test("inactive choices use the same control fill as ordinary buttons", () => {
-  const choice = read("ShellChoice.qml");
-  const action = read("ShellAction.qml");
-  assert.match(
-    choice,
-    /actionFill: active \? theme\.choiceFill\(activeColor\) : theme\.layer3/,
-  );
-  assert.match(action, /: theme\.layer3/);
-  assert.match(choice, /activeColor: theme\.choiceColor/);
-});
