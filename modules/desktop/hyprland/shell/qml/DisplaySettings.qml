@@ -37,6 +37,7 @@ Column {
         })
     property string externalBrightnessError: ""
     readonly property bool externalBrightnessBusy: ddcWorker.running
+    readonly property int externalBrightnessStep: runtime.adjustmentSteps.brightnessPercent
     readonly property var colorActions: ({
             srgb: "DisplaySettings.colorSrgb",
             wide: "DisplaySettings.colorWide",
@@ -782,10 +783,10 @@ Column {
                 motion: panel.motion
                 compact: true
                 horizontalCompact: true
-                title: "−5%"
+                title: "−" + panel.externalBrightnessStep + "%"
                 shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
                 enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
-                onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - 5))
+                onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - panel.externalBrightnessStep))
             }
             ShellNumericInput {
                 id: externalBrightnessInput
@@ -812,10 +813,10 @@ Column {
                 motion: panel.motion
                 compact: true
                 horizontalCompact: true
-                title: "+5%"
+                title: "+" + panel.externalBrightnessStep + "%"
                 shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
                 enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
-                onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + 5))
+                onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + panel.externalBrightnessStep))
             }
         }
     }

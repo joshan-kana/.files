@@ -93,11 +93,28 @@ QtObject {
             saved.write(next);
     }
 
-    readonly property real interfaceSpacingPercent: effective("interfaceSpacingPercent")
-    function setInterfaceSpacingPercent(value: real): void {
-        const bounds = runtime.constraints.appearance.interfaceSpacingPercent;
+    readonly property real interfaceSpacingPx: effective("interfaceSpacingPx")
+    function setInterfaceSpacingPx(value: real): void {
+        const bounds = runtime.constraints.appearance.interfaceSpacingPx;
         if (Number.isFinite(value) && value >= bounds.min && value <= bounds.max)
-            storeOverride("interfaceSpacingPercent", value);
+            storeOverride("interfaceSpacingPx", value);
+    }
+
+    // Convert the previous proportional override once, keeping all other
+    // explicit settings under their existing owners.
+    function migrateSpacing(): void {
+        if (!Object.prototype.hasOwnProperty.call(saved.overrides, "interfaceSpacingPercent"))
+            return;
+        const next = Object.assign({}, saved.overrides);
+        const percentage = next.interfaceSpacingPercent;
+        delete next.interfaceSpacingPercent;
+        if (!saved.has("interfaceSpacingPx") && typeof percentage === "number" && Number.isFinite(percentage)) {
+            const bounds = runtime.constraints.appearance.interfaceSpacingPx;
+            const px = Math.round((percentage / 25 - bounds.min) / bounds.step) * bounds.step + bounds.min;
+            if (px >= bounds.min && px <= bounds.max)
+                next.interfaceSpacingPx = px;
+        }
+        saved.write(next);
     }
     readonly property bool atmosphereEnabled: effective("atmosphereEnabled")
     readonly property string atmosphereMode: effective("atmosphereMode")
@@ -678,6 +695,7 @@ QtObject {
     onResizeGlassExposedChanged: applyGlassRule("desktop-shell-shell-glass-resize", "^desktop-shell-resize-controls$", resizeGlassExposed)
 
     Component.onCompleted: {
+        migrateSpacing();
         pruneUnsupportedScreenEffects();
         applyVhs();
         applyWindowTransparency();

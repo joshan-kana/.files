@@ -40,13 +40,19 @@ def detected_display(model, serial):
     for index in range(1, len(blocks), 2):
         identity = IDENTITY.search(blocks[index + 1])
         if identity and identity[2].strip().casefold() == model.casefold() and identity[3].strip() == serial:
-            found.append(int(blocks[index]))
-    return len(found) == 1
+            found.append((identity[1].strip(), identity[2].strip(), identity[3].strip()))
+    return found[0] if len(found) == 1 else None
 
 
-def read(serial):
-    """Select by the stable EDID serial and parse the documented VCP output."""
-    match = BRIGHTNESS.search(command("ddcutil", "--sn", serial, "--terse", "getvcp", "10"))
+def selector(identity):
+    """Select by all three EDID fields, never a potentially duplicated serial."""
+    manufacturer, model, serial = identity
+    return ("ddcutil", "--mfg", manufacturer, "--model", model, "--sn", serial)
+
+
+def read(identity):
+    """Read continuous VCP brightness from the exactly identified display."""
+    match = BRIGHTNESS.search(command(*selector(identity), "--terse", "getvcp", "10"))
     if not match:
         raise ValueError("Brightness VCP 0x10 is unavailable")
     current, maximum = map(int, match.groups())
@@ -70,13 +76,14 @@ def operate(name, requested=None):
     if not has_interface():
         return {"supported": False, "output": name, "reason": "No DDC/CI hardware interface"}
     try:
-        if not detected_display(*identity):
-            return {"supported": False, "output": name, "reason": "No matching DDC/CI display"}
-        current, maximum = read(identity[1])
+        target_identity = detected_display(*identity)
+        if target_identity is None:
+            return {"supported": False, "output": name, "reason": "No unique matching DDC/CI display"}
+        current, maximum = read(target_identity)
         if requested is not None:
             target = round(maximum * requested / 100)
-            command("ddcutil", "--sn", identity[1], "setvcp", "10", str(target))
-            current, maximum = read(identity[1])
+            command(*selector(target_identity), "setvcp", "10", str(target))
+            current, maximum = read(target_identity)
             if abs(round(current * 100 / maximum) - requested) > max(1, round(100 / maximum)):
                 raise ValueError("Monitor did not confirm the requested brightness")
         return {"supported": True, "output": name, "percent": round(current * 100 / maximum)}
