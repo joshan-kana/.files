@@ -39,7 +39,16 @@ test("clipboard actions reflect capabilities and never offer executable URL sche
   const binary = { kind: "BINARY", pinned: false };
   assert.deepEqual(
     Array.from(context.clipboardActions(text, true)).map((a) => a.action),
-    ["copy", "openLink", "pin", "delete"],
+    [
+      "copy",
+      "openLink",
+      "privateCopy",
+      "pin",
+      "expire60",
+      "expire300",
+      "expire900",
+      "delete",
+    ],
   );
   assert.deepEqual(
     Array.from(context.clipboardActions(pinned, false)).map((a) => a.action),
@@ -47,11 +56,19 @@ test("clipboard actions reflect capabilities and never offer executable URL sche
   );
   assert.deepEqual(
     Array.from(context.clipboardActions(image, false)).map((a) => a.action),
-    ["copy", "pin", "delete"],
+    [
+      "copy",
+      "privateCopy",
+      "pin",
+      "expire60",
+      "expire300",
+      "expire900",
+      "delete",
+    ],
   );
   assert.deepEqual(
     Array.from(context.clipboardActions(binary, false)).map((a) => a.action),
-    ["copy", "delete"],
+    ["copy", "expire60", "expire300", "expire900", "delete"],
   );
   assert.equal(
     context.safeWebUrl("https://example.com/path?q=1"),

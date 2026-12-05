@@ -5,16 +5,21 @@ import contextlib
 import json
 import mimetypes
 import os
+import re
 import signal
 import sqlite3
 import subprocess
 import sys
+import threading
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "desktop-shell"
 DB = BASE / "search.sqlite3"
+UNICODE_DB = BASE / "unicode.sqlite3"
+UNICODE_LOCK = threading.Lock()
 MAX_ITEMS = 80000
 EXCLUDED = {
     ".git",
@@ -314,6 +319,87 @@ def query(text):
     ]
 
 
+def unicode_result(char):
+    """Return a copyable printable scalar, never a control or surrogate."""
+    if len(char) != 1 or not char.isprintable():
+        return None
+    name = unicodedata.name(char, "")
+    if not name:
+        return None
+    return {
+        "kind": "symbol",
+        "name": char + "  " + name.title(),
+        "genericName": "Unicode U+" + format(ord(char), "04X"),
+        "glyph": char,
+        "result": char,
+        "searchName": name.lower(),
+        "searchKeys": "",
+        "icon": "",
+        "key": "COPY",
+    }
+
+
+def unicode_search(phrase):
+    """Search official Unicode names through a bounded local FTS index."""
+    if not isinstance(phrase, str) or len(phrase) > 100:
+        return []
+    query_text = phrase.strip()
+    codepoint = re.fullmatch(r"(?:U\+|0x)([0-9a-f]{1,6})", query_text, re.IGNORECASE)
+    if codepoint:
+        number = int(codepoint[1], 16)
+        return [entry] if number <= 0x10FFFF and (entry := unicode_result(chr(number))) else []
+    terms = re.findall(r"[a-z0-9]+", query_text.lower())
+    if not 2 <= len(query_text) <= 100 or not terms or len(terms) > 8:
+        return []
+    if not ensure_unicode_index():
+        return []
+    search_phrase = " ".join('"' + word + '"*' for word in terms)
+    try:
+        with sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3) as db:
+            rows = db.execute(
+                "SELECT codepoint FROM symbols WHERE symbols MATCH ? ORDER BY rank LIMIT 48",
+                (search_phrase,),
+            ).fetchall()
+        return [entry for (codepoint,) in rows if (entry := unicode_result(chr(codepoint)))]
+    except (OSError, sqlite3.Error):
+        return []
+
+
+def ensure_unicode_index():
+    """Keep the generated Unicode index outside Git, keyed to Python's UCD."""
+    with UNICODE_LOCK:
+        if UNICODE_DB.is_file():
+            try:
+                with sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3) as db:
+                    if db.execute("SELECT version FROM metadata").fetchone()[0] == unicodedata.unidata_version:
+                        return True
+            except (OSError, sqlite3.Error, IndexError, TypeError):
+                pass
+        BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temp = BASE / f".unicode-{os.getpid()}-{threading.get_ident()}.sqlite3"
+        try:
+            with sqlite3.connect(temp) as db:
+                db.execute("CREATE TABLE metadata (version TEXT NOT NULL)")
+                db.execute("INSERT INTO metadata VALUES (?)", (unicodedata.unidata_version,))
+                db.execute("CREATE VIRTUAL TABLE symbols USING fts5(name, codepoint UNINDEXED)")
+                db.executemany(
+                    "INSERT INTO symbols (name, codepoint) VALUES (?, ?)",
+                    (
+                        (unicodedata.name(chr(index)), index)
+                        for index in range(0x110000)
+                        if chr(index).isprintable() and unicodedata.name(chr(index), "")
+                    ),
+                )
+                db.commit()
+            os.chmod(temp, 0o600)
+            os.replace(temp, UNICODE_DB)
+            return True
+        except (OSError, sqlite3.Error):
+            return False
+        finally:
+            temp.unlink(missing_ok=True)
+
+
 def update_changed_files(paths, roots):
     """Update ordinary files from inotify events without rescanning each root."""
     if not DB.is_file():
@@ -527,12 +613,15 @@ def start_search_socket():
                         identifier = request["id"]
                         phrase = request.get("query")
                         inspection = request.get("inspect")
+                        symbol_query = request.get("symbols")
                         if not isinstance(identifier, int) or not 0 <= identifier <= 2147483647:
                             return
                         if isinstance(phrase, str) and inspection is None:
                             payload = json.dumps({"id": identifier, "items": query(phrase)}, ensure_ascii=False)
-                        elif isinstance(inspection, str) and len(inspection) <= 4096 and phrase is None:
+                        elif isinstance(inspection, str) and len(inspection) <= 4096 and phrase is None and symbol_query is None:
                             payload = json.dumps({"id": identifier, "info": preview_indexed_file(inspection)}, ensure_ascii=False)
+                        elif isinstance(symbol_query, str) and phrase is None and inspection is None:
+                            payload = json.dumps({"id": identifier, "symbols": unicode_search(symbol_query)}, ensure_ascii=False)
                         else:
                             return
                     except (KeyError, TypeError, ValueError):

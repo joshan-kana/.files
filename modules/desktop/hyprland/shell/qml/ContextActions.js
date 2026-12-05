@@ -38,9 +38,31 @@ function clipboardActions(entry, canOpenLink) {
       action("unpin", "Unpin Entry", "bookmark-remove", "Remove saved copy"),
     );
   } else {
-    if (entry.kind !== "BINARY")
+    if (entry.kind !== "BINARY") {
+      actions.push(
+        action(
+          "privateCopy",
+          "Paste once",
+          "edit-copy",
+          "Remove history row and offer sensitive paste-once clipboard data",
+        ),
+      );
       actions.push(
         action("pin", "Pin Entry", "bookmark-new", "Keep a private local copy"),
+      );
+    }
+    for (const [duration, label] of [
+      [60, "1 minute"],
+      [300, "5 minutes"],
+      [900, "15 minutes"],
+    ])
+      actions.push(
+        action(
+          `expire${duration}`,
+          `Expire in ${label}`,
+          "alarm",
+          "Remove selected history row on a timer",
+        ),
       );
     actions.push(
       action("delete", "Delete Entry", "edit-delete", "Remove this entry only"),

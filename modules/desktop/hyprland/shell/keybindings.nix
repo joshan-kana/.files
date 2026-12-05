@@ -107,6 +107,8 @@
     "SystemContent.glitchToggle" = "2";
     "SystemContent.glitchDetails" = "SHIFT+2";
     "SystemContent.monochromeToggle" = "3";
+    "SystemContent.comfortToggle" = "5";
+    "SystemContent.comfortDetails" = "SHIFT+5";
     "SystemContent.monochromeDetails" = "SHIFT+3";
     "SystemContent.musicReactive" = "4";
     "SystemContent.musicReactiveDetails" = "SHIFT+4";
@@ -126,6 +128,8 @@
     "SystemContent.frameDetails" = "SHIFT+0";
     "SystemContent.motionDetails" = "SHIFT+-";
     "SystemContent.spacingDetails" = "SHIFT+O";
+    "SystemContent.textDetails" = "SHIFT+U";
+    "SystemContent.inputDetails" = "SHIFT+I";
 
   };
 
@@ -235,6 +239,10 @@
           "ControlsMediaCard.repeat" = "B";
           "ControlsMediaCard.shuffle" = "Z";
           "NetworkPanel.advanced" = "A";
+          "NetworkPanel.shareWifi" = "SHIFT+Q";
+          "NetworkPanel.hotspot" = "SHIFT+H";
+          "NetworkPanel.confirmHotspot" = "SHIFT+Y";
+          "NetworkPanel.cancelHotspot" = "ESC";
           "NetworkPanel.checkConnectivity" = "C";
           "NetworkPanel.connect" = "ENTER";
           "NetworkPanel.connectNetwork" = "ENTER";
@@ -257,6 +265,7 @@
           "RecordingLibrary.confirmDelete" = "ENTER";
           "RecordingLibrary.cancelDelete" = "ESC";
           "RecordingLibrary.edit" = "E";
+          "RecordingLibrary.reveal" = "SHIFT+F";
           "RecordingLibrary.extend" = "NAV_HORIZONTAL_SHIFT";
           "RecordingLibrary.ocr" = "SHIFT+O";
           "RecordingLibrary.qr" = "SHIFT+Q";
@@ -298,6 +307,20 @@
           "DisplaySettings.colorSrgb" = "SHIFT+C";
           "DisplaySettings.colorWide" = "SHIFT+W";
           "DisplaySettings.colorHdr" = "SHIFT+Y";
+          "DisplaySettings.vrrMode" = "SHIFT+R";
+          "InputSettings.refresh" = "R";
+          "InputSettings.zoomIn" = "L";
+          "InputSettings.zoomOut" = "H";
+          "InputSettings.zoomReset" = "SHIFT+R";
+          "InputSettings.speed" = "S";
+          "InputSettings.acceleration" = "A";
+          "InputSettings.repeatRate" = "K";
+          "InputSettings.repeatDelay" = "D";
+          "InputSettings.naturalScroll" = "N";
+          "InputSettings.tapToClick" = "T";
+          "InputSettings.scrollFactor" = "F";
+          "InputSettings.gestureDistance" = "G";
+          "InputSettings.defaults" = "SHIFT+D";
           "DisplaySettings.externalBrightnessEdit" = "SHIFT+B";
           "DisplaySettings.externalBrightnessDown" = "SHIFT+K";
           "DisplaySettings.externalBrightnessUp" = "SHIFT+L";
@@ -307,10 +330,17 @@
           "ResourceDashboard.editInterval" = "SHIFT+T";
           "ResourceDashboard.editHistory" = "SHIFT+H";
           "ResourceDashboard.disk" = "F";
+          "ResourceDashboard.health" = "SHIFT+G";
           "ResourceDashboard.processes" = "P";
           "ResourceDashboard.sort" = "S";
           "ResourceDashboard.defaults" = "SHIFT+D";
           "ResourceDashboard.toggleCores" = "C";
+          "ResourceDashboard.pause" = "SHIFT+P";
+          "ResourceDashboard.resume" = "SHIFT+U";
+          "ResourceDashboard.terminate" = "SHIFT+X";
+          "ResourceDashboard.priority" = "SHIFT+N";
+          "ResourceDashboard.confirmProcess" = "ENTER";
+          "ResourceDashboard.cancelProcess" = "ESC";
           "SessionPanel.confirm" = "ENTER";
           "SessionPanel.cancel" = "ESC";
           "SessionPanel.defaults" = "R";
@@ -721,6 +751,15 @@
           "OverviewPanel.groupNext" = "SHIFT+L";
           "OverviewPanel.joinGroupLeft" = "SHIFT+J";
           "OverviewPanel.joinGroupRight" = "SHIFT+K";
+          "OverviewPanel.appRules" = "SHIFT+W";
+          "OverviewPanel.ruleFloat" = "SHIFT+F";
+          "OverviewPanel.rulePrivate" = "SHIFT+P";
+          "OverviewPanel.ruleWorkspace" = "SHIFT+S";
+          "OverviewPanel.ruleOpacity" = "SHIFT+T";
+          "OverviewPanel.ruleSizeWidth" = "SHIFT+Y";
+          "OverviewPanel.ruleSizeHeight" = "SHIFT+U";
+          "OverviewPanel.ruleSizeApply" = "SHIFT+A";
+          "OverviewPanel.ruleReset" = "SHIFT+R";
           "OverviewPanel.layoutDwindle" = "SHIFT+D";
           "OverviewPanel.layoutMaster" = "SHIFT+M";
           "OverviewPanel.layoutScrolling" = "SHIFT+S";
@@ -773,6 +812,10 @@
           "StatusContent.close" = "ESC";
           "StatusContent.refresh" = "R";
           "StatusContent.copy" = "C";
+          "StatusContent.permissions" = "SHIFT+P";
+          "StatusContent.revoke" = "SHIFT+X";
+          "StatusContent.confirmRevoke" = "ENTER";
+          "StatusContent.cancelRevoke" = "ESC";
         };
         weather = {
           "WeatherContent.refresh" = "R";

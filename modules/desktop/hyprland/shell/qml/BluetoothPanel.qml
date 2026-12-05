@@ -224,8 +224,9 @@ Item {
             return;
         }
 
-        statusText = "PAIRING AGENT // " + displayName(device);
-        Quickshell.execDetached([runtime.terminal, "-e", runtime.bluetoothctl, "--agent", "KeyboardDisplay", "pair", device.address]);
+        statusText = "PAIRING // " + displayName(device) + " · confirm in the native BlueZ agent if requested";
+        statusError = false;
+        device.pair();
     }
 
     function toggleTrust(): void {

@@ -840,14 +840,20 @@
                   with pkgs;
                   [
                     nodejs
-                    (python3.withPackages (ps: [ ps.pyyaml ]))
+                    (python3.withPackages (ps: [
+                      ps.pyyaml
+                      ps.dbus-next
+                    ]))
                     glslang
                     bash
                     nix
                     jq
                     vdirsyncer
                   ]
-                  ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.kdePackages.qtdeclarative;
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    pkgs.procps
+                    pkgs.kdePackages.qtdeclarative
+                  ];
               }
               ''
                 export HOME="$TMPDIR"
@@ -861,6 +867,10 @@
                 python3 tests/test-desktop-scripts.py
                 python3 tests/test-clipboard-operations.py
                 python3 tests/test-palette-index.py
+                python3 tests/test-resource-process.py
+                python3 tests/test-window-rules.py
+                python3 tests/test-input-settings.py
+                python3 tests/test-portal-permissions.py
                 python3 tests/test-calendar-sync.py
                 python3 tests/test-lyrics-resolver.py
                 touch "$out"

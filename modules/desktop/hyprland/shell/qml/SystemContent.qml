@@ -792,7 +792,7 @@ FocusScope {
         if (requestedView.length > 0 && requestedView === presentedDetail)
             return;
 
-        if (["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "bar", "frame", "motion", "displays", "scenes"].includes(requestedView) || requestedView.startsWith("screen."))
+        if (["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "bar", "frame", "motion", "spacing", "textScale", "displays", "scenes"].includes(requestedView) || requestedView.startsWith("screen."))
             openSetting(requestedView);
         else if (requestedView === "vhs")
             openVhs();
@@ -895,7 +895,7 @@ FocusScope {
     onRequestedViewChanged: requestedViewTimer.restart()
 
     function openSetting(name: string): void {
-        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
+        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "textScale", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
             return;
         helpOpen = false;
         closeDetails();
@@ -1421,6 +1421,19 @@ FocusScope {
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
+                            icon: DesktopIcons.glyphFor("input")
+                            title: "Input devices"
+                            detailActionId: "SystemContent.inputDetails"
+                            activeColor: root.theme.roleColor("display")
+                            onDetailsRequested: root.openSetting("input")
+                        }
+
+                        QuickSettingChip {
+                            width: actionTiles.cellWidth(this)
+                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
                             icon: DesktopIcons.glyphFor("status")
                             title: "Status"
                             detailActionId: "SystemContent.statusInspection"
@@ -1648,6 +1661,17 @@ FocusScope {
                         }
 
                         ScreenEffectTile {
+                            mode: "comfort"
+                            width: visualTiles.cellWidth(this)
+                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
+                        }
+
+                        ScreenEffectTile {
                             mode: "monochrome"
                             width: visualTiles.cellWidth(this)
                             height: Math.max(root.dashboardTileHeight, implicitHeight)
@@ -1730,6 +1754,20 @@ FocusScope {
                             detailName: "Interface spacing"
                             activeColor: root.theme.roleColor("display")
                             onDetailsRequested: root.openSetting("spacing")
+                        }
+
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            icon: DesktopIcons.glyphFor("textScale")
+                            title: "Text " + Number(root.appearance.textScale.toFixed(2)) + "×"
+                            detailActionId: "SystemContent.textDetails"
+                            detailName: "Text size"
+                            activeColor: root.theme.roleColor("display")
+                            onDetailsRequested: root.openSetting("textScale")
                         }
 
                         QuickSettingChip {
@@ -2310,8 +2348,35 @@ FocusScope {
                 }
 
                 if (root.statusOpen) {
-                    if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        root.backFromDetail();
+                    if (statusContent.pendingRevoke) {
+                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("StatusContent.confirmRevoke", event.key, event.modifiers))
+                            statusContent.requestRevoke();
+                        else if (!event.isAutoRepeat && root.runtime.shellMatchesHint("StatusContent.cancelRevoke", event.key, event.modifiers))
+                            statusContent.cancelRevoke();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (root.runtime.shellMatchesHint("StatusContent.permissions", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            statusContent.togglePermissions();
+                        event.accepted = true;
+                    } else if (statusContent.permissionsOpen && root.runtime.shellMatchesHint("StatusContent.revoke", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            statusContent.requestRevoke();
+                        event.accepted = true;
+                    } else if (statusContent.permissionsOpen && root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            statusContent.moveGrant(1);
+                        event.accepted = true;
+                    } else if (statusContent.permissionsOpen && root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            statusContent.moveGrant(-1);
+                        event.accepted = true;
+                    } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
+                        if (statusContent.permissionsOpen)
+                            statusContent.togglePermissions();
+                        else
+                            root.backFromDetail();
                         event.accepted = true;
                     } else if (root.runtime.shellMatchesHint("StatusContent.copy", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
@@ -2421,6 +2486,9 @@ FocusScope {
                     } else if (root.runtime.shellMatchesHint("RecordingLibrary.delete", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("requestDelete");
+                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.reveal", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            recordingsPanel.invoke("revealSelected");
                     } else if (root.runtime.shellMatchesHint("RecordingLibrary.edit", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("editSelected");
@@ -2600,6 +2668,29 @@ FocusScope {
                         } else {
                             return;
                         }
+                        event.accepted = true;
+                        return;
+                    }
+                    if (networkPanel.panel?.hotspotConfirmation) {
+                        if (root.runtime.shellMatchesHint("NetworkPanel.confirmHotspot", event.key, event.modifiers)) {
+                            if (!event.isAutoRepeat)
+                                networkPanel.invoke("requestHotspot");
+                        } else if (root.runtime.shellMatchesHint("NetworkPanel.cancelHotspot", event.key, event.modifiers)) {
+                            if (!event.isAutoRepeat)
+                                networkPanel.invoke("cancelHotspot");
+                        }
+                        event.accepted = true;
+                        return;
+                    }
+                    if (root.runtime.shellMatchesHint("NetworkPanel.shareWifi", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            networkPanel.invoke("revealWifi");
+                        event.accepted = true;
+                        return;
+                    }
+                    if (root.runtime.shellMatchesHint("NetworkPanel.hotspot", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            networkPanel.invoke("requestHotspot");
                         event.accepted = true;
                         return;
                     }
