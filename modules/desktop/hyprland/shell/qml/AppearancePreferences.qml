@@ -668,11 +668,10 @@ QtObject {
     readonly property bool lyricsShowRomanization: effective("lyricsShowRomanization")
     readonly property bool lyricsShowBackgroundVocals: effective("lyricsShowBackgroundVocals")
     readonly property bool lyricsDuetLayout: effective("lyricsDuetLayout")
-    readonly property string lyricsTargetOutput: effective("lyricsTargetOutput")
     readonly property var lyricsPreferredRecords: effective("lyricsPreferredRecords")
     readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
     readonly property var lyricsTrackOffsets: effective("lyricsTrackOffsets")
-    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsTargetOutput", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
+    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
     readonly property bool lyricsOverridden: lyricsPreferenceKeys.some(key => hasOverride(key))
     readonly property var lyricsParameters: [
         {
@@ -728,15 +727,6 @@ QtObject {
             maximum: runtime.constraints.appearance.lyricsBackdropOpacity.max * 100,
             step: runtime.constraints.appearance.lyricsBackdropOpacity.step * 100,
             suffix: "%"
-        },
-        {
-            key: "lyricsTimingOffsetMs",
-            title: "Global timing",
-            description: "Correction applied to all lyrics",
-            minimum: runtime.constraints.appearance.lyricsTimingOffsetMs.min,
-            maximum: runtime.constraints.appearance.lyricsTimingOffsetMs.max,
-            step: 100,
-            suffix: " ms"
         }
     ]
     readonly property bool mediaLyricsVisible: effective("mediaLyricsVisible")
@@ -1268,11 +1258,6 @@ QtObject {
         const bounds = runtime.constraints.appearance[key];
         const next = Math.max(bounds.min, Math.min(bounds.max, value));
         storeOverride(key, key === "lyricsContextLines" || key === "lyricsTimingOffsetMs" ? Math.round(next) : Number(next.toFixed(3)));
-    }
-
-    function setLyricsTargetOutput(name: string): void {
-        if (name && typeof name === "string")
-            storeOverride("lyricsTargetOutput", name);
     }
 
     function setLyricsPreferredRecord(recordingKey: string, identifier: int): void {

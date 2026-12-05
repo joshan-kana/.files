@@ -75,7 +75,7 @@ test("feature resets derive available state from the relevant owner", () => {
     ["OverviewPanel", "overview.workspaceLayouts.overrides"],
     ["NotificationAppSettings", "panel.notificationState.applicationCanReset"],
     ["ScreenshotPicker", "qmlCapturePreferences.hasOverrides"],
-    ["LyricsDetail", "lyricsDetail.lyrics.hasTimingOverride"],
+    ["SettingsDetail", "return lyrics.hasTimingOverride;"],
   ]) {
     assert.ok(
       qml(name).includes(expression),
@@ -183,4 +183,31 @@ test("Input Devices uses the shared slider cards and scoped native reset", () =>
   );
   assert.match(source, /function resetField\(key: string\)/);
   assert.doesNotMatch(source, /ShellStepper/);
+});
+
+test("recording timing shares the parameter controls and has a scoped reset", () => {
+  const detail = qml("SettingsDetail");
+  const lyrics = qml("LyricsDetail");
+  const appearance = qml("AppearancePreferences");
+  assert.match(
+    detail,
+    /key: "lyricsTrackOffsets",[\s\S]{0,200}title: "Recording timing"/,
+  );
+  assert.match(
+    detail,
+    /key: "lyricsTimingOffsetMs",[\s\S]{0,200}title: "Global timing"/,
+  );
+  assert.match(
+    detail,
+    /model: panel\.kind === "lyrics" \? panel\.parameters\.slice\(-2\) : \[\]/,
+  );
+  assert.match(
+    detail,
+    /key === "lyricsTrackOffsets"[\s\S]{0,180}lyrics\.resetTimingOffset\(\)/,
+  );
+  assert.doesNotMatch(
+    lyrics,
+    /ShellStepper|offsetReset|offsetDecrease|offsetIncrease/,
+  );
+  assert.doesNotMatch(appearance, /lyricsTargetOutput/);
 });

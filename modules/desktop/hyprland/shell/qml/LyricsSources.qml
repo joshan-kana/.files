@@ -2,9 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "DesktopIcons.js" as DesktopIcons
 
-ShellSection {
+Column {
     id: picker
 
+    required property RuntimeConfig runtime
+    required property Theme theme
     required property Motion motion
     required property LyricsState lyrics
     property bool expanded: false
@@ -26,7 +28,7 @@ ShellSection {
                             unavailable: "No lyrics"
                         })[candidate.quality] + (candidate.duration > 0 ? " · " + Math.round(candidate.duration) + "s" : "")
                 }))]
-    title: "Lyrics source"
+    spacing: theme.spacing2
 
     onChoicesChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, choices.length - 1))
 
@@ -82,24 +84,26 @@ ShellSection {
         return false;
     }
 
-    actions: [
-        ShellUtilityAction {
-            id: sourceAction
-            runtime: picker.runtime
-            theme: picker.theme
-            motion: picker.motion
-            icon: DesktopIcons.actionGlyph("settings")
-            title: picker.expanded ? "Hide lyric sources" : "Choose lyric recording"
-            shortcut: picker.runtime.shellHint("LyricsDetail.sources")
-            enabled: picker.lyrics.media.available && picker.lyrics.onlineEnabled
-            onActivated: {
-                if (picker.expanded)
-                    picker.closePicker();
-                else
-                    picker.openPicker();
-            }
+    ShellAction {
+        id: sourceAction
+        width: parent.width
+        height: implicitHeight
+        runtime: picker.runtime
+        theme: picker.theme
+        motion: picker.motion
+        compact: true
+        horizontalCompact: true
+        icon: DesktopIcons.actionGlyph("settings")
+        title: picker.expanded ? "Hide recording choices" : "Choose recording"
+        shortcut: picker.runtime.shellHint("LyricsDetail.sources")
+        enabled: picker.lyrics.media.available && picker.lyrics.onlineEnabled
+        onActivated: {
+            if (picker.expanded)
+                picker.closePicker();
+            else
+                picker.openPicker();
         }
-    ]
+    }
 
     Column {
         width: parent.width
