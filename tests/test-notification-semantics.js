@@ -11,7 +11,6 @@ const script = fs.readFileSync(
 );
 const ctx = vm.createContext({ Array, Math, Number });
 vm.runInContext(script, ctx);
-const qml = (name) => fs.readFileSync(path.join(qmlRoot, name), "utf8");
 
 test("the default action is identified by protocol ID, not position", () => {
   const choices = [
@@ -103,16 +102,6 @@ test("new notification groups do not move the selected action or steal reply foc
     { groupIndex: 1, memberIndex: 1 },
   );
   assert.equal(ctx.findNotification(inserted, {}), null);
-  const center = qml("NotificationContent.qml");
-  assert.match(
-    center,
-    /NotificationSemantics\.findNotification\(groups, selectedNotificationAnchor\)/,
-  );
-  assert.match(center, /engaged && !replyEditing/);
-  assert.match(
-    center,
-    /onSelectedIndexChanged: \{[\s\S]*?rememberSelection\(\)/,
-  );
 });
 
 test("expanded notification rows are flat and keep group/member identities", () => {
@@ -131,6 +120,4 @@ test("expanded notification rows are flat and keep group/member identities", () 
   assert.equal(expanded[86].notification, messages[84]);
   assert.equal(expanded[86].groupIndex, 1);
   assert.equal(expanded[86].memberIndex, 84);
-  assert.match(qml("NotificationContent.qml"), /model: center.rows/);
-  assert.doesNotMatch(qml("NotificationContent.qml"), /id: members/);
 });

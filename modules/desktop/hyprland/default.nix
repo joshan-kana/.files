@@ -143,20 +143,14 @@ in
         lua = lib.generators.mkLuaInline;
         mod = keys: lua ''mainMod .. " + ${keys}"'';
         meh = keys: lua ''mehMod .. " + ${keys}"'';
-        bind = keys: dispatcher: {
+        bind = keys: dispatcher: flags: {
           _args = [
             keys
             (lua dispatcher)
-          ];
+          ]
+          ++ lib.optional (flags != { }) flags;
         };
-        bindWith = keys: dispatcher: flags: {
-          _args = [
-            keys
-            (lua dispatcher)
-            flags
-          ];
-        };
-        exec = command: ''hl.dsp.exec_cmd("${command}")'';
+        exec = command: "hl.dsp.exec_cmd(${lib.generators.toLua { } command})";
         keybindings = (import ./keybindings.nix).bindings {
           inherit terminal;
           browser = config.my.defaults.browser;
@@ -166,12 +160,12 @@ in
         passthruKeybindings = lib.filter (binding: binding.submap == "passthru") keybindings;
         actionDispatcher =
           action:
-          if action.type == "exec" then
-            exec action.value
-          else if action.type == "global" then
-            ''hl.dsp.global("${action.value}")''
-          else
-            action.value;
+          {
+            exec = exec action.value;
+            global = "hl.dsp.global(${lib.generators.toLua { } action.value})";
+            dispatcher = action.value;
+          }
+          .${action.type};
         renderBinding =
           binding:
           let
@@ -186,7 +180,7 @@ in
                 chord;
             dispatcher = actionDispatcher binding.action;
           in
-          if binding.flags == { } then bind keys dispatcher else bindWith keys dispatcher binding.flags;
+          bind keys dispatcher binding.flags;
       in
       {
         xwayland.enable = xwaylandEnabled;
@@ -350,19 +344,6 @@ in
             }
           ];
 
-          # Inset the special workspace while preserving its existing
-          # tiling and window-toggle workflow, including moved windows.
-          workspace_rule = map (workspace: {
-            inherit workspace;
-            gaps_in = 12;
-            gaps_out = {
-              top = 180;
-              right = 430;
-              bottom = 180;
-              left = 430;
-            };
-          }) ([ "special:magic" ] ++ map (number: "special:local-${toString number}") (lib.range 1 10));
-
           window_rule = [
             {
               # The theme prompt must coexist with the centre picker and the
@@ -386,7 +367,6 @@ in
               (lua ''
                 function()
                   hl.exec_cmd("systemd-run --user --quiet --collect --property=PartOf=wayland-session@hyprland.desktop.target -- nm-applet --indicator")
-                  hl.exec_cmd("systemd-run --user --quiet --collect --property=PartOf=wayland-session@hyprland.desktop.target -- dropbox")
                 end
               '')
             ];
@@ -408,6 +388,46 @@ in
             monitorsFile:close()
             require("monitors")
           end
+
+          -- Size the tiled special workspaces relative to their actual output.
+          local function setSpecialWorkspaceGaps(name, monitor)
+            if not monitor or not name or (name ~= "special:magic" and not name:match("^special:local%-%d+$")) then
+              return
+            end
+            local width = monitor.width / monitor.scale
+            local height = monitor.height / monitor.scale
+            local horizontal = math.min(430, math.floor(width / 4))
+            local vertical = math.min(180, math.floor(height / 5))
+            hl.workspace_rule({
+              workspace = name,
+              gaps_in = 12,
+              gaps_out = { top = vertical, right = horizontal, bottom = vertical, left = horizontal },
+            })
+          end
+
+          local function refreshSpecialWorkspaceGaps()
+            local active = hl.get_active_monitor()
+            if active then
+              setSpecialWorkspaceGaps("special:magic", active)
+              for number = 1, 10 do
+                setSpecialWorkspaceGaps("special:local-" .. number, active)
+              end
+            end
+            -- Active workspaces on other outputs must use their own dimensions.
+            for _, monitor in ipairs(hl.get_monitors()) do
+              if monitor.active_special_workspace then
+                setSpecialWorkspaceGaps(monitor.active_special_workspace.name, monitor)
+              end
+            end
+          end
+
+          hl.on("monitor.layout_changed", refreshSpecialWorkspaceGaps)
+          hl.on("workspace.special_active", function(workspace, monitor)
+            if workspace then
+              setSpecialWorkspaceGaps(workspace.name, monitor)
+            end
+          end)
+          refreshSpecialWorkspaceGaps()
         '';
       };
   };

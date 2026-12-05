@@ -7,11 +7,6 @@ const os = require("node:os");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../modules/desktop/hyprland/shell");
 const script = path.join(root, "scripts/vhs.sh");
-const prefs = fs.readFileSync(
-  path.join(root, "qml/AppearancePreferences.qml"),
-  "utf8",
-);
-const defaultsNix = fs.readFileSync(path.join(root, "default.nix"), "utf8");
 const names = ["crt", "glitch", "monochrome", "vhs"];
 const keys = [
   "intensity",
@@ -31,10 +26,25 @@ const vkeys = [
   "vhsSpeed",
   "vhsDropouts",
 ];
+// Deliberately synthetic tuning, unrelated to the desktop's configured defaults.
+const fixtureTuning = {
+  intensity: 0.43,
+  shape: 0.31,
+  color: 0.67,
+  texture: 0.18,
+  lines: 0.73,
+  speed: 1.37,
+  artifacts: 0.26,
+  vhsIntensity: 0.39,
+  vhsTracking: 0.62,
+  vhsChroma: 0.17,
+  vhsNoise: 0.74,
+  vhsScanlines: 0.28,
+  vhsSpeed: 1.24,
+  vhsDropouts: 0.46,
+};
 const defaultValues = (list) =>
-  Object.fromEntries(
-    list.map((key) => [key, key.toLowerCase().endsWith("speed") ? 1 : 0.5]),
-  );
+  Object.fromEntries(list.map((key) => [key, fixtureTuning[key]]));
 const bounds = (list) =>
   Object.fromEntries(
     list.map((key) => [
@@ -236,16 +246,30 @@ compositorTest(
   () => {
     compositor(({ run, state }) => {
       const data = payload(["vhs", "crt"], {
-        vhs: { vhsIntensity: 0.85, vhsNoise: 0.6, vhsDropouts: 0 },
-        crt: { intensity: 0.3, speed: 1.4 },
+        vhs: { vhsIntensity: 0.79, vhsNoise: 0.57, vhsDropouts: 0 },
+        crt: { intensity: 0.34, speed: 1.42 },
       });
       assert.equal(run("apply", data).status, 0);
       const content = fs.readFileSync(state()[2], "utf8");
-      assert.match(content, /const float VHS_VHS_INTENSITY = 0\.85;/);
-      assert.match(content, /const float VHS_VHS_NOISE = 0\.60;/);
-      assert.match(content, /const float VHS_VHS_DROPOUTS = 0\.00;/);
-      assert.match(content, /const float CRT_FX_INTENSITY = 0\.30;/);
-      assert.match(content, /const float CRT_FX_SPEED = 1\.40;/);
+      for (const [key, prefix, value] of [
+        ...Object.entries(data.tuning.vhs).map(([key, value]) => [
+          key.slice(3),
+          "VHS_VHS_",
+          value,
+        ]),
+        ...Object.entries(data.tuning.crt).map(([key, value]) => [
+          key,
+          "CRT_FX_",
+          value,
+        ]),
+      ]) {
+        assert.ok(
+          content.includes(
+            `const float ${prefix}${key.toUpperCase()} = ${value.toFixed(2)};`,
+          ),
+          `${prefix}${key.toUpperCase()} did not preserve its supplied tuning`,
+        );
+      }
       assert.match(content, /stage_crt\(v_texcoord, colour\)/);
       assert.match(content, /stage_vhs\(v_texcoord, colour\)/);
       assert.equal(run("apply", payload(["vhs"], data.tuning)).status, 0);

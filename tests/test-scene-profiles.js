@@ -7,7 +7,7 @@ const root = path.join(__dirname, "../modules/desktop/hyprland/shell/qml");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const f = vm.runInNewContext(
   read("SceneProfiles.js") +
-    "\n({ appearanceKeys, validProfile, validLibrary, cleanProfiles, appearanceValues })",
+    "\n({ appearanceKeys, effectKeys, validProfile, validLibrary, cleanProfiles, appearanceValues })",
 );
 
 function profile(name = "Focus") {
@@ -19,9 +19,7 @@ function profile(name = "Focus") {
         key === "atmosphereMode"
           ? "aurora"
           : key === "screenEffectsEnabled"
-            ? Object.fromEntries(
-                ["vhs", "crt", "glitch", "monochrome"].map((k) => [k, false]),
-              )
+            ? Object.fromEntries(f.effectKeys.map((k) => [k, false]))
             : false,
       ]),
     ),
@@ -90,23 +88,21 @@ test("historic scene effects are pruned without losing the scene", () => {
   assert.equal(migrated.name, "Legacy");
   assert.deepEqual(
     Object.keys(migrated.appearance.screenEffectsEnabled).sort(),
-    ["crt", "glitch", "monochrome", "vhs"],
+    [...f.effectKeys].sort(),
   );
   assert.equal("film" in f.appearanceValues(old).screenEffectsEnabled, false);
 });
 
 test("scene capture accepts a complete effect state merged from sparse preference overrides", () => {
   const saved = profile("From overrides");
-  const defaults = {
-    vhs: false,
-    crt: false,
-    glitch: false,
-    monochrome: false,
-  };
-  const sparseOverride = { vhs: true };
+  const defaults = Object.fromEntries(f.effectKeys.map((key) => [key, false]));
+  const sparseOverride = { [f.effectKeys[0]]: true };
   saved.appearance.screenEffectsEnabled = { ...defaults, ...sparseOverride };
   assert.equal(f.validProfile(saved), true);
-  assert.equal(f.appearanceValues(saved).screenEffectsEnabled.vhs, true);
+  assert.equal(
+    f.appearanceValues(saved).screenEffectsEnabled[f.effectKeys[0]],
+    true,
+  );
   saved.appearance.screenEffectsEnabled = sparseOverride;
   assert.equal(f.validProfile(saved), false);
 });

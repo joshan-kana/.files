@@ -168,14 +168,6 @@
         system:
         let
           pkgs = pkgsFor system;
-          javascriptIncludes = [
-            "*.cjs"
-            "*.js"
-            "*.jsx"
-            "*.mjs"
-            "*.ts"
-            "*.tsx"
-          ];
           typosConfig = pkgs.writeText "typos.toml" ''
             [default.extend-words]
             hass = "hass"
@@ -252,7 +244,14 @@
               biome.priority = 2;
               quick-lint-js = {
                 command = lib.getExe pkgs.quick-lint-js;
-                includes = javascriptIncludes;
+                includes = [
+                  "*.cjs"
+                  "*.js"
+                  "*.jsx"
+                  "*.mjs"
+                  "*.ts"
+                  "*.tsx"
+                ];
                 options = [ "--exit-fail-on=all" ];
                 priority = 2;
               };
@@ -848,7 +847,7 @@
                     jq
                     vdirsyncer
                   ]
-                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.kdePackages.qtdeclarative ];
+                  ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.kdePackages.qtdeclarative;
               }
               ''
                 export HOME="$TMPDIR"
@@ -1185,7 +1184,7 @@
           theme-set = {
             type = "app";
             program = lib.getExe (
-              import ./modules/theme/theme-set-package.nix {
+              import ./modules/theme/package.nix {
                 inherit lib pkgs;
                 repoPath = self.outPath;
                 allowedHosts = lib.attrNames (lib.filterAttrs (_: spec: spec.system == system) hostSpecs);

@@ -236,19 +236,19 @@ PanelWindow {
                     Repeater {
                         model: [
                             {
-                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_1"),
+                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_left"),
                                 title: "Narrower",
                                 x: -50,
                                 y: 0
                             },
                             {
-                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_2"),
+                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_down"),
                                 title: "Taller",
                                 x: 0,
                                 y: 50
                             },
                             {
-                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_3"),
+                                key: overlay.runtime.shellHint("ResizeOverlay.legend.move_up"),
                                 title: "Shorter",
                                 x: 0,
                                 y: -50
