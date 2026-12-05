@@ -635,6 +635,8 @@ test("new direct controls have distinct canonical shortcut chords within each ac
       "OverviewPanel.toggleGroup",
       "OverviewPanel.groupPrevious",
       "OverviewPanel.groupNext",
+      "OverviewPanel.joinGroupLeft",
+      "OverviewPanel.joinGroupRight",
       "OverviewPanel.layoutDwindle",
       "OverviewPanel.layoutMaster",
       "OverviewPanel.layoutScrolling",
@@ -678,6 +680,8 @@ test("new direct controls have distinct canonical shortcut chords within each ac
   for (const [id, key] of [
     ["OverviewPanel.groupPrevious", "H"],
     ["OverviewPanel.groupNext", "L"],
+    ["OverviewPanel.joinGroupLeft", "J"],
+    ["OverviewPanel.joinGroupRight", "K"],
     ["OverviewPanel.layoutDwindle", "D"],
     ["OverviewPanel.layoutMaster", "M"],
     ["OverviewPanel.layoutScrolling", "S"],

@@ -358,6 +358,72 @@ esac
                 workspace.change("1", "scrolling")
             self.assertFalse(path.exists())
 
+    def test_external_ddc_brightness_requires_exact_identity_and_readback(self):
+        """Never address a display by a guessed compositor or DDC index."""
+        spec = importlib.util.spec_from_file_location("display_ddc", SCRIPTS / "display-ddc.py")
+        ddc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ddc)
+        output = {"name": "DP-1", "model": "Panel B", "serial": "SERIAL-B", "disabled": False}
+        monitor_json = json.dumps([output])
+        reported = "Display 1\n   Monitor: DEL:Panel A:SERIAL-A\nDisplay 2\n   Monitor: DEL:Panel B:SERIAL-B\n"
+        readings = iter(["VCP 10 C 45 100\n", "VCP 10 C 45 100\n", "VCP 10 C 55 100\n"])
+        calls = []
+
+        def command(*args):
+            calls.append(args)
+            if args[:3] == ("hyprctl", "-j", "monitors"):
+                return monitor_json
+            if args[0:2] == ("ddcutil", "detect"):
+                return reported
+            if args[0] == "ddcutil" and "getvcp" in args:
+                return next(readings)
+            return ""
+
+        with (
+            mock.patch.object(ddc, "command", side_effect=command),
+            mock.patch.object(ddc, "has_interface", return_value=True),
+        ):
+            self.assertEqual(ddc.operate("DP-1")["percent"], 45)
+            result = ddc.operate("DP-1", 55)
+            self.assertEqual(result, {"supported": True, "output": "DP-1", "percent": 55})
+            self.assertIn(("ddcutil", "--sn", "SERIAL-B", "setvcp", "10", "55"), calls)
+            self.assertFalse(any("--display" in args for args in calls))
+            with self.assertRaises(ValueError):
+                ddc.operate("DP-1", 101)
+
+        with (
+            mock.patch.object(ddc, "command", return_value=monitor_json),
+            mock.patch.object(ddc, "has_interface", return_value=True),
+        ):
+            self.assertIsNone(ddc.output_identity("DP-2"))
+            self.assertFalse(ddc.operate("DP-2")["supported"])
+
+        with mock.patch.object(ddc, "command", return_value=json.dumps([output, {**output, "name": "DP-2"}])):
+            self.assertIsNone(ddc.output_identity("DP-1"))
+
+        with (
+            mock.patch.object(ddc, "output_identity", return_value=("Panel B", "SERIAL-B")),
+            mock.patch.object(ddc, "has_interface", return_value=False),
+        ):
+            self.assertEqual(ddc.operate("DP-1")["reason"], "No DDC/CI hardware interface")
+
+    def test_ddc_rejects_unknown_or_mismatched_vcp_readback(self):
+        """A write without measured output must not be advertised as successful."""
+        spec = importlib.util.spec_from_file_location("display_ddc_errors", SCRIPTS / "display-ddc.py")
+        ddc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ddc)
+        with mock.patch.object(ddc, "command", return_value="VCP 10 ERR"), self.assertRaises(ValueError):
+            ddc.read(2)
+        with (
+            mock.patch.object(ddc, "output_identity", return_value=("Panel B", "SERIAL-B")),
+            mock.patch.object(ddc, "has_interface", return_value=True),
+            mock.patch.object(ddc, "detected_display", return_value=True),
+            mock.patch.object(ddc, "read", side_effect=[(45, 100), (45, 100)]),
+            mock.patch.object(ddc, "command"),
+            self.assertRaises(ValueError),
+        ):
+            ddc.operate("DP-1", 60)
+
     def test_color_modes_are_capability_gated_and_use_verified_preview(self):
         """Native color changes retain rollback and reject unsupported HDR."""
         spec = importlib.util.spec_from_file_location("display_color", SCRIPTS / "display-settings.py")
@@ -432,7 +498,7 @@ esac
         rules = display.generated_rules(original)
         with mock.patch.object(display, "read_profiles", return_value=[profile]):
             self.assertEqual(display.auto_profile_for([monitor], rules), profile)
-            for untrusted in ({"make": ""}, {"model": ""}):
+            for untrusted in ({"make": ""}, {"model": ""}, {"serial": ""}):
                 self.assertIsNone(display.auto_profile_for([monitor | untrusted], rules))
         with mock.patch.object(display, "read_profiles", return_value=[profile, profile]):
             self.assertIsNone(display.auto_profile_for([monitor], rules))
