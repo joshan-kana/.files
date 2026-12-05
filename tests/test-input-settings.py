@@ -95,7 +95,7 @@ class InputSettingsTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         home = Path(self.directory.name)
         self.config = home / "desktop-input.lua"
-        self.baseline = home / "desktop-input-defaults.json"
+        self.runtime = home / "runtime.json"
         # Deliberately unrelated to a developer host's live configuration.
         self.defaults = {
             "input": {
@@ -111,11 +111,11 @@ class InputSettingsTests(unittest.TestCase):
             },
             "gestures": {},
         }
-        self.baseline.write_text(json.dumps(self.defaults))
+        self.runtime.write_text(json.dumps({"inputDefaults": self.defaults, "defaults": {"terminal": "synthetic"}}))
         self.compositor = Compositor(self.defaults)
         for attribute, value in (
             ("CONFIG", self.config),
-            ("DEFAULTS", self.baseline),
+            ("RUNTIME", self.runtime),
             ("native", self.compositor.native),
         ):
             patch = mock.patch.object(inputs, attribute, value)
@@ -221,8 +221,39 @@ class InputSettingsTests(unittest.TestCase):
         """Missing evaluated configuration must not silently drop overrides."""
         inputs.edit("sensitivity", "0.18")
         previous = self.config.read_bytes()
-        self.baseline.unlink()
+        self.runtime.unlink()
         with self.assertRaises(OSError):
+            inputs.reset()
+        self.assertEqual(self.config.read_bytes(), previous)
+
+    def test_runtime_input_defaults_missing_or_malformed_rolls_back(self):
+        """Unrelated runtime data cannot substitute for declared input defaults."""
+        inputs.edit("workspace_swipe_distance", "420")
+        previous = self.config.read_bytes()
+        for config in (
+            {"defaults": {"terminal": "synthetic"}},
+            {"inputDefaults": None},
+            {"inputDefaults": {"input": {}, "gestures": []}},
+        ):
+            with self.subTest(config=config):
+                self.runtime.write_text(json.dumps(config))
+                with self.assertRaises((KeyError, ValueError)):
+                    inputs.reset()
+                self.assertEqual(self.config.read_bytes(), previous)
+
+    def test_reset_rejects_native_reload_error_response(self):
+        """The compositor's reload response must not report an error."""
+        inputs.edit("sensitivity", "0.18")
+        previous = self.config.read_bytes()
+        original = self.compositor.native
+
+        def native(*args):
+            result = original(*args)
+            if args == ("hyprctl", "reload", "config-only"):
+                return "error: reload rejected"
+            return result
+
+        with mock.patch.object(inputs, "native", native), self.assertRaises(RuntimeError):
             inputs.reset()
         self.assertEqual(self.config.read_bytes(), previous)
 
@@ -253,7 +284,7 @@ class InputSettingsTests(unittest.TestCase):
         """Evaluate restore expectations against updated declarations, not fixtures."""
         inputs.edit("sensitivity", "0.18")
         self.defaults["input"]["sensitivity"] = 0.73
-        self.baseline.write_text(json.dumps(self.defaults))
+        self.runtime.write_text(json.dumps({"inputDefaults": self.defaults, "defaults": {"terminal": "synthetic"}}))
         inputs.edit("sensitivity", "default")
         self.assertAlmostEqual(self.compositor.active["sensitivity"], 0.73)
 
