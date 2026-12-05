@@ -14,7 +14,7 @@ list)
   {
     if [ -d "$recordings" ]; then
       while IFS=$'\t' read -r modified name size; do
-        [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv)$ ]] || continue
+        [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv|gif)$ ]] || continue
         path="$recordings/$name"
         [ -f "$path" ] && [ ! -L "$path" ] || continue
         key="$(printf '%s|%s|%s' "$name" "$modified" "$size" | sha256sum | cut -d' ' -f1)"
@@ -29,7 +29,7 @@ list)
         read -r duration <"$metadata"
         printf '%s\t%s\t%s\t%s\n' "$modified" "$name" "$size" "$duration"
       done < <(find "$recordings" -maxdepth 1 -type f -regextype posix-extended \
-        -regex '.*/Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv)' -printf '%T@\t%f\t%s\n')
+        -regex '.*/Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv|gif)' -printf '%T@\t%f\t%s\n')
     fi
     screenshots="$screenshot_dir"
     if [ -d "$screenshots" ]; then
@@ -45,10 +45,48 @@ clear-preview)
   [ ! -L "$preview_dir" ] || exit 2
   rm -rf -- "$preview_dir"
   ;;
+export)
+  [ "$#" -eq 8 ] || exit 2
+  name="$2" format="$3" codec="$4" fps="$5" bitrate="$6" quality="$7" audio="$8"
+  [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv|gif)$ ]] || exit 2
+  [[ $format == mp4 || $format == mkv || $format == gif ]] || exit 2
+  [[ $codec == libx264 || $codec == libx265 ]] || exit 2
+  [[ $fps =~ ^[0-9]{1,3}$ ]] && [ "$fps" -le 120 ] || exit 2
+  [[ $bitrate =~ ^[0-9]{1,6}$ ]] && { [ "$bitrate" -eq 0 ] || { [ "$bitrate" -ge 250 ] && [ "$bitrate" -le 80000 ]; }; } || exit 2
+  [[ $quality =~ ^[0-9]{2}$ ]] && [ "$quality" -ge 18 ] && [ "$quality" -le 40 ] || exit 2
+  [[ $audio == yes || $audio == no ]] || exit 2
+  [ "$format" != gif ] || { [ "$audio" = no ] && { [ "$fps" -eq 0 ] || [ "$fps" -le 30 ]; }; } || exit 2
+  path="$recordings/$name"
+  [ -f "$path" ] && [ ! -L "$path" ] || exit 2
+  umask 077
+  destination="Recording-$(date +%Y%m%d-%H%M%S)-$$.$format"
+  [ ! -e "$recordings/$destination" ] && [ ! -L "$recordings/$destination" ] || exit 2
+  temporary="$(mktemp --suffix=".$format" "$recordings/.recording-export-XXXXXXXX")"
+  trap 'rm -f -- "$temporary"' EXIT
+  args=(-nostdin -hide_banner -loglevel error -y -i "$path" -map 0:v:0)
+  if [ "$format" = gif ]; then
+    # The palette is generated from this recording, never an external service.
+    gif_fps="$fps"
+    [ "$gif_fps" -ne 0 ] || gif_fps=12
+    args=(-nostdin -hide_banner -loglevel error -y -i "$path" -filter_complex "[0:v:0]fps=$gif_fps,scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,split[a][b];[a]palettegen=max_colors=256[p];[b][p]paletteuse=dither=bayer[out]" -map '[out]' -an -f gif)
+  else
+    args+=(-c:v "$codec" -pix_fmt yuv420p -preset medium)
+    if [ "$bitrate" -gt 0 ]; then args+=(-b:v "${bitrate}k"); else args+=(-crf "$quality"); fi
+    if [ "$fps" -gt 0 ]; then args+=(-r "$fps"); fi
+    if [ "$audio" = yes ]; then args+=(-map '0:a?' -c:a aac -b:a 160k); else args+=(-an); fi
+    if [ "$format" = mp4 ]; then args+=(-movflags +faststart); fi
+  fi
+  ffmpeg "${args[@]}" "$temporary" || exit 1
+  [ -s "$temporary" ] || exit 1
+  mv -n -- "$temporary" "$recordings/$destination"
+  [ -f "$recordings/$destination" ] && [ ! -L "$recordings/$destination" ] || exit 1
+  trap - EXIT
+  printf '%s\n' "$destination"
+  ;;
 preview | open | reveal | edit | copy | trash | ocr | qr)
   [ "$#" -eq 2 ] || exit 2
   name="$2"
-  if [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv)$ ]]; then
+  if [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv|gif)$ ]]; then
     path="$recordings/$name"
     kind=recording
   elif [[ $name =~ ^Screenshot-[0-9]{8}-[0-9]{6}-[0-9]+\.(png|jpg)$ ]]; then
@@ -64,6 +102,7 @@ preview | open | reveal | edit | copy | trash | ocr | qr)
     exec xdg-open "${path%/*}"
   elif [ "$action" = edit ]; then
     if [ "$kind" = image ]; then exec desktop-shell-markup "$path"; fi
+    if [[ $name == *.gif ]]; then exec xdg-open "$path"; fi
     exec losslesscut --disable-networking "$path"
   elif [ "$action" = copy ]; then
     [ "$kind" = image ] || exit 2

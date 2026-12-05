@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "DesktopIcons.js" as DesktopIcons
 
 Item {
@@ -21,6 +22,54 @@ Item {
     property bool annotateAfterCapture: false
     property bool recogniseText: false
     property string selectionMode: "image"
+    property int selectedWindowIndex: -1
+    readonly property var recordWindows: {
+        if (selectionMode !== "record" || !captureScreen || width < 1 || height < 1)
+            return [];
+        const offsetX = Number(captureScreen.x || 0);
+        const offsetY = Number(captureScreen.y || 0);
+        return Hyprland.toplevels.values.map(window => {
+            const native = window?.lastIpcObject || {};
+            const at = native.at || [];
+            const size = native.size || [];
+            const application = String(native.class || window?.wayland?.appId || "");
+            if (native.mapped === false || native.visible === false || native.hidden === true || !application || application === "quickshell")
+                return null;
+            // Native IPC tuples can be Qt variant lists, not JavaScript Arrays.
+            const [atX, atY, sizeW, sizeH] = [Number(at[0]), Number(at[1]), Number(size[0]), Number(size[1])];
+            if (![atX, atY, sizeW, sizeH].every(Number.isFinite))
+                return null;
+            const x = Math.max(0, Math.min(width, atX - offsetX));
+            const y = Math.max(0, Math.min(height, atY - offsetY));
+            const right = Math.max(0, Math.min(width, atX - offsetX + sizeW));
+            const bottom = Math.max(0, Math.min(height, atY - offsetY + sizeH));
+            if (![x, y, right, bottom].every(Number.isFinite) || right - x < 5 || bottom - y < 5)
+                return null;
+            return {
+                x,
+                y,
+                right,
+                bottom,
+                title: String(native.title || native.class).slice(0, 80)
+            };
+        }).filter(window => window !== null);
+    }
+    function selectRecordingWindow(): void {
+        if (!open || selectionMode !== "record" || exporting || pending || countingDown)
+            return;
+        if (recordWindows.length === 0) {
+            statusText = "NO VISIBLE WINDOW TO RECORD ON THIS DISPLAY";
+            return;
+        }
+        selectedWindowIndex = (selectedWindowIndex + 1) % recordWindows.length;
+        const window = recordWindows[selectedWindowIndex];
+        initialiseSelection = false;
+        startX = window.x;
+        startY = window.y;
+        endX = window.right;
+        endY = window.bottom;
+        statusText = "WINDOW · " + window.title + " · RECORD THE SELECTED REGION";
+    }
     readonly property var encodingPresets: selectionMode === "record" ? [
         {
             name: "Quality",
@@ -303,6 +352,9 @@ Item {
         captureScreen = target;
         copying = copy;
         selectionMode = mode;
+        selectedWindowIndex = -1;
+        if (mode === "record")
+            Hyprland.refreshToplevels();
         annotateAfterCapture = false;
         recogniseText = false;
         frozenCursor = Boolean(encoding("cursor"));
@@ -783,7 +835,7 @@ Item {
 
                 Flow {
                     id: actions
-                    readonly property real preferredWidth: captureAction.implicitWidth + modeAction.implicitWidth + spacing + (picker.selectionMode !== "record" ? editAction.implicitWidth + textAction.implicitWidth + spacing * 2 : 0)
+                    readonly property real preferredWidth: captureAction.implicitWidth + modeAction.implicitWidth + spacing + (picker.selectionMode !== "record" ? editAction.implicitWidth + textAction.implicitWidth + spacing * 2 : windowAction.implicitWidth + spacing)
                     width: Math.min(captureHeader.width, preferredWidth)
                     spacing: picker.theme.spacing1
                     ShellAction {
@@ -833,6 +885,21 @@ Item {
                         active: picker.recogniseText
                         shortcut: picker.runtime.shellHint("ScreenshotPicker.text")
                         onActivated: picker.toggleRecognition()
+                    }
+                    ShellAction {
+                        id: windowAction
+                        visible: picker.selectionMode === "record"
+                        width: visible ? Math.min(actions.width, implicitWidth) : 0
+                        height: implicitHeight
+                        runtime: picker.runtime
+                        theme: picker.theme
+                        motion: picker.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰖯"
+                        title: "Select window"
+                        shortcut: picker.runtime.shellHint("ScreenshotPicker.window")
+                        onActivated: picker.selectRecordingWindow()
                     }
                     ShellAction {
                         id: modeAction
@@ -1009,6 +1076,9 @@ Item {
             } else if (event.key === picker.runtime.shellKeyCode("capture", "Tab")) {
                 if (!event.isAutoRepeat)
                     picker.nextMonitor();
+            } else if (picker.selectionMode === "record" && picker.runtime.shellMatchesHint("ScreenshotPicker.window", event.key, event.modifiers)) {
+                if (!event.isAutoRepeat)
+                    picker.selectRecordingWindow();
             } else if (picker.runtime.shellMatchesHint("ScreenshotPicker.edit", event.key, event.modifiers)) {
                 if (!event.isAutoRepeat) {
                     if (picker.selectionMode === "record")

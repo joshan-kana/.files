@@ -188,6 +188,7 @@
           "ScreenshotPicker.display" = "TAB";
           "ScreenshotPicker.edit" = "E";
           "ScreenshotPicker.full" = "F";
+          "ScreenshotPicker.window" = "W";
           "ScreenshotPicker.move" = "NAV_ALL";
           "ScreenshotPicker.options" = "NAV_VERTICAL";
           "ScreenshotPicker.resize" = "NAV_ALL_SHIFT";
@@ -266,6 +267,15 @@
           "RecordingLibrary.cancelDelete" = "ESC";
           "RecordingLibrary.edit" = "E";
           "RecordingLibrary.reveal" = "SHIFT+F";
+          "RecordingLibrary.exportOpen" = "SHIFT+E";
+          "RecordingLibrary.exportFormat" = "F";
+          "RecordingLibrary.exportCodec" = "C";
+          "RecordingLibrary.exportAudio" = "A";
+          "RecordingLibrary.exportFps" = "R";
+          "RecordingLibrary.exportRate" = "B";
+          "RecordingLibrary.exportQuality" = "Q";
+          "RecordingLibrary.exportRun" = "ENTER";
+          "RecordingLibrary.exportCancel" = "SHIFT+X";
           "RecordingLibrary.extend" = "NAV_HORIZONTAL_SHIFT";
           "RecordingLibrary.ocr" = "SHIFT+O";
           "RecordingLibrary.qr" = "SHIFT+Q";
