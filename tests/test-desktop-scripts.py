@@ -825,6 +825,62 @@ exit 1
         recording_service = config.split("desktop-shell-recording = {", 1)[1].split("desktop-shell-lock = {", 1)[0]
         self.assertIn('UMask = "0077";', recording_service)
 
+    def test_saved_recording_export_is_private_and_fails_closed(self):
+        """Native transcodes use explicit codecs and refuse unsafe or incomplete output."""
+        directory = self.home / "recordings"
+        directory.mkdir()
+        self.env["DESKTOP_SHELL_RECORDING_DIR"] = str(directory)
+        name = "Recording-20261205-234000-1.mp4"
+        source = directory / name
+        source.write_bytes(b"source-capture")
+        self.executable(
+            "ffmpeg",
+            """printf '%s\n' "$@" > "$XDG_RUNTIME_DIR/ffmpeg-args"
+for argument do destination="$argument"; done
+printf 'exported-frames' > "$destination"
+""",
+        )
+        for suffix, args in (
+            ("mp4", ("mp4", "libx264", "30", "0", "23", "no")),
+            ("mkv", ("mkv", "libx265", "0", "1200", "28", "yes")),
+            ("gif", ("gif", "libx264", "12", "0", "23", "no")),
+        ):
+            with self.subTest(suffix=suffix):
+                result = self.run_script(SCRIPTS / "recordings.sh", "export", name, *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                exported = directory / result.stdout.strip()
+                self.assertTrue(exported.is_file())
+                self.assertEqual(exported.suffix, "." + suffix)
+                self.assertEqual(exported.read_bytes(), b"exported-frames")
+                self.assertEqual(exported.stat().st_mode & 0o777, 0o600)
+                arguments = (self.runtime / "ffmpeg-args").read_text()
+                if suffix == "gif":
+                    self.assertIn("palettegen=max_colors=256", arguments)
+                    self.assertIn("paletteuse=dither=bayer[out]", arguments)
+                else:
+                    self.assertIn(args[1], arguments)
+        self.assertEqual(source.read_bytes(), b"source-capture")
+        failures = (
+            ("mp4", "badcodec", "30", "1000", "23", "no"),
+            ("mp4", "libx264", "999", "1000", "23", "no"),
+            ("mp4", "libx264", "30", "0", "0", "no"),
+            ("gif", "libx264", "60", "0", "23", "no"),
+            ("gif", "libx264", "12", "0", "23", "yes"),
+        )
+        for invalid in failures:
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual(self.run_script(SCRIPTS / "recordings.sh", "export", name, *invalid).returncode, 0)
+        fake = directory / "Recording-20261205-234000-2.mp4"
+        fake.symlink_to(source)
+        self.assertNotEqual(
+            self.run_script(SCRIPTS / "recordings.sh", "export", fake.name, "mp4", "libx264", "30", "0", "23", "no").returncode, 0
+        )
+        self.executable("ffmpeg", 'for argument do destination="$argument"; done\nprintf "partial" > "$destination"\nexit 7\n')
+        before = sorted(directory.iterdir())
+        failed = self.run_script(SCRIPTS / "recordings.sh", "export", name, "mp4", "libx264", "30", "0", "23", "no")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(sorted(directory.iterdir()), before)
+
     def test_screenshot_copy_failure_does_not_report_success(self):
         """Clipboard failure leaves the frozen capture retryable."""
         snapshot = self.runtime / "desktop-shell-capture-12345678.png"

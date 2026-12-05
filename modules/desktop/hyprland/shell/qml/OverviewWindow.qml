@@ -7,6 +7,8 @@ ShellSurface {
     id: tile
 
     required property var toplevel
+    readonly property var clientInfo: toplevel?.lastIpcObject || ({})
+    readonly property int groupSize: (clientInfo.grouped || []).length
     required property RuntimeConfig runtime
     property bool active: false
     signal activated
@@ -90,10 +92,10 @@ ShellSurface {
             surfaceLayer: ShellSurface.Control
             cornerRadius: theme.radiusSmall
             fillColor: theme.paneBase
-            visible: !!tile.toplevel && ((tile.toplevel.lastIpcObject || {}).grouped || []).length > 0
+            visible: !!tile.toplevel && tile.groupSize > 0
             Text {
                 anchors.centerIn: parent
-                text: "GROUP " + (((tile.toplevel.lastIpcObject || {}).grouped || []).length)
+                text: "GROUP " + tile.groupSize
                 color: tile.theme.choiceColor
                 font.family: tile.runtime.fontSans
                 font.pixelSize: tile.theme.fontSize(10)
@@ -125,14 +127,14 @@ ShellSurface {
                     width: 24
                     height: 24
                     anchors.verticalCenter: parent.verticalCenter
-                    source: Quickshell.iconPath(tile.toplevel && tile.toplevel.lastIpcObject ? tile.toplevel.lastIpcObject.class || "" : "", "application-x-executable")
+                    source: Quickshell.iconPath(tile.clientInfo.class || "", "application-x-executable")
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
                 MarqueeText {
                     width: Math.max(1, parent.width - 24 - parent.spacing)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: tile.toplevel ? (tile.toplevel.title || tile.toplevel.lastIpcObject.class || "Window") : "Window"
+                    text: tile.toplevel ? (tile.toplevel.title || tile.clientInfo.class || "Window") : "Window"
                     textFormat: Text.PlainText
                     font.family: tile.runtime.fontSans
                     font.pixelSize: tile.theme.fontSize(12)

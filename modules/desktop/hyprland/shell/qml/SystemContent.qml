@@ -742,6 +742,10 @@ FocusScope {
             networkPanel.invoke("closeProfileEditor");
         } else if (networkPanel.open && networkPanel.passwordPrompt) {
             networkPanel.invoke("cancelPassword");
+        } else if (recordingsPanel.open && recordingsPanel.panel && recordingsPanel.panel.exportOptionsOpen) {
+            if (!recordingsPanel.invoke("cancelExportNested"))
+                recordingsPanel.invoke("closeExport");
+            keyboardFocus.forceActiveFocus();
         } else if (recordingsPanel.open && recordingsPanel.panel && recordingsPanel.panel.ocrVisible) {
             recordingsPanel.invoke("closeText");
             keyboardFocus.forceActiveFocus();
@@ -895,7 +899,7 @@ FocusScope {
     onRequestedViewChanged: requestedViewTimer.restart()
 
     function openSetting(name: string): void {
-        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "textScale", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
+        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "textScale", "displays", "input", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
             return;
         helpOpen = false;
         closeDetails();
@@ -2446,6 +2450,11 @@ FocusScope {
                         event.accepted = true;
                         return;
                     }
+                    if (recordingsPanel.panel && recordingsPanel.panel.exportOptionsOpen) {
+                        if (recordingsPanel.invoke("handleExportKey", event.key, event.modifiers, event.isAutoRepeat))
+                            event.accepted = true;
+                        return;
+                    }
                     if (recordingsPanel.panel && recordingsPanel.panel.handleLocationKey(event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                         return;
@@ -2489,6 +2498,9 @@ FocusScope {
                     } else if (root.runtime.shellMatchesHint("RecordingLibrary.reveal", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("revealSelected");
+                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.exportOpen", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            recordingsPanel.invoke("openExport");
                     } else if (root.runtime.shellMatchesHint("RecordingLibrary.edit", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("editSelected");
