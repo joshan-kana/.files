@@ -95,6 +95,25 @@ TestCase {
         verify(!Lyrics.hasEntries([]));
     }
 
+    function test_lyricsColourAndWordMovementContracts() {
+        const modes = ["neutral", "theme", "custom"];
+        verify(Lyrics.validHighlightColor({
+            mode: "custom",
+            custom: "#7EDAC1"
+        }, modes));
+        verify(Lyrics.validHighlightColor({
+            mode: "neutral",
+            custom: "#123456"
+        }, modes));
+        verify(!Lyrics.validHighlightColor({
+            mode: "custom",
+            custom: "#12345"
+        }, modes));
+        compare(Lyrics.wordLift(0.5, 0, true), 0);
+        compare(Lyrics.wordLift(0.5, 4, true), -4);
+        compare(Lyrics.wordLift(0.5, 4, false), 0);
+    }
+
     function test_activeVerseSurvivesGapAfterWordEnds() {
         const rows = [
             {
