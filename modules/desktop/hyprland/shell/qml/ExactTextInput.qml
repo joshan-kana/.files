@@ -8,7 +8,8 @@ TextInput {
 
     // The editor owns text input; application shortcuts must not steal it.
     Keys.onShortcutOverride: event => {
-        if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab)
+        const closeAll = event.key === Qt.Key_Escape && (event.modifiers & Qt.ShiftModifier);
+        if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab && !closeAll)
             event.accepted = true;
     }
     Keys.priority: Keys.BeforeItem

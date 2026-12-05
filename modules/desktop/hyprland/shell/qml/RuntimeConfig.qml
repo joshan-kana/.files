@@ -8,7 +8,7 @@ QtObject {
     id: root
 
     signal themeChanged
-    readonly property var themeAdapter: parseTheme(themeFile.text(), configData.fallbackTheme)
+    readonly property var themeAdapter: parseTheme(themeFile.text())
     readonly property var configData: parseConfig(configFile.text())
 
     readonly property string atmosphereShader: root.configData.tools.atmosphereShader
@@ -91,10 +91,6 @@ QtObject {
     readonly property var resourceSampling: root.configData.resourceSampling
     readonly property bool animationsEnabled: root.configData.motion.animationsEnabled
     readonly property bool restoreWindowsOnExit: root.configData.session.restoreWindowsOnExit
-    readonly property real panelOpacity: root.themeAdapter.visual.panelOpacity
-    readonly property real focusOpacity: root.themeAdapter.visual.focusOpacity
-    readonly property real scrimOpacity: root.themeAdapter.visual.scrimOpacity
-    readonly property real squircleExponent: root.themeAdapter.visual.squircleExponent
     readonly property var keybindings: root.configData.keybindings
     readonly property var shortcuts: root.configData.shortcuts
     readonly property var shortcutHints: root.configData.shortcutHints
@@ -182,33 +178,21 @@ QtObject {
         printErrors: false
     }
 
-    // An optional Stylix theme may be absent. Both presentations come from
-    // the same Nix mapping; missing or malformed fields use its fallback.
-    function parseTheme(text: string, fallback: var): var {
-        let selected;
+    function parseTheme(text: string): var {
         try {
-            selected = JSON.parse(text);
-        } catch (_) {
-            return fallback;
-        }
-        if (!selected || typeof selected !== "object")
-            return fallback;
-        const result = Object.assign({}, fallback);
-        for (const group of Object.keys(fallback)) {
-            const baseline = fallback[group];
-            const incoming = selected[group];
-            if (typeof baseline === "object") {
-                result[group] = Object.assign({}, baseline);
-                for (const key of Object.keys(baseline)) {
-                    const value = incoming?.[key];
-                    if (typeof value === typeof baseline[key] && (typeof value !== "number" || Number.isFinite(value)))
-                        result[group][key] = value;
-                }
-            } else if (typeof incoming === typeof baseline) {
-                result[group] = incoming;
+            const selected = JSON.parse(text);
+            for (const group of ["theme", "roles", "fonts", "tools"]) {
+                if (!selected[group] || typeof selected[group] !== "object" || Array.isArray(selected[group]))
+                    throw new Error("Missing theme configuration object: " + group);
             }
+            if (typeof selected.wallpaper !== "string" || typeof selected.tools.themeSet !== "string")
+                throw new Error("Missing theme wallpaper or switcher");
+            return selected;
+        } catch (error) {
+            console.error("Invalid desktop-shell theme configuration: " + error.message);
+            Qt.exit(1);
+            throw error;
         }
-        return result;
     }
 
     // Runtime configuration is evaluated by Nix; missing configuration is
@@ -216,7 +200,7 @@ QtObject {
     function parseConfig(text: string): var {
         try {
             const config = JSON.parse(text);
-            for (const key of ["fallbackTheme", "constraints", "accessibility", "defaults", "motion", "adjustmentSteps", "resourceSampling", "session", "palette", "appearance", "capture", "notifications", "weather", "tools", "shortcuts", "shortcutHints", "shellBindings", "nightLight", "wallpaperRotation"]) {
+            for (const key of ["constraints", "accessibility", "defaults", "motion", "adjustmentSteps", "resourceSampling", "session", "palette", "appearance", "capture", "notifications", "weather", "tools", "shortcuts", "shortcutHints", "shellBindings", "nightLight", "wallpaperRotation"]) {
                 if (!config[key] || typeof config[key] !== "object" || Array.isArray(config[key]))
                     throw new Error("Missing runtime configuration object: " + key);
             }

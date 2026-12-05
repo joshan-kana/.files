@@ -104,6 +104,11 @@ FocusScope {
         }
         return false;
     }
+    KeyboardOwnership {
+        id: keyboardOwner
+        focusRoot: keyboardFocus
+    }
+    readonly property bool textEditorFocused: keyboardOwner.textEditorFocused
     readonly property bool dashboardFocusActive: !detailsVisible && (selectedSlider.length > 0 || keyboardFocus.Window.window && root.ownsKeyboardItem(keyboardFocus.Window.window.activeFocusItem) && keyboardFocus.Window.window.activeFocusItem !== keyboardFocus)
     function leaveDashboardFocus(): bool {
         if (!dashboardFocusActive)
@@ -171,8 +176,7 @@ FocusScope {
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
     // Collection details consume U/D and PgUp/PgDn themselves rather than
     // delegating to the hub viewport. The shared footer still names their keys.
-    readonly property bool detailUsesLocalPaging: recordingsOpen || themeOpen || networkOpen || bluetoothOpen || trayMenuOpen || (wallpaperOpen && wallpaperPanel.panel?.view === "gallery")
-    readonly property bool detailPagingEditorOpen: detailSearchFocused || networkPasswordPending || (networkOpen && !!networkPanel.panel && (networkPanel.panel.profileEditing || networkPanel.panel.profileTextEditing)) || (bluetoothOpen && !!bluetoothPanel.panel && bluetoothPanel.panel.renaming)
+    readonly property bool detailUsesLocalPaging: recordingsOpen || themeOpen || (networkOpen && !networkPanel.panel?.profileEditing) || bluetoothOpen || trayMenuOpen || (wallpaperOpen && wallpaperPanel.panel?.view === "gallery")
     // Session keeps its positional six-action grid; collections page locally.
     readonly property bool detailReservesScrollLetters: mixerOpen
     readonly property bool recordingsOpen: recordingsPanel.open
@@ -420,7 +424,7 @@ FocusScope {
                         action: "Preview " + (mode === "flow" ? "Flow field" : mode)
                     })) : []),
         {
-            key: root.runtime.shellHint("SystemContent.legend.esc_13"),
+            key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
         }
     ] : mixerOpen && mixerView.panel?.hardwareOpen ? [
@@ -445,7 +449,7 @@ FocusScope {
             action: "Refresh devices"
         },
         {
-            key: root.runtime.shellHint("SystemContent.legend.esc_18"),
+            key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: "Back to mixer"
         }
     ] : mixerOpen ? [
@@ -470,7 +474,7 @@ FocusScope {
             action: "Choose audio device / mute microphone"
         },
         {
-            key: root.runtime.shellHint("SystemContent.legend.esc_18"),
+            key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
     ] : resourcesPanel.open ? [
@@ -487,7 +491,7 @@ FocusScope {
             action: "Refresh now"
         },
         {
-            key: root.runtime.shellHint("SystemContent.legend.select_device_21"),
+            key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
     ] : bluetoothPanel.open ? [
@@ -508,7 +512,7 @@ FocusScope {
             action: "Pair / trust / forget"
         },
         {
-            key: root.runtime.shellHint("SystemContent.legend.esc_26"),
+            key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
     ] : (networkPanel.open ? [
@@ -537,7 +541,7 @@ FocusScope {
                 action: "Advanced network editor"
             },
             {
-                key: root.runtime.shellHint("SystemContent.legend.esc_32"),
+                key: root.runtime.shellHint("SystemContent.legend.esc"),
                 action: root.returnToControls ? "Back to Controls" : "Close"
             }
         ] : (themePanel.open ? [
@@ -567,7 +571,7 @@ FocusScope {
                             action: entry.title
                         })),
                 {
-                    key: root.runtime.shellHint("SystemContent.legend.esc_37"),
+                    key: root.runtime.shellHint("SystemContent.legend.esc"),
                     action: root.returnToControls ? "Back to Controls" : "Close"
                 }
             ] : (sessionPanel.open ? [
@@ -2206,7 +2210,7 @@ FocusScope {
             // Parameter editing owns focus traversal while selected. Otherwise
             // unassigned dashboard navigation remains native to Qt.
             Keys.onShortcutOverride: event => {
-                if (((root.sliderNavigationEnabled && root.selectedSlider.length > 0) || root.mixerOpen || vhsPanel.open || settingsPanel.open) && (event.key === root.runtime.shellKeyCode("controls", "Tab") || event.key === root.runtime.shellKeyCode("controls", "Backtab")))
+                if (!root.textEditorFocused && ((root.sliderNavigationEnabled && root.selectedSlider.length > 0) || root.mixerOpen || vhsPanel.open || settingsPanel.open) && (event.key === root.runtime.shellKeyCode("controls", "Tab") || event.key === root.runtime.shellKeyCode("controls", "Backtab")))
                     event.accepted = true;
             }
 
@@ -2219,6 +2223,10 @@ FocusScope {
             }
 
             Keys.onPressed: event => {
+                // TextInput/TextEdit owns ordinary keys, navigation, and edits.
+                // Escape is only a fallback when the editor did not accept it.
+                if (root.textEditorFocused && event.key !== root.runtime.shellKeyCode("controls", "Escape"))
+                    return;
                 root.motion.noteKeyDown(event.key);
                 if (event.key === root.runtime.shellKeyCode("controls", "Escape")) {
                     if (!event.isAutoRepeat)

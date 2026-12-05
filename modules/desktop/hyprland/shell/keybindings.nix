@@ -165,7 +165,6 @@
           "CalendarContent.calendars" = "C";
           "CalendarContent.closeCalendars" = "ESC";
           "CalendarContent.days" = "NAV_HORIZONTAL";
-          "CalendarContent.events" = "U/D · PGUP/PGDN";
           "CalendarContent.scrollUp" = "U";
           "CalendarContent.scrollDown" = "D";
           "CalendarContent.months" = "NAV_VERTICAL";
@@ -363,13 +362,6 @@
           "SystemContent.legend.advanced_network_editor" = {
             actions = [ "NetworkPanel.advanced" ];
           };
-          "SystemContent.legend.alerts_stay_awake_power_profile" = {
-            actions = [
-              "SystemContent.alerts"
-              "SystemContent.stayAwake"
-              "SystemContent.powerProfile"
-            ];
-          };
           "SystemContent.legend.apply_selected_theme_cancel_applying" = {
             actions = [
               "ThemePanel.apply"
@@ -425,11 +417,6 @@
             ];
           };
           "SystemContent.legend.esc" = "ESC";
-          "SystemContent.legend.esc_13" = "ESC";
-          "SystemContent.legend.esc_18" = "ESC";
-          "SystemContent.legend.esc_26" = "ESC";
-          "SystemContent.legend.esc_32" = "ESC";
-          "SystemContent.legend.esc_37" = "ESC";
           "SystemContent.legend.fit_fill_reset" = {
             actions = [
               "WallpaperPanel.fit"
@@ -454,12 +441,6 @@
             ];
           };
           "SystemContent.legend.navigate_actions" = "NAV_ALL";
-          "SystemContent.legend.night_light_warmer_cooler" = {
-            actions = [
-              "SystemContent.nightLight"
-              "SystemContent.nightLightDetails"
-            ];
-          };
           "SystemContent.legend.open_corresponding_system_control" = {
             actions = [
               "SystemContent.themes"
@@ -490,13 +471,6 @@
           "SystemContent.legend.refresh_now" = {
             actions = [ "ResourceDashboard.refresh" ];
           };
-          "SystemContent.legend.restore_defaults_then_confirm" = {
-            actions = [
-              "SystemContent.reset"
-              "SystemContent.resetConfirm"
-            ];
-            separator = " · ";
-          };
           "SystemContent.legend.scroll_controls" = "U/D · PGUP/PGDN";
           "SystemContent.legend.search_themes" = {
             actions = [ "ThemePanel.search" ];
@@ -507,7 +481,6 @@
           "SystemContent.legend.select_activate_tray_app" = "[ / ] · ENTER";
           "SystemContent.legend.select_clip_half_page" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_device" = "NAV_VERTICAL · U/D · PGUP/PGDN";
-          "SystemContent.legend.select_device_21" = "ESC";
           "SystemContent.legend.select_item" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_network" = "NAV_VERTICAL · U/D · PGUP/PGDN";
           "SystemContent.legend.select_output_input_or_stream_half_page" =
@@ -519,17 +492,6 @@
             ];
           };
           "SystemContent.legend.slider_selection" = "NAV_VERTICAL · TAB/SHIFT+TAB";
-          "SystemContent.legend.spectrum_reactive_windows_glass_bar_frame_motion" = {
-            actions = [
-              "SystemContent.spectrumDetails"
-              "SystemContent.musicReactive"
-              "SystemContent.windowTransparency"
-              "SystemContent.shellGlass"
-              "SystemContent.bar"
-              "SystemContent.frame"
-              "SystemContent.motion"
-            ];
-          };
           "SystemContent.legend.switch_between_sampled_resource_history_and_per_core_cpu_activity" = {
             actions = [ "ResourceDashboard.toggleCores" ];
           };
@@ -546,7 +508,6 @@
           "SystemContent.resetCancel" = "ESC";
           "SystemContent.resetConfirm" = "ENTER";
           "SystemContent.resources" = "R";
-          "SystemContent.rowSelect" = "NAV_VERTICAL";
           "SystemContent.session" = "E";
           "SystemContent.statusInspection" = "SHIFT+I";
           "SystemContent.stayAwake" = "S";
@@ -670,9 +631,6 @@
           "ShellExpansionHost.legend.refresh_agenda" = {
             actions = [ "CalendarContent.refresh" ];
           };
-          "ShellExpansionHost.legend.refresh_forecast" = {
-            actions = [ "WeatherContent.refresh" ];
-          };
           "ShellExpansionHost.legend.select_a_notification_group" = "NAV_HORIZONTAL";
           "ShellExpansionHost.legend.toggle_read_mark_all_read" = {
             actions = [
@@ -784,9 +742,9 @@
           "ResizeOverlay.doneAlternate" = "R";
           "ResizeOverlay.inspect" = "S";
           "ResizeOverlay.legend.move" = "NAV_KEY_RIGHT_PRIMARY";
-          "ResizeOverlay.legend.move_1" = "NAV_KEY_LEFT_PRIMARY";
-          "ResizeOverlay.legend.move_2" = "NAV_KEY_DOWN_PRIMARY";
-          "ResizeOverlay.legend.move_3" = "NAV_KEY_UP_PRIMARY";
+          "ResizeOverlay.legend.move_left" = "NAV_KEY_LEFT_PRIMARY";
+          "ResizeOverlay.legend.move_down" = "NAV_KEY_DOWN_PRIMARY";
+          "ResizeOverlay.legend.move_up" = "NAV_KEY_UP_PRIMARY";
           "ResizeOverlay.reverse" = "SHIFT";
         };
         status = {
