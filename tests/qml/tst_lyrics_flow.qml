@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import "../../modules/desktop/hyprland/shell/qml/Lyrics.js" as Lyrics
 
 // A QML layout contract: timed-word segments remain legible when their
 // containing surface shrinks. The lyric renderer consumes the same primitives.
@@ -37,6 +38,17 @@ TestCase {
                 }
             }
         }
+    }
+
+    function test_qmlJavaScriptSupportsRecordingSelection() {
+        const recording = Lyrics.recordingKey("Example", "Test artist", "", 22);
+        verify(recording.length > 0);
+        const records = {};
+        records[recording] = 7654321;
+        compare(Lyrics.selectedRecord(records, recording), 7654321);
+        compare(Lyrics.selectedRecord(records, "missing"), 0);
+        compare(Lyrics.highlightMode("word", "word", false), "line");
+        compare(Lyrics.progress(1, 3, 2), 0.5);
     }
 
     function test_variableHeightWithWrappedWords() {
