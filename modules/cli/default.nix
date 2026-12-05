@@ -732,6 +732,31 @@ in
       in
       {
         home.shellAliases.p = "mpv --audio-pitch-correction=no";
+        xdg.configFile =
+          lib.listToAttrs (
+            map
+              (name: {
+                name = "mpv/shaders/${name}";
+                value.source = "${pkgs.anime4k}/${name}";
+              })
+              [
+                "Anime4K_AutoDownscalePre_x2.glsl"
+                "Anime4K_AutoDownscalePre_x4.glsl"
+                "Anime4K_Clamp_Highlights.glsl"
+                "Anime4K_Restore_CNN_M.glsl"
+                "Anime4K_Restore_CNN_S.glsl"
+                "Anime4K_Restore_CNN_Soft_M.glsl"
+                "Anime4K_Restore_CNN_Soft_S.glsl"
+                "Anime4K_Upscale_CNN_x2_M.glsl"
+                "Anime4K_Upscale_CNN_x2_S.glsl"
+                "Anime4K_Upscale_Denoise_CNN_x2_M.glsl"
+              ]
+          )
+          // {
+            "mpv/shaders/FSR.glsl".source = ./mpv/FSR.glsl;
+            "mpv/shaders/FSRCNNX_x2_16-0-4-1.glsl".source = ./mpv/FSRCNNX_x2_16-0-4-1.glsl;
+            "mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl".source = ./mpv/FSRCNNX_x2_8-0-4-1.glsl;
+          };
         programs.mpv = {
           scripts = lib.optionals isLinux (with pkgs; [ mpvScripts.mpris ]);
           bindings = {
