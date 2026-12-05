@@ -895,7 +895,7 @@ FocusScope {
     onRequestedViewChanged: requestedViewTimer.restart()
 
     function openSetting(name: string): void {
-        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
+        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "displays", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
             return;
         helpOpen = false;
         closeDetails();
@@ -1724,6 +1724,20 @@ FocusScope {
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
+                            icon: DesktopIcons.glyphFor("spacing")
+                            title: "Spacing " + Number(root.appearance.interfaceSpacingPercent.toFixed(1)) + "%"
+                            detailActionId: "SystemContent.spacingDetails"
+                            detailName: "Interface spacing"
+                            activeColor: root.theme.roleColor("display")
+                            onDetailsRequested: root.openSetting("spacing")
+                        }
+
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
                             icon: DesktopIcons.capabilityGlyph("nightLight", {
                                 active: root.nightLight.active
                             })
@@ -2416,6 +2430,9 @@ FocusScope {
                     } else if (root.runtime.shellMatchesHint("RecordingLibrary.ocr", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("showText");
+                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.qr", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat)
+                            recordingsPanel.invoke("showQr");
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
                         if (!event.isAutoRepeat)
                             recordingsPanel.invoke("activateSelected");

@@ -25,7 +25,7 @@ clear)
   [ "$#" -eq 2 ] && ensure_snapshot "$2" || exit 2
   rm -f -- "$2"
   ;;
-copy | save | annotate)
+copy | save | annotate | ocr)
   { [ "$#" -eq 6 ] || [ "$#" -eq 8 ]; } && ensure_snapshot "$2" || exit 2
   if [ "$#" -eq 8 ]; then
     format="$7"
@@ -47,6 +47,14 @@ copy | save | annotate)
   [ "$((x + w))" -le "$full_width" ] && [ "$((y + h))" -le "$full_height" ] || exit 2
   # Preserve the frozen frame on export failure so Enter can retry.
   geometry="${w}x${h}+${x}+${y}"
+  if [ "$mode" = ocr ]; then
+    text="$(magick "$2" -crop "$geometry" +repage png:- | tesseract stdin stdout -l eng 2>/dev/null)" || exit 1
+    [ -n "$(printf '%s' "$text" | tr -d '[:space:]')" ] || exit 1
+    printf '%s' "$text" | wl-copy --type text/plain || exit 1
+    notify-send --app-name='Desktop Captures' 'Text copied' 'Recognised text is on your clipboard' || true
+    rm -f -- "$2"
+    exit 0
+  fi
   umask 077
   dest="$screenshot_dir"
   mkdir -p -- "$dest"

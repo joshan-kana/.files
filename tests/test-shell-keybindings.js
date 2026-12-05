@@ -624,3 +624,107 @@ test("precise editor shortcuts remain distinct from sibling actions", () => {
     }
   }
 });
+
+test("new direct controls have distinct canonical shortcut chords within each active view", () => {
+  const groups = [
+    [
+      "OverviewPanel.all",
+      "OverviewPanel.move",
+      "OverviewPanel.toggleFloating",
+      "OverviewPanel.togglePin",
+      "OverviewPanel.toggleGroup",
+      "OverviewPanel.groupPrevious",
+      "OverviewPanel.groupNext",
+      "OverviewPanel.layoutDwindle",
+      "OverviewPanel.layoutMaster",
+      "OverviewPanel.layoutScrolling",
+      "OverviewPanel.layoutMonocle",
+      "OverviewPanel.layoutDefault",
+    ],
+    [
+      "DisplaySettings.output",
+      "DisplaySettings.refresh",
+      "DisplaySettings.native",
+      "DisplaySettings.mode",
+      "DisplaySettings.refreshRate",
+      "DisplaySettings.scale",
+      "DisplaySettings.editResolution",
+      "DisplaySettings.editRefresh",
+      "DisplaySettings.editScale",
+      "DisplaySettings.previousScale",
+      "DisplaySettings.orientation",
+      "DisplaySettings.saveProfile",
+      "DisplaySettings.nextProfile",
+      "DisplaySettings.previewProfile",
+      "DisplaySettings.deleteProfile",
+      "DisplaySettings.colorSrgb",
+      "DisplaySettings.colorWide",
+      "DisplaySettings.colorHdr",
+    ],
+    [
+      "SettingsDetail.toggle",
+      "SettingsDetail.reset",
+      "SettingsDetail.resetMaster",
+    ],
+  ];
+  for (const actions of groups) {
+    const chords = actions.map((action) => {
+      const chord = f.hint(registry, action);
+      assert.ok(chord, action);
+      return chord;
+    });
+    assert.equal(new Set(chords).size, chords.length, actions.join(", "));
+  }
+  for (const [id, key] of [
+    ["OverviewPanel.groupPrevious", "H"],
+    ["OverviewPanel.groupNext", "L"],
+    ["OverviewPanel.layoutDwindle", "D"],
+    ["OverviewPanel.layoutMaster", "M"],
+    ["OverviewPanel.layoutScrolling", "S"],
+    ["OverviewPanel.layoutMonocle", "O"],
+    ["OverviewPanel.layoutDefault", "R"],
+    ["DisplaySettings.colorSrgb", "C"],
+    ["DisplaySettings.colorWide", "W"],
+    ["DisplaySettings.colorHdr", "Y"],
+  ])
+    assert.equal(
+      f.matchesHint(registry, id, key.charCodeAt(0), Qt.ShiftModifier, Qt),
+      true,
+      id,
+    );
+});
+
+test("spacing tile has its own detail action and exact numeric editor, without motion ownership", () => {
+  const root = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
+  const detail = fs.readFileSync(
+    path.join(qmlDir, "SettingsDetail.qml"),
+    "utf8",
+  );
+  const preferences = fs.readFileSync(
+    path.join(qmlDir, "AppearancePreferences.qml"),
+    "utf8",
+  );
+  const source = fs.readFileSync(path.join(dir, "default.nix"), "utf8");
+  assert.match(root, /detailActionId: "SystemContent\.spacingDetails"/);
+  assert.match(root, /root\.openSetting\("spacing"\)/);
+  assert.match(detail, /key: "interfaceSpacingPercent"/);
+  assert.match(
+    detail,
+    /onExactValueRequested: next => panel\.setValue\(modelData\.key, next\)/,
+  );
+  assert.match(detail, /panel\.kind === "spacing"/);
+  assert.match(preferences, /setInterfaceSpacingPercent\(value: real\)/);
+  assert.doesNotMatch(detail, /interfaceDensity/);
+  assert.match(source, /interfaceSpacingPercent = lib\.mkOption/);
+  assert.equal(f.hint(registry, "SystemContent.spacingDetails"), "SHIFT+O");
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "SystemContent.spacingDetails",
+      "O".charCodeAt(0),
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+});
