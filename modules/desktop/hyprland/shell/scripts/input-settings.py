@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "hypr/desktop-input.lua"
-DEFAULTS = CONFIG.with_name("desktop-input-defaults.json")
+RUNTIME = Path(os.environ.get("DESKTOP_SHELL_RUNTIME", str(CONFIG.parent.parent / "desktop-shell/runtime.json")))
 LOCK = Path(os.environ["XDG_RUNTIME_DIR"]) / "desktop-shell-input.lock"
 HEADER = "-- Generated desktop input preferences.\n"
 OPTIONS = {
@@ -163,8 +163,11 @@ def restored(key, declared):
 
 
 def declared_defaults():
-    """Use evaluated Home Manager defaults, never runtime copies or guesses."""
-    return json.loads(DEFAULTS.read_text())
+    """Read evaluated input defaults from the existing shell configuration."""
+    defaults = json.loads(RUNTIME.read_text())["inputDefaults"]
+    if not isinstance(defaults, dict) or not isinstance(defaults.get("input"), dict) or not isinstance(defaults.get("gestures"), dict):
+        raise ValueError("Invalid declared input defaults")
+    return defaults
 
 
 def zoom_value():
@@ -244,7 +247,7 @@ def edit(key, value):
             declared = declared_defaults()
             if any(not restored(field, declared) for field in removed):
                 raise RuntimeError("Compositor did not restore inherited input values")
-    except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError, json.JSONDecodeError):
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError, json.JSONDecodeError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             native("hyprctl", "reload", "config-only")
@@ -258,13 +261,13 @@ def reset():
     before = read()
     write({})
     try:
-        native("hyprctl", "reload", "config-only")
-        if native("hyprctl", "configerrors"):
+        response = native("hyprctl", "reload", "config-only")
+        if "error" in response.lower() or native("hyprctl", "configerrors"):
             raise RuntimeError("Compositor rejected the reset")
         declared = declared_defaults()
         if any(not restored(field, declared) for field in before):
             raise RuntimeError("Compositor did not restore inherited input values")
-    except (OSError, RuntimeError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, json.JSONDecodeError, subprocess.SubprocessError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             native("hyprctl", "reload", "config-only")
