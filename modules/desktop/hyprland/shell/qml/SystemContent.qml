@@ -2304,6 +2304,16 @@ FocusScope {
                 // Escape is only a fallback when the editor did not accept it.
                 if (root.textEditorFocused && event.key !== root.runtime.shellKeyCode("controls", "Escape"))
                     return;
+                // Controls and its details own this key sink. Route the shared
+                // presentation action here, before local widget shortcuts,
+                // while the host handles other tabs through its Shortcut.
+                // Modal confirmations and editors retain higher priority.
+                if (!root.helpOpen && !root.resetConfirmPending && !root.sessionConfirmationPending && !root.networkPasswordPending && !root.recordingDeletePending && !root.bluetoothForgetPending && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
+                    if (!event.isAutoRepeat)
+                        root.appearance.toggleLabels();
+                    event.accepted = true;
+                    return;
+                }
                 root.motion.noteKeyDown(event.key);
                 if (event.key === root.runtime.shellKeyCode("controls", "Escape")) {
                     if (!event.isAutoRepeat)
