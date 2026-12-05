@@ -22,6 +22,49 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
     };
   };
 
+  networking = editScope moduleRegistry.networking {
+    ssh = _: {
+      home = _: {
+        programs.ssh = {
+          enableDefaultConfig = false;
+          includes = [ "~/.orbstack/ssh/config" ];
+          settings = {
+            nixos-pi = {
+              HostName = "nixos-pi.home";
+              ForwardAgent = true;
+              PermitLocalCommand = true;
+              LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-pi-sudo >/dev/null 2>&1";
+            };
+            nixos-server = {
+              HostName = "nixos-server.home";
+              ForwardAgent = true;
+              PermitLocalCommand = true;
+              LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-server-sudo >/dev/null 2>&1";
+            };
+            nixos-arm-parallels = {
+              HostName = "nixos-arm-parallels.local";
+              ForwardAgent = true;
+              PermitLocalCommand = true;
+              LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-arm-parallels-sudo >/dev/null 2>&1";
+            };
+            "github.com" = {
+              HostName = "ssh.github.com";
+              Port = 443;
+              User = "git";
+              IdentityFile = "~/.ssh/id_ed25519";
+              IdentitiesOnly = true;
+            };
+            "*" = {
+              AddKeysToAgent = "yes";
+              StrictHostKeyChecking = "no";
+              UseKeychain = true;
+            };
+          };
+        };
+      };
+    };
+  };
+
   system =
     extendScope
       (editScope moduleRegistry.system {
