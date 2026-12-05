@@ -44,6 +44,8 @@ constexpr float kBassAttackSeconds = 0.002F;
 constexpr float kBassReleaseSeconds = 0.028F;
 constexpr float kRmsSeconds = 0.030F;
 constexpr unsigned kPublishHz = 120;
+constexpr unsigned kStreamHealthIntervalSeconds = 3;
+constexpr unsigned kMaxStalledHealthChecks = 3;
 
 struct Biquad {
   float b0 = 0.0F;
@@ -519,6 +521,13 @@ struct App {
   std::atomic<bool> captureRequested{false};
   bool captureActive = false;
   spa_source *captureChangeEvent = nullptr;
+  spa_source *healthTimer = nullptr;
+  std::atomic<uint64_t> processedBuffers{0};
+  uint64_t lastProcessedBuffers = 0;
+  unsigned stalledHealthChecks = 0;
+  bool hasProducedBuffers = false;
+  bool shuttingDown = false;
+  bool streamFailed = false;
 };
 
 void onCaptureDemand(void *userdata, uint64_t) {
@@ -535,6 +544,48 @@ void onCaptureDemand(void *userdata, uint64_t) {
   }
 
   app->captureActive = requested;
+  app->lastProcessedBuffers =
+      app->processedBuffers.load(std::memory_order_relaxed);
+  app->stalledHealthChecks = 0;
+}
+
+void onStreamStateChanged(void *userdata, enum pw_stream_state previous,
+                          enum pw_stream_state state, const char *error) {
+  auto *app = static_cast<App *>(userdata);
+  if (app->shuttingDown || (state != PW_STREAM_STATE_ERROR &&
+                            !(state == PW_STREAM_STATE_UNCONNECTED &&
+                              previous != PW_STREAM_STATE_UNCONNECTED)))
+    return;
+
+  std::cerr << "spectrum: capture stream disconnected";
+  if (error && *error)
+    std::cerr << ": " << error;
+  std::cerr << '\n';
+  app->streamFailed = true;
+  pw_main_loop_quit(app->loop);
+}
+
+void onStreamHealthCheck(void *userdata, uint64_t) {
+  auto *app = static_cast<App *>(userdata);
+  const auto processed = app->processedBuffers.load(std::memory_order_relaxed);
+  if (processed != app->lastProcessedBuffers) {
+    app->lastProcessedBuffers = processed;
+    app->hasProducedBuffers = true;
+    app->stalledHealthChecks = 0;
+    return;
+  }
+
+  if (!app->captureActive || !app->hasProducedBuffers ||
+      pw_stream_get_state(app->stream, nullptr) != PW_STREAM_STATE_STREAMING) {
+    app->stalledHealthChecks = 0;
+    return;
+  }
+
+  if (++app->stalledHealthChecks >= kMaxStalledHealthChecks) {
+    std::cerr << "spectrum: capture stream stalled; restarting" << '\n';
+    app->streamFailed = true;
+    pw_main_loop_quit(app->loop);
+  }
 }
 
 pw_main_loop *gLoop = nullptr;
@@ -584,6 +635,7 @@ void onProcess(void *userdata) {
   const std::size_t frames = sampleCount / app->channels;
 
   app->analyzer->process(samples, frames);
+  app->processedBuffers.fetch_add(1, std::memory_order_relaxed);
   pw_stream_queue_buffer(app->stream, buffer);
 }
 
@@ -591,6 +643,7 @@ const pw_stream_events kStreamEvents = [] {
   pw_stream_events events{};
   events.version = PW_VERSION_STREAM_EVENTS;
   events.param_changed = onParamChanged;
+  events.state_changed = onStreamStateChanged;
   events.process = onProcess;
   return events;
 }();
@@ -701,17 +754,36 @@ int main() {
     return 1;
   }
 
+  app.healthTimer = pw_loop_add_timer(loop, onStreamHealthCheck, &app);
+  timespec healthInterval{static_cast<time_t>(kStreamHealthIntervalSeconds), 0};
+  if (!app.healthTimer ||
+      pw_loop_update_timer(loop, app.healthTimer, &healthInterval,
+                           &healthInterval, false) < 0) {
+    std::cerr << "spectrum: unable to schedule stream health check" << '\n';
+    publisher.stop();
+    if (app.healthTimer)
+      pw_loop_destroy_source(loop, app.healthTimer);
+    pw_stream_destroy(app.stream);
+    pw_loop_destroy_source(loop, app.captureChangeEvent);
+    pw_main_loop_destroy(app.loop);
+    ::close(eventFd);
+    pw_deinit();
+    return 1;
+  }
+
   std::cerr << "spectrum: listening on " << socketPath << '\n';
   pw_main_loop_run(app.loop);
+  app.shuttingDown = true;
 
   // Join the publisher before destroying its event target. No socket thread
   // may signal the PipeWire loop after this point.
   publisher.stop();
   gLoop = nullptr;
   pw_stream_destroy(app.stream);
+  pw_loop_destroy_source(loop, app.healthTimer);
   pw_loop_destroy_source(loop, app.captureChangeEvent);
   pw_main_loop_destroy(app.loop);
   ::close(eventFd);
   pw_deinit();
-  return 0;
+  return app.streamFailed ? 1 : 0;
 }
