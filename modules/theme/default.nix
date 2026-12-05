@@ -471,11 +471,6 @@ in
                     },
                   }
                 '';
-                onChange = ''
-                  if /usr/bin/pgrep -x Hammerspoon > /dev/null; then
-                    ${pkgs.hammerspoon}/Applications/Hammerspoon.app/Contents/Frameworks/hs/hs -q -c 'hs.reload()'
-                  fi
-                '';
               };
             };
         };
