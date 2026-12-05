@@ -1829,6 +1829,7 @@ in
           recordingToggle = lib.getExe recordingToggle;
           recordingLibrary = lib.getExe recordingLibrary;
           captureLocations = lib.getExe captureLocations;
+          resetAvailability = lib.getExe resetAvailability;
           frozenCapture = lib.getExe frozenCapture;
           colourPicker = lib.getExe colourPicker;
           nightLightControl = lib.getExe nightLightControl;
@@ -1932,6 +1933,14 @@ in
           pkgs.systemd
         ];
         text = builtins.readFile ./scripts/pick-colour.sh;
+      };
+
+      resetAvailability = pkgs.writeShellApplication {
+        name = "desktop-shell-reset-availability";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          exec python3 ${./scripts/reset-availability.py}
+        '';
       };
 
       captureLocations = pkgs.writeShellApplication {

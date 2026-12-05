@@ -142,8 +142,8 @@ ShellSurface {
                 anchors.verticalCenter: parent.verticalCenter
                 ShellAction {
                     id: resetAction
-                    visible: card.selectedParameter && card.resetAvailable && card.resetShortcut.length > 0
-                    enabled: visible
+                    visible: card.selectedParameter && card.resetShortcut.length > 0
+                    enabled: card.resetAvailable
                     width: implicitWidth
                     height: implicitHeight
                     runtime: card.runtime
