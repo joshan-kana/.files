@@ -523,7 +523,7 @@ in
         source = (pkgs.formats.yaml { }).generate "gh-dash-config.yml" (
           {
             defaults = {
-              view = "issues";
+              view = "prs";
               layout = {
                 issues = {
                   repo.hidden = true;
