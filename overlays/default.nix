@@ -4,6 +4,7 @@ _: {
   imports = [
     ./bottles
     ./brave
+    ./breeze-icons
     ./comin
     ./kitty
     ./configarr
@@ -39,6 +40,8 @@ _: {
     ./jellyfin-mpv-shim
     ./linear
     ./libreoffice
+    ./desktop-shell-spectrum
+    ./desktop-shell-visuals
     ./onlyoffice
     ./notion
     ./open-webui-desktop
@@ -46,6 +49,7 @@ _: {
     ./python-matter-server
     ./prusaslicer
     ./qmk-toolbox
+    ./quickshell
     ./reaper
     ./squirreldisk
     ./spicetify

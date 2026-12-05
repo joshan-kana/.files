@@ -177,6 +177,7 @@
           projectRootFile = "flake.nix";
 
           programs = {
+            clang-format.enable = true;
             deadnix.enable = true;
             csharpier.enable = true;
             biome = {
@@ -185,6 +186,7 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
+            qmlformat.enable = true;
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -228,6 +230,44 @@
             formatter = {
               statix.priority = 1;
               nixfmt.priority = 2;
+              clang-format.priority = 1;
+              prettier.priority = 1;
+              qmlformat.priority = 1;
+              biome.priority = 2;
+              quick-lint-js = {
+                command = lib.getExe pkgs.quick-lint-js;
+                includes = [
+                  "*.cjs"
+                  "*.js"
+                  "*.jsx"
+                  "*.mjs"
+                  "*.ts"
+                  "*.tsx"
+                ];
+                options = [ "--exit-fail-on=all" ];
+                priority = 2;
+              };
+
+              qml-lint = {
+                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                includes = [ "*.qml" ];
+                options =
+                  lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "--max-warnings"
+                    "0"
+                  ]
+                  ++ [
+                    "-I"
+                    "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  ]
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "-I"
+                    "${pkgs.quickshell}/lib/qt-6/qml"
+                    "-I"
+                    "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
+                  ];
+                priority = 2;
+              };
 
               ruff-check.options = [
                 "--isolated"
@@ -283,6 +323,26 @@
                 includes = [ "*.inc" ];
               };
               typos.priority = 1;
+              cppcheck = {
+                command = lib.getExe' pkgs.cppcheck "cppcheck";
+                priority = 2;
+                includes = [
+                  "*.c"
+                  "*.cc"
+                  "*.cpp"
+                  "*.h"
+                  "*.hh"
+                  "*.hpp"
+                ];
+                options = [
+                  "--library=qt"
+                  "--enable=warning,style,performance,portability"
+                  "--check-level=exhaustive"
+                  "--inconclusive"
+                  "--error-exitcode=1"
+                  "--quiet"
+                ];
+              };
               lua-lint = {
                 command = lib.getExe pkgs.lua54Packages.luacheck;
                 includes = [ "*.lua" ];
@@ -761,6 +821,48 @@
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
+                touch "$out"
+              '';
+          desktop-regressions =
+            pkgs.runCommand "desktop-regression-tests"
+              {
+                nativeBuildInputs =
+                  with pkgs;
+                  [
+                    nodejs
+                    (python3.withPackages (ps: [
+                      ps.pyyaml
+                      ps.dbus-next
+                    ]))
+                    glslang
+                    bash
+                    nix
+                    jq
+                    vdirsyncer
+                  ]
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    pkgs.procps
+                    pkgs.kdePackages.qtdeclarative
+                  ];
+              }
+              ''
+                export HOME="$TMPDIR"
+                export NIX_CONFIG='experimental-features = nix-command flakes'
+                cd ${self.outPath}
+                node --test --test-concurrency=1 tests/test-*.js
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                  QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml -import ${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml -platform offscreen
+                ''}
+                python3 tests/test-screen-effects-composition.py glslangValidator
+                python3 tests/test-desktop-scripts.py
+                python3 tests/test-clipboard-operations.py
+                python3 tests/test-palette-index.py
+                python3 tests/test-resource-process.py
+                python3 tests/test-window-rules.py
+                python3 tests/test-input-settings.py
+                python3 tests/test-portal-permissions.py
+                python3 tests/test-calendar-sync.py
+                python3 tests/test-lyrics-resolver.py
                 touch "$out"
               '';
           git-attributes =
