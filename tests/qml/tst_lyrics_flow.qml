@@ -40,6 +40,61 @@ TestCase {
         }
     }
 
+    readonly property var timedRows: [
+        {
+            text: "An actual sung phrase",
+            words: [
+                {
+                    text: "An ",
+                    from: 1,
+                    to: 2
+                },
+                {
+                    text: "actual ",
+                    from: 2,
+                    to: 3
+                },
+                {
+                    text: "sung phrase",
+                    from: 3,
+                    to: 4
+                }
+            ],
+            backgrounds: [
+                {
+                    text: "Harmony",
+                    at: 2,
+                    end: 4
+                }
+            ]
+        }
+    ]
+
+    ListView {
+        id: timedLines
+        width: 300
+        height: 100
+        model: suite.timedRows
+        delegate: Item {
+            required property var modelData
+            readonly property bool timedWords: Lyrics.hasEntries(modelData.words)
+            readonly property bool backingVoice: Lyrics.hasEntries(modelData.backgrounds)
+            readonly property int segments: timedWords ? modelData.words.length : 1
+            objectName: [timedWords, backingVoice, segments].join(":")
+            width: timedLines.width
+            height: 36
+        }
+    }
+
+    function test_qmlSequenceModelsKeepWordAndBackgroundTimings() {
+        tryCompare(timedLines, "count", 1);
+        const line = timedLines.itemAtIndex(0);
+        verify(line !== null);
+        compare(line.objectName, "true:true:3");
+        verify(!Lyrics.hasEntries(null));
+        verify(!Lyrics.hasEntries([]));
+    }
+
     function test_qmlJavaScriptSupportsRecordingSelection() {
         const recording = Lyrics.recordingKey("Example", "Test artist", "", 22);
         verify(recording.length > 0);

@@ -75,10 +75,10 @@ Item {
             required property int index
             required property var modelData
             readonly property bool current: index === root.currentLine && modelData.text && root.lyrics.position < (modelData.end ?? Number.POSITIVE_INFINITY)
-            readonly property bool hasWords: root.lyrics.quality === "word" && Array.isArray(modelData.words) && modelData.words.length > 0
+            readonly property bool hasWords: root.lyrics.quality === "word" && Lyrics.hasEntries(modelData.words)
             readonly property string highlight: Lyrics.highlightMode(root.untimed ? "plain" : root.lyrics.quality, root.highlightPreference, hasWords)
             readonly property string supporting: [root.showTranslation && modelData.translation ? String(modelData.translation) : "", root.showRomanization && modelData.romanization ? String(modelData.romanization) : ""].filter(Boolean).join("\n")
-            readonly property var backgrounds: root.showBackgroundVocals && Array.isArray(modelData.backgrounds) ? modelData.backgrounds : []
+            readonly property var backgrounds: root.showBackgroundVocals && Lyrics.hasEntries(modelData.backgrounds) ? modelData.backgrounds : []
             readonly property string backgroundLyrics: backgrounds.map(voice => voice.text).join("  ")
             readonly property bool backgroundActive: backgrounds.some(voice => root.lyrics.position >= voice.at && root.lyrics.position < voice.end)
             readonly property bool duet: root.duetLayout && modelData.duet === true
