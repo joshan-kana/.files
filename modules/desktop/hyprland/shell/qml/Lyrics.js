@@ -65,6 +65,12 @@ function highlightMode(quality, preferred, hasWords) {
   return "line";
 }
 
+// A verse remains current through its final word's trailing silence, until
+// the next line begins. Explicit silent rows remain non-vocal.
+function isCurrentLine(index, current, text) {
+  return index === current && !!text;
+}
+
 function lyricOpacity(index, current, context, plain) {
   if (plain) return 0.85;
   if (current < 0 || index === current) return index === current ? 1 : 0;
