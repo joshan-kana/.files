@@ -30,6 +30,14 @@ Column {
     readonly property bool canSaveProfile: profileActionsAvailable && monitors.length > 0 && monitors.every(entry => entry.editable)
     readonly property var output: monitors[outputIndex] || null
     readonly property var availableColorModes: output?.availableColorModes || []
+    readonly property var vrrModes: ["Off", "Always", "Fullscreen", "Video / game fullscreen"]
+    readonly property int configuredVrrMode: output?.configuredVrrMode ?? -1
+    readonly property bool vrrSupported: output?.vrrSupported === true
+    function cycleVrr(): void {
+        if (!vrrSupported || !canRefresh || !output?.editable)
+            return;
+        run("preview-vrr", [output.name, String((configuredVrrMode + 1) % vrrModes.length)]);
+    }
     property var externalBrightness: ({
             supported: false,
             output: "",
@@ -422,6 +430,11 @@ Column {
             }
             return true;
         }
+        if (runtime.shellMatchesHint("DisplaySettings.vrrMode", key, modifiers)) {
+            if (!autoRepeat)
+                vrrCycleAction.trigger();
+            return true;
+        }
         const requestedColor = availableColorModes.find(mode => runtime.shellMatchesHint(colorActions[mode], key, modifiers));
         if (requestedColor) {
             if (!autoRepeat)
@@ -751,6 +764,45 @@ Column {
             text: panel.availableColorModes.length === 1 ? "Wide gamut and HDR unavailable on this output" : "Use the native editor for advanced profiles and calibration"
             textRole: ShellText.Supporting
             wrapMode: Text.WordWrap
+        }
+    }
+    ShellSection {
+        visible: !!panel.output
+        width: parent.width
+        runtime: panel.runtime
+        theme: panel.theme
+        title: "Variable refresh rate"
+        detail: "Per-output native mode · verified preview with rollback"
+        ShellAction {
+            id: vrrCycleAction
+            width: parent.width
+            height: Math.max(panel.theme.minActionTarget, implicitHeight)
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            icon: "󰍹"
+            title: panel.vrrSupported ? "VRR · " + (panel.configuredVrrMode >= 0 ? panel.vrrModes[panel.configuredVrrMode] : "Follow global setting") : "VRR unavailable on this output"
+            shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
+            enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
+            onActivated: panel.cycleVrr()
+        }
+        ShellText {
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: panel.vrrSupported ? (panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; mode may engage in fullscreen") : "The connected output does not advertise adaptive sync"
+            textRole: ShellText.Supporting
+            color: panel.theme.textMuted
+            wrapMode: Text.WordWrap
+        }
+        ShellText {
+            visible: !!panel.output?.iccProfile
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: panel.output?.iccProfile ? "Native ICC profile · " + panel.output.iccProfile : ""
+            textRole: ShellText.Supporting
+            wrapMode: Text.WrapAnywhere
         }
     }
     ShellSection {

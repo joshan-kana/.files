@@ -22,6 +22,98 @@ Item {
     property string statusText: ""
     property bool statusError: false
 
+    // Credentials stay in memory only during an explicitly opened QR view.
+    property string shareText: ""
+    property bool apSupported: false
+    property bool apKnown: false
+    property string hotspotConfirmation: ""
+    readonly property string wifiDeviceName: system.wifiDevice?.name || ""
+    readonly property bool shareAvailable: system.wifiConnected && wifiDeviceName.length > 0
+    readonly property bool hotspotAvailable: system.wifiAvailable && apKnown && apSupported && !hotspotOperation.running
+
+    Process {
+        id: wifiCapability
+        stdout: StdioCollector {
+            id: wifiCapabilityOutput
+        }
+        onExited: (code, status) => {
+            if (!panel.open)
+                return;
+            panel.apKnown = code === 0;
+            panel.apSupported = code === 0 && wifiCapabilityOutput.text.trim().toLowerCase() === "yes";
+        }
+    }
+    Process {
+        id: wifiShare
+        // Never retain credentials in an opaque StdioCollector after the panel
+        // closes: stream into the explicitly cleared, session-only view.
+        stdout: SplitParser {
+            onRead: line => {
+                if (panel.open && panel.shareAvailable && panel.shareText.length < 12288)
+                    panel.shareText += line + "\n";
+            }
+        }
+        onExited: (code, status) => {
+            if (!panel.open || !panel.shareAvailable)
+                return;
+            const available = code === 0 && /[\u2580-\u259F]/.test(panel.shareText);
+            if (!available)
+                panel.shareText = "";
+            panel.statusError = !available;
+            panel.statusText = available ? "NetworkManager sharing · visible until dismissed" : "Wi-Fi QR unavailable or credentials inaccessible";
+        }
+    }
+    Process {
+        id: hotspotOperation
+        stderr: StdioCollector {
+            id: hotspotError
+        }
+        onExited: (code, status) => {
+            if (!panel.open)
+                return;
+            panel.statusError = code !== 0;
+            panel.statusText = code === 0 ? "HOTSPOT REQUEST ACCEPTED · VERIFY IN NETWORKMANAGER" : "Hotspot failed: " + hotspotError.text.trim().slice(0, 120);
+            panel.hotspotConfirmation = "";
+            panel.refreshSaved();
+            panel.refreshDetails();
+        }
+    }
+    function revealWifi(): void {
+        if (shareText.length > 0) {
+            shareText = "";
+            keyboardRequested();
+            return;
+        }
+        if (!shareAvailable || wifiShare.running)
+            return;
+        statusError = false;
+        statusText = "READING NETWORKMANAGER WI-FI SHARE";
+        wifiShare.exec([runtime.nmcli, "--colors", "no", "device", "wifi", "show-password", "ifname", wifiDeviceName]);
+    }
+    function requestHotspot(): void {
+        if (!hotspotAvailable || profileEditing || passwordPrompt || detailView)
+            return;
+        if (!hotspotConfirmation) {
+            hotspotConfirmation = wifiDeviceName;
+            statusText = "CONFIRM · activating hotspot may interrupt this Wi-Fi connection";
+            keyboardRequested();
+            return;
+        }
+        if (hotspotConfirmation !== wifiDeviceName)
+            return;
+        hotspotConfirmation = "";
+        shareText = "";
+        statusError = false;
+        statusText = "STARTING NETWORKMANAGER HOTSPOT";
+        // Let NetworkManager generate the credential; secrets never appear in argv.
+        hotspotOperation.exec([runtime.nmcli, "--wait", "20", "device", "wifi", "hotspot", "ifname", wifiDeviceName]);
+    }
+    function cancelHotspot(): void {
+        hotspotConfirmation = "";
+        statusText = "";
+        keyboardRequested();
+    }
+
     // NetworkManager remains the owner of saved profiles. Query only on entry
     // and after an explicit operation, never poll while Controls is idle.
     property bool savedView: false
@@ -93,7 +185,7 @@ Item {
             panel.statusError = result === null;
         }
     }
-    readonly property bool foregroundBusy: profileAction.running || editApply.running || editQuery.running || connectivityCheckBusy || detailPending || networks.some(network => network.stateChanging)
+    readonly property bool foregroundBusy: wifiShare.running || hotspotOperation.running || profileAction.running || editApply.running || editQuery.running || connectivityCheckBusy || detailPending || networks.some(network => network.stateChanging)
     readonly property bool profileBusy: editQuery.running || editApply.running
     readonly property bool profileEditable: savedView && savedSelected && ["802-11-wireless", "802-3-ethernet"].includes(savedSelected.kind) && detailUuid === savedSelected.uuid
 
@@ -545,7 +637,7 @@ Item {
     readonly property var networks: system.wifiNetworks || []
     readonly property bool passwordPrompt: pendingNetwork !== null
 
-    readonly property real bodyHeight: profileEditing ? 448 : detailView ? Math.min(448, Math.max(252, detailPending ? 448 : detailRows.length * 60 + 16)) : savedView ? Math.min(430, Math.max(185, savedProfiles.length * 76)) : system.wifiAvailable && system.wifiEnabled ? Math.min(430, Math.max(185, networks.length * 96)) : emptyState.implicitHeight + panel.theme.spacing3 + panel.theme.spacing4
+    readonly property real bodyHeight: shareText.length > 0 ? 440 : profileEditing ? 448 : detailView ? Math.min(448, Math.max(252, detailPending ? 448 : detailRows.length * 60 + 16)) : savedView ? Math.min(430, Math.max(185, savedProfiles.length * 76)) : system.wifiAvailable && system.wifiEnabled ? Math.min(430, Math.max(185, networks.length * 96)) : emptyState.implicitHeight + panel.theme.spacing3 + panel.theme.spacing4
     implicitHeight: header.height + statusBanner.implicitHeight + panel.theme.spacing4 * 2 + bodyHeight + panel.theme.spacing3 + footer.implicitHeight
     visible: open
 
@@ -567,6 +659,12 @@ Item {
 
     function openView(): void {
         open = true;
+        shareText = "";
+        hotspotConfirmation = "";
+        apSupported = false;
+        apKnown = false;
+        if (wifiDeviceName && !wifiCapability.running)
+            wifiCapability.exec([runtime.nmcli, "-g", "WIFI-PROPERTIES.AP", "device", "show", wifiDeviceName]);
         pendingNetwork = null;
         password = "";
         statusText = "";
@@ -588,6 +686,8 @@ Item {
 
         pendingNetwork = null;
         password = "";
+        shareText = "";
+        hotspotConfirmation = "";
         statusText = "";
         statusError = false;
         savedView = false;
@@ -1328,6 +1428,33 @@ Item {
         }
     }
 
+    ShellSurface {
+        z: 10
+        anchors.fill: body
+        visible: panel.shareText.length > 0
+        theme: panel.theme
+        motion: panel.motion
+        surfaceLayer: ShellSurface.Group
+        cornerRadius: panel.theme.radiusLarge
+        fillColor: "white"
+        // Monochrome data is deliberate here: scannable QR contrast must not
+        // be reduced by a user's translucent or chromatic shell theme.
+        Text {
+            anchors.fill: parent
+            anchors.margins: panel.theme.spacing3
+            text: panel.shareText
+            color: "black"
+            textFormat: Text.PlainText
+            font.family: panel.runtime.fontMono
+            font.pixelSize: Math.max(7, Math.min(panel.theme.fontSize(10), (width / Math.max(1, panel.shareText.split("\n").reduce((width, line) => Math.max(width, line.length), 0))) * 1.4))
+            wrapMode: Text.NoWrap
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            clip: true
+            Accessible.name: "Wi-Fi sharing QR and credentials; hidden when closed"
+        }
+    }
+
     Column {
         id: footer
 
@@ -1337,6 +1464,53 @@ Item {
             left: parent.left
         }
         spacing: panel.theme.spacing2
+
+        Row {
+            width: parent.width
+            spacing: panel.theme.spacing2
+            visible: !panel.profileEditing && !panel.passwordPrompt
+            ShellAction {
+                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                height: Math.max(40, implicitHeight)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: panel.shareText.length > 0 ? "Hide Wi-Fi QR" : "Share Wi-Fi QR"
+                shortcut: panel.runtime.shellHint("NetworkPanel.shareWifi")
+                active: panel.shareText.length > 0
+                enabled: panel.shareText.length > 0 || panel.shareAvailable && !wifiShare.running
+                onActivated: panel.revealWifi()
+            }
+            ShellAction {
+                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                height: Math.max(40, implicitHeight)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: panel.hotspotConfirmation ? "Confirm hotspot" : hotspotOperation.running ? "Starting hotspot…" : "Start hotspot"
+                shortcut: panel.runtime.shellHint(panel.hotspotConfirmation ? "NetworkPanel.confirmHotspot" : "NetworkPanel.hotspot")
+                active: panel.hotspotConfirmation.length > 0
+                enabled: panel.hotspotConfirmation.length > 0 || panel.hotspotAvailable
+                onActivated: panel.requestHotspot()
+            }
+        }
+        ShellAction {
+            visible: panel.hotspotConfirmation.length > 0
+            width: parent.width
+            height: Math.max(40, implicitHeight)
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            compact: true
+            horizontalCompact: true
+            title: "Cancel hotspot request"
+            shortcut: panel.runtime.shellHint("NetworkPanel.cancelHotspot")
+            onActivated: panel.cancelHotspot()
+        }
 
         ShellAction {
             id: connectivityCheckAction

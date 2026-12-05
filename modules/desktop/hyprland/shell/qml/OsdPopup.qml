@@ -35,7 +35,7 @@ PanelWindow {
         })
 
     property bool closing: false
-    readonly property bool keyboardMode: osd.kind === "keyboard"
+    readonly property bool keyboardMode: osd.kind === "keyboard" || osd.kind === "layout"
     readonly property color accentColor: keyboardMode && osd.keyboardState !== "off" ? theme.warning : osd.muted ? theme.warning : theme.sliderColor
 
     visible: true
@@ -161,7 +161,9 @@ PanelWindow {
 
                 Text {
                     id: valueText
-                    text: qmlPopup.osd.kind === "mode" ? "ACTIVE" : qmlPopup.keyboardMode ? FeedbackSemantics.stateLabel(qmlPopup.osd.keyboardState) : qmlPopup.osd.muted ? "MUTED" : qmlPopup.osd.value + "%"
+                    text: qmlPopup.osd.kind === "mode" ? "ACTIVE" : qmlPopup.osd.kind === "layout" ? qmlPopup.osd.keyboard.layoutName : qmlPopup.keyboardMode ? FeedbackSemantics.stateLabel(qmlPopup.osd.keyboardState) : qmlPopup.osd.muted ? "MUTED" : qmlPopup.osd.value + "%"
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                     color: qmlPopup.theme.textStrong
                     font.family: qmlPopup.runtime.fontSans
                     font.pixelSize: qmlPopup.theme.fontSize(19)

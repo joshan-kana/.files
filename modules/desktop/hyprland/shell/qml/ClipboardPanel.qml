@@ -336,6 +336,14 @@ Item {
             copyEntry(entry, true);
             return;
         }
+        if (action === "privateCopy") {
+            if (entry.pinned || entry.kind === "BINARY" || copyProcess.running || !runtime.clipboardOperations)
+                return;
+            hideAfterCopy = true;
+            copyFeedback = "REMOVING HISTORY · COPYING ONCE";
+            copyProcess.exec([runtime.clipboardOperations, "private-copy", String(entry.id), entry.kind]);
+            return;
+        }
         if (action === "openLink") {
             const url = ContextActions.safeWebUrl(previewText);
             if (url && entry.id === previewTextEntryId) {
@@ -349,7 +357,7 @@ Item {
             return;
         }
         copyFeedback = "APPLYING";
-        operationProcess.exec(action === "pin" ? [runtime.clipboardOperations, "pin", String(entry.id), entry.kind] : [runtime.clipboardOperations, action, String(entry.id)]);
+        operationProcess.exec(action === "pin" ? [runtime.clipboardOperations, "pin", String(entry.id), entry.kind] : action.startsWith("expire") ? [runtime.clipboardOperations, "expire", String(entry.id), action.slice("expire".length)] : [runtime.clipboardOperations, action, String(entry.id)]);
     }
 
     function activateSelected(): void {

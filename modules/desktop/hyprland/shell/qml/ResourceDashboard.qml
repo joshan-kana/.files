@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Io
 import "DesktopIcons.js" as DesktopIcons
 import "NumericValue.js" as NumericValue
 
@@ -14,8 +15,88 @@ Item {
     property bool open: false
     property bool showCores: false
     property bool showProcesses: false
+    property bool healthOpen: false
+    property var driveHealth: []
+    property string healthStatus: ""
+    property StdioCollector healthOutput: StdioCollector {}
+    property StdioCollector healthError: StdioCollector {}
+    property Process healthProbe: Process {
+        stdout: panel.healthOutput
+        stderr: panel.healthError
+        onExited: (code, status) => {
+            if (!panel.open || !panel.healthOpen)
+                return;
+            try {
+                const result = code === 0 ? JSON.parse(panel.healthOutput.text) : null;
+                panel.driveHealth = result && Array.isArray(result.drives) ? result.drives : [];
+                panel.healthStatus = result?.available ? (panel.driveHealth.length ? "SMART reports from UDisks2" : "No physical storage reported by UDisks2") : "Native storage health unavailable";
+            } catch (_) {
+                panel.driveHealth = [];
+                panel.healthStatus = "Native storage health unavailable";
+            }
+        }
+    }
+    function toggleHealth(): void {
+        healthOpen = !healthOpen;
+        if (healthOpen && !healthProbe.running)
+            healthProbe.exec([runtime.resourceProcess, "health"]);
+        else if (!healthOpen)
+            driveHealth = [];
+    }
+    property int selectedProcessPid: 0
+    property int selectedProcessStart: 0
+    readonly property var selectedProcess: resourceState.processes.find(row => row.pid === selectedProcessPid && row.start === selectedProcessStart) || null
+    property string processStatus: ""
+    property string pendingProcessAction: ""
+    property StdioCollector processActionOutput: StdioCollector {}
+    property StdioCollector processActionError: StdioCollector {}
+    property Process processAction: Process {
+        stdout: panel.processActionOutput
+        stderr: panel.processActionError
+        onExited: (code, status) => {
+            panel.processStatus = code === 0 ? "PROCESS ACTION SENT · READBACK REFRESHED" : panel.processActionError.text.trim().slice(0, 120) || "PROCESS ACTION FAILED";
+            panel.resourceState.refreshProcesses();
+        }
+    }
+    function chooseProcess(row): void {
+        if (!row)
+            return;
+        selectedProcessPid = row.pid;
+        selectedProcessStart = row.start;
+        pendingProcessAction = "";
+        processStatus = row.name + " · PID " + row.pid + " · " + row.state + " · priority " + row.nice;
+    }
+    function requestProcessAction(action: string, value = 0): void {
+        const process = selectedProcess;
+        if (!process || !process.owned || processAction.running || !["pause", "resume", "terminate", "priority"].includes(action))
+            return;
+        if (action === "pause" || action === "terminate") {
+            if (pendingProcessAction !== action) {
+                pendingProcessAction = action;
+                processStatus = "CONFIRM " + action.toUpperCase() + " · PID " + process.pid;
+                keyboardRequested();
+                return;
+            }
+        }
+        pendingProcessAction = "";
+        processStatus = "PROCESS ACTION · VERIFYING IDENTITY";
+        const args = [runtime.resourceProcess, "action", action, String(process.pid), String(process.start)];
+        if (action === "priority")
+            args.push(String(value));
+        processAction.exec(args);
+    }
+    function cancelProcessAction(): void {
+        pendingProcessAction = "";
+        processStatus = "";
+    }
     onShowProcessesChanged: resourceState.showProcesses = open && showProcesses
-    onOpenChanged: resourceState.showProcesses = open && showProcesses
+    onOpenChanged: {
+        resourceState.showProcesses = open && showProcesses;
+        if (!open) {
+            healthOpen = false;
+            driveHealth = [];
+        }
+    }
     function toggleCoreView(): void {
         showProcesses = false;
         showCores = !showCores;
@@ -46,6 +127,9 @@ Item {
         case "ResourceDashboard.history":
             historySelector.toggle();
             break;
+        case "ResourceDashboard.health":
+            toggleHealth();
+            break;
         case "ResourceDashboard.processes":
             showCores = false;
             showProcesses = !showProcesses;
@@ -60,10 +144,14 @@ Item {
         }
     }
     function cancelNested(): bool {
-        return diskSelector.cancel() || intervalSelector.cancel() || historySelector.cancel();
+        if (pendingProcessAction) {
+            cancelProcessAction();
+            return true;
+        }
+        return processPriority.cancel() || diskSelector.cancel() || intervalSelector.cancel() || historySelector.cancel();
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
-        if (diskSelector.editing || intervalSelector.editing || historySelector.editing)
+        if (processPriority.editing || diskSelector.editing || intervalSelector.editing || historySelector.editing)
             return false;
         const editAction = [["ResourceDashboard.editInterval", intervalSelector], ["ResourceDashboard.editHistory", historySelector]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
         if (editAction) {
@@ -85,7 +173,31 @@ Item {
             }
             return true;
         }
-        for (const action of ["refresh", "interval", "history", "processes", "sort", "defaults", "disk"]) {
+        if (pendingProcessAction && runtime.shellMatchesHint("ResourceDashboard.confirmProcess", key, modifiers)) {
+            if (!autoRepeat)
+                requestProcessAction(pendingProcessAction);
+            return true;
+        }
+        if (pendingProcessAction && runtime.shellMatchesHint("ResourceDashboard.cancelProcess", key, modifiers)) {
+            if (!autoRepeat)
+                cancelProcessAction();
+            return true;
+        }
+        if (showProcesses && selectedProcess) {
+            for (const [id, action] of [["ResourceDashboard.pause", "pause"], ["ResourceDashboard.resume", "resume"], ["ResourceDashboard.terminate", "terminate"]]) {
+                if (runtime.shellMatchesHint(id, key, modifiers)) {
+                    if (!autoRepeat)
+                        requestProcessAction(action);
+                    return true;
+                }
+            }
+            if (runtime.shellMatchesHint("ResourceDashboard.priority", key, modifiers)) {
+                if (!autoRepeat)
+                    processPriority.beginEdit();
+                return true;
+            }
+        }
+        for (const action of ["refresh", "interval", "history", "processes", "sort", "defaults", "disk", "health"]) {
             const id = "ResourceDashboard." + action;
             if (runtime.shellMatchesHint(id, key, modifiers)) {
                 if (!autoRepeat) {
@@ -106,10 +218,23 @@ Item {
                         if (sortAction.visible)
                             sortAction.trigger();
                         break;
+                    case "health":
+                        healthAction.trigger();
+                        break;
                     default:
                         activateAction(id);
                         break;
                     }
+                }
+                return true;
+            }
+        }
+        if (showProcesses && !pendingProcessAction && resourceState.processes.length > 0) {
+            if (runtime.shellNavigates("controls", "down", key, "all", modifiers) || runtime.shellNavigates("controls", "up", key, "all", modifiers)) {
+                if (!autoRepeat) {
+                    const index = resourceState.processes.findIndex(row => row.pid === selectedProcessPid && row.start === selectedProcessStart);
+                    const delta = runtime.shellNavigates("controls", "down", key, "all", modifiers) ? 1 : -1;
+                    chooseProcess(resourceState.processes[Math.max(0, Math.min(resourceState.processes.length - 1, index + delta))]);
                 }
                 return true;
             }
@@ -191,6 +316,48 @@ Item {
                 panel.revealSelector(diskSelector);
             }
             onChosen: index => panel.resourceState.selectDisk(index)
+        }
+
+        ShellSection {
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            title: "Storage health"
+            ShellAction {
+                id: healthAction
+                width: parent.width
+                height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: panel.healthOpen ? "Hide SMART readback" : "Inspect SMART readback"
+                icon: "󰋊"
+                shortcut: panel.runtime.shellHint("ResourceDashboard.health")
+                onActivated: panel.toggleHealth()
+            }
+            ShellText {
+                visible: panel.healthOpen
+                width: parent.width
+                runtime: panel.runtime
+                theme: panel.theme
+                text: panel.healthProbe.running ? "Reading native storage health…" : panel.healthStatus
+                textRole: ShellText.Supporting
+                wrapMode: Text.WordWrap
+            }
+            Repeater {
+                model: panel.healthOpen ? panel.driveHealth : []
+                delegate: ShellText {
+                    required property var modelData
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: modelData.model + " · " + (!modelData.supported ? "SMART unavailable" : modelData.failing ? "SMART failure reported" : modelData.badAttributes > 0 ? modelData.badAttributes + " failing SMART attributes" : "No failure reported") + (modelData.temperatureC !== null ? " · " + modelData.temperatureC + " °C" : "")
+                    textRole: ShellText.Supporting
+                    textFormat: Text.PlainText
+                    color: modelData.failing || modelData.badAttributes > 0 ? panel.theme.warning : panel.theme.textMuted
+                    wrapMode: Text.WordWrap
+                }
+            }
         }
 
         GridLayout {
@@ -553,37 +720,79 @@ Item {
                     }
                     Repeater {
                         model: panel.showProcesses ? panel.resourceState.processes : []
-                        delegate: Row {
+                        delegate: ShellAction {
                             id: processRow
                             required property var modelData
                             width: parent.width
-                            spacing: panel.theme.spacing2
-                            ShellText {
-                                width: panel.theme.fontSize(80)
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: processRow.modelData.pid
-                            }
-                            ShellText {
-                                width: Math.max(1, parent.width - panel.theme.fontSize(230) - parent.spacing * 3)
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: processRow.modelData.name
-                                elide: Text.ElideRight
-                            }
-                            ShellText {
-                                width: panel.theme.fontSize(75)
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: processRow.modelData.cpu.toFixed(1) + "%"
-                            }
-                            ShellText {
-                                width: panel.theme.fontSize(75)
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: processRow.modelData.memory.toFixed(1) + "%"
-                            }
+                            height: Math.max(40, implicitHeight)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: modelData.pid + " · " + modelData.name + " · CPU " + modelData.cpu.toFixed(1) + "% · RAM " + modelData.memory.toFixed(1) + "%" + (modelData.vramBytes === null ? "" : " · VRAM " + (modelData.vramBytes / 1048576).toFixed(1) + " MiB")
+                            active: modelData.pid === panel.selectedProcessPid && modelData.start === panel.selectedProcessStart
+                            Accessible.name: "Select process " + modelData.name + ", PID " + modelData.pid
+                            onActivated: panel.chooseProcess(modelData)
                         }
+                    }
+                    ShellText {
+                        visible: panel.selectedProcess !== null
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: panel.processStatus || (panel.selectedProcess?.name || "") + " · " + (panel.selectedProcess?.owned ? "User owned" : "Read-only system process")
+                        textRole: ShellText.Utility
+                        wrapMode: Text.WordWrap
+                    }
+                    Row {
+                        visible: panel.selectedProcess !== null
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        ShellAction {
+                            width: Math.max(1, (parent.width - parent.spacing) / 2)
+                            height: Math.max(40, implicitHeight)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
+                            shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
+                            enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                            onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
+                        }
+                        ShellAction {
+                            width: Math.max(1, (parent.width - parent.spacing) / 2)
+                            height: Math.max(40, implicitHeight)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
+                            shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
+                            enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                            onActivated: panel.requestProcessAction("terminate")
+                        }
+                    }
+                    ShellEditableAction {
+                        id: processPriority
+                        visible: !!panel.selectedProcess?.owned
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Process scheduling priority"
+                        readbackText: "Priority (nice) " + (panel.selectedProcess?.nice ?? "–")
+                        editShortcut: panel.runtime.shellHint("ResourceDashboard.priority")
+                        unit: ""
+                        value: panel.selectedProcess?.nice ?? 0
+                        minimum: -20
+                        maximum: 19
+                        wholeNumber: true
+                        onValueCommitted: next => panel.requestProcessAction("priority", next)
+                        onEditEnded: panel.keyboardRequested()
                     }
                     ShellText {
                         visible: !panel.resourceState.processesAvailable

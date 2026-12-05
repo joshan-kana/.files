@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell.Hyprland
 import Quickshell.Io
 import "LogindInhibitors.js" as LogindInhibitors
 import "ClockFormatting.js" as ClockFormatting
@@ -42,11 +43,19 @@ Item {
     readonly property bool inspectingInhibitors: open && kind === "stay"
     property var inhibitorEntries: []
     property string inhibitorStatus: ""
+    readonly property var waylandInhibitors: {
+        return Hyprland.toplevels.values.filter(window => window?.lastIpcObject?.inhibitingIdle === true).map(window => ({
+                    name: String(window.lastIpcObject.class || window.title || "Unknown application"),
+                    title: String(window.title || ""),
+                    workspace: String(window.workspace?.name || window.workspace?.id || "Unknown")
+                }));
+    }
     function refreshInhibitors(): void {
         if (!inspectingInhibitors || inhibitorQuery.running)
             return;
         inhibitorEntries = [];
         inhibitorStatus = "Reading system inhibitors…";
+        Hyprland.refreshToplevels();
         inhibitorQuery.exec([runtime.busctl, "--system", "--json=short", "--timeout=5s", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"]);
     }
     onInspectingInhibitorsChanged: {
@@ -79,7 +88,7 @@ Item {
     }
     readonly property string idleStatus: !system.idleInhibited ? "Idle allowed" : system.idleInhibitDeadline <= 0 ? "Inhibited until disabled" : Math.max(0, Math.ceil((system.idleInhibitDeadline - clockMs) / 60000)) + " min remaining"
     visible: open
-    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
+    implicitWidth: kind === "displays" || kind === "input" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
@@ -88,7 +97,7 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPx") || ["bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPx") || kind === "textScale" && appearance.hasOverride("textScale") || ["bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool masterOverridden: {
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind);
@@ -129,7 +138,9 @@ Item {
             frame: "Desktop frame",
             motion: "Animations",
             spacing: "Interface spacing",
+            textScale: "Text size",
             displays: "Displays",
+            input: "Input devices",
             scenes: "Desktop scenes"
         })[kind] || "Settings"
     readonly property string subtitleText: screenTuning ? (ScreenEffects.descriptor(screenKind)?.description || "") : ({
@@ -146,7 +157,9 @@ Item {
             frame: "Connected desktop contour and thickness",
             motion: "Transition timing and reduced motion",
             spacing: "Space between controls, independently of text and target size",
+            textScale: "Readable text scale, independently of spacing and pointer target size",
             displays: "Output layout, resolution and refresh rate",
+            input: "Native pointer, keyboard, cursor magnification and gestures",
             scenes: "Save and switch desktop appearance presets"
         })[kind] || "Settings"
     readonly property bool masterState: {
@@ -184,9 +197,22 @@ Item {
     })
     readonly property string foregroundRole: screenTuning ? "reactive" : theme.capabilityRole(kind)
     readonly property bool displayOperationBusy: displayDetails.foregroundBusy
-    readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "nightLight" && nightLight.foregroundBusy
+    readonly property bool inputOperationBusy: inputDetails.foregroundBusy
+    readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "input" ? inputOperationBusy : kind === "nightLight" && nightLight.foregroundBusy
     readonly property bool masterAvailable: kind !== "nightLight" || nightLight.supported && !nightLight.busy
     readonly property var parameters: {
+        if (kind === "textScale")
+            return [
+                {
+                    key: "textScale",
+                    title: "Text size",
+                    description: "Shared font scale; content reflows without shrinking hit targets",
+                    minimum: runtime.constraints.appearance.textScale.min,
+                    maximum: runtime.constraints.appearance.textScale.max,
+                    step: runtime.constraints.appearance.textScale.step,
+                    suffix: "×"
+                }
+            ];
         if (kind === "spacing")
             return [
                 {
@@ -369,6 +395,8 @@ Item {
     }
 
     function currentValue(key: string): real {
+        if (key === "textScale")
+            return appearance.textScale;
         if (key === "interfaceSpacingPx")
             return appearance.interfaceSpacingPx;
         if (key === "barIslandHeight" || key === "frameThickness")
@@ -401,7 +429,9 @@ Item {
     }
 
     function setValue(key: string, value: real): void {
-        if (key === "interfaceSpacingPx")
+        if (key === "textScale")
+            appearance.setTextScale(value);
+        else if (key === "interfaceSpacingPx")
             appearance.setInterfaceSpacingPx(value);
         else if (key === "barIslandHeight" || key === "frameThickness")
             appearance.setGeometryPreference(key, value);
@@ -583,8 +613,8 @@ Item {
             motion.resetToDeclared();
             return;
         }
-        if (kind === "spacing") {
-            appearance.clearOverride("interfaceSpacingPx");
+        if (kind === "spacing" || kind === "textScale") {
+            appearance.clearOverride(kind === "spacing" ? "interfaceSpacingPx" : "textScale");
             return;
         }
         if (kind === "nightLight") {
@@ -689,7 +719,7 @@ Item {
             if (field.editing)
                 return field.cancel();
         }
-        return kind === "displays" && displayDetails.cancelNested() || kind === "scenes" && sceneDetails.cancelNested();
+        return kind === "displays" && displayDetails.cancelNested() || kind === "input" && inputDetails.cancelNested() || kind === "scenes" && sceneDetails.cancelNested();
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
@@ -698,6 +728,8 @@ Item {
             return false;
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
+        if (kind === "input")
+            return inputDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "scenes")
             return sceneDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "lyrics" && lyricsDetails.handleKey(key, modifiers, autoRepeat))
@@ -941,6 +973,17 @@ Item {
             scenes: panel.scenes
             onKeyboardRequested: panel.keyboardRequested()
             onRevealSelection: (top, bottom) => panel.revealSelection(sceneDetails.y + top, sceneDetails.y + bottom)
+        }
+
+        InputSettings {
+            id: inputDetails
+            visible: panel.kind === "input"
+            width: parent.width
+            engaged: panel.open && visible
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            onKeyboardRequested: panel.keyboardRequested()
         }
 
         DisplaySettings {
@@ -1799,7 +1842,7 @@ Item {
                     width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
-                    text: "Reported by systemd-logind; Wayland surface idle inhibition is separate."
+                    text: "System locks come from systemd-logind. Hyprland independently reports which window surfaces inhibit idle; other surfaces may not be attributable."
                     textRole: ShellText.Supporting
                     wrapMode: Text.WordWrap
                 }
@@ -1834,6 +1877,31 @@ Item {
                             textRole: ShellText.Supporting
                             wrapMode: Text.Wrap
                         }
+                    }
+                }
+            }
+            ShellSection {
+                runtime: panel.runtime
+                theme: panel.theme
+                title: "Wayland window inhibitors"
+                ShellText {
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: panel.waylandInhibitors.length > 0 ? panel.waylandInhibitors.length + " Hyprland window" + (panel.waylandInhibitors.length === 1 ? "" : "s") + " currently inhibiting idle" : "No inhibiting application window reported by Hyprland"
+                    textRole: ShellText.Supporting
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: panel.waylandInhibitors
+                    delegate: ShellText {
+                        required property var modelData
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        textFormat: Text.PlainText
+                        text: modelData.name + " · " + modelData.title + " · workspace " + modelData.workspace
+                        wrapMode: Text.Wrap
                     }
                 }
             }
