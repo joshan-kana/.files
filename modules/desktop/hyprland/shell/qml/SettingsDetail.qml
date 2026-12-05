@@ -88,7 +88,7 @@ Item {
     }
     readonly property string idleStatus: !system.idleInhibited ? "Idle allowed" : system.idleInhibitDeadline <= 0 ? "Inhibited until disabled" : Math.max(0, Math.ceil((system.idleInhibitDeadline - clockMs) / 60000)) + " min remaining"
     visible: open
-    implicitWidth: kind === "displays" || kind === "input" ? theme.controlsDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
+    implicitWidth: kind === "displays" ? theme.controlsDetailWidth : kind === "input" ? theme.richDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
@@ -97,8 +97,10 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || ["alerts", "nightLight", "spacing", "textScale", "bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || ["alerts", "nightLight", "spacing", "textScale", "bar", "frame", "motion", "lyrics", "input"].includes(kind)
     readonly property bool canReset: {
+        if (kind === "input")
+            return inputDetails.hasOverrides && !inputDetails.busy;
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind) || Object.keys(runtime.appearanceDefaults.screenEffectTuning[screenKind] || {}).some(key => appearance.screenEffectParameterOverridden(screenKind, key));
         if (kind === "windows")
@@ -629,6 +631,10 @@ Item {
     function resetAppearance(): void {
         if (!canReset)
             return;
+        if (kind === "input") {
+            inputDetails.resetDefaults();
+            return;
+        }
         if (screenTuning) {
             appearance.resetScreenEffect(screenKind);
             appearance.resetScreenEffectEnabled(screenKind);
@@ -762,8 +768,21 @@ Item {
             return false;
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
-        if (kind === "input")
+        if (kind === "input") {
+            if (inputDetails.editing)
+                return false;
+            if (runtime.shellMatchesHint("InputSettings.defaults", key, modifiers)) {
+                if (!autoRepeat)
+                    appearanceReset.trigger();
+                return true;
+            }
+            if (runtime.shellMatchesHint("InputSettings.refresh", key, modifiers)) {
+                if (!autoRepeat)
+                    refreshInputAction.trigger();
+                return true;
+            }
             return inputDetails.handleKey(key, modifiers, autoRepeat);
+        }
         if (kind === "scenes")
             return sceneDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "lyrics" && lyricsDetails.handleKey(key, modifiers, autoRepeat))
@@ -952,8 +971,8 @@ Item {
                     theme: panel.theme
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("reset")
-                    title: "Restore defaults"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.reset")
+                    title: panel.kind === "input" ? "Restore input defaults" : "Restore defaults"
+                    shortcut: panel.runtime.shellHint(panel.kind === "input" ? "InputSettings.defaults" : "SettingsDetail.reset")
                     onActivated: panel.resetAppearance()
                 },
                 ShellUtilityAction {
@@ -968,6 +987,19 @@ Item {
                     shortcut: panel.runtime.shellHint("DisplaySettings.native")
                     enabled: displayDetails.canOpenNative
                     onActivated: panel.nativeDisplayEditorRequested()
+                },
+                ShellUtilityAction {
+                    id: refreshInputAction
+                    visible: panel.kind === "input"
+                    width: visible ? implicitWidth : 0
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("refresh")
+                    title: "Refresh input devices"
+                    shortcut: panel.runtime.shellHint("InputSettings.refresh")
+                    enabled: inputDetails.canRefresh
+                    onActivated: inputDetails.refresh()
                 },
                 ShellUtilityAction {
                     id: refreshDisplayAction

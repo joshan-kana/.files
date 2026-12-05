@@ -24,7 +24,7 @@ OPTIONS = {
     "scroll_factor": ("input.touchpad", "scroll_factor", "float", 0.1, 3.0),
     "workspace_swipe_distance": ("gestures", "workspace_swipe_distance", "int", 100, 1000),
 }
-ZOOM_MIN, ZOOM_MAX = 1.0, 4.0
+ZOOM_MIN, ZOOM_MAX = 1.0, 10.0
 
 
 def native(*args):
@@ -145,7 +145,15 @@ def status():
         zoom = json.loads(native("hyprctl", "getoption", "-j", "cursor:zoom_factor"))["float"]
     except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
         zoom = None
-    return {"values": actual, "overrides": read(), "devices": devices(), "zoom": zoom}
+    bounds = {key: {"min": values[3], "max": values[4]} for key, values in OPTIONS.items() if values[2] in ("int", "float")}
+    return {
+        "values": actual,
+        "bounds": bounds,
+        "overrides": read(),
+        "devices": devices(),
+        "zoom": zoom,
+        "zoomBounds": {"min": ZOOM_MIN, "max": ZOOM_MAX},
+    }
 
 
 def edit(key, value):
@@ -158,6 +166,9 @@ def edit(key, value):
         after.pop(key, None)
     else:
         after[key] = accepted(key, json.loads(value))
+        if key not in before and option(key) == after[key]:
+            # An unchanged effective value is still inherited, not an override.
+            return
     if after == before:
         return
     write(after)
@@ -171,6 +182,8 @@ def edit(key, value):
                 type(expected) not in (int, float) and expected != actual
             ):
                 raise RuntimeError("Compositor did not confirm the input value")
+        for field in before.keys() - after.keys():
+            option(field)  # A restored field must have a readable native result.
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, json.JSONDecodeError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -188,7 +201,9 @@ def reset():
         native("hyprctl", "reload", "config-only")
         if native("hyprctl", "configerrors"):
             raise RuntimeError("Compositor rejected the reset")
-    except (OSError, RuntimeError, subprocess.SubprocessError):
+        for field in before:
+            option(field)
+    except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             native("hyprctl", "reload", "config-only")
