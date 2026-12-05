@@ -147,3 +147,41 @@ test("unavailable native display editor never disables the safe Displays detail"
     /enabled: root\.runtime\.displaySettings\.length > 0/,
   );
 });
+
+test("Input Devices uses the Now Playing stepper and scoped compact native controls", () => {
+  const source = qml("InputSettings");
+  const parameter = qml("InputParameterControl");
+  assert.match(source, /id: zoomStepper[\s\S]*?title: "Zoom"/);
+  assert.match(
+    source,
+    /editShortcut: panel\.runtime\.shellHint\("InputSettings\.zoomEdit"\)/,
+  );
+  assert.match(
+    source,
+    /onValueCommitted: next => panel\.run\("zoom", \[String\(next\)\]\)/,
+  );
+  assert.match(
+    source,
+    /id: zoomResetAction[\s\S]{0,450}enabled: !panel\.busy && panel\.zoomAvailable && panel\.zoom > 1/,
+  );
+  assert.match(
+    source,
+    /id: restoreAction[\s\S]{0,450}enabled: !panel\.busy && Object\.keys\(panel\.overrides\)\.length > 0/,
+  );
+  assert.match(source, /function resetField\(key: string\)/);
+  assert.match(source, /title: "Pointer"/);
+  assert.match(source, /title: "Keyboard"/);
+  assert.match(source, /title: "Touchpad & gestures"/);
+  assert.match(parameter, /enabled: control\.resetAvailable && !control\.busy/);
+  assert.match(parameter, /enabled: control\.valueAvailable && !control\.busy/);
+  assert.match(parameter, /onInteractionFinished: next =>/);
+  assert.match(
+    parameter,
+    /onValueCommitted: next => control\.valueCommitted\(control\.step === 1 \? Math\.round\(next\) : Number\(next\.toFixed\(2\)\)\)/,
+  );
+  assert.match(source, /zoom \+ delta\)\)\.toFixed\(2\)/);
+  assert.doesNotMatch(
+    parameter,
+    /onValueRequested: next => control\.valueCommitted/,
+  );
+});

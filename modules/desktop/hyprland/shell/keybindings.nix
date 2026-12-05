@@ -322,6 +322,7 @@
           "InputSettings.zoomIn" = "L";
           "InputSettings.zoomOut" = "H";
           "InputSettings.zoomReset" = "SHIFT+R";
+          "InputSettings.zoomEdit" = "Z";
           "InputSettings.speed" = "S";
           "InputSettings.acceleration" = "A";
           "InputSettings.repeatRate" = "K";

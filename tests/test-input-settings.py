@@ -72,6 +72,31 @@ class InputSettingsTests(unittest.TestCase):
             inputs.reset()
         self.assertFalse(self.path.exists())
 
+    def test_scoped_restore_preserves_sibling_overrides(self):
+        """Resetting one input field must not discard unrelated user values."""
+        effective = {"sensitivity": 0.45, "repeat_rate": 44}
+        with (
+            mock.patch.object(inputs, "native", return_value=""),
+            mock.patch.object(inputs, "option", side_effect=lambda key: effective[key]),
+        ):
+            inputs.edit("sensitivity", "0.45")
+            inputs.edit("repeat_rate", "44")
+            inputs.edit("sensitivity", "default")
+        self.assertEqual(inputs.read(), {"repeat_rate": 44})
+
+    def test_exact_zoom_accepts_in_range_fractional_values(self):
+        """The editable centre readback can set exact values between the step keys."""
+        with mock.patch.object(
+            inputs,
+            "native",
+            side_effect=[
+                json.dumps({"float": 1.0}),
+                "ok",
+                json.dumps({"float": 1.37}),
+            ],
+        ):
+            inputs.zoom("1.37")
+
     def test_session_magnification_requires_hardware_readback(self):
         """Verify live compositor zoom and reject invalid or unconfirmed edits."""
         samples = [json.dumps({"float": 1.0}), "ok", json.dumps({"float": 2.0})]
