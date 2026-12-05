@@ -753,9 +753,9 @@ in
               ]
           )
           // {
-            "mpv/shaders/FSR.glsl".source = ./mpv/FSR.glsl;
-            "mpv/shaders/FSRCNNX_x2_16-0-4-1.glsl".source = ./mpv/FSRCNNX_x2_16-0-4-1.glsl;
-            "mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl".source = ./mpv/FSRCNNX_x2_8-0-4-1.glsl;
+            "mpv/shaders/FSR.glsl".source = ./mpv/shaders/FSR.glsl;
+            "mpv/shaders/FSRCNNX_x2_16-0-4-1.glsl".source = ./mpv/shaders/FSRCNNX_x2_16-0-4-1.glsl;
+            "mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl".source = ./mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl;
           };
         programs.mpv = {
           scripts = lib.optionals isLinux (with pkgs; [ mpvScripts.mpris ]);
