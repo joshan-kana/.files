@@ -1,5 +1,5 @@
 diff --git a/lib/Controller/Completion.cpp b/lib/Controller/Completion.cpp
-index f802db1..637e598 100644
+index f802db1..5a85d05 100644
 --- a/lib/Controller/Completion.cpp
 +++ b/lib/Controller/Completion.cpp
 @@ -12,6 +12,8 @@
@@ -31,7 +31,7 @@ index f802db1..637e598 100644
    return N.kind() == Node::NK_Binds || N.kind() == Node::NK_ExprAttrs;
  }
  
-@@ -443,6 +451,201 @@ bool completeVarName(const lspserver::Range EditRange,
+@@ -443,6 +451,205 @@ bool completeVarName(const lspserver::Range EditRange,
  #undef DBGPREFIX
  }
  
@@ -151,9 +151,9 @@ index f802db1..637e598 100644
 +  return Known;
 +}
 +
-+/// Resolve module option aliases such as `let inherit (config) my; in my`.
-+/// Only a `config` function parameter can be mapped to the module option
-+/// schema.
++/// Recognize module option paths through a `config` lambda parameter or
++/// lexical alias when a module option provider is available. This is a
++/// convention-based heuristic, not proof that a function is a module.
 +bool optionScope(const Expr &E, const VariableLookupAnalysis &VLA,
 +                 const ParentMapAnalysis &PM, Selector &Scope,
 +                 std::set<const Expr *> &Visited) {
@@ -194,6 +194,7 @@ index f802db1..637e598 100644
 +bool completeBuiltins(const lspserver::Range EditRange, const Expr &Base,
 +                      std::string_view Prefix,
 +                      const VariableLookupAnalysis &VLA,
++                      const ParentMapAnalysis &PM,
 +                      std::vector<CompletionItem> &List) {
 +  if (Base.kind() != Node::NK_ExprVar)
 +    return false;
@@ -201,39 +202,42 @@ index f802db1..637e598 100644
 +  auto Lookup = VLA.query(Var);
 +  if (Var.id().name() != "builtins" || !Lookup.Def || !Lookup.Def->isBuiltin())
 +    return false;
-+  // Evaluator constants are exposed under `builtins` but are not primops.
-+  static const std::set<std::string> Constants{
-+      "currentSystem", "currentTime",  "derivation", "false",
-+      "langVersion",   "nixPath",      "nixVersion", "null",
-+      "storeDir",      "traceVerbose", "true",
-+  };
++
++  // The lexical environment already contains the primitive operations and
++  // evaluator constants known to nixf. Reuse it rather than maintaining a
++  // second list of builtin names here.
++  const EnvNode *Env = upEnv(Var, VLA, PM);
++  if (!Env)
++    return false;
++  while (Env->parent())
++    Env = Env->parent();
++
 +  std::set<std::string> Names;
-+  for (const auto &Name : Constants)
-+    if (Name.starts_with(Prefix))
-+      Names.insert(Name);
-+  for (const auto &[Name, Info] : PrimOpsInfo) {
-+    if (Info.Internal)
++  for (const auto &[Name, Def] : Env->defs()) {
++    if (!Def || !Def->isBuiltin() || Name == "__curPos")
 +      continue;
 +    std::string PublicName = Name.starts_with("__") ? Name.substr(2) : Name;
 +    if (PublicName.starts_with(Prefix))
 +      Names.insert(std::move(PublicName));
 +  }
-+  for (const auto &Name : Names)
++  for (const auto &Name : Names) {
++    bool IsFunction = Name == "derivation" || PrimOpsInfo.contains(Name) ||
++                      PrimOpsInfo.contains("__" + Name);
 +    addItem(List, CompletionItem{
 +                      .label = Name,
-+                      .kind = Constants.contains(Name) && Name != "derivation"
-+                                  ? CompletionItemKind::Constant
-+                                  : CompletionItemKind::Function,
++                      .kind = IsFunction ? CompletionItemKind::Function
++                                         : CompletionItemKind::Constant,
 +                      .textEdit = lspserver::TextEdit{.range = EditRange,
 +                                                      .newText = Name},
 +                  });
++  }
 +  return true;
 +}
 +
  /// \brief Complete a "select" expression.
  /// \param IsComplete Whether or not the last element of the selector is
  /// effectively incomplete.
-@@ -453,34 +656,77 @@ bool completeSelect(const lspserver::Range EditRange,
+@@ -453,34 +660,77 @@ bool completeSelect(const lspserver::Range EditRange,
                      const nixf::ExprSelect &Select, AttrSetClient &Client,
                      const nixf::VariableLookupAnalysis &VLA,
                      const nixf::ParentMapAnalysis &PM, bool IsComplete,
@@ -285,8 +289,8 @@ index f802db1..637e598 100644
 -  const auto &Var = static_cast<const nixf::ExprVar &>(BaseExpr);
 -  // Ask nixpkgs provider to get idioms completion.
 -  NixpkgsCompletionProvider NCP(Client);
-+    if (Params.Scope.empty() &&
-+        completeBuiltins(EditRange, Select.expr(), Params.Prefix, VLA, List))
++    if (Params.Scope.empty() && completeBuiltins(EditRange, Select.expr(),
++                                                 Params.Prefix, VLA, PM, List))
 +      return false;
  
 -  try {
@@ -328,7 +332,7 @@ index f802db1..637e598 100644
  #undef DBGPREFIX
  }
  
-@@ -491,7 +737,8 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -491,7 +741,8 @@ void Controller::onCompletion(const CompletionParams &Params,
    using CheckTy = CompletionList;
    auto Action = [Reply = std::move(Reply), URI = Params.textDocument.uri,
                   Pos = toNixfPosition(Params.position),
@@ -338,7 +342,7 @@ index f802db1..637e598 100644
      const auto File = URI.file().str();
      bool KnownSelector = false;
      auto Result = [&]() -> llvm::Expected<CompletionList> {
-@@ -509,9 +756,11 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -509,9 +760,11 @@ void Controller::onCompletion(const CompletionParams &Params,
        const auto &UpExpr = *CheckDefault(PM.upExpr(N));
  
        lspserver::Range EditRange = toLSPRange(TU->src(), N.range());
@@ -353,7 +357,7 @@ index f802db1..637e598 100644
        }
  
        CompletionList List;
-@@ -531,9 +780,10 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -531,9 +784,10 @@ void Controller::onCompletion(const CompletionParams &Params,
          // foo.a.bar|
          case Node::NK_ExprSelect: {
            const auto &Select = static_cast<const nixf::ExprSelect &>(UpExpr);
@@ -515,6 +519,55 @@ index 0000000..75df941
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
+diff --git a/tools/nixd/test/completion/builtins-self.md b/tools/nixd/test/completion/builtins-self.md
+new file mode 100644
+index 0000000..a70269b
+--- /dev/null
++++ b/tools/nixd/test/completion/builtins-self.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{}" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++builtins.bui
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 12
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "items": [
++CHECK: "label": "builtins"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
 diff --git a/tools/nixd/test/completion/builtins-version.md b/tools/nixd/test/completion/builtins-version.md
 new file mode 100644
 index 0000000..c92cbc3
@@ -567,12 +620,12 @@ index 0000000..c92cbc3
 +```
 diff --git a/tools/nixd/test/completion/config-aliased-options.md b/tools/nixd/test/completion/config-aliased-options.md
 new file mode 100644
-index 0000000..fd264b6
+index 0000000..332446c
 --- /dev/null
 +++ b/tools/nixd/test/completion/config-aliased-options.md
 @@ -0,0 +1,43 @@
 +# RUN: nixd --lit-test \
-+# RUN: --nixos-options-expr="{ my.defaults.editor = { _type = \"option\"; }; }" \
++# RUN: --nixos-options-expr="{ syntheticGroup.item.visible = { _type = \"option\"; }; }" \
 +# RUN: < %s | FileCheck %s
 +
 +<-- initialize(0)
@@ -584,7 +637,7 @@ index 0000000..fd264b6
 +<-- textDocument/didOpen
 +
 +```nix file:///completion.nix
-+({ config, ... }: let inherit (config) my; in my.defaults.ed)
++({ config, ... }: let inherit (config) syntheticGroup; in syntheticGroup.item.vis)
 +```
 +
 +```json
@@ -598,7 +651,7 @@ index 0000000..fd264b6
 +    },
 +    "position": {
 +      "line": 0,
-+      "character": 60
++      "character": 81
 +    },
 +    "context": {
 +      "triggerKind": 1
@@ -609,19 +662,19 @@ index 0000000..fd264b6
 +
 +CHECK: "id": 1,
 +CHECK: "items": [
-+CHECK: "label": "editor"
++CHECK: "label": "visible"
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
 diff --git a/tools/nixd/test/completion/config-select-options.md b/tools/nixd/test/completion/config-select-options.md
 new file mode 100644
-index 0000000..f372a12
+index 0000000..2346314
 --- /dev/null
 +++ b/tools/nixd/test/completion/config-select-options.md
 @@ -0,0 +1,43 @@
 +# RUN: nixd --lit-test \
-+# RUN: --nixos-options-expr="{ my.defaults.editor = { _type = \"option\"; }; }" \
++# RUN: --nixos-options-expr="{ sampleTree.branch.leaf = { _type = \"option\"; }; }" \
 +# RUN: < %s | FileCheck %s
 +
 +<-- initialize(0)
@@ -633,7 +686,7 @@ index 0000000..f372a12
 +<-- textDocument/didOpen
 +
 +```nix file:///completion.nix
-+({ config, ... }: config.my.defaults.ed)
++({ config, ... }: config.sampleTree.branch.le)
 +```
 +
 +```json
@@ -647,7 +700,7 @@ index 0000000..f372a12
 +    },
 +    "position": {
 +      "line": 0,
-+      "character": 39
++      "character": 45
 +    },
 +    "context": {
 +      "triggerKind": 1
@@ -658,19 +711,19 @@ index 0000000..f372a12
 +
 +CHECK: "id": 1,
 +CHECK: "items": [
-+CHECK: "label": "editor"
++CHECK: "label": "leaf"
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
 diff --git a/tools/nixd/test/completion/config-shadowed-options.md b/tools/nixd/test/completion/config-shadowed-options.md
 new file mode 100644
-index 0000000..611a705
+index 0000000..555bc1c
 --- /dev/null
 +++ b/tools/nixd/test/completion/config-shadowed-options.md
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,45 @@
 +# RUN: nixd --lit-test \
-+# RUN: --nixos-options-expr="{ my.defaults.editor = { _type = \"option\"; }; }" \
++# RUN: --nixos-options-expr="{ isolatedScope.node.enabled = { _type = \"option\"; }; }" \
 +# RUN: < %s | FileCheck %s
 +
 +<-- initialize(0)
@@ -682,7 +735,7 @@ index 0000000..611a705
 +<-- textDocument/didOpen
 +
 +```nix file:///completion.nix
-+({ config, ... }: let config = { my.defaults.other = 1; }; in config.my.defaults.ot)
++({ config, ... }: let config = { isolatedScope.node.entry = 1; }; in config.isolatedScope.node.en)
 +```
 +
 +```json
@@ -696,7 +749,7 @@ index 0000000..611a705
 +    },
 +    "position": {
 +      "line": 0,
-+      "character": 83
++      "character": 97
 +    },
 +    "context": {
 +      "triggerKind": 1
@@ -707,7 +760,9 @@ index 0000000..611a705
 +
 +CHECK: "id": 1,
 +CHECK: "items": [
-+CHECK: "label": "other"
++CHECK-NOT: "label": "enabled"
++CHECK: "label": "entry"
++CHECK-NOT: "label": "enabled"
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
@@ -1345,6 +1400,55 @@ index 0000000..a6380f3
 +CHECK: "id": 1,
 +CHECK: "items": [
 +CHECK: "label": "enabled"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/static-shadowed-builtins.md b/tools/nixd/test/completion/static-shadowed-builtins.md
+new file mode 100644
+index 0000000..aa17f1c
+--- /dev/null
++++ b/tools/nixd/test/completion/static-shadowed-builtins.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{}" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let builtins = { localField = true; }; in builtins.localF
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 57
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "items": [
++CHECK: "label": "localField"
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
