@@ -87,9 +87,11 @@ pending_launch() {
 }
 
 worker_active_or_pending() {
-  # NixOS activation can reload the user manager while this worker is running.
-  # The service may briefly appear inactive; its lock remains held through EXIT.
-  worker_active || { [ -f "$operationDir/worker.lock" ] && ! flock -n "$operationDir/worker.lock" true; } || pending_launch
+  # Service-manager visibility may lapse during activation on either platform.
+  # The worker holds its lock until its final state has been recorded.
+  worker_active ||
+    { [ -f "$operationDir/worker.lock" ] && ! flock -n "$operationDir/worker.lock" true; } ||
+    pending_launch
 }
 
 stop_worker() {
@@ -308,7 +310,7 @@ switch)
     if [ "$os" = darwin ]; then
       # launchd retains completed labels; discard only an inactive old job.
       launchctl remove "$operationLabel" >/dev/null 2>&1 || true
-      if ! launchctl submit -l "$operationLabel" -o "$operationDir/output.log" -e "$operationDir/output.log" -- "$0" switch "$selected" --worker; then
+      if ! launchctl submit -l "$operationLabel" -o "$operationDir/output.log" -e "$operationDir/output.log" -- "$(command -v env)" "PATH=$PATH" "$0" switch "$selected" --worker; then
         set_phase failed
         exit 1
       fi
