@@ -1832,6 +1832,10 @@ in
           };
         };
         wallpaperVideoDefault = scopeConfig.videoWallpaper;
+        inputDefaults = {
+          inherit (config.wayland.windowManager.hyprland.settings.config) input;
+          gestures = config.wayland.windowManager.hyprland.settings.config.gestures or { };
+        };
         defaults = {
           terminal = osConfig.my.defaults.terminal;
           editor = osConfig.my.defaults.editor;
