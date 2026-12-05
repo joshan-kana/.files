@@ -228,6 +228,13 @@ Item {
         statusText = "OPEN REQUESTED · " + selectedEntry.name;
         statusError = false;
     }
+    function revealSelected(): void {
+        if (!selectedEntry || !open || isBusy || !runtime.recordingLibrary.length)
+            return;
+        Quickshell.execDetached([runtime.recordingLibrary, "reveal", selectedEntry.name]);
+        statusText = "OPENING CAPTURE DIRECTORY · " + selectedEntry.name;
+        statusError = false;
+    }
     function editSelected(): void {
         if (!selectedEntry || !open || isBusy || runtime.recordingLibrary.length === 0)
             return;
@@ -902,6 +909,20 @@ Item {
                         shortcut: library.runtime.shellHint("RecordingLibrary.open")
                         enabled: !!library.selectedEntry && !library.isBusy && library.deletePending.length === 0
                         onActivated: library.openSelected()
+                    }
+                    ShellAction {
+                        width: Math.min(parent.width, implicitWidth)
+                        height: implicitHeight
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰉋"
+                        title: "Open folder"
+                        shortcut: library.runtime.shellHint("RecordingLibrary.reveal")
+                        enabled: !!library.selectedEntry && !library.isBusy
+                        onActivated: library.revealSelected()
                     }
                     ShellAction {
                         width: Math.min(parent.width, implicitWidth)

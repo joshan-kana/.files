@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell.Hyprland
 import Quickshell.Io
 import "KeyboardSemantics.js" as KeyboardSemantics
 
@@ -19,6 +20,16 @@ QtObject {
     property var queuedReasons: []
     property var activeReasons: []
     signal refreshed(string reason)
+
+    // Hyprland reports actual input-layout transitions, unlike a timer that
+    // re-reads unchanged keyboard state during every visible panel frame.
+    property Connections layoutEvents: Connections {
+        target: Hyprland
+        function onRawEvent(event): void {
+            if (event.name === "activelayout")
+                root.refresh("layout");
+        }
+    }
 
     property StdioCollector output: StdioCollector {}
     property Process query: Process {

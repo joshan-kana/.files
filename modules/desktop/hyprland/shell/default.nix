@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  config,
   scopeConfig,
   ...
 }:
@@ -9,6 +10,11 @@ let
   # Option constraints also govern runtime controls and backend validation.
   constraints = {
     appearance = {
+      textScale = {
+        min = 0.75;
+        max = 2.0;
+        step = 0.05;
+      };
       interfaceSpacingPx = {
         min = 2.5;
         max = 6.5;
@@ -25,6 +31,7 @@ let
         "crt"
         "glitch"
         "monochrome"
+        "comfort"
       ];
       screenEffectTuning = {
         intensity = {
@@ -385,6 +392,26 @@ let
   resourceProbe = pkgs.writeShellApplication {
     name = "desktop-shell-resource-probe";
     text = builtins.readFile ./scripts/resource-probe.sh;
+  };
+
+  inputSettings = pkgs.writeShellApplication {
+    name = "desktop-shell-input-settings";
+    text = ''exec ${lib.getExe pkgs.python3} ${./scripts/input-settings.py} "$@"'';
+  };
+
+  resourceProcess = pkgs.writeShellApplication {
+    name = "desktop-shell-resource-process";
+    runtimeInputs = [ pkgs.procps ];
+    text = ''exec ${
+      lib.getExe (pkgs.python3.withPackages (ps: [ ps.dbus-next ]))
+    } ${./scripts/resource-process.py} "$@"'';
+  };
+
+  portalPermissions = pkgs.writeShellApplication {
+    name = "desktop-shell-portal-permissions";
+    text = ''exec ${
+      lib.getExe (pkgs.python3.withPackages (packages: [ packages.dbus-next ]))
+    } ${./scripts/portal-permissions.py} "$@"'';
   };
 
   palettePython = pkgs.python3.withPackages (packages: [ packages.watchdog ]);
@@ -942,6 +969,7 @@ in
                   "crt"
                   "glitch"
                   "monochrome"
+                  "comfort"
                 ]
                 (
                   mode:
@@ -1415,6 +1443,7 @@ in
   };
 
   hardware.i2c.enable = lib.mkDefault true;
+  services.blueman.enable = lib.mkDefault config.hardware.bluetooth.enable;
 
   assertions = [
     {
@@ -1564,6 +1593,7 @@ in
           pkgs.cliphist
           pkgs.python3
           pkgs.wl-clipboard
+          pkgs.systemd
         ];
         text = ''
           exec python3 ${./scripts/clipboard-operations.py} "$@"
@@ -1641,6 +1671,7 @@ in
           export SCREEN_CRT_SOURCE=${lib.escapeShellArg "${./shaders/crt.frag}"}
           export SCREEN_GLITCH_SOURCE=${lib.escapeShellArg "${./shaders/glitch.frag}"}
           export SCREEN_MONOCHROME_SOURCE=${lib.escapeShellArg "${./shaders/monochrome.frag}"}
+          export SCREEN_COMFORT_SOURCE=${lib.escapeShellArg "${./shaders/comfort.frag}"}
           ${builtins.readFile ./scripts/vhs.sh}
         '';
       };
@@ -1663,6 +1694,15 @@ in
         text = ''
           exec python3 ${./scripts/workspace-layouts.py} "$@"
         '';
+      };
+
+      windowRules = pkgs.writeShellApplication {
+        name = "desktop-shell-window-rules";
+        runtimeInputs = [
+          pkgs.python3
+          osConfig.programs.hyprland.package
+        ];
+        text = ''exec python3 ${./scripts/window-rules.py} "$@"'';
       };
 
       runtimeConfig = json.generate "desktop-shell-runtime.json" {
@@ -1700,6 +1740,7 @@ in
         # Compositor blur is declared by Hyprland itself. The shell only
         # receives evaluated defaults for its transient/persistent user overrides.
         appearance = scopeConfig.appearance // {
+          inherit (scopeConfig) textScale;
           blurEnabled = config.wayland.windowManager.hyprland.settings.config.decoration.blur.enabled;
           blurSize = config.wayland.windowManager.hyprland.settings.config.decoration.blur.size;
         };
@@ -1752,6 +1793,9 @@ in
           cliphist = lib.getExe pkgs.cliphist;
           emojiTest = "${pkgs.unicode-emoji}/share/unicode/emoji/emoji-test.txt";
           resourceProbe = lib.getExe resourceProbe;
+          resourceProcess = lib.getExe resourceProcess;
+          inputSettings = lib.getExe inputSettings;
+          portalPermissions = lib.getExe portalPermissions;
           findmnt = lib.getExe' pkgs.util-linux "findmnt";
           df = lib.getExe' pkgs.coreutils "df";
           clipboardCopy = lib.getExe clipboardCopy;
@@ -1763,6 +1807,7 @@ in
           nmcli = lib.getExe' pkgs.networkmanager "nmcli";
           hyprctl = lib.getExe' osConfig.programs.hyprland.package "hyprctl";
           workspaceLayouts = lib.getExe workspaceLayouts;
+          windowRules = lib.getExe windowRules;
           easyeffects = lib.getExe pkgs.easyeffects;
           easyeffectsCli = lib.getExe (
             pkgs.writeShellApplication {
@@ -2067,6 +2112,8 @@ in
         vhsControl
         launcher
         paletteSearch
+        resourceProcess
+        inputSettings
         developmentLauncher
         lockCommand
         sessionCommand
@@ -2076,6 +2123,7 @@ in
         recordingToggle
         imageMarkup
         workspaceLayouts
+        windowRules
         (pkgs.makeDesktopItem {
           name = "desktop-shell-markup";
           desktopName = "Annotate Image";

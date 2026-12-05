@@ -395,6 +395,20 @@ in
             dofile(layoutsFile)
           end
 
+          local inputFile = configHome .. "/hypr/desktop-input.lua"
+          local inputOverrides = io.open(inputFile, "r")
+          if inputOverrides then
+            inputOverrides:close()
+            dofile(inputFile)
+          end
+
+          local appRulesFile = configHome .. "/hypr/desktop-window-rules.lua"
+          local appRules = io.open(appRulesFile, "r")
+          if appRules then
+            appRules:close()
+            dofile(appRulesFile)
+          end
+
           -- Size the tiled special workspaces relative to their actual output.
           local function setSpecialWorkspaceGaps(name, monitor)
             if not monitor or not name or (name ~= "special:magic" and not name:match("^special:local%-%d+$")) then

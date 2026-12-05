@@ -56,6 +56,30 @@ const definitions = {
       "Random signal breaks",
     ],
   },
+  comfort: {
+    title: "Screen comfort",
+    glyph: "󰌵",
+    description:
+      "Manual brightness ceiling · SDR compositing, not HDR calibration",
+    labels: [
+      "Strength",
+      "White level",
+      "Colour",
+      "Texture",
+      "Lines",
+      "Speed",
+      "Artifacts",
+    ],
+    descriptions: [
+      "Reduction applied to excessively bright pixels",
+      "Lower ceiling makes white highlights less intense",
+      "Not applicable",
+      "Not applicable",
+      "Not applicable",
+      "Static rendering",
+      "Not applicable",
+    ],
+  },
   monochrome: {
     title: "Monochrome",
     glyph: "󰟏",
@@ -89,7 +113,11 @@ function parameters(mode, bounds) {
   const d = descriptor(mode);
   if (!d) return [];
   return keys
-    .filter((key) => mode !== "monochrome" || key !== "speed")
+    .filter((key) =>
+      mode === "comfort"
+        ? ["intensity", "shape"].includes(key)
+        : mode !== "monochrome" || key !== "speed",
+    )
     .map((key) => {
       const i = keys.indexOf(key);
       const limits = bounds[key];

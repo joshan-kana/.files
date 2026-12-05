@@ -78,6 +78,17 @@ Item {
             }
 
             Text {
+                visible: island.system.activeCameraNodes.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰄀"
+                color: island.theme.critical
+                font.family: "Symbols Nerd Font"
+                font.pixelSize: island.theme.fontSize(18)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: "Camera: " + island.system.cameraDescription
+            }
+
+            Text {
                 visible: !island.compact && island.system.microphoneMuted
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰍭"
@@ -138,17 +149,18 @@ Item {
             }
 
             ResourceGauge {
-                visible: !island.compact && island.system.batteryAvailable
+                visible: !island.compact && (island.system.batteryAvailable || island.system.lowestPeripheralBattery !== null)
                 width: 38
                 height: 38
                 anchors.verticalCenter: parent.verticalCenter
                 theme: island.theme
                 motion: island.motion
                 compact: true
-                value: island.system.batteryPercent / 100
-                accentColor: island.theme.powerProfileColor(island.powerProfile.current)
+                value: island.system.batteryAvailable ? island.system.batteryPercent / 100 : (island.system.lowestPeripheralBattery?.percent || 0) / 100
+                accentColor: island.system.batteryAvailable ? island.theme.powerProfileColor(island.powerProfile.current) : island.theme.warning
                 compactIconSize: 18
-                compactIcon: island.system.batteryLevelIcon
+                compactIcon: island.system.batteryAvailable ? island.system.batteryLevelIcon : "󰂯"
+                Accessible.name: island.system.batteryAvailable ? "Laptop battery " + island.system.batteryPercent + "%" : (island.system.lowestPeripheralBattery?.name || "Peripheral") + " " + (island.system.lowestPeripheralBattery?.percent || 0) + "%"
             }
             Text {
                 visible: !island.compact

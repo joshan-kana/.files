@@ -138,21 +138,19 @@ QtObject {
             if (!root.active || !root.showProcesses)
                 return;
             root.processesAvailable = code === 0;
-            root.processes = code === 0 ? root.processOutput.text.trim().split("\n").slice(1, 7).map(line => {
-                const fields = line.trim().split(/\s+/);
-                return {
-                    pid: fields[0],
-                    cpu: Number(fields[1]),
-                    memory: Number(fields[2]),
-                    name: fields.slice(3).join(" ")
-                };
-            }).filter(row => Number.isFinite(row.cpu) && Number.isFinite(row.memory)) : [];
+            try {
+                const entries = code === 0 ? JSON.parse(root.processOutput.text) : [];
+                root.processes = Array.isArray(entries) ? entries.filter(item => Number.isInteger(item.pid) && Number.isInteger(item.start) && Number.isFinite(item.cpu) && Number.isFinite(item.memory)).slice(0, 8) : [];
+            } catch (_) {
+                root.processesAvailable = false;
+                root.processes = [];
+            }
         }
     }
     property bool sortByMemory: false
     function refreshProcesses(): void {
         if (active && showProcesses && !processProbe.running)
-            processProbe.exec(["ps", "-eo", "pid,pcpu,pmem,comm", "--sort=" + (sortByMemory ? "-pmem" : "-pcpu")]);
+            processProbe.exec([runtime.resourceProcess, "list", sortByMemory ? "memory" : "cpu"]);
     }
     onShowProcessesChanged: {
         if (showProcesses)

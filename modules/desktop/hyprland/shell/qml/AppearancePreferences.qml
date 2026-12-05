@@ -93,6 +93,13 @@ QtObject {
             saved.write(next);
     }
 
+    readonly property real textScale: effective("textScale")
+    function setTextScale(value: real): void {
+        const bounds = runtime.constraints.appearance.textScale;
+        if (Number.isFinite(value) && value >= bounds.min && value <= bounds.max)
+            storeOverride("textScale", value);
+    }
+
     readonly property real interfaceSpacingPx: effective("interfaceSpacingPx")
     function setInterfaceSpacingPx(value: real): void {
         const bounds = runtime.constraints.appearance.interfaceSpacingPx;

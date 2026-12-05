@@ -12,6 +12,7 @@ const destinations = Object.freeze({
   shortcuts: "󰌌",
   audioMixer: "♫",
   displays: "󰍹",
+  input: "󰌌",
   windows: "󰍹",
   glass: "󰊠",
   vhs: "󰨛",
@@ -20,6 +21,7 @@ const destinations = Object.freeze({
   lyrics: "♪",
   status: "󰋽",
   spacing: "󰉸",
+  textScale: "󰉿",
 });
 
 function glyphFor(destination) {

@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ORDER = ("crt", "glitch", "monochrome", "vhs")
+ORDER = ("crt", "glitch", "monochrome", "comfort", "vhs")
 PARAMS = ("intensity", "shape", "color", "texture", "lines", "speed", "artifacts")
 VHS = ("vhsIntensity", "vhsTracking", "vhsChroma", "vhsNoise", "vhsScanlines", "vhsSpeed", "vhsDropouts")
 VHS_NAMES = ("INTENSITY", "TRACKING", "CHROMA", "NOISE", "SCANLINES", "SPEED", "DROPOUTS")
@@ -97,7 +97,7 @@ vec4 sampleStage(vec2 uv, vec4 previous, vec2 offsetUv) {
     pieces.append("void main() {\n    vec4 colour = texture(tex, v_texcoord);\n")
     pieces.extend(f"    colour = stage_{effect}(v_texcoord, colour);\n" for effect in included)
     pieces.append("    fragColor = colour;\n}\n")
-    return "".join(pieces), any(effect != "monochrome" for effect in included), len(included)
+    return "".join(pieces), any(effect not in ("monochrome", "comfort") for effect in included), len(included)
 
 
 def main():

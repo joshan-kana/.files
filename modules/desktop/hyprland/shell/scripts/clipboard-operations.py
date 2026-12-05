@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -110,14 +111,90 @@ def list_items():
     sys.stdout.write(history.stdout.decode("utf-8", "replace"))
 
 
+def decoded_history(ident):
+    """Read one selected clipboard row with an explicit payload ceiling."""
+    data = subprocess.run(["cliphist", "decode", valid_history(ident)], check=True, capture_output=True, timeout=6).stdout
+    if len(data) > LIMIT_BYTES:
+        raise ValueError("Clipboard item exceeds the size limit")
+    return data
+
+
+def delete_history(ident):
+    """Delete only the selected native history row."""
+    subprocess.run(["cliphist", "delete"], input=(valid_history(ident) + "\n").encode("ascii"), check=True, timeout=6)
+
+
+def mime_for(kind, data):
+    """Identify a safe MIME type for the supported clipboard media."""
+    if kind == "TEXT":
+        return "text/plain;charset=utf-8"
+    if kind != "IMAGE":
+        raise ValueError("Unsupported clipboard media")
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"RIFF"):
+        return "image/webp"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    raise ValueError("Unrecognized image clipboard format")
+
+
+def private_copy(ident, kind):
+    """Remove a retained history row, then offer its bytes as paste-once sensitive data."""
+    data = decoded_history(ident)
+    mime = mime_for(kind, data)
+    delete_history(ident)
+    subprocess.run(["wl-copy", "--type", mime, "--sensitive", "--paste-once"], input=data, check=True, timeout=8)
+
+
+def expire_history(ident, seconds):
+    """Schedule conditional expiry through the existing user service manager."""
+    valid_history(ident)
+    if seconds not in ("60", "300", "900"):
+        raise ValueError("Unsupported clipboard expiration")
+    digest = hashlib.sha256(decoded_history(ident)).hexdigest()
+    unit = "desktop-clipboard-expire-" + secrets.token_hex(8)
+    subprocess.run(
+        [
+            "systemd-run",
+            "--user",
+            "--collect",
+            "--quiet",
+            "--unit=" + unit,
+            "--on-active=" + seconds + "s",
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "expire-now",
+            ident,
+            digest,
+        ],
+        check=True,
+        capture_output=True,
+        timeout=8,
+    )
+
+
+def expire_if_same(ident, digest):
+    """Never delete a new clipboard row if the scheduled identity was reused."""
+    valid_history(ident)
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid clipboard expiration identity")
+    try:
+        data = decoded_history(ident)
+    except subprocess.CalledProcessError:
+        return
+    if hashlib.sha256(data).hexdigest() == digest:
+        delete_history(ident)
+
+
 def pin_history(ident, kind):
     """Save a bounded copy of an explicitly selected history entry."""
     valid_history(ident)
     if kind not in KINDS:
         raise ValueError("Unsupported item type")
-    data = subprocess.run(["cliphist", "decode", ident], check=True, capture_output=True).stdout
-    if len(data) > LIMIT_BYTES:
-        raise ValueError("Clipboard item exceeds the pin size limit")
+    data = decoded_history(ident)
     folder = location()
     key = hashlib.sha256(data).hexdigest()
     if not path_for(folder, key, ".json").exists() and len(pins()) >= LIMIT_ITEMS:
@@ -142,22 +219,7 @@ def remove_pin(ident):
 def copy_pin(ident):
     """Restore a pinned item with its supported content type."""
     metadata, data = read_pin(ident)
-    kind = metadata["kind"]
-    if kind == "BINARY":
-        raise ValueError("Cannot restore an unsupported binary item")
-    if kind == "TEXT":
-        mime = "text/plain;charset=utf-8"
-    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
-        mime = "image/png"
-    elif data.startswith(b"\xff\xd8\xff"):
-        mime = "image/jpeg"
-    elif data.startswith(b"RIFF"):
-        mime = "image/webp"
-    elif data.startswith(b"GIF8"):
-        mime = "image/gif"
-    else:
-        raise ValueError("Cannot identify the pinned image format")
-    subprocess.run(["wl-copy", "--type", mime], input=data, check=True)
+    subprocess.run(["wl-copy", "--type", mime_for(metadata["kind"], data)], input=data, check=True)
 
 
 def main(args):
@@ -176,7 +238,13 @@ def main(args):
         if PIN_ID.fullmatch(ident):
             remove_pin(ident)
         else:
-            subprocess.run(["cliphist", "delete"], input=(valid_history(ident) + "\n").encode("ascii"), check=True)
+            delete_history(ident)
+    elif action == "private-copy" and len(params) == 2:
+        private_copy(*params)
+    elif action == "expire" and len(params) == 2:
+        expire_history(*params)
+    elif action == "expire-now" and len(params) == 2:
+        expire_if_same(*params)
     elif action == "copy" and len(params) == 1:
         copy_pin(params[0])
     elif action == "read" and len(params) == 1:
@@ -190,6 +258,6 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         main(sys.argv[1:])
-    except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+    except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         print(f"clipboard operation failed: {exc}", file=sys.stderr)
         sys.exit(1)

@@ -23,6 +23,9 @@ QtObject {
     readonly property string cliphist: root.configData.tools.cliphist
     readonly property string emojiTest: root.configData.tools.emojiTest
     readonly property string resourceProbe: root.configData.tools.resourceProbe
+    readonly property string resourceProcess: root.configData.tools.resourceProcess
+    readonly property string inputSettings: root.configData.tools.inputSettings
+    readonly property string portalPermissions: root.configData.tools.portalPermissions
     readonly property string findmnt: root.configData.tools.findmnt
     readonly property string df: root.configData.tools.df
     readonly property string copyText: root.configData.tools.copyText
@@ -41,6 +44,7 @@ QtObject {
     readonly property string nmcli: root.configData.tools.nmcli
     readonly property string hyprctl: root.configData.tools.hyprctl
     readonly property string workspaceLayouts: root.configData.tools.workspaceLayouts
+    readonly property string windowRules: root.configData.tools.windowRules
     readonly property string easyeffectsCli: root.configData.tools.easyeffectsCli
     readonly property string easyeffects: root.configData.tools.easyeffects
     readonly property string vhsControl: root.configData.tools.vhsControl

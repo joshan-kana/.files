@@ -143,6 +143,17 @@ QtObject {
     readonly property var activeCaptureStreams: audioCaptureStreams.filter(node => linkGroups.some(group => group.state === PwLinkState.Active && (group.source === node || group.target === node)))
     readonly property string captureDescription: !Pipewire.nodes ? "Input capture status unavailable" : activeCaptureStreams.length > 0 ? activeCaptureStreams.map(node => streamDisplayName(node)).join(", ") : "No active microphone stream observed"
 
+    // Only physical PipeWire video sources count as cameras here. A virtual
+    // screencast source is not a webcam, and direct V4L2 access remains unknown.
+    readonly property var cameraNodes: pipewireNodes.filter(node => {
+        if (!node || (node.type & PwNodeType.VideoSource) !== PwNodeType.VideoSource)
+            return false;
+        const properties = node.properties || {};
+        return properties["device.api"] === "v4l2" || !!properties["api.v4l2.path"];
+    })
+    readonly property var activeCameraNodes: cameraNodes.filter(node => linkGroups.some(group => group.state === PwLinkState.Active && group.source === node))
+    readonly property string cameraDescription: !Pipewire.nodes ? "PipeWire camera status unavailable" : activeCameraNodes.length > 0 ? activeCameraNodes.map(node => node.description || node.name || "Camera").join(", ") + " · active PipeWire link" : "No physical camera use observed on PipeWire · direct V4L2 access not monitored"
+
     readonly property var outputDevices: pipewireNodes.filter(node => node && !node.isStream && node.isSink && node.audio)
     readonly property var inputDevices: pipewireNodes.filter(node => node && !node.isStream && !node.isSink && node.audio)
 
@@ -268,6 +279,32 @@ QtObject {
     readonly property bool batteryAvailable: battery !== null && battery.ready && battery.isLaptopBattery
     readonly property int batteryPercent: batteryAvailable ? Math.round(battery.percentage * 100) : 0
     readonly property string batteryLevelIcon: batteryPercent <= 20 ? "󰁺" : batteryPercent < 65 ? "󰁾" : "󰁹"
+    readonly property var peripheralBatteries: {
+        const values = [];
+        const names = new Set();
+        for (const device of UPower.devices?.values || []) {
+            if (!device?.ready || !device.isPresent || device.isLaptopBattery || device.powerSupply || !Number.isFinite(device.percentage) || device.percentage < 0 || device.percentage > 1)
+                continue;
+            const name = device.model || "Peripheral";
+            names.add(name.toLowerCase());
+            values.push({
+                name,
+                percent: Math.round(device.percentage * 100)
+            });
+        }
+        for (const device of bluetoothDevices) {
+            if (!device.connected || !device.batteryAvailable || !Number.isFinite(device.battery))
+                continue;
+            const name = device.name || device.deviceName || "Bluetooth device";
+            if (!names.has(name.toLowerCase()))
+                values.push({
+                    name,
+                    percent: Math.round(device.battery * 100)
+                });
+        }
+        return values.sort((left, right) => left.percent - right.percent);
+    }
+    readonly property var lowestPeripheralBattery: peripheralBatteries.length > 0 ? peripheralBatteries[0] : null
 
     readonly property var trayItems: SystemTray.items ? SystemTray.items.values : []
     readonly property int trayCount: trayItems.length

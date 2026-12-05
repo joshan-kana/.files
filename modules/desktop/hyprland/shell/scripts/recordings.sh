@@ -45,7 +45,7 @@ clear-preview)
   [ ! -L "$preview_dir" ] || exit 2
   rm -rf -- "$preview_dir"
   ;;
-preview | open | edit | copy | trash | ocr | qr)
+preview | open | reveal | edit | copy | trash | ocr | qr)
   [ "$#" -eq 2 ] || exit 2
   name="$2"
   if [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv)$ ]]; then
@@ -60,6 +60,8 @@ preview | open | edit | copy | trash | ocr | qr)
   [ -f "$path" ] && [ ! -L "$path" ] || exit 2
   if [ "$action" = open ]; then
     exec xdg-open "$path"
+  elif [ "$action" = reveal ]; then
+    exec xdg-open "${path%/*}"
   elif [ "$action" = edit ]; then
     if [ "$kind" = image ]; then exec desktop-shell-markup "$path"; fi
     exec losslesscut --disable-networking "$path"

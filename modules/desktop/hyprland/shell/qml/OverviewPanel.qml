@@ -36,6 +36,80 @@ Item {
     property string actionKind: ""
     property bool actionExpected: false
     property string actionGroupTarget: ""
+    property bool ruleEditorOpen: false
+    property string ruleClass: ""
+    property var ruleOverrides: ({})
+    property string ruleStatus: ""
+    property int ruleSizeWidth: 900
+    property int ruleSizeHeight: 600
+    readonly property var classRule: ruleOverrides[ruleClass] || ({})
+    readonly property bool ruleClassValid: /^[A-Za-z0-9._-]{1,96}$/.test(ruleClass) && !["hyprland", "quickshell", "desktop-shell", "desktopshellthemeswitch"].includes(ruleClass.toLowerCase())
+    property Process ruleProcess: Process {
+        stdout: StdioCollector {
+            id: ruleOutput
+        }
+        stderr: StdioCollector {
+            id: ruleError
+        }
+        onExited: (code, status) => {
+            if (code !== 0) {
+                overview.ruleStatus = ruleError.text.trim().slice(0, 150) || "Native app rule could not be applied";
+                return;
+            }
+            try {
+                const state = JSON.parse(ruleOutput.text);
+                overview.ruleOverrides = state.overrides || {};
+                const dimensions = overview.ruleOverrides[overview.ruleClass]?.size;
+                if (overview.ruleEditorOpen && Array.isArray(dimensions) && dimensions.length === 2) {
+                    overview.ruleSizeWidth = dimensions[0];
+                    overview.ruleSizeHeight = dimensions[1];
+                }
+                overview.ruleStatus = overview.ruleOperation === "status" ? "Explicit runtime rules read from Hyprland Lua" : "Native rule applied · reopening the application may be required";
+            } catch (_) {
+                overview.ruleStatus = "Invalid native rule readback";
+            }
+        }
+    }
+    property string ruleOperation: "status"
+    function fetchRules(): void {
+        if (!ruleProcess.running && runtime.windowRules) {
+            ruleOperation = "status";
+            ruleProcess.exec([runtime.windowRules, "status"]);
+        }
+    }
+    function editAppRules(): void {
+        if (!chosenWindow || moveMode || movePending)
+            return;
+        const name = String((chosenWindow.lastIpcObject || {}).class || "");
+        if (!/^[A-Za-z0-9._-]{1,96}$/.test(name))
+            return;
+        ruleClass = name;
+        const dimensions = chosenWindow.lastIpcObject?.size || [900, 600];
+        ruleSizeWidth = Math.round(dimensions[0]);
+        ruleSizeHeight = Math.round(dimensions[1]);
+        ruleEditorOpen = true;
+        fetchRules();
+        keyboard.forceActiveFocus();
+    }
+    function closeAppRules(): void {
+        ruleEditorOpen = false;
+        ruleStatus = "";
+        keyboard.forceActiveFocus();
+    }
+    function updateAppRule(property: string, value: string): void {
+        if (!ruleClassValid || ruleProcess.running || !["float", "no_screen_share", "workspace", "monitor", "size", "opacity"].includes(property))
+            return;
+        ruleOperation = "set";
+        ruleStatus = "Updating native Hyprland application rule…";
+        ruleProcess.exec([runtime.windowRules, "set", ruleClass, property, value]);
+    }
+    function clearAppRules(): void {
+        if (!ruleClassValid || ruleProcess.running)
+            return;
+        ruleOperation = "reset";
+        ruleStatus = "Restoring Nix-declared application behaviour…";
+        ruleProcess.exec([runtime.windowRules, "reset", ruleClass, "all"]);
+    }
     readonly property var chosenWindow: windows.find(toplevel => windowAddress(toplevel) === selectedAddress) || (selectedIndex >= 0 && selectedIndex < windows.length ? windows[selectedIndex] : null)
     readonly property bool chosenFloating: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).floating)
     readonly property bool chosenPinned: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).pinned)
@@ -378,8 +452,10 @@ Item {
         browsedWorkspace = Math.max(1, Math.min(10, focusedWorkspace));
         chooseIndex(Math.max(0, windows.findIndex(toplevel => toplevel.activated)));
         cancelMove();
+        ruleEditorOpen = false;
         Hyprland.refreshToplevels();
         refreshWorkspaceLayouts();
+        fetchRules();
         Qt.callLater(() => {
             if (open)
                 keyboard.forceActiveFocus();
@@ -391,6 +467,7 @@ Item {
 
         // Preserve the Wayland surface until the longer spatial exit finishes.
         closing = motion.enabled;
+        ruleEditorOpen = false;
         open = false;
         if (closing)
             closeTimer.restart();
@@ -462,7 +539,7 @@ Item {
         id: card
         anchors.centerIn: parent
         width: Math.min(overview.width - 64, 1460)
-        height: Math.min(overview.height - 64, overview.windows.length === 0 ? 500 : 330 + Math.min(3, Math.ceil(overview.windows.length / (overview.windows.length <= 4 ? 2 : 3))) * 350)
+        height: Math.min(overview.height - 64, overview.ruleEditorOpen ? 760 : overview.windows.length === 0 ? 500 : 330 + Math.min(3, Math.ceil(overview.windows.length / (overview.windows.length <= 4 ? 2 : 3))) * 350)
         theme: overview.theme
         motion: overview.motion
         surfaceLayer: ShellSurface.Pane
@@ -528,6 +605,7 @@ Item {
 
             Row {
                 id: workspaceRow
+                visible: !overview.ruleEditorOpen
                 Layout.fillWidth: true
                 spacing: overview.theme.spacing2
 
@@ -574,7 +652,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: !overview.moveMode
+                visible: !overview.moveMode && !overview.ruleEditorOpen
                 spacing: overview.theme.spacing2
                 ShellText {
                     runtime: overview.runtime
@@ -634,6 +712,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                visible: !overview.ruleEditorOpen
                 spacing: overview.theme.spacing3
                 Text {
                     Layout.fillWidth: true
@@ -689,8 +768,229 @@ Item {
                 }
             }
 
+            ColumnLayout {
+                id: appRulesEditor
+                visible: overview.ruleEditorOpen
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: overview.theme.spacing3
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellText {
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        text: "APPLICATION RULES · " + overview.ruleClass
+                        textRole: ShellText.Section
+                        elide: Text.ElideRight
+                    }
+                    ShellAction {
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Back to Overview"
+                        shortcut: overview.runtime.shellHint("OverviewPanel.appRules")
+                        onActivated: overview.closeAppRules()
+                    }
+                }
+                ShellText {
+                    Layout.fillWidth: true
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    text: "Hyprland Lua rules affect all windows matching this exact application class. Nix rules remain separately declared; some placement rules apply when an application opens again."
+                    textRole: ShellText.Supporting
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellAction {
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: overview.classRule.float === undefined ? "Floating · Nix default" : overview.classRule.float ? "Always float" : "Always tile"
+                        active: overview.classRule.float !== undefined
+                        shortcut: overview.runtime.shellHint("OverviewPanel.ruleFloat")
+                        enabled: overview.ruleClassValid && !overview.ruleProcess.running
+                        onActivated: overview.updateAppRule("float", overview.classRule.float === undefined ? "true" : overview.classRule.float ? "false" : "default")
+                    }
+                    ShellAction {
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: overview.classRule.no_screen_share ? "Capture excluded" : "Capture · inherited policy"
+                        active: overview.classRule.no_screen_share === true
+                        shortcut: overview.runtime.shellHint("OverviewPanel.rulePrivate")
+                        enabled: overview.ruleClassValid && !overview.ruleProcess.running
+                        onActivated: overview.updateAppRule("no_screen_share", overview.classRule.no_screen_share ? "default" : "true")
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellEditableAction {
+                        id: ruleWorkspace
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        title: "Preferred workspace"
+                        editShortcut: overview.runtime.shellHint("OverviewPanel.ruleWorkspace")
+                        readbackText: "Workspace " + (overview.classRule.workspace || "Nix default")
+                        value: Number(overview.classRule.workspace || overview.chosenWindow?.workspace?.id || 1)
+                        minimum: 1
+                        maximum: 10
+                        wholeNumber: true
+                        onValueCommitted: value => overview.updateAppRule("workspace", String(value))
+                        onEditEnded: keyboard.forceActiveFocus()
+                    }
+                    ShellEditableAction {
+                        id: ruleOpacity
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        title: "Window opacity"
+                        editShortcut: overview.runtime.shellHint("OverviewPanel.ruleOpacity")
+                        readbackText: "Opacity " + (overview.classRule.opacity ? Math.round(overview.classRule.opacity * 100) + "%" : "Nix default")
+                        value: Math.round((overview.classRule.opacity || 1) * 100)
+                        minimum: 10
+                        maximum: 100
+                        wholeNumber: true
+                        unit: "%"
+                        onValueCommitted: value => overview.updateAppRule("opacity", String(value / 100))
+                        onEditEnded: keyboard.forceActiveFocus()
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellEditableAction {
+                        id: ruleWidth
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        title: "Floating window width"
+                        readbackText: "Width " + (overview.ruleSizeWidth) + " px"
+                        editShortcut: overview.runtime.shellHint("OverviewPanel.ruleSizeWidth")
+                        value: overview.ruleSizeWidth
+                        minimum: 128
+                        maximum: 16384
+                        wholeNumber: true
+                        unit: " px"
+                        onValueCommitted: value => overview.ruleSizeWidth = value
+                        onEditEnded: keyboard.forceActiveFocus()
+                    }
+                    ShellEditableAction {
+                        id: ruleHeight
+                        Layout.fillWidth: true
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        title: "Floating window height"
+                        readbackText: "Height " + (overview.ruleSizeHeight) + " px"
+                        editShortcut: overview.runtime.shellHint("OverviewPanel.ruleSizeHeight")
+                        value: overview.ruleSizeHeight
+                        minimum: 128
+                        maximum: 16384
+                        wholeNumber: true
+                        unit: " px"
+                        onValueCommitted: value => overview.ruleSizeHeight = value
+                        onEditEnded: keyboard.forceActiveFocus()
+                    }
+                    ShellAction {
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Apply size"
+                        shortcut: overview.runtime.shellHint("OverviewPanel.ruleSizeApply")
+                        enabled: overview.ruleClassValid && !overview.ruleProcess.running
+                        onActivated: overview.updateAppRule("size", overview.ruleSizeWidth + "x" + overview.ruleSizeHeight)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellText {
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        text: "Preferred output"
+                        textRole: ShellText.Supporting
+                    }
+                    ShellAction {
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Default"
+                        active: overview.classRule.monitor === undefined
+                        enabled: overview.ruleClassValid && !overview.ruleProcess.running
+                        onActivated: overview.updateAppRule("monitor", "default")
+                    }
+                    Repeater {
+                        model: Hyprland.monitors.values
+                        delegate: ShellAction {
+                            required property var modelData
+                            runtime: overview.runtime
+                            theme: overview.theme
+                            motion: overview.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: modelData.name
+                            active: overview.classRule.monitor === modelData.name
+                            enabled: overview.ruleClassValid && !overview.ruleProcess.running
+                            onActivated: overview.updateAppRule("monitor", modelData.name)
+                        }
+                    }
+                }
+                ShellText {
+                    Layout.fillWidth: true
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    text: overview.ruleStatus + (Object.keys(overview.classRule).length ? " · Explicit: " + Object.keys(overview.classRule).join(", ") : " · No runtime overrides")
+                    textRole: ShellText.Supporting
+                    wrapMode: Text.WordWrap
+                }
+                Item {
+                    Layout.fillHeight: true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: overview.theme.spacing2
+                    ShellAction {
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Restore Nix defaults for this app"
+                        shortcut: overview.runtime.shellHint("OverviewPanel.ruleReset")
+                        enabled: overview.ruleClassValid && !overview.ruleProcess.running && Object.keys(overview.classRule).length > 0
+                        onActivated: overview.clearAppRules()
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
             GridView {
                 id: windowsGrid
+                visible: !overview.ruleEditorOpen
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: 120
@@ -757,6 +1057,7 @@ Item {
             }
 
             RowLayout {
+                visible: !overview.ruleEditorOpen
                 Layout.fillWidth: true
                 Layout.preferredHeight: 43
                 spacing: overview.theme.spacing3
@@ -865,6 +1166,20 @@ Item {
                     motion: overview.motion
                     compact: true
                     horizontalCompact: true
+                    title: "App rules"
+                    icon: "󰍵"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.appRules")
+                    enabled: !!overview.chosenWindow && !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.editAppRules()
+                }
+                ShellAction {
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
                     title: overview.chosenPinned ? "Unpin" : "Pin"
                     icon: "󰐃"
                     shortcut: overview.runtime.shellHint("OverviewPanel.togglePin")
@@ -882,6 +1197,44 @@ Item {
         anchors.fill: parent
         focus: overview.open
         Keys.onPressed: event => {
+            if (overview.ruleEditorOpen) {
+                if (ruleWorkspace.editing || ruleOpacity.editing || ruleWidth.editing || ruleHeight.editing)
+                    return;
+                if (event.isAutoRepeat) {
+                    event.accepted = true;
+                    return;
+                }
+                const action = id => overview.runtime.shellMatchesHint(id, event.key, event.modifiers);
+                if (event.key === overview.runtime.shellKeyCode("overview", "Escape") || action("OverviewPanel.appRules"))
+                    overview.closeAppRules();
+                else if (action("OverviewPanel.ruleFloat"))
+                    overview.updateAppRule("float", overview.classRule.float === undefined ? "true" : overview.classRule.float ? "false" : "default");
+                else if (action("OverviewPanel.rulePrivate"))
+                    overview.updateAppRule("no_screen_share", overview.classRule.no_screen_share ? "default" : "true");
+                else if (action("OverviewPanel.ruleWorkspace"))
+                    ruleWorkspace.beginEdit();
+                else if (action("OverviewPanel.ruleOpacity"))
+                    ruleOpacity.beginEdit();
+                else if (action("OverviewPanel.ruleSizeWidth"))
+                    ruleWidth.beginEdit();
+                else if (action("OverviewPanel.ruleSizeHeight"))
+                    ruleHeight.beginEdit();
+                else if (action("OverviewPanel.ruleSizeApply"))
+                    overview.updateAppRule("size", overview.ruleSizeWidth + "x" + overview.ruleSizeHeight);
+                else if (action("OverviewPanel.ruleReset"))
+                    overview.clearAppRules();
+                else {
+                    return;
+                }
+                event.accepted = true;
+                return;
+            }
+            if (overview.runtime.shellMatchesHint("OverviewPanel.appRules", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.editAppRules();
+                event.accepted = true;
+                return;
+            }
             if (event.isAutoRepeat && event.key === overview.runtime.shellKeyCode("overview", "Escape")) {
                 event.accepted = true;
                 return;

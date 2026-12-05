@@ -16,6 +16,82 @@ Item {
     property string modeName: "Normal"
     signal refreshRequested
 
+    property bool permissionsOpen: false
+    onVisibleChanged: if (!visible && permissionsOpen)
+        togglePermissions()
+    property var grants: []
+    property bool canRevoke: false
+    property int selectedGrantIndex: 0
+    property string pendingRevoke: ""
+    property string permissionStatus: ""
+    readonly property var selectedGrant: selectedGrantIndex >= 0 && selectedGrantIndex < grants.length ? grants[selectedGrantIndex] : null
+    readonly property string grantIdentity: selectedGrant ? [selectedGrant.table, selectedGrant.resource, selectedGrant.app].join(":") : ""
+    property StdioCollector permissionOutput: StdioCollector {}
+    property StdioCollector permissionError: StdioCollector {}
+    property Process permissionQuery: Process {
+        stdout: content.permissionOutput
+        stderr: content.permissionError
+        onExited: (code, status) => {
+            if (!content.permissionsOpen)
+                return;
+            try {
+                const response = code === 0 ? JSON.parse(content.permissionOutput.text) : null;
+                content.grants = Array.isArray(response?.entries) ? response.entries.slice(0, 128) : [];
+                content.canRevoke = !!response?.canRevoke;
+                content.permissionStatus = response ? content.grants.length + " stored portal application grants" : "Portal Permission Store unavailable";
+            } catch (_) {
+                content.grants = [];
+                content.permissionStatus = "Portal permissions unavailable";
+            }
+        }
+    }
+    property Process revokeProcess: Process {
+        stderr: content.permissionError
+        onExited: (code, status) => {
+            if (!content.permissionsOpen)
+                return;
+            content.permissionStatus = code === 0 ? "Grant revoked · refreshing" : "Revocation failed · grant may still exist";
+            content.pendingRevoke = "";
+            content.refreshPermissions();
+        }
+    }
+    function refreshPermissions(): void {
+        if (permissionsOpen && !permissionQuery.running && !revokeProcess.running && runtime.portalPermissions)
+            permissionQuery.exec([runtime.portalPermissions, "list"]);
+    }
+    function togglePermissions(): void {
+        permissionsOpen = !permissionsOpen;
+        pendingRevoke = "";
+        if (permissionsOpen)
+            refreshPermissions();
+        else {
+            grants = [];
+            permissionStatus = "";
+            canRevoke = false;
+        }
+    }
+    function moveGrant(delta: int): void {
+        if (!permissionsOpen || !grants.length)
+            return;
+        selectedGrantIndex = Math.max(0, Math.min(grants.length - 1, selectedGrantIndex + delta));
+        pendingRevoke = "";
+    }
+    function requestRevoke(): void {
+        if (!permissionsOpen || !selectedGrant || !canRevoke || revokeProcess.running)
+            return;
+        if (pendingRevoke !== grantIdentity) {
+            pendingRevoke = grantIdentity;
+            permissionStatus = "Confirm revocation for " + selectedGrant.app + " · " + selectedGrant.table;
+            return;
+        }
+        pendingRevoke = "";
+        revokeProcess.exec([runtime.portalPermissions, "revoke", selectedGrant.table, selectedGrant.resource, selectedGrant.app]);
+    }
+    function cancelRevoke(): void {
+        pendingRevoke = "";
+        permissionStatus = grants.length + " stored portal grants";
+    }
+
     readonly property var statusEntries: [
         {
             label: "Caps Lock",
@@ -53,6 +129,16 @@ Item {
             value: content.system.captureDescription
         },
         {
+            label: "Camera",
+            glyph: "󰄀",
+            value: content.system.cameraDescription
+        },
+        {
+            label: "Peripherals",
+            glyph: "󰘚",
+            value: content.system.peripheralBatteries.length ? content.system.peripheralBatteries.map(device => device.name + " " + device.percent + "%").join(" · ") : "No peripheral battery reports"
+        },
+        {
             label: "Brightness",
             glyph: "󰃟",
             value: content.brightness.supported ? content.brightness.percent + "%" : "Unavailable"
@@ -73,7 +159,10 @@ Item {
         copyAction.trigger();
     }
     function triggerRefresh(): void {
-        refreshAction.trigger();
+        if (permissionsOpen)
+            refreshPermissions();
+        else
+            refreshAction.trigger();
     }
     function copyStatus(): void {
         if (!runtime.copyText)
@@ -95,7 +184,7 @@ Item {
     }
 
     implicitWidth: Math.max(340, theme.compactDetailWidth)
-    implicitHeight: heading.implicitHeight + stateGrid.implicitHeight + theme.spacing4 * 3 + theme.spacing2 * 2
+    implicitHeight: heading.implicitHeight + (permissionsOpen ? permissionSection.implicitHeight : stateGrid.implicitHeight) + theme.spacing4 * 3 + theme.spacing2 * 2
 
     Column {
         anchors {
@@ -128,6 +217,15 @@ Item {
                     onActivated: content.copyStatus()
                 },
                 ShellUtilityAction {
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    shortcut: content.runtime.shellHint("StatusContent.permissions")
+                    icon: "󰒃"
+                    title: content.permissionsOpen ? "Status" : "Portal permissions"
+                    onActivated: content.togglePermissions()
+                },
+                ShellUtilityAction {
                     id: refreshAction
                     runtime: content.runtime
                     theme: content.theme
@@ -141,6 +239,7 @@ Item {
         }
 
         ShellSurface {
+            visible: !content.permissionsOpen
             width: parent.width
             height: stateGrid.implicitHeight + content.theme.spacing2 * 2
             theme: content.theme
@@ -208,6 +307,65 @@ Item {
                         }
                     }
                 }
+            }
+        }
+
+        ShellSection {
+            id: permissionSection
+            visible: content.permissionsOpen
+            width: parent.width
+            runtime: content.runtime
+            theme: content.theme
+            title: "Portal permissions"
+            ShellText {
+                runtime: content.runtime
+                theme: content.theme
+                width: parent.width
+                text: "Stored application grants are not evidence of active camera, microphone or screen use."
+                textRole: ShellText.Supporting
+                wrapMode: Text.WordWrap
+            }
+            ShellText {
+                runtime: content.runtime
+                theme: content.theme
+                width: parent.width
+                text: content.permissionQuery.running ? "Reading the session Permission Store…" : content.permissionStatus
+                textRole: ShellText.Supporting
+                wrapMode: Text.WordWrap
+            }
+            Repeater {
+                model: content.grants
+                delegate: ShellAction {
+                    required property int index
+                    required property var modelData
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    width: parent.width
+                    height: Math.max(42, implicitHeight)
+                    compact: true
+                    horizontalCompact: true
+                    title: modelData.app + " · " + modelData.table + "/" + modelData.resource + " · " + modelData.grants.join(", ")
+                    active: index === content.selectedGrantIndex
+                    onActivated: {
+                        content.selectedGrantIndex = index;
+                        content.pendingRevoke = "";
+                    }
+                }
+            }
+            ShellAction {
+                visible: content.canRevoke && content.selectedGrant !== null
+                runtime: content.runtime
+                theme: content.theme
+                motion: content.motion
+                width: parent.width
+                height: Math.max(42, implicitHeight)
+                compact: true
+                horizontalCompact: true
+                title: content.pendingRevoke ? "Confirm revoke for " + content.selectedGrant.app : "Revoke selected stored permission"
+                shortcut: content.runtime.shellHint(content.pendingRevoke ? "StatusContent.confirmRevoke" : "StatusContent.revoke")
+                enabled: !content.revokeProcess.running
+                onActivated: content.requestRevoke()
             }
         }
     }

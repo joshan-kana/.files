@@ -18,11 +18,19 @@ QtObject {
     required property ScreenRouter screens
     property var activeScreen: null
     property var deferredFeedback: null
-    readonly property int currentPriority: kind === "mode" ? 3 : kind === "microphone" ? 2 : kind === "keyboard" ? 1 : 0
+    readonly property int currentPriority: kind === "mode" ? 3 : kind === "microphone" ? 2 : kind === "keyboard" || kind === "layout" ? 1 : 0
 
+    property string lastLayoutFeedback: ""
     property Connections keyboardConnections: Connections {
         target: root.keyboard
         function onRefreshed(reason: string): void {
+            if (reason === "layout") {
+                if (root.ready && !root.keyboard.stale && root.keyboard.layoutName !== root.lastLayoutFeedback) {
+                    root.lastLayoutFeedback = root.keyboard.layoutName;
+                    root.show("layout", "Keyboard layout", 0, false);
+                }
+                return;
+            }
             if (reason !== "caps" && reason !== "num" || !root.ready)
                 return;
             const state = root.keyboard.stale ? "unknown" : reason === "caps" ? root.keyboard.capsState : root.keyboard.numState;
@@ -120,7 +128,7 @@ QtObject {
             };
             return;
         }
-        const incomingPriority = kindName === "mode" ? 3 : kindName === "microphone" ? 2 : kindName === "keyboard" ? 1 : 0;
+        const incomingPriority = kindName === "mode" ? 3 : kindName === "microphone" ? 2 : kindName === "keyboard" || kindName === "layout" ? 1 : 0;
         if (visible && kindName !== kind && incomingPriority < currentPriority) {
             deferredFeedback = {
                 kind: kindName,

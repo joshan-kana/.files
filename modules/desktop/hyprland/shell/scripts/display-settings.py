@@ -182,6 +182,12 @@ def status():
             and monitor.get("transform", 0) <= 3
         )
         hardware = monitor.get("hardwareDetails") or {}
+        native_rule = rules.get(monitor["name"], "")
+        vrr_mode = re.search(r"\bvrr\s*=\s*(-?\d+)", native_rule)
+        icc_profile = re.search(r'\bicc\s*=\s*"([^"\n]*)"', native_rule)
+        monitor["configuredVrrMode"] = int(vrr_mode[1]) if vrr_mode and -1 <= int(vrr_mode[1]) <= 3 else -1
+        monitor["vrrSupported"] = hardware.get("vrrCapable") is True
+        monitor["iccProfile"] = icc_profile[1] if icc_profile else ""
         monitor["availableColorModes"] = (
             ["srgb"] + (["wide"] if hardware.get("bt2020") else []) + (["hdr"] if hardware.get("hdr") and hardware.get("bt2020") else [])
         )
@@ -403,6 +409,22 @@ def preview_color(name, preset):
     begin_preview(text, [{"name": name, "original": original, "replacement": replacement, "target": target}])
 
 
+def preview_vrr(name, raw_mode):
+    """Preview a hardware-supported native VRR policy with rollback."""
+    if raw_mode not in ("-1", "0", "1", "2", "3"):
+        raise ValueError("Unsupported VRR mode")
+    text = config_text()
+    rules = generated_rules(text)
+    monitor = next((entry for entry in read_monitors() if entry["name"] == name), None)
+    if not monitor or not editable(monitor, rules):
+        raise ValueError("Use the native display editor for this output")
+    if (monitor.get("hardwareDetails") or {}).get("vrrCapable") is not True:
+        raise ValueError("This output does not advertise VRR")
+    original = build_rule(rules[name], **geometry(monitor))
+    replacement = rule_field(original, "vrr", int(raw_mode))
+    begin_preview(text, [{"name": name, "original": original, "replacement": replacement, "target": geometry(monitor)}])
+
+
 def preview_profile(raw_index):
     """Preview a compatible saved layout using the native transaction."""
     profiles, index = selected_profile(raw_index)
@@ -457,6 +479,10 @@ def main(args):
             if len(args) != 3:
                 raise ValueError("Color preview requires an output and preset")
             preview_color(args[1], args[2])
+        elif action == "preview-vrr":
+            if len(args) != 3:
+                raise ValueError("VRR preview requires an output and mode")
+            preview_vrr(args[1], args[2])
         elif action == "save-profile":
             save_profile()
         elif action == "preview-profile":
