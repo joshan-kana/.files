@@ -229,6 +229,26 @@ Item {
     readonly property bool inputOperationBusy: inputDetails.foregroundBusy
     readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "input" ? inputOperationBusy : kind === "nightLight" ? nightLight.foregroundBusy : kind === "lyrics" && lyrics.busy
     readonly property bool masterAvailable: kind !== "nightLight" || nightLight.supported && !nightLight.busy
+    readonly property var lyricsTimingParameters: kind === "lyrics" ? [
+        {
+            key: "lyricsTrackOffsets",
+            title: "Recording timing",
+            description: "Correction for the current recording",
+            minimum: runtime.constraints.appearance.lyricsTimingOffsetMs.min,
+            maximum: runtime.constraints.appearance.lyricsTimingOffsetMs.max,
+            step: 100,
+            suffix: " ms"
+        },
+        {
+            key: "lyricsTimingOffsetMs",
+            title: "Global timing",
+            description: "Correction for all recordings",
+            minimum: runtime.constraints.appearance.lyricsTimingOffsetMs.min,
+            maximum: runtime.constraints.appearance.lyricsTimingOffsetMs.max,
+            step: 100,
+            suffix: " ms"
+        }
+    ] : []
     readonly property var parameters: {
         if (kind === "textScale")
             return [
@@ -338,29 +358,8 @@ Item {
             return ScreenEffects.parameters(screenKind, runtime.constraints.appearance.screenEffectTuning);
         if (spectrumTuning)
             return appearance.spectrumParameters;
-        if (kind === "lyrics") {
-            const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
-            return [...appearance.lyricsParameters,
-                {
-                    key: "lyricsTrackOffsets",
-                    title: "Recording timing",
-                    description: "Correction for the current recording",
-                    minimum: bounds.min,
-                    maximum: bounds.max,
-                    step: 100,
-                    suffix: " ms"
-                },
-                {
-                    key: "lyricsTimingOffsetMs",
-                    title: "Global timing",
-                    description: "Correction for all recordings",
-                    minimum: bounds.min,
-                    maximum: bounds.max,
-                    step: 100,
-                    suffix: " ms"
-                }
-            ];
-        }
+        if (kind === "lyrics")
+            return [...appearance.lyricsParameters, ...lyricsTimingParameters];
         if (kind === "alerts")
             return [
                 {
@@ -1490,6 +1489,7 @@ Item {
                 from: modelData.minimum
                 to: modelData.maximum
                 value: panel.currentValue(modelData.key)
+                referencePositions: panel.kind === "lyrics" && modelData.suffix === " ms" ? [(0 - modelData.minimum) / (modelData.maximum - modelData.minimum)] : []
                 temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
                 exactTimeOfDay: modelData.suffix === "time"
                 exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
@@ -1538,7 +1538,7 @@ Item {
                 spacing: parameterFlow.spacing
                 Repeater {
                     id: timingParameterRepeater
-                    model: panel.kind === "lyrics" ? panel.parameters.slice(-2) : []
+                    model: panel.lyricsTimingParameters
                     delegate: parameterCardDelegate
                 }
             }

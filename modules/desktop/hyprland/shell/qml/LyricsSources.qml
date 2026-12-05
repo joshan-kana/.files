@@ -81,12 +81,12 @@ Column {
                 choose(selectedIndex);
             return true;
         }
-        return false;
+        return true;
     }
 
     ShellAction {
         id: sourceAction
-        width: parent.width
+        width: implicitWidth
         height: implicitHeight
         runtime: picker.runtime
         theme: picker.theme
