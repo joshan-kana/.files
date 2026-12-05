@@ -199,19 +199,18 @@ Item {
                     theme: card.theme
                     motion: card.motion
                     compact: true
-                    minimal: true
                     simple: false
                 }
 
-                Row {
+                CenteredActionFlow {
                     id: modeRow
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width
                     spacing: card.theme.spacing2
+                    fillWidth: true
                     ShellAction {
                         id: shuffleButton
-                        width: Math.max(44, implicitWidth)
-                        height: Math.max(46, implicitHeight)
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: modeRow.actionWidth(shuffleButton)
+                        height: Math.max(46, modeRow.rowHeight(shuffleButton))
                         runtime: card.runtime
                         theme: card.theme
                         motion: card.motion
@@ -219,7 +218,8 @@ Item {
                         iconOnly: true
                         iconHint: true
                         icon: "󰒝"
-                        title: card.media.shuffled ? "Shuffle on" : "Shuffle off"
+                        title: "Shuffle"
+                        readback: card.media.shuffled ? "On" : "Off"
                         shortcut: card.runtime.shellHint("ControlsMediaCard.shuffle")
                         active: card.media.shuffled
                         activeColor: theme.toggleColor
@@ -229,9 +229,8 @@ Item {
 
                     ShellAction {
                         id: repeatButton
-                        width: Math.max(44, implicitWidth)
-                        height: Math.max(46, implicitHeight)
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: modeRow.actionWidth(repeatButton)
+                        height: Math.max(46, modeRow.rowHeight(repeatButton))
                         runtime: card.runtime
                         theme: card.theme
                         motion: card.motion
@@ -239,7 +238,8 @@ Item {
                         iconOnly: true
                         iconHint: true
                         icon: card.media.repeatState === 1 ? "󰑘" : "󰑖"
-                        title: "Repeat " + card.media.repeatLabel
+                        title: "Repeat"
+                        readback: card.media.repeatLabel
                         shortcut: card.runtime.shellHint("ControlsMediaCard.repeat")
                         active: card.media.repeatState !== 0
                         activeColor: theme.toggleColor

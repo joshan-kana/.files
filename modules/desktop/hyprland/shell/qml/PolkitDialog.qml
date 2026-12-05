@@ -198,6 +198,7 @@ Scope {
                         compact: true
                         horizontalCompact: true
                         title: "Switch identity"
+                        icon: "󰀄"
                         shortcut: auth.runtime.shellHint("PolkitDialog.identity")
                         onActivated: auth.switchIdentity()
                     }

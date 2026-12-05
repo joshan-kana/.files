@@ -312,6 +312,8 @@ Column {
                 compact: true
                 horizontalCompact: true
                 title: "Confirm removal"
+                essentialLabel: true
+                icon: DesktopIcons.actionGlyph("delete")
                 actionId: "ScenePanel.confirmRemove"
                 onActivated: panel.confirmRemove()
             }
@@ -322,6 +324,7 @@ Column {
                 compact: true
                 horizontalCompact: true
                 title: "Cancel"
+                icon: DesktopIcons.actionGlyph("cancel")
                 actionId: "ScenePanel.cancelRemove"
                 onActivated: panel.deleteConfirmation.cancel()
             }
