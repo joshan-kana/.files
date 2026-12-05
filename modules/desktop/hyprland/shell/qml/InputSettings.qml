@@ -10,63 +10,69 @@ Column {
     required property Motion motion
     property bool engaged: false
     property var values: ({})
+    property var bounds: ({})
+    property var zoomBounds: ({
+            min: 1,
+            max: 1
+        })
     property var overrides: ({})
     property var devices: ({})
     property real zoom: 1
     property bool zoomAvailable: false
     property string feedback: ""
     property string operation: "status"
+    property bool refreshPending: false
     readonly property bool busy: worker.running
     readonly property bool foregroundBusy: busy && operation !== "status"
     readonly property bool hasTouchpad: (devices.touchpads || []).length > 0
+    readonly property bool hasOverrides: Object.keys(overrides).length > 0
+    readonly property bool touchpadOverrides: ["scroll_factor", "workspace_swipe_distance", "natural_scroll", "tap_to_click"].some(key => overridden(key))
+    readonly property bool showTouchpad: hasTouchpad || touchpadOverrides
+    readonly property bool canRefresh: !busy && !!runtime.inputSettings
+    readonly property bool editing: zoomControl.editing || numericControls().some(control => control?.editing)
     readonly property real groupMinimumWidth: theme.fontSize(365)
     readonly property bool dualColumn: width >= groupMinimumWidth * 2 + theme.spacing3
     readonly property var numericEntries: [
         {
             key: "sensitivity",
             title: "Sensitivity",
+            description: "Pointer speed",
             action: "InputSettings.speed",
             group: "pointer",
-            min: -1,
-            max: 1,
             step: 0.05
         },
         {
             key: "repeat_rate",
             title: "Repeat rate",
+            description: "Keys per second",
             action: "InputSettings.repeatRate",
             group: "keyboard",
-            min: 20,
-            max: 80,
             step: 1,
             unit: "Hz"
         },
         {
             key: "repeat_delay",
             title: "Repeat delay",
+            description: "Delay before repeating",
             action: "InputSettings.repeatDelay",
             group: "keyboard",
-            min: 150,
-            max: 1000,
             step: 1,
             unit: "ms"
         },
         {
             key: "scroll_factor",
             title: "Scroll speed",
+            description: "Touchpad scrolling",
             action: "InputSettings.scrollFactor",
             group: "touchpad",
-            min: 0.1,
-            max: 3,
             step: 0.05
         },
         {
             key: "workspace_swipe_distance",
             title: "Workspace swipe distance",
+            description: "Gesture travel",
             action: "InputSettings.gestureDistance",
             group: "touchpad",
-            min: 100,
-            max: 1000,
             step: 1,
             unit: "px"
         }
@@ -75,8 +81,14 @@ Column {
 
     width: parent.width
     spacing: theme.spacing3
-    onEngagedChanged: if (engaged)
-        refresh()
+    onEngagedChanged: {
+        if (engaged)
+            refresh();
+        else {
+            deviceRefresh.stop();
+            refreshPending = false;
+        }
+    }
 
     function value(key: string, fallback = 0): var {
         return valueAvailable(key) ? values[key] : fallback;
@@ -95,25 +107,35 @@ Column {
         worker.exec([runtime.inputSettings, command, ...args]);
     }
     function refresh(): void {
+        if (!engaged)
+            return;
+        if (busy || editing) {
+            refreshPending = true;
+            return;
+        }
         run("status");
     }
+    function finishEdit(): void {
+        keyboardRequested();
+        if (refreshPending)
+            Qt.callLater(() => refresh());
+    }
     function set(key: string, next: var): void {
+        if (valueAvailable(key) && value(key) === next)
+            return;
         run("set", [key, JSON.stringify(next)]);
+    }
+    function resetDefaults(): void {
+        if (hasOverrides)
+            run("reset");
     }
     function resetField(key: string): void {
         run("set", [key, "default"]);
     }
-    function magnify(delta: real): void {
-        if (zoomAvailable)
-            run("zoom", [String(Number(Math.max(1, Math.min(4, zoom + delta)).toFixed(2)))]);
-    }
     function toggle(key: string): void {
         if (!valueAvailable(key))
             return;
-        if (key === "accel_profile")
-            set(key, value(key) === "flat" ? "adaptive" : "flat");
-        else
-            set(key, !value(key));
+        set(key, !value(key));
     }
     function numericControls(): var {
         const controls = [];
@@ -124,7 +146,7 @@ Column {
         return controls;
     }
     function cancelNested(): bool {
-        if (zoomStepper.cancelEdit())
+        if (zoomControl.cancel())
             return true;
         for (const control of numericControls()) {
             if (control?.editing)
@@ -133,27 +155,21 @@ Column {
         return false;
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
-        if (zoomStepper.editing || numericControls().some(control => control?.editing))
+        if (editing)
             return false;
 
-        if (runtime.shellMatchesHint("InputSettings.refresh", key, modifiers)) {
-            if (!autoRepeat)
-                refreshAction.trigger();
-            return true;
-        }
-        if (runtime.shellMatchesHint("InputSettings.defaults", key, modifiers)) {
-            if (!autoRepeat)
-                restoreAction.trigger();
-            return true;
-        }
         if (runtime.shellMatchesHint("InputSettings.zoomEdit", key, modifiers)) {
             if (!autoRepeat)
-                zoomStepper.beginEdit();
+                zoomControl.beginEdit();
             return true;
         }
         if (runtime.shellMatchesHint("InputSettings.zoomIn", key, modifiers) || runtime.shellMatchesHint("InputSettings.zoomOut", key, modifiers) || runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers)) {
-            if (!autoRepeat)
-                (runtime.shellMatchesHint("InputSettings.zoomIn", key, modifiers) ? zoomStepper.increase() : runtime.shellMatchesHint("InputSettings.zoomOut", key, modifiers) ? zoomStepper.decrease() : zoomResetAction.trigger());
+            if (!autoRepeat) {
+                if (runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers))
+                    zoomControl.reset();
+                else
+                    zoomControl.adjust(runtime.shellMatchesHint("InputSettings.zoomIn", key, modifiers) ? 0.25 : -0.25);
+            }
             return true;
         }
         for (const control of numericControls()) {
@@ -195,19 +211,38 @@ Column {
             theme: panel.theme
             motion: panel.motion
             title: modelData.title
+            description: modelData.description
             action: modelData.action
             unit: modelData.unit || ""
-            minimum: modelData.min
-            maximum: modelData.max
+            minimum: panel.bounds[modelData.key]?.min ?? 0
+            maximum: panel.bounds[modelData.key]?.max ?? 0
             step: modelData.step
             value: panel.value(modelData.key)
-            valueAvailable: panel.valueAvailable(modelData.key)
+            valueAvailable: panel.valueAvailable(modelData.key) && !!panel.bounds[modelData.key]
+            supported: modelData.group !== "touchpad" || panel.hasTouchpad
             resetAvailable: panel.overridden(modelData.key)
             busy: panel.busy
             onValueCommitted: next => panel.set(modelData.key, next)
             onResetRequested: panel.resetField(modelData.key)
-            onEditEnded: panel.keyboardRequested()
+            onEditEnded: panel.finishEdit()
         }
+    }
+
+    // Monitor input-device changes only while this view is exposed.
+    Process {
+        running: panel.engaged
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=input"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (panel.engaged && line.startsWith("UDEV") && (line.includes(" add ") || line.includes(" remove ")))
+                    deviceRefresh.restart();
+            }
+        }
+    }
+    Timer {
+        id: deviceRefresh
+        interval: 350
+        onTriggered: panel.refresh()
     }
 
     Process {
@@ -221,6 +256,10 @@ Column {
         onExited: (exitCode, exitStatus) => {
             if (!panel.engaged)
                 return;
+            if (panel.refreshPending) {
+                panel.refreshPending = false;
+                Qt.callLater(() => panel.refresh());
+            }
             if (exitCode !== 0) {
                 panel.feedback = errors.text.trim().slice(0, 160) || "Input operation failed";
                 return;
@@ -228,73 +267,57 @@ Column {
             try {
                 const state = JSON.parse(output.text);
                 panel.values = state.values || {};
+                panel.bounds = state.bounds || {};
+                panel.zoomBounds = state.zoomBounds || {
+                    min: 1,
+                    max: 1
+                };
                 panel.overrides = state.overrides || {};
                 panel.devices = state.devices || {};
-                panel.zoomAvailable = Number.isFinite(state.zoom);
+                panel.zoomAvailable = Number.isFinite(state.zoom) && panel.zoomBounds.max > panel.zoomBounds.min;
                 if (panel.zoomAvailable)
                     panel.zoom = state.zoom;
-                panel.feedback = panel.operation === "status" ? "" : "Native settings confirmed";
+                panel.feedback = "";
             } catch (_) {
                 panel.feedback = "Invalid native input readback";
             }
         }
     }
 
-    ShellSection {
+    InputParameterControl {
+        id: zoomControl
         width: parent.width
         runtime: panel.runtime
         theme: panel.theme
-        title: "Screen magnification"
-        actions: [
-            ShellUtilityAction {
-                id: zoomResetAction
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("reset")
-                title: "Reset magnification to 1×"
-                shortcut: panel.runtime.shellHint("InputSettings.zoomReset")
-                enabled: !panel.busy && panel.zoomAvailable && panel.zoom > 1
-                onActivated: panel.run("zoom", ["1"])
-            }
-        ]
-        Item {
-            width: parent.width
-            height: zoomStepper.implicitHeight
-            ShellStepper {
-                id: zoomStepper
-                anchors.horizontalCenter: parent.horizontalCenter
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Zoom"
-                enabled: panel.zoomAvailable && !panel.busy
-                readback: panel.zoomAvailable ? panel.zoom.toFixed(2) + "×" : "Unavailable"
-                readbackWidth: panel.theme.fontSize(100)
-                decreaseShortcut: panel.runtime.shellHint("InputSettings.zoomOut")
-                increaseShortcut: panel.runtime.shellHint("InputSettings.zoomIn")
-                canDecrease: !panel.busy && panel.zoomAvailable && panel.zoom > 1
-                canIncrease: !panel.busy && panel.zoomAvailable && panel.zoom < 4
-                editable: panel.zoomAvailable && !panel.busy
-                editShortcut: panel.runtime.shellHint("InputSettings.zoomEdit")
-                numericValue: panel.zoom
-                minimum: 1
-                maximum: 4
-                wholeNumber: false
-                onDecreased: panel.magnify(-0.25)
-                onIncreased: panel.magnify(0.25)
-                onValueCommitted: next => panel.run("zoom", [String(next)])
-                onEditEnded: panel.keyboardRequested()
-            }
-        }
-        ShellText {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            text: "Session-only · follows the pointer"
-            textRole: ShellText.Supporting
-            horizontalAlignment: Text.AlignHCenter
-        }
+        motion: panel.motion
+        title: "Zoom"
+        description: "Session-only · screen magnification"
+        action: "InputSettings.zoomEdit"
+        adjustShortcut: panel.runtime.shellHint("InputSettings.zoomOut") + "/" + panel.runtime.shellHint("InputSettings.zoomIn")
+        resetShortcut: panel.runtime.shellHint("InputSettings.zoomReset")
+        resetTitle: "Restore 1× magnification"
+        unit: "×"
+        minimum: panel.zoomBounds.min
+        maximum: panel.zoomBounds.max
+        step: 0.25
+        value: panel.zoom
+        valueAvailable: panel.zoomAvailable
+        resetAvailable: panel.zoomAvailable && panel.zoom > panel.zoomBounds.min
+        busy: panel.busy
+        onValueCommitted: next => panel.run("zoom", [String(next)])
+        onResetRequested: panel.run("zoom", [String(panel.zoomBounds.min)])
+        onEditEnded: panel.finishEdit()
+    }
+
+    ShellText {
+        width: parent.width
+        visible: panel.busy || panel.feedback.length > 0
+        height: visible ? implicitHeight : 0
+        runtime: panel.runtime
+        theme: panel.theme
+        text: panel.busy ? (panel.operation === "status" ? "Reading native input state…" : "Applying input setting…") : panel.feedback
+        textRole: ShellText.Supporting
+        color: panel.feedback.length > 0 ? panel.theme.warning : panel.theme.textMuted
     }
 
     ShellSection {
@@ -302,37 +325,7 @@ Column {
         runtime: panel.runtime
         theme: panel.theme
         title: "Input preferences"
-        actions: [
-            ShellUtilityAction {
-                id: refreshAction
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("refresh")
-                title: "Refresh input devices"
-                shortcut: panel.runtime.shellHint("InputSettings.refresh")
-                enabled: !panel.busy
-                onActivated: panel.refresh()
-            },
-            ShellUtilityAction {
-                id: restoreAction
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("reset")
-                title: "Restore all input defaults"
-                shortcut: panel.runtime.shellHint("InputSettings.defaults")
-                enabled: !panel.busy && Object.keys(panel.overrides).length > 0
-                onActivated: panel.run("reset")
-            }
-        ]
-        ShellText {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            text: (panel.devices.mice || []).length + " pointers · " + (panel.devices.keyboards || []).length + " keyboards · " + (panel.devices.touchpads || []).length + " touchpads"
-            textRole: ShellText.Supporting
-        }
+        detail: (panel.devices.mice || []).length + " pointers · " + (panel.devices.keyboards || []).length + " keyboards · " + (panel.devices.touchpads || []).length + " touchpads"
         Flow {
             width: parent.width
             spacing: panel.theme.spacing3
@@ -350,67 +343,83 @@ Column {
                         model: panel.numericEntries.filter(entry => entry.group === "pointer")
                         delegate: numericDelegate
                     }
-                    Column {
+                    ShellSurface {
                         width: parent.width
-                        spacing: panel.theme.spacing1
-                        Row {
-                            width: parent.width
+                        implicitHeight: accelerationContent.implicitHeight + panel.theme.spacing3 * 2
+                        theme: panel.theme
+                        motion: panel.motion
+                        surfaceLayer: ShellSurface.Control
+                        cornerRadius: panel.theme.radiusMedium
+                        fillColor: panel.theme.expressiveSurfaceStrong
+                        Column {
+                            id: accelerationContent
+                            anchors.centerIn: parent
+                            width: parent.width - panel.theme.spacing3 * 2
                             spacing: panel.theme.spacing2
-                            ShellText {
-                                width: Math.max(1, parent.width - accelerationHint.width - accelerationReset.width - parent.spacing * 2)
-                                anchors.verticalCenter: parent.verticalCenter
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: "Acceleration"
-                                textRole: ShellText.Action
+                            Row {
+                                width: parent.width
+                                spacing: panel.theme.spacing2
+                                Column {
+                                    width: Math.max(1, parent.width - accelerationReset.width - parent.spacing)
+                                    spacing: panel.theme.spacing1
+                                    ShellText {
+                                        width: parent.width
+                                        runtime: panel.runtime
+                                        theme: panel.theme
+                                        text: "Acceleration"
+                                        textRole: ShellText.Action
+                                    }
+                                    ShellText {
+                                        width: parent.width
+                                        runtime: panel.runtime
+                                        theme: panel.theme
+                                        text: "Pointer movement curve"
+                                        textRole: ShellText.Supporting
+                                    }
+                                }
+                                ShellUtilityAction {
+                                    id: accelerationReset
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    motion: panel.motion
+                                    icon: DesktopIcons.actionGlyph("reset")
+                                    title: "Restore acceleration default"
+                                    enabled: !panel.busy && panel.overridden("accel_profile")
+                                    onActivated: panel.resetField("accel_profile")
+                                }
                             }
-                            KeyHint {
-                                id: accelerationHint
-                                anchors.verticalCenter: parent.verticalCenter
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                shortcut: panel.runtime.shellHint("InputSettings.acceleration")
-                                compact: true
-                            }
-                            ShellUtilityAction {
-                                id: accelerationReset
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                motion: panel.motion
-                                icon: DesktopIcons.actionGlyph("reset")
-                                title: "Restore acceleration default"
-                                enabled: !panel.busy && panel.overridden("accel_profile")
-                                onActivated: panel.resetField("accel_profile")
-                            }
-                        }
-                        Row {
-                            width: parent.width
-                            spacing: panel.theme.spacing1
-                            ShellChoice {
-                                id: flatChoice
-                                width: (parent.width - parent.spacing) / 2
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                motion: panel.motion
-                                compact: true
-                                horizontalCompact: true
-                                title: "Flat"
-                                active: panel.value("accel_profile") === "flat"
-                                enabled: !panel.busy && panel.valueAvailable("accel_profile")
-                                onActivated: panel.set("accel_profile", "flat")
-                            }
-                            ShellChoice {
-                                id: adaptiveChoice
-                                width: (parent.width - parent.spacing) / 2
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                motion: panel.motion
-                                compact: true
-                                horizontalCompact: true
-                                title: "Adaptive"
-                                active: panel.value("accel_profile") === "adaptive"
-                                enabled: !panel.busy && panel.valueAvailable("accel_profile")
-                                onActivated: panel.set("accel_profile", "adaptive")
+                            Row {
+                                width: parent.width
+                                spacing: panel.theme.spacing1
+                                ShellChoice {
+                                    id: flatChoice
+                                    width: (parent.width - parent.spacing) / 2
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    motion: panel.motion
+                                    compact: true
+                                    horizontalCompact: true
+                                    title: "Flat"
+                                    shortcut: panel.value("accel_profile") === "adaptive" ? panel.runtime.shellHint("InputSettings.acceleration") : ""
+                                    active: panel.value("accel_profile") === "flat"
+                                    enabled: !panel.busy && panel.valueAvailable("accel_profile")
+                                    onActivated: panel.set("accel_profile", "flat")
+                                }
+                                ShellChoice {
+                                    id: adaptiveChoice
+                                    width: (parent.width - parent.spacing) / 2
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    motion: panel.motion
+                                    compact: true
+                                    horizontalCompact: true
+                                    title: "Adaptive"
+                                    shortcut: panel.value("accel_profile") === "flat" ? panel.runtime.shellHint("InputSettings.acceleration") : ""
+                                    active: panel.value("accel_profile") === "adaptive"
+                                    enabled: !panel.busy && panel.valueAvailable("accel_profile")
+                                    onActivated: panel.set("accel_profile", "adaptive")
+                                }
                             }
                         }
                     }
@@ -441,18 +450,18 @@ Column {
             title: "Touchpad & gestures"
             detail: panel.hasTouchpad ? (panel.devices.touchpads || []).length + " detected" : "No touchpad detected"
             Flow {
-                visible: panel.hasTouchpad
+                visible: panel.showTouchpad
                 width: parent.width
                 height: visible ? implicitHeight : 0
                 spacing: panel.theme.spacing3
                 Repeater {
                     id: touchpadNumbers
-                    model: panel.hasTouchpad ? panel.numericEntries.filter(entry => entry.group === "touchpad") : []
+                    model: panel.showTouchpad ? panel.numericEntries.filter(entry => entry.group === "touchpad") : []
                     delegate: numericDelegate
                 }
             }
             Flow {
-                visible: panel.hasTouchpad
+                visible: panel.showTouchpad
                 width: parent.width
                 height: visible ? implicitHeight : 0
                 spacing: panel.theme.spacing2
@@ -516,19 +525,10 @@ Column {
                 width: parent.width
                 runtime: panel.runtime
                 theme: panel.theme
-                text: "Touchpad settings become available when Hyprland detects a connected touchpad."
+                text: panel.touchpadOverrides ? "Touchpad disconnected · saved overrides can still be restored" : "Touchpad settings become available when a touchpad is detected."
                 textRole: ShellText.Supporting
                 wrapMode: Text.WordWrap
             }
-        }
-
-        ShellText {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            text: panel.busy ? (panel.operation === "status" ? "Reading compositor input state…" : "Applying native input setting…") : panel.feedback || "Changes apply immediately · individual overrides inherit the current Nix defaults when restored"
-            textRole: ShellText.Supporting
-            wrapMode: Text.WordWrap
         }
     }
 }

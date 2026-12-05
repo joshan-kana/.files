@@ -148,40 +148,39 @@ test("unavailable native display editor never disables the safe Displays detail"
   );
 });
 
-test("Input Devices uses the Now Playing stepper and scoped compact native controls", () => {
+test("Input Devices uses the shared slider cards and scoped native reset", () => {
   const source = qml("InputSettings");
-  const parameter = qml("InputParameterControl");
-  assert.match(source, /id: zoomStepper[\s\S]*?title: "Zoom"/);
-  assert.match(
-    source,
-    /editShortcut: panel\.runtime\.shellHint\("InputSettings\.zoomEdit"\)/,
-  );
+  const card = qml("InputParameterControl");
+  const detail = qml("SettingsDetail");
+  const numeric = qml("ShellNumericInput");
+  assert.match(source, /id: zoomControl/);
+  assert.match(source, /title: "Zoom"/);
   assert.match(
     source,
     /onValueCommitted: next => panel\.run\("zoom", \[String\(next\)\]\)/,
   );
   assert.match(
     source,
-    /id: zoomResetAction[\s\S]{0,450}enabled: !panel\.busy && panel\.zoomAvailable && panel\.zoom > 1/,
+    /onResetRequested: panel\.run\("zoom", \[String\(panel\.zoomBounds\.min\)\]\)/,
   );
+  assert.match(source, /step: 0\.25/);
   assert.match(
     source,
-    /id: restoreAction[\s\S]{0,450}enabled: !panel\.busy && Object\.keys\(panel\.overrides\)\.length > 0/,
+    /adjustShortcut: panel\.runtime\.shellHint\("InputSettings\.zoomOut"\)/,
+  );
+  assert.match(card, /fillColor: theme\.expressiveSurfaceStrong/);
+  assert.match(card, /density: ShellSlider\.Standard/);
+  assert.match(card, /enabled: card\.resetAvailable && !card\.busy/);
+  assert.match(card, /onInteractionFinished: next =>/);
+  assert.match(card, /function adjust\(delta: real\)/);
+  assert.match(numeric, /onActivated: field\.commit\(\)/);
+  assert.match(detail, /kind === "input" \? theme\.richDetailWidth/);
+  assert.match(detail, /inputDetails\.hasOverrides && !inputDetails\.busy/);
+  assert.match(detail, /onActivated: inputDetails\.refresh\(\)/);
+  assert.match(
+    source,
+    /readonly property bool showTouchpad: hasTouchpad \|\| touchpadOverrides/,
   );
   assert.match(source, /function resetField\(key: string\)/);
-  assert.match(source, /title: "Pointer"/);
-  assert.match(source, /title: "Keyboard"/);
-  assert.match(source, /title: "Touchpad & gestures"/);
-  assert.match(parameter, /enabled: control\.resetAvailable && !control\.busy/);
-  assert.match(parameter, /enabled: control\.valueAvailable && !control\.busy/);
-  assert.match(parameter, /onInteractionFinished: next =>/);
-  assert.match(
-    parameter,
-    /onValueCommitted: next => control\.valueCommitted\(control\.step === 1 \? Math\.round\(next\) : Number\(next\.toFixed\(2\)\)\)/,
-  );
-  assert.match(source, /zoom \+ delta\)\)\.toFixed\(2\)/);
-  assert.doesNotMatch(
-    parameter,
-    /onValueRequested: next => control\.valueCommitted/,
-  );
+  assert.doesNotMatch(source, /ShellStepper/);
 });

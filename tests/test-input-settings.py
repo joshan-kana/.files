@@ -61,28 +61,78 @@ class InputSettingsTests(unittest.TestCase):
 
     def test_verified_native_update_and_failed_reload_restore(self):
         """Apply only confirmed native changes and roll back failed reloads."""
-        with mock.patch.object(inputs, "native", return_value=""), mock.patch.object(inputs, "option", return_value=0.45):
+        with (
+            mock.patch.object(inputs, "native", return_value=""),
+            mock.patch.object(inputs, "option", side_effect=[0.5, 0.45]),
+        ):
             inputs.edit("sensitivity", "0.45")
         self.assertEqual(inputs.read(), {"sensitivity": 0.45})
         before = self.path.read_bytes()
-        with mock.patch.object(inputs, "native", side_effect=["ok", "Compositor error", "ok"]), self.assertRaises(RuntimeError):
+        with (
+            mock.patch.object(inputs, "native", side_effect=["ok", "Compositor error", "ok"]),
+            mock.patch.object(inputs, "option", return_value=35),
+            self.assertRaises(RuntimeError),
+        ):
             inputs.edit("repeat_rate", "55")
         self.assertEqual(self.path.read_bytes(), before)
-        with mock.patch.object(inputs, "native", return_value=""):
+        with mock.patch.object(inputs, "native", return_value=""), mock.patch.object(inputs, "option", return_value=0.5):
             inputs.reset()
         self.assertFalse(self.path.exists())
 
     def test_scoped_restore_preserves_sibling_overrides(self):
         """Resetting one input field must not discard unrelated user values."""
-        effective = {"sensitivity": 0.45, "repeat_rate": 44}
+        defaults = {"sensitivity": 0.5, "repeat_rate": 35}
         with (
             mock.patch.object(inputs, "native", return_value=""),
-            mock.patch.object(inputs, "option", side_effect=lambda key: effective[key]),
+            mock.patch.object(inputs, "option", side_effect=lambda key: inputs.read().get(key, defaults[key])),
         ):
             inputs.edit("sensitivity", "0.45")
             inputs.edit("repeat_rate", "44")
             inputs.edit("sensitivity", "default")
         self.assertEqual(inputs.read(), {"repeat_rate": 44})
+
+    def test_native_limits_are_shared_with_the_ui(self):
+        """The compositor bounds are returned by the same backend that enforces them."""
+        with (
+            mock.patch.object(inputs, "option", return_value=0.5),
+            mock.patch.object(inputs, "native", return_value='{"float":1.0,"mice":[],"keyboards":[],"touchpads":[]}'),
+        ):
+            state = inputs.status()
+        self.assertEqual(state["bounds"]["sensitivity"], {"min": -1.0, "max": 1.0})
+        self.assertEqual(state["bounds"]["repeat_rate"], {"min": 20, "max": 80})
+        self.assertEqual(state["zoomBounds"], {"min": 1.0, "max": 10.0})
+
+    def test_unmodified_effective_values_do_not_create_overrides(self):
+        """Choosing an inherited value cannot accidentally pin a Nix default."""
+        defaults = {"sensitivity": 0.5, "repeat_rate": 35, "accel_profile": "flat"}
+        with (
+            mock.patch.object(inputs, "native") as native,
+            mock.patch.object(inputs, "option", side_effect=lambda key: defaults[key]),
+        ):
+            inputs.edit("sensitivity", "0.5")
+            inputs.edit("repeat_rate", "35")
+            inputs.edit("accel_profile", '"flat"')
+        self.assertEqual(inputs.read(), {})
+        native.assert_not_called()
+
+    def test_reset_fails_closed_when_removed_settings_cannot_be_read_back(self):
+        """Missing native state after restore rolls back the persisted overrides."""
+        inputs.write({"sensitivity": 0.45})
+        original = self.path.read_bytes()
+        with (
+            mock.patch.object(inputs, "native", return_value=""),
+            mock.patch.object(inputs, "option", side_effect=ValueError("No native readback")),
+            self.assertRaises(ValueError),
+        ):
+            inputs.reset()
+        self.assertEqual(self.path.read_bytes(), original)
+        with (
+            mock.patch.object(inputs, "native", return_value=""),
+            mock.patch.object(inputs, "option", side_effect=ValueError("No native readback")),
+            self.assertRaises(ValueError),
+        ):
+            inputs.edit("sensitivity", "default")
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_exact_zoom_accepts_in_range_fractional_values(self):
         """The editable centre readback can set exact values between the step keys."""
@@ -96,6 +146,8 @@ class InputSettingsTests(unittest.TestCase):
             ],
         ):
             inputs.zoom("1.37")
+        with mock.patch.object(inputs, "native", side_effect=[json.dumps({"float": 1.0}), "ok", json.dumps({"float": 10.0})]):
+            inputs.zoom("10")
 
     def test_session_magnification_requires_hardware_readback(self):
         """Verify live compositor zoom and reject invalid or unconfirmed edits."""
