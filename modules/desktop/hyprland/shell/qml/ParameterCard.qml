@@ -12,6 +12,7 @@ ShellSurface {
     required property real to
     required property real value
     property bool adjustable: true
+    property var referencePositions: []
     property bool temperatureTrack: false
     property bool exactWholeNumber: false
     property bool exactTimeOfDay: false
@@ -171,6 +172,7 @@ ShellSurface {
             to: card.to
             value: card.value
             enabled: card.adjustable
+            referencePositions: card.referencePositions
             temperatureTrack: card.temperatureTrack
             density: card.temperatureTrack ? ShellSlider.Prominent : ShellSlider.Standard
             Accessible.role: Accessible.Slider
