@@ -51,3 +51,33 @@ function trackOffset(offsets, recording) {
   const value = offsets[recording];
   return Number.isInteger(value) ? value : 0;
 }
+
+// Resolve presentation from actual per-line timing. An unavailable word array
+// must never be animated as though it were word-synchronised.
+function highlightMode(quality, preferred, hasWords) {
+  if (preferred === "off" || quality === "plain") return "off";
+  if (preferred === "word" && quality === "word" && hasWords) return "word";
+  return "line";
+}
+
+function lyricOpacity(index, current, context, plain) {
+  if (plain) return 0.85;
+  if (current < 0 || index === current) return index === current ? 1 : 0;
+  const distance = Math.abs(index - current);
+  return distance <= context ? Math.max(0.25, 0.66 - (distance - 1) * 0.16) : 0;
+}
+
+function lyricFill(mode, from, to, seconds, current) {
+  return mode === "word"
+    ? progress(from, to, seconds)
+    : mode === "line" && current
+      ? 1
+      : 0;
+}
+
+// The key is metadata-derived, not a player-specific or machine-specific ID.
+function selectedRecord(records, recording) {
+  if (!recording || !records || !Object.hasOwn(records, recording)) return 0;
+  const value = records[recording];
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}

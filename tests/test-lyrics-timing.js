@@ -6,10 +6,19 @@ const vm = require("node:vm");
 
 const qml = path.join(__dirname, "../modules/desktop/hyprland/shell/qml");
 const source = fs.readFileSync(path.join(qml, "Lyrics.js"), "utf8");
-const { currentIndex, progress, recordingKey, trackOffset } =
-  vm.runInNewContext(
-    source + "\n({currentIndex,progress,recordingKey,trackOffset})",
-  );
+const {
+  currentIndex,
+  progress,
+  recordingKey,
+  trackOffset,
+  highlightMode,
+  lyricOpacity,
+  lyricFill,
+  selectedRecord,
+} = vm.runInNewContext(
+  source +
+    "\n({currentIndex,progress,recordingKey,trackOffset,highlightMode,lyricOpacity,lyricFill,selectedRecord})",
+);
 
 test("line selection follows source timestamps, not the next lyric or estimated word spacing", () => {
   const lines = [{ at: 10 }, { at: 25 }, { at: 37 }];
@@ -50,4 +59,35 @@ test("per-recording timing corrections never affect another song or player", () 
   assert.equal(trackOffset({ [one]: -2100 }, live), 0);
   assert.equal(trackOffset({}, one), 0);
   assert.equal(trackOffset({ [one]: "bad" }, one), 0);
+});
+
+test("missing word timestamps fall back to line highlighting, never fake syllables", () => {
+  assert.equal(highlightMode("word", "word", true), "word");
+  assert.equal(highlightMode("word", "word", false), "line");
+  assert.equal(highlightMode("line", "word", false), "line");
+  assert.equal(highlightMode("word", "line", true), "line");
+  assert.equal(highlightMode("word", "off", true), "off");
+  assert.equal(highlightMode("plain", "word", false), "off");
+  assert.equal(lyricFill("line", 1, 5, 2, true), 1);
+  assert.equal(lyricFill("off", 1, 5, 2, true), 0);
+  assert.equal(lyricFill("word", 1, 5, 2, true), 0.25);
+});
+
+test("context retention is symmetric without hiding the active verse", () => {
+  assert.equal(lyricOpacity(4, 4, 0, false), 1);
+  assert.equal(lyricOpacity(3, 4, 0, false), 0);
+  assert.equal(lyricOpacity(5, 4, 1, false), lyricOpacity(3, 4, 1, false));
+  assert.equal(lyricOpacity(7, 4, 2, false), 0);
+  assert.equal(lyricOpacity(2, 4, 2, false) > 0, true);
+  assert.equal(lyricOpacity(8, -1, 2, true), 0.85);
+});
+
+test("LRCLIB source overrides follow recording identity only", () => {
+  const a = recordingKey("Song", "Artist", "Album", 140);
+  const b = recordingKey("Song", "Artist", "Album", 178);
+  assert.equal(selectedRecord({ [a]: 123 }, a), 123);
+  assert.equal(selectedRecord({ [a]: 123 }, b), 0);
+  assert.equal(selectedRecord({ [a]: -1 }, a), 0);
+  assert.equal(selectedRecord({ [a]: 1.4 }, a), 0);
+  assert.equal(selectedRecord({}, a), 0);
 });

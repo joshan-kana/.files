@@ -208,6 +208,51 @@ let
         min = -5000;
         max = 5000;
       };
+      lyricsHighlightMode.values = [
+        "word"
+        "line"
+        "off"
+      ];
+      lyricsFontScale = {
+        min = 0.7;
+        max = 1.8;
+        step = 0.05;
+      };
+      lyricsLineSpacing = {
+        min = 1.0;
+        max = 2.0;
+        step = 0.05;
+      };
+      lyricsContextLines = {
+        min = 0;
+        max = 4;
+        step = 1;
+      };
+      lyricsWidth = {
+        min = 0.3;
+        max = 0.95;
+        step = 0.05;
+      };
+      lyricsHeight = {
+        min = 0.2;
+        max = 0.8;
+        step = 0.05;
+      };
+      lyricsBackdropOpacity = {
+        min = 0.0;
+        max = 0.7;
+        step = 0.05;
+      };
+      lyricsPosition.values = [
+        "top"
+        "center"
+        "bottom"
+      ];
+      lyricsAlignment.values = [
+        "left"
+        "center"
+        "right"
+      ];
       mediaSeekSeconds = {
         min = 1;
         max = 3600;
@@ -1083,6 +1128,81 @@ in
           type = lib.types.bool;
           default = true;
           description = "Find matching timed lyrics using track metadata when no local or cached result exists.";
+        };
+        lyricsHighlightMode = lib.mkOption {
+          type = lib.types.enum constraints.appearance.lyricsHighlightMode.values;
+          default = "word";
+          description = "Highlight actual word timings where available, whole lines, or nothing.";
+        };
+        lyricsFontScale = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsFontScale.min constraints.appearance.lyricsFontScale.max;
+          default = 1.0;
+          description = "Relative lyric font size, shared by wallpaper and Now Playing.";
+        };
+        lyricsLineSpacing = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsLineSpacing.min constraints.appearance.lyricsLineSpacing.max;
+          default = 1.4;
+          description = "Minimum line-height multiplier for synchronized lyrics.";
+        };
+        lyricsContextLines = lib.mkOption {
+          type = lib.types.ints.between constraints.appearance.lyricsContextLines.min constraints.appearance.lyricsContextLines.max;
+          default = 2;
+          description = "Number of preceding and following lyrics visible around the active line.";
+        };
+        lyricsWidth = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsWidth.min constraints.appearance.lyricsWidth.max;
+          default = 0.84;
+          description = "Fraction of the output width occupied by wallpaper lyrics.";
+        };
+        lyricsHeight = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsHeight.min constraints.appearance.lyricsHeight.max;
+          default = 0.42;
+          description = "Maximum fraction of the output height occupied by wallpaper lyrics.";
+        };
+        lyricsPosition = lib.mkOption {
+          type = lib.types.enum constraints.appearance.lyricsPosition.values;
+          default = "center";
+          description = "Vertical placement of wallpaper lyrics.";
+        };
+        lyricsAlignment = lib.mkOption {
+          type = lib.types.enum constraints.appearance.lyricsAlignment.values;
+          default = "center";
+          description = "Horizontal alignment of lyric text.";
+        };
+        lyricsBackdropOpacity = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsBackdropOpacity.min constraints.appearance.lyricsBackdropOpacity.max;
+          default = 0.0;
+          description = "Opacity of the theme-derived wallpaper lyric readability scrim.";
+        };
+        lyricsShowTranslation = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Display source-provided lyric translations when available.";
+        };
+        lyricsShowRomanization = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "Display source-provided romanization when available.";
+        };
+        lyricsShowBackgroundVocals = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Display independently timed background vocals when provided.";
+        };
+        lyricsDuetLayout = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Separate duet singer lines by voice lane when the source identifies them.";
+        };
+        lyricsTargetOutput = lib.mkOption {
+          type = lib.types.str;
+          default = "all";
+          description = "Output name for wallpaper lyrics, or all for every eligible output.";
+        };
+        lyricsPreferredRecords = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.ints.between 1 2147483647);
+          default = { };
+          description = "Optional LRCLIB record selections keyed by recording identity.";
         };
         lyricsTimingOffsetMs = lib.mkOption {
           type = lib.types.ints.between constraints.appearance.lyricsTimingOffsetMs.min constraints.appearance.lyricsTimingOffsetMs.max;
