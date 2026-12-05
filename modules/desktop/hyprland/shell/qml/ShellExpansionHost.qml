@@ -561,7 +561,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.labels")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+        enabled: host.expansionState.hasCurrent && !host.systemContent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
         onActivated: host.appearance.toggleLabels()
     }
 
