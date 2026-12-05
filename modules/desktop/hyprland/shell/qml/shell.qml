@@ -82,7 +82,7 @@ ShellRoot {
     Theme {
         id: qmlTheme
         runtime: qmlRuntime
-        interfaceSpacingPercent: qmlAppearance.interfaceSpacingPercent
+        interfaceSpacingPx: qmlAppearance.interfaceSpacingPx
         musicReactiveEnabled: root.musicReactiveSurfaceVisible
         shellGlassEnabled: qmlAppearance.shellGlassEnabled
         glassOpacity: qmlAppearance.glassOpacity

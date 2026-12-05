@@ -105,7 +105,7 @@ QtObject {
         return Qt.rgba(tinted.r, tinted.g, tinted.b, shellGlassEnabled ? glassOpacity : 1);
     }
 
-    property real interfaceSpacingPercent: runtime.appearanceDefaults.interfaceSpacingPercent
+    property real interfaceSpacingPx: runtime.appearanceDefaults.interfaceSpacingPx
     readonly property real textScale: runtime.textScale
 
     function fontSize(size: real): int {
@@ -290,10 +290,11 @@ QtObject {
     readonly property int panelTopOffset: 82
     readonly property int panelSideOffset: 24
 
-    // Spacing scales independently of typography and minimum pointer targets.
-    readonly property int spacing1: Math.max(2, Math.round(4 * interfaceSpacingPercent / 100))
-    readonly property int spacing2: Math.max(4, Math.round(8 * interfaceSpacingPercent / 100))
-    readonly property int spacing3: Math.max(6, Math.round(12 * interfaceSpacingPercent / 100))
-    readonly property int spacing4: Math.max(8, Math.round(16 * interfaceSpacingPercent / 100))
-    readonly property int spacing5: Math.max(12, Math.round(24 * interfaceSpacingPercent / 100))
+    // One logical-pixel base gap drives the hierarchy without scaling type
+    // or changing minimum pointer targets.
+    readonly property real spacing1: interfaceSpacingPx
+    readonly property real spacing2: interfaceSpacingPx * 2
+    readonly property real spacing3: interfaceSpacingPx * 3
+    readonly property real spacing4: interfaceSpacingPx * 4
+    readonly property real spacing5: interfaceSpacingPx * 6
 }

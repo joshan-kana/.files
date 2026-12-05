@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell.Hyprland
 import Quickshell.Io
 import "DesktopIcons.js" as DesktopIcons
+import "WindowGroupTargets.js" as WindowGroupTargets
 
 Item {
     id: overview
@@ -34,20 +35,24 @@ Item {
     property bool actionPending: false
     property string actionKind: ""
     property bool actionExpected: false
+    property string actionGroupTarget: ""
     readonly property var chosenWindow: windows.find(toplevel => windowAddress(toplevel) === selectedAddress) || (selectedIndex >= 0 && selectedIndex < windows.length ? windows[selectedIndex] : null)
     readonly property bool chosenFloating: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).floating)
     readonly property bool chosenPinned: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).pinned)
     readonly property bool chosenGrouped: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 0)
     readonly property bool chosenGroupHasTabs: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 1)
-    readonly property bool canJoinGroup: !!chosenWindow && !chosenGrouped && !chosenFloating && allWindows.some(entry => entry !== chosenWindow && entry.workspace?.id === chosenWindow.workspace?.id && ((entry.lastIpcObject || {}).grouped || []).length > 0)
+    readonly property var leftGroupTarget: WindowGroupTargets.nearestGroup(allWindows, chosenWindow, "l")
+    readonly property var rightGroupTarget: WindowGroupTargets.nearestGroup(allWindows, chosenWindow, "r")
     function joinGroup(direction: string): void {
-        if (!canJoinGroup || moveMode || movePending || actionPending || !["l", "r"].includes(direction))
+        const target = direction === "l" ? leftGroupTarget : direction === "r" ? rightGroupTarget : null;
+        if (!target || moveMode || movePending || actionPending)
             return;
         const address = windowAddress(chosenWindow);
         if (!/^0x[0-9a-f]+$/i.test(address))
             return;
         actionTarget = chosenWindow;
-        actionKind = "group";
+        actionGroupTarget = target.address;
+        actionKind = "joinGroup";
         actionExpected = true;
         actionPending = true;
         statusText = "JOINING NATIVE WINDOW GROUP…";
@@ -208,6 +213,7 @@ Item {
             if (overview.actionPending) {
                 overview.actionPending = false;
                 overview.actionTarget = null;
+                overview.actionGroupTarget = "";
                 overview.statusText = "WINDOW ACTION NOT CONFIRMED";
                 overviewFeedback.restart();
             }
@@ -218,13 +224,15 @@ Item {
         if (!actionPending || !actionTarget)
             return;
         const info = actionTarget.lastIpcObject || {};
-        const actual = actionKind === "float" ? !!info.floating : actionKind === "pin" ? !!info.pinned : (info.grouped || []).length > 0;
+        const actual = actionKind === "float" ? !!info.floating : actionKind === "pin" ? !!info.pinned : actionKind === "joinGroup" ? WindowGroupTargets.joinedGroup(info, actionGroupTarget) : (info.grouped || []).length > 0;
         if (actual !== actionExpected)
             return;
+        const completedKind = actionKind;
         actionPending = false;
         actionTarget = null;
+        actionGroupTarget = "";
         actionTimeout.stop();
-        statusText = actionKind === "group" ? (actionExpected ? "WINDOW GROUPED · CONFIRMED" : "GROUP REMOVED · CONFIRMED") : actionKind === "float" ? (actionExpected ? "FLOATING · CONFIRMED" : "TILED · CONFIRMED") : (actionExpected ? "PINNED · CONFIRMED" : "UNPINNED · CONFIRMED");
+        statusText = completedKind === "joinGroup" ? "WINDOW JOINED TARGET GROUP · CONFIRMED" : completedKind === "group" ? (actionExpected ? "WINDOW GROUPED · CONFIRMED" : "GROUP REMOVED · CONFIRMED") : completedKind === "float" ? (actionExpected ? "FLOATING · CONFIRMED" : "TILED · CONFIRMED") : (actionExpected ? "PINNED · CONFIRMED" : "UNPINNED · CONFIRMED");
         overviewFeedback.restart();
     }
 
@@ -778,7 +786,7 @@ Item {
                     onActivated: overview.toggleWindowState("float")
                 }
                 ShellAction {
-                    visible: overview.canJoinGroup
+                    visible: !!overview.leftGroupTarget
                     width: visible ? implicitWidth : 0
                     height: implicitHeight
                     runtime: overview.runtime
@@ -792,7 +800,7 @@ Item {
                     onActivated: overview.joinGroup("l")
                 }
                 ShellAction {
-                    visible: overview.canJoinGroup
+                    visible: !!overview.rightGroupTarget
                     width: visible ? implicitWidth : 0
                     height: implicitHeight
                     runtime: overview.runtime
