@@ -376,6 +376,7 @@ in
         home.shellAliases = {
           gs = "git status";
           gf = "git fetch --prune";
+          gr = "gh pr create --fill-first";
           gl = "git log";
           gb = "git branch -avv";
           gw = "git switch";
