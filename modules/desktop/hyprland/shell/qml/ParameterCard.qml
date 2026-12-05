@@ -40,7 +40,7 @@ ShellSurface {
             valueReadback.beginEdit();
     }
 
-    implicitHeight: parameterContent.implicitHeight + theme.spacing3 * 2
+    implicitHeight: parameterContent.implicitHeight + theme.spacing2 * 2
     surfaceLayer: ShellSurface.Control
     cornerRadius: theme.radiusMedium
     outlined: selectedParameter
@@ -69,52 +69,25 @@ ShellSurface {
         id: parameterContent
         width: parent.width - card.theme.spacing3 * 2
         anchors.centerIn: parent
-        spacing: card.theme.spacing2
+        spacing: card.theme.spacing1
 
         Row {
             id: parameterHeading
             width: parent.width
-            height: Math.max(parameterCopy.implicitHeight, valueReadback.implicitHeight, parameterHint.implicitHeight, resetSlot.height)
+            height: Math.max(parameterTitle.implicitHeight, valueReadback.implicitHeight, resetSlot.height)
             spacing: card.theme.spacing2
 
-            Item {
-                id: parameterCopy
-                width: Math.max(1, parent.width - valueReadback.width - parameterHint.implicitWidth - resetSlot.width - parameterHeading.spacing * 3)
-                implicitHeight: copy.implicitHeight
-                height: parent.height
-                Column {
-                    id: copy
-                    width: parent.width
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: card.theme.spacing1
-                    ShellText {
-                        width: parent.width
-                        runtime: card.runtime
-                        theme: card.theme
-                        text: card.title
-                        textRole: ShellText.Action
-                        wrapMode: Text.WordWrap
-                    }
-                    ShellText {
-                        visible: card.description.length > 0
-                        width: parent.width
-                        runtime: card.runtime
-                        theme: card.theme
-                        text: card.description
-                        textRole: ShellText.Supporting
-                        wrapMode: Text.WordWrap
-                    }
-                }
-            }
-            KeyHint {
-                id: parameterHint
-                opacity: card.selectedParameter ? 1 : 0
-                anchors.verticalCenter: parent.verticalCenter
+            ShellText {
+                id: parameterTitle
+                width: Math.max(1, parent.width - valueReadback.width - resetSlot.width - parameterHeading.spacing * 2)
                 runtime: card.runtime
                 theme: card.theme
-                shortcut: card.adjustShortcut
-                compact: true
+                text: card.title
+                textRole: ShellText.Action
+                wrapMode: Text.WordWrap
+                anchors.verticalCenter: parent.verticalCenter
             }
+
             ShellNumericInput {
                 id: valueReadback
                 width: preferredWidth
@@ -136,11 +109,13 @@ ShellSurface {
                 onValueCommitted: next => card.exactValueRequested(next)
                 onEditEnded: card.editFinished()
             }
+
             Item {
                 id: resetSlot
                 width: card.resetShortcut.length > 0 ? resetAction.implicitWidth : 0
                 height: card.resetShortcut.length > 0 ? resetAction.implicitHeight : 0
                 anchors.verticalCenter: parent.verticalCenter
+
                 ShellAction {
                     id: resetAction
                     visible: card.selectedParameter && card.resetShortcut.length > 0
@@ -155,31 +130,58 @@ ShellSurface {
                     inlineIconHint: true
                     quietAction: true
                     icon: DesktopIcons.actionGlyph("reset")
-                    title: "Restore " + card.title.toLowerCase()
+                    title: "Reset"
+                    Accessible.name: "Restore " + card.title.toLowerCase()
                     shortcut: card.resetShortcut
                     onActivated: card.resetRequested()
                 }
             }
         }
 
-        ShellSlider {
-            id: parameterSlider
+        ShellText {
+            visible: card.description.length > 0
             width: parent.width
-            height: Math.max(32, implicitHeight)
+            runtime: card.runtime
             theme: card.theme
-            motion: card.motion
-            from: card.from
-            to: card.to
-            value: card.value
-            enabled: card.adjustable
-            referencePositions: card.referencePositions
-            temperatureTrack: card.temperatureTrack
-            density: card.temperatureTrack ? ShellSlider.Prominent : ShellSlider.Standard
-            Accessible.role: Accessible.Slider
-            Accessible.name: card.title + ": " + card.readback
-            Accessible.description: card.description
-            onInteractionStarted: card.selectedRequested()
-            onValueRequested: next => card.valueRequested(next)
+            text: card.description
+            textRole: ShellText.Supporting
+            wrapMode: Text.WordWrap
+        }
+
+        Row {
+            width: parent.width
+            height: Math.max(parameterSlider.implicitHeight, parameterHint.implicitHeight)
+            spacing: card.theme.spacing2
+
+            ShellSlider {
+                id: parameterSlider
+                width: Math.max(1, parent.width - parameterHint.implicitWidth - parent.spacing)
+                height: Math.max(32, implicitHeight)
+                theme: card.theme
+                motion: card.motion
+                from: card.from
+                to: card.to
+                value: card.value
+                enabled: card.adjustable
+                referencePositions: card.referencePositions
+                temperatureTrack: card.temperatureTrack
+                density: card.temperatureTrack ? ShellSlider.Prominent : ShellSlider.Standard
+                Accessible.role: Accessible.Slider
+                Accessible.name: card.title + ": " + card.readback
+                Accessible.description: card.description
+                onInteractionStarted: card.selectedRequested()
+                onValueRequested: next => card.valueRequested(next)
+            }
+
+            KeyHint {
+                id: parameterHint
+                anchors.verticalCenter: parent.verticalCenter
+                opacity: card.selectedParameter ? 1 : 0
+                runtime: card.runtime
+                theme: card.theme
+                shortcut: card.adjustShortcut
+                compact: true
+            }
         }
     }
 }
