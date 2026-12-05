@@ -147,7 +147,9 @@ QtObject {
     readonly property int frameIslandInset: frameThickness + radiusIsland * 2 + spacing1
     readonly property int frameIslandGap: radiusIsland * 2 + spacing2
     readonly property int barSelectionInset: 8
-    readonly property real squircleExponent: runtime.squircleExponent
+    readonly property real squircleExponent: 4.5
+    readonly property real focusOpacity: 0.96
+    readonly property real scrimOpacity: 0.50
 
     // Use the palette's own luminance rather than a separate dark/light flag:
     // wallpapers and full-system themes retain their actual tonal identity.
@@ -225,13 +227,13 @@ QtObject {
 
     readonly property real borderThin: 1
     readonly property real borderFocus: 2
-    readonly property color focusFill: Qt.rgba(surfaceRaised.r, surfaceRaised.g, surfaceRaised.b, runtime.focusOpacity)
+    readonly property color focusFill: Qt.rgba(surfaceRaised.r, surfaceRaised.g, surfaceRaised.b, focusOpacity)
     // A light palette must not produce a light veil over authentication or
     // modal content. Use a dark Stylix role for every shared dimming level.
     readonly property color scrimBase: dark ? background : textStrong
-    readonly property color scrim: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, runtime.scrimOpacity)
-    readonly property color scrimStrong: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, Math.min(1, runtime.scrimOpacity + 0.06))
-    readonly property color scrimHeavy: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, Math.min(1, runtime.scrimOpacity + 0.12))
+    readonly property color scrim: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, scrimOpacity)
+    readonly property color scrimStrong: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, Math.min(1, scrimOpacity + 0.06))
+    readonly property color scrimHeavy: Qt.rgba(scrimBase.r, scrimBase.g, scrimBase.b, Math.min(1, scrimOpacity + 0.12))
     readonly property color subtleBorder: Qt.rgba(textStrong.r, textStrong.g, textStrong.b, dark ? 0.12 : 0.17)
     readonly property color glassContourBorder: Qt.rgba(textStrong.r, textStrong.g, textStrong.b, dark ? 0.22 : 0.25)
     readonly property color layer0: background

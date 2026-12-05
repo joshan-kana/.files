@@ -283,7 +283,7 @@ Item {
         if (runtime.themeSet.length === 0)
             return;
         if (!statusProcess.running)
-            statusProcess.exec([runtime.themeSet, "status"]);
+            statusProcess.exec([runtime.themeSet, "status", "--json"]);
         if (operationRunning)
             requestLogs();
     }
@@ -451,7 +451,7 @@ Item {
         operationTarget = selected.name;
         Qt.callLater(() => {
             if (switchProcess && !switchProcess.running)
-                switchProcess.exec([runtime.themeSet, "switch", selected.name]);
+                switchProcess.exec([runtime.themeSet, "switch", selected.name, "--detach"]);
         });
     }
 
@@ -567,7 +567,7 @@ Item {
         motion: panel.motion
         message: panel.presentedStatusText
         logText: panel.operationLog
-        logTitle: "Theme build & activation"
+        logTitle: "Theme logs"
         logShortcut: panel.runtime.shellHint("ThemePanel.logs")
         onLogToggled: Qt.callLater(panel.keyboardRequested)
         idleMessage: "Choose a theme to preview or apply"

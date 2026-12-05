@@ -968,32 +968,32 @@ in
         };
         vhsIntensity = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsIntensity.min constraints.appearance.vhsIntensity.max;
-          default = 0.45;
+          default = 0.72;
           description = "Strength of the VHS tape effect.";
         };
         vhsTracking = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsTracking.min constraints.appearance.vhsTracking.max;
-          default = 1.0;
+          default = 0.08;
           description = "Amount of rolling tracking distortion in the VHS effect.";
         };
         vhsChroma = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsChroma.min constraints.appearance.vhsChroma.max;
-          default = 1.0;
+          default = 0.51;
           description = "Strength of red-blue colour separation in the VHS effect.";
         };
         vhsNoise = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsNoise.min constraints.appearance.vhsNoise.max;
-          default = 1.0;
+          default = 0.32;
           description = "Strength of moving tape grain and luminance flicker.";
         };
         vhsScanlines = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsScanlines.min constraints.appearance.vhsScanlines.max;
-          default = 1.0;
+          default = 0.0;
           description = "Strength of VHS scanline darkening.";
         };
         vhsDropouts = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.vhsDropouts.min constraints.appearance.vhsDropouts.max;
-          default = 0.0;
+          default = 0.07;
           description = "Strength of irregular horizontal black tape dropouts.";
         };
         vhsSpeed = lib.mkOption {
@@ -1393,7 +1393,7 @@ in
   };
 
   scopeOptions.textScale = lib.mkOption {
-    type = lib.types.float;
+    type = lib.types.numbers.between 0.75 2.0;
     default = 1.0;
     description = "Scale text in the Hyprland desktop shell.";
   };
@@ -1405,10 +1405,6 @@ in
   };
 
   assertions = [
-    {
-      assertion = scopeConfig.textScale >= 0.75 && scopeConfig.textScale <= 2.0;
-      message = "desktop.hyprland.shell.textScale must be between 0.75 and 2.0";
-    }
     {
       assertion = scopeConfig.videoWallpaper == null || lib.hasPrefix "/" scopeConfig.videoWallpaper;
       message = "desktop.hyprland.shell.videoWallpaper must be an absolute path";
@@ -1442,7 +1438,6 @@ in
         '';
       };
 
-      developmentShellPath = "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml";
       json = pkgs.formats.json { };
 
       applyWallpaper = pkgs.writeShellApplication {
@@ -1503,8 +1498,6 @@ in
 
       # The subscribed iCal URL is a runtime-only secret. Google Calendar
       # publishes a standard VCALENDAR feed; khal already owns local event UI.
-      agendaIcalSource = ./scripts/ical-sync.py;
-
       agendaIcalSync = pkgs.writeShellApplication {
         name = "desktop-shell-ical-sync";
         runtimeInputs = [
@@ -1512,7 +1505,7 @@ in
           pkgs.vdirsyncer
         ];
         text = ''
-          exec python3 ${agendaIcalSource}
+          exec python3 ${./scripts/ical-sync.py}
         '';
       };
 
@@ -1522,8 +1515,6 @@ in
         text = builtins.readFile ./scripts/agenda-setup.sh;
       };
 
-      agendaQuerySource = ./scripts/agenda-query.py;
-
       agendaQuery = pkgs.writeShellApplication {
         name = "desktop-shell-agenda-query";
         runtimeInputs = [
@@ -1531,7 +1522,7 @@ in
           pkgs.khal
         ];
         text = ''
-          exec python3 ${agendaQuerySource} "$@"
+          exec python3 ${./scripts/agenda-query.py} "$@"
         '';
       };
 
@@ -1555,8 +1546,6 @@ in
         text = builtins.readFile ./scripts/clipboard-copy.sh;
       };
 
-      clipboardOperationsSource = ./scripts/clipboard-operations.py;
-
       clipboardOperations = pkgs.writeShellApplication {
         name = "desktop-shell-clipboard-operations";
         runtimeInputs = [
@@ -1565,7 +1554,7 @@ in
           pkgs.wl-clipboard
         ];
         text = ''
-          exec python3 ${clipboardOperationsSource} "$@"
+          exec python3 ${./scripts/clipboard-operations.py} "$@"
         '';
       };
 
@@ -1583,11 +1572,7 @@ in
         && binding.action.type == "global"
         && lib.hasPrefix "desktop-shell:launcher-slot-" binding.action.value
       ) keybindings;
-      launcherSlotsHint =
-        if launcherSlotBindings == [ ] then
-          ""
-        else
-          "${mainModifierLabel} + ${(builtins.head launcherSlotBindings).key}–${(lib.last launcherSlotBindings).key}";
+      launcherSlotsHint = "${mainModifierLabel} + ${(builtins.head launcherSlotBindings).key}–${(lib.last launcherSlotBindings).key}";
 
       navigationKey =
         id:
@@ -1668,13 +1653,6 @@ in
             };
           };
         };
-        fallbackTheme =
-          let
-            registry = import ../../../theme/registry.nix { inherit lib; };
-          in
-          import ../../../theme/desktop-shell-theme.nix {
-            colors = lib.mapAttrs (_: color: "#${color}") registry.variants.${registry.default}.colors;
-          };
         wallpaperVideoDefault = scopeConfig.videoWallpaper;
         defaults = {
           terminal = osConfig.my.defaults.terminal;
@@ -1813,7 +1791,7 @@ in
         runtimeInputs = [ pkgs.quickshell ];
         text = ''
           ${shellEnvironment}
-          exec qs --path ${lib.escapeShellArg developmentShellPath} "$@"
+          exec qs --path ${lib.escapeShellArg "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml"} "$@"
         '';
       };
 

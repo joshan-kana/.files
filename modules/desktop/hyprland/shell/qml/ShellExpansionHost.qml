@@ -107,20 +107,26 @@ PanelWindow {
     readonly property MediaContent mediaContent: expansionState.currentName === "media" ? loadedContent as MediaContent : null
     property bool otherHelpOpen: false
     readonly property bool helpVisible: systemContent ? systemContent.helpOpen : (mediaContent ? mediaContent.helpOpen : otherHelpOpen)
-    readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !(systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.detailSearchFocused || systemContent.audioChooserOpen)) && !(activityContent && (activityContent.replyEditing || activityContent.clearConfirmPending)) && !(weatherContent && weatherContent.locationEditing)
+    // Qt focus owns text entry. Every editor, including a newly added one,
+    // suppresses hub navigation and its hints without registering with the host.
+    KeyboardOwnership {
+        id: keyboardOwner
+        focusRoot: host.contentItem
+    }
+    readonly property bool textEditorFocused: keyboardOwner.textEditorFocused
+    readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && !(systemContent && systemContent.audioChooserOpen)
     readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending)) || (!!activityContent && activityContent.clearConfirmPending)
     readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : systemContent && systemContent.dashboardFocusActive ? "Exit focus" : helpVisible || detailVisible || (systemContent && systemContent.audioChooserOpen) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
-    readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
-    // Nested collections own their paging. Media and some system details
-    // reserve U/D for actions; weather uses them for overflow scrolling.
-    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && (!systemContent || !systemContent.mixerOpen)
-    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(weatherContent && weatherContent.locationEditing) && !(systemContent && systemContent.detailReservesScrollLetters)
-    // The footer describes the active page owner, not just the hub Flickable:
-    // Activity, Calendar and collection details page within their own views.
-    readonly property bool localPageKeysAvailable: expansionState.hasCurrent && !helpVisible && !confirmationPending && (expansionState.currentName === "activity" || expansionState.currentName === "calendar" || (systemContent && systemContent.detailUsesLocalPaging))
-    readonly property bool footerPageKeysAvailable: (hostPageKeysAvailable || localPageKeysAvailable) && !(weatherContent && weatherContent.locationEditing) && !(calendarContent && calendarContent.calendarPickerOpen) && !(activityContent && activityContent.replyEditing) && !(systemContent && (systemContent.detailPagingEditorOpen || systemContent.mixerOpen || systemContent.audioChooserOpen))
+    readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
+    // Hub paging is only advertised when it can actually move the viewport.
+    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height && (!systemContent || !systemContent.mixerOpen)
+    readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
+    // Nested collections own their paging. All owners yield to focused text
+    // input, while non-text modes keep their own explicit constraints.
+    readonly property bool localPageKeysAvailable: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "activity" || expansionState.currentName === "calendar" || (systemContent && systemContent.detailUsesLocalPaging))
+    readonly property bool footerPageKeysAvailable: (hostPageKeysAvailable || localPageKeysAvailable) && !(calendarContent && calendarContent.calendarPickerOpen) && !(systemContent && (systemContent.mixerOpen || systemContent.audioChooserOpen))
     readonly property bool footerScrollLettersAvailable: footerPageKeysAvailable && (localPageKeysAvailable || hostScrollLettersAvailable)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
     readonly property string helpCaption: systemContent ? systemContent.helpTitle : mediaContent ? "Now Playing controls" : expansionState.currentName === "activity" ? "Activity controls" : expansionState.currentName === "weather" ? "Weather controls" : "Home controls"
@@ -525,7 +531,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.helpOpen")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent && !host.mediaContent && !(host.activityContent && host.activityContent.replyEditing) && !(host.weatherContent && host.weatherContent.locationEditing)
+        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.textEditorFocused && !host.systemContent && !host.mediaContent
         onActivated: host.toggleHelp()
     }
 
@@ -617,14 +623,14 @@ PanelWindow {
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.pageDown")
         context: Qt.ApplicationShortcut
-        enabled: host.hostPageKeysAvailable && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostPageKeysAvailable
         onActivated: host.pageContent(1)
     }
 
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.pageUp")
         context: Qt.ApplicationShortcut
-        enabled: host.hostPageKeysAvailable && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostPageKeysAvailable
         onActivated: host.pageContent(-1)
     }
 
@@ -659,14 +665,14 @@ PanelWindow {
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageUp")
         context: Qt.ApplicationShortcut
-        enabled: host.hostScrollLettersAvailable && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostScrollLettersAvailable
         onActivated: host.pageContent(-1)
     }
 
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.controlsPageDown")
         context: Qt.ApplicationShortcut
-        enabled: host.hostScrollLettersAvailable && contentViewport.contentHeight > contentViewport.height
+        enabled: host.hostScrollLettersAvailable
         onActivated: host.pageContent(1)
     }
 
@@ -1022,11 +1028,12 @@ PanelWindow {
                                     shortcut: host.runtime.shortcutHint("hubNext"),
                                     label: "Next"
                                 }
-                            ].filter(item => item.shortcut.length > 0) : []).concat([
+                            ].filter(item => item.shortcut.length > 0) : []).concat(host.textEditorFocused ? [] : [
                             {
                                 shortcut: host.runtime.shellHint("ShellExpansionHost.back"),
                                 label: host.escapeHintLabel
-                            },
+                            }
+                        ]).concat([
                             {
                                 shortcut: host.runtime.shellHint("ShellExpansionHost.closeAll"),
                                 label: "Close all"

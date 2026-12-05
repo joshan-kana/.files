@@ -1,7 +1,5 @@
 {
-  configurationFlakeSubdirectory ? null,
   configurationName,
-  configurationOutputName,
   inputs,
   lib,
   pkgs,
@@ -383,6 +381,7 @@ in
     {
       config,
       lib,
+      osConfig,
       pkgs,
       ...
     }:
@@ -407,14 +406,13 @@ in
     // lib.optionalAttrs isLinux {
       stylix.targets.qt.platform = "qtct";
       stylix.targets.gtksourceview.enable = true;
-      home.packages = [ (lib.hiPrio pkgs.breeze-camera-photo-fixed) ];
-      dconf.settings."org/gnome/desktop/interface".color-scheme = lib.mkForce (
-        {
-          light = "prefer-light";
-          dark = "prefer-dark";
-        }
-        .${activeTheme.polarity} or "default"
-      );
+      dconf.settings."org/gnome/desktop/interface".color-scheme =
+        lib.mkForce
+          {
+            light = "prefer-light";
+            dark = "prefer-dark";
+          }
+          .${activeTheme.polarity} or "default";
       gtk = {
         gtk4.theme = lib.mkDefault config.gtk.theme;
         iconTheme = activeAssets.icons;
@@ -441,97 +439,96 @@ in
             gtk.gtk4.extraConfig.gtk-decoration-layout = ":";
             dconf.settings."org/gnome/desktop/wm/preferences".button-layout = ":";
           };
-
-          shell = {
-            home =
-              {
-                config,
-                osConfig,
-                pkgs,
-                ...
-              }:
-              let
-                colors = config.lib.stylix.colors.withHashtag;
-                themeFlakeSubdirectory = "modules/theme";
-                configuredTheme =
-                  if configurationFlakeSubdirectory == themeFlakeSubdirectory then
-                    lib.removePrefix "${configurationName}-" configurationOutputName
-                  else
-                    themeRegistry.default;
-                themeManifest = pkgs.writeText "nix-theme-registry.json" (
-                  builtins.toJSON {
-                    inherit (themeRegistry) default;
-                    themes = lib.mapAttrsToList (
-                      name: value:
-                      {
-                        inherit name;
-                        inherit (value) label;
-                        polarity = value.polarity or "dark";
-                      }
-                      // lib.optionalAttrs (value ? colors) {
-                        preview =
-                          let
-                            inherit (value) colors;
-                          in
-                          {
-                            background = "#${colors.base00}";
-                            surface = "#${colors.base01}";
-                            outline = "#${colors.base03}";
-                            text = "#${colors.base05}";
-                            swatches = [
-                              "#${colors.base08}"
-                              "#${colors.base0A}"
-                              "#${colors.base0B}"
-                              "#${colors.base0D}"
-                              "#${colors.base0E}"
-                            ];
-                          };
-                      }
-                    ) themeRegistry.variants;
-                  }
-                );
-
-                # The chooser is a frontend to the canonical full-system themed output.
-                themeSet = pkgs.writeShellApplication {
-                  name = "theme-set";
-                  runtimeInputs = [
-                    pkgs.coreutils
-                    pkgs.jq
-                    pkgs.systemd
-                    pkgs.util-linux
-                    pkgs.nh
-                  ];
-                  text = ''
-                    configuredTheme=${lib.escapeShellArg configuredTheme}
-                    repoPath=${lib.escapeShellArg osConfig.my.paths.repoPath}
-                    themeFlakeRef="path:$repoPath?dir=${themeFlakeSubdirectory}"
-                    manifest=${lib.escapeShellArg (toString themeManifest)}
-                    expectedUser=${lib.escapeShellArg osConfig.my.users.primary.name}
-                    configurationName=${lib.escapeShellArg configurationName}
-                    operationDir="''${XDG_STATE_HOME:-$HOME/.local/state}/desktop-shell/theme-operation"
-                    operationUnit=desktop-shell-theme-apply.service
-                  ''
-                  + builtins.readFile ./theme-set.sh;
-                };
-              in
-              {
-                home.packages = [ themeSet ];
-                xdg.configFile."desktop-shell/theme.json".source =
-                  (pkgs.formats.json { }).generate "desktop-shell-theme.json"
-                    (
-                      import ./desktop-shell-theme.nix {
-                        inherit colors;
-                        fonts = {
-                          sans = config.stylix.fonts.sansSerif.name;
-                          serif = config.stylix.fonts.serif.name;
-                          mono = config.stylix.fonts.monospace.name;
-                        };
-                        wallpaper = toString osConfig.stylix.image;
-                        themeSet = lib.getExe themeSet;
-                      }
-                    );
+          shell.home =
+            {
+              config,
+              osConfig,
+              pkgs,
+              ...
+            }:
+            let
+              colors = config.lib.stylix.colors.withHashtag;
+              fonts = {
+                sans = config.stylix.fonts.sansSerif.name;
+                serif = config.stylix.fonts.serif.name;
+                mono = config.stylix.fonts.monospace.name;
               };
-          };
+              wallpaper = toString osConfig.stylix.image;
+            in
+            {
+              home.packages = [ (lib.hiPrio pkgs.breeze-camera-photo-fixed) ];
+              xdg.configFile."desktop-shell/theme.json".source =
+                (pkgs.formats.json { }).generate "desktop-shell-theme.json"
+                  {
+                    theme = {
+                      background = colors.base00;
+                      surface = colors.base01;
+                      surfaceRaised = colors.base02;
+                      outline = colors.base03;
+                      textMuted = colors.base04;
+                      text = colors.base05;
+                      textStrong = colors.base06;
+                      textBright = colors.base07;
+                      critical = colors.base08;
+                      warning = colors.base0A;
+                      positive = colors.base0B;
+                      accent = colors.base0D;
+                      accentSecondary = colors.base0E;
+                      accentTertiary = colors.base0C;
+                      accentWarm = colors.base09;
+                      accentWorkspace = colors.base0D;
+                      accentUtility = colors.base0F;
+                      accentEnergy = colors.base0A;
+                      accentNature = colors.base0B;
+                    };
+                    # Interaction roles are shared across components. Feature roles identify
+                    # destination glyphs and data, not the controls within those destinations.
+                    roles = {
+                      command = colors.base0D;
+                      choice = colors.base0E;
+                      adjustment = colors.base0C;
+                      readback = colors.base09;
+                      utility = colors.base0F;
+                      search = colors.base0A;
+                      toggle = colors.base0B;
+                      progress = colors.base0C;
+                      focus = colors.base0D;
+                      theme = colors.base0D;
+                      media = colors.base0E;
+                      workspace = colors.base0D;
+                      attention = colors.base08;
+                      display = colors.base0D;
+                      connectivity = colors.base0C;
+                      warmth = colors.base09;
+                      capture = colors.base09;
+                      screenshot = colors.base0D;
+                      audio = colors.base0F;
+                      resources = colors.base0A;
+                      power = colors.base0D;
+                      notifications = colors.base0B;
+                      calendar = colors.base0B;
+                      wallpaper = colors.base0B;
+                      clipboard = colors.base0F;
+                      weather = colors.base09;
+                      daylight = colors.base0A;
+                      night = colors.base0E;
+                      temperature = colors.base09;
+                      wind = colors.base0B;
+                      cold = colors.base0D;
+                      motion = colors.base0E;
+                      spectrum = colors.base0E;
+                      reactive = colors.base0F;
+                      inhibition = colors.base0A;
+                      schedule = colors.base0E;
+                      precipitation = colors.base0C;
+                      positive = colors.base0B;
+                      warning = colors.base0A;
+                      critical = colors.base08;
+                    };
+                    inherit fonts wallpaper;
+                    tools.themeSet = "${config.home.profileDirectory}/bin/theme-set";
+                  };
+            };
         };
       }
       // lib.optionalAttrs isDarwin {

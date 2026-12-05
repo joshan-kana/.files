@@ -24,7 +24,7 @@ Item {
     property bool logExpanded: false
     readonly property var logEntries: OperationLog.lines(logText)
     readonly property bool hasLog: logEntries.length > 0
-    readonly property string visibleLog: (logExpanded ? logEntries : logEntries.slice(-3)).join("\n")
+    readonly property string visibleLog: (logExpanded ? logEntries : logEntries.slice(-5)).join("\n")
     readonly property real summaryHeight: Math.max(42, theme.fontSize(12) + (detail.length > 0 && message.length > 0 ? theme.fontSize(10) : 0) + theme.spacing3)
     readonly property bool busy: phase === "busy"
     readonly property bool hasMessage: message.length > 0 || idleMessage.length > 0 || hasLog
@@ -34,7 +34,7 @@ Item {
     signal cancelRequested
     signal logToggled
 
-    implicitHeight: summaryHeight + (hasLog ? history.height + theme.spacing2 : 0)
+    implicitHeight: summaryHeight + (hasLog ? outputViewport.height + theme.spacing2 : 0)
     Accessible.role: Accessible.StatusBar
     Accessible.name: hasMessage ? (message || idleMessage) : ""
 
@@ -116,7 +116,7 @@ Item {
 
         Column {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(1, parent.width - phaseIcon.width - cancelAction.width - (cancelAction.visible ? parent.spacing : 0) - parent.spacing)
+            width: Math.max(1, parent.width - phaseIcon.width - cancelAction.width - toggleLog.width - parent.spacing * (1 + (cancelAction.visible ? 1 : 0) + (toggleLog.visible ? 1 : 0)))
             spacing: status.theme.spacing1
 
             Text {
@@ -160,10 +160,32 @@ Item {
             shortcut: status.cancelShortcut
             onActivated: status.cancelRequested()
         }
+
+        ShellAction {
+            id: toggleLog
+            anchors.verticalCenter: parent.verticalCenter
+            visible: status.hasLog
+            width: visible ? Math.max(34, implicitWidth) : 0
+            height: Math.max(34, implicitHeight)
+            runtime: status.runtime
+            theme: status.theme
+            motion: status.motion
+            compact: true
+            iconOnly: true
+            icon: status.logExpanded ? "󰅃" : "󰅀"
+            title: status.logExpanded ? "Show recent output" : "Show full operation log"
+            shortcut: status.logShortcut
+            iconHint: status.logShortcut.length > 0
+            inlineIconHint: true
+            onActivated: {
+                status.logExpanded = !status.logExpanded;
+                status.logToggled();
+            }
+        }
     }
 
-    Column {
-        id: history
+    Flickable {
+        id: outputViewport
         visible: status.hasLog
         anchors {
             top: summaryRow.bottom
@@ -172,69 +194,27 @@ Item {
             leftMargin: status.theme.spacing3
             rightMargin: status.theme.spacing3
         }
-        spacing: status.theme.spacing1
-        height: visible ? historyHeader.height + outputViewport.height + spacing + status.theme.spacing2 : 0
+        Accessible.name: status.logTitle
+        height: status.logExpanded ? Math.min(status.theme.fontSize(170), Math.max(status.theme.fontSize(30), logTextItem.contentHeight)) : Math.min(status.theme.fontSize(80), Math.max(status.theme.fontSize(18), logTextItem.contentHeight))
+        contentWidth: width
+        contentHeight: logTextItem.contentHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        onHeightChanged: if (!status.logExpanded)
+            contentY = Math.max(0, contentHeight - height)
+        onContentHeightChanged: if (!status.logExpanded)
+            contentY = Math.max(0, contentHeight - height)
 
-        Row {
-            id: historyHeader
-            width: parent.width
-            height: Math.max(status.theme.fontSize(18), toggleLog.height)
-            spacing: status.theme.spacing2
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(1, parent.width - toggleLog.width - parent.spacing)
-                text: status.logTitle + " · " + status.logEntries.length + " lines"
-                elide: Text.ElideRight
-                color: status.theme.textMuted
-                font.family: status.runtime.fontSans
-                font.pixelSize: status.theme.fontSize(10)
-                font.weight: Font.DemiBold
-            }
-
-            ShellAction {
-                id: toggleLog
-                anchors.verticalCenter: parent.verticalCenter
-                runtime: status.runtime
-                theme: status.theme
-                motion: status.motion
-                compact: true
-                iconOnly: true
-                icon: status.logExpanded ? "󰅃" : "󰅀"
-                title: status.logExpanded ? "Show recent output" : "Show full operation log"
-                shortcut: status.logShortcut
-                iconHint: status.logShortcut.length > 0
-                onActivated: {
-                    status.logExpanded = !status.logExpanded;
-                    status.logToggled();
-                }
-            }
-        }
-
-        Flickable {
-            id: outputViewport
-            width: parent.width
-            height: status.logExpanded ? Math.min(status.theme.fontSize(170), Math.max(status.theme.fontSize(30), logTextItem.contentHeight)) : Math.min(status.theme.fontSize(48), Math.max(status.theme.fontSize(18), logTextItem.contentHeight))
-            contentWidth: width
-            contentHeight: logTextItem.contentHeight
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-            onHeightChanged: if (!status.logExpanded)
-                contentY = Math.max(0, contentHeight - height)
-            onContentHeightChanged: if (!status.logExpanded)
-                contentY = Math.max(0, contentHeight - height)
-
-            Text {
-                id: logTextItem
-                width: outputViewport.width
-                text: status.visibleLog
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAnywhere
-                color: status.theme.textMuted
-                font.family: status.runtime.fontMono
-                font.pixelSize: status.theme.fontSize(10)
-                lineHeight: 1.28
-            }
+        Text {
+            id: logTextItem
+            width: outputViewport.width
+            text: status.visibleLog
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            color: status.theme.textMuted
+            font.family: status.runtime.fontMono
+            font.pixelSize: status.theme.fontSize(10)
+            lineHeight: 1.28
         }
     }
 }
