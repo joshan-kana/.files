@@ -24,7 +24,9 @@ Item {
     readonly property bool showBackgroundVocals: lyrics.appearance.lyricsShowBackgroundVocals
     readonly property bool duetLayout: lyrics.appearance.lyricsDuetLayout
     readonly property int textAlignment: lyrics.appearance.lyricsAlignment === "left" ? Text.AlignLeft : lyrics.appearance.lyricsAlignment === "right" ? Text.AlignRight : Text.AlignHCenter
-    readonly property color lyricAccent: theme.roleColor("media")
+    readonly property var highlightColor: lyrics.appearance.lyricsHighlightColor
+    readonly property color lyricAccent: highlightColor.mode === "neutral" ? theme.textBright : theme.contrastColor(highlightColor.mode === "custom" ? Qt.color(highlightColor.custom) : theme.accent, theme.panelBase, 4.5)
+    readonly property color lyricBase: theme.text
     property int previousLine: -1
 
     function centerCurrentLine(): void {
@@ -160,7 +162,7 @@ Item {
                         width: Math.min(implicitWidth, textRow.width)
                         height: baseText.height
                         transform: Translate {
-                            y: word.singing && root.motion.enabled ? -Math.sin(word.fill * Math.PI) * root.theme.fontSize(2) : 0
+                            y: Lyrics.wordLift(word.fill, root.theme.fontSize(2) * root.lyrics.appearance.lyricsWordMovement, word.singing && root.motion.enabled)
                         }
 
                         Text {
@@ -168,7 +170,7 @@ Item {
                             width: word.width
                             text: String(word.modelData.text || "")
                             textFormat: Text.PlainText
-                            color: root.theme.textStrong
+                            color: root.lyricBase
                             font.family: root.runtime.fontSans
                             font.pixelSize: root.lyricFont
                             font.weight: lineRow.current ? Font.DemiBold : Font.Normal

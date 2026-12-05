@@ -213,6 +213,16 @@ let
         "line"
         "off"
       ];
+      lyricsHighlightColorMode.values = [
+        "neutral"
+        "theme"
+        "custom"
+      ];
+      lyricsWordMovement = {
+        min = 0.0;
+        max = 2.0;
+        step = 0.1;
+      };
       lyricsFontScale = {
         min = 0.7;
         max = 1.8;
@@ -1148,6 +1158,29 @@ in
           type = lib.types.enum constraints.appearance.lyricsHighlightMode.values;
           default = "word";
           description = "Highlight actual word timings where available, whole lines, or nothing.";
+        };
+        lyricsHighlightColor = lib.mkOption {
+          type = lib.types.submodule {
+            options = {
+              mode = lib.mkOption {
+                type = lib.types.enum constraints.appearance.lyricsHighlightColorMode.values;
+                default = "neutral";
+                description = "Resolve completed lyric text from theme neutrals, the primary theme accent, or a chosen colour.";
+              };
+              custom = lib.mkOption {
+                type = lib.types.strMatching "#[0-9A-Fa-f]{6}";
+                default = "#86DEC5";
+                description = "Selected RGB colour when the lyric highlight colour mode is custom.";
+              };
+            };
+          };
+          default = { };
+          description = "Lyric-only highlight colour preference, independent of the semantic media role.";
+        };
+        lyricsWordMovement = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsWordMovement.min constraints.appearance.lyricsWordMovement.max;
+          default = 1.0;
+          description = "Multiplier for word lift while timed words are sung; zero disables lift.";
         };
         lyricsFontScale = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.lyricsFontScale.min constraints.appearance.lyricsFontScale.max;
