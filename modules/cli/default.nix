@@ -734,18 +734,81 @@ in
         home.shellAliases.p = "mpv --audio-pitch-correction=no";
         programs.mpv = {
           scripts = lib.optionals isLinux (with pkgs; [ mpvScripts.mpris ]);
+          bindings = {
+            "Ctrl+!" = ''apply-profile hdr-standard ; show-text "HDR: Standard"'';
+            "Ctrl+@" = ''apply-profile hdr-expanded ; show-text "HDR: Expanded"'';
+            "Ctrl+SHARP" = ''apply-profile sdr-to-hdr ; show-text "HDR: SDR to HDR"'';
+            "CTRL+1" = ''apply-profile anime4k-a ; show-text "Anime4K: Mode A"'';
+            "CTRL+2" = ''apply-profile anime4k-b ; show-text "Anime4K: Mode B"'';
+            "CTRL+3" = ''apply-profile anime4k-c ; show-text "Anime4K: Mode C"'';
+            "CTRL+4" = ''apply-profile anime4k-aa ; show-text "Anime4K: Mode A+A"'';
+            "CTRL+5" = ''apply-profile anime4k-bb ; show-text "Anime4K: Mode B+B"'';
+            "CTRL+6" = ''apply-profile anime4k-ca ; show-text "Anime4K: Mode C+A"'';
+            "CTRL+7" = ''apply-profile fsr ; show-text "FSR"'';
+            "CTRL+8" = ''apply-profile fsrcnnx-8 ; show-text "FSRCNNX_x2_8-0-4-1.glsl"'';
+            "CTRL+9" = ''apply-profile fsrcnnx-16 ; show-text "FSRCNNX_x2_16-0-4-1.glsl"'';
+            "CTRL+0" = ''apply-profile shaders-off ; show-text "GLSL shaders cleared"'';
+          };
           config = {
             demuxer-max-bytes = "3GiB";
             demuxer-max-back-bytes = "256MiB";
             ytdl-raw-options = "extractor-args=youtube:player_client=web_embedded";
             target-colorspace-hint = "yes";
-            input-commands-append = [
-              ''keybind Ctrl+! "apply-profile hdr-standard ; show-text \"HDR: Standard\""''
-              ''keybind Ctrl+@ "apply-profile hdr-expanded ; show-text \"HDR: Expanded\""''
-              ''keybind Ctrl+SHARP "apply-profile sdr-to-hdr ; show-text \"HDR: SDR to HDR\""''
-            ];
           };
           profiles = {
+            anime4k-a.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_M.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            anime4k-b.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_Soft_M.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            anime4k-c.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_Denoise_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            anime4k-aa.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_M.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_S.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            anime4k-bb.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_Soft_M.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_Soft_S.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            anime4k-ca.glsl-shaders = lib.concatStringsSep ":" [
+              "${pkgs.anime4k}/Anime4K_Clamp_Highlights.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_Denoise_CNN_x2_M.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x2.glsl"
+              "${pkgs.anime4k}/Anime4K_AutoDownscalePre_x4.glsl"
+              "${pkgs.anime4k}/Anime4K_Restore_CNN_S.glsl"
+              "${pkgs.anime4k}/Anime4K_Upscale_CNN_x2_S.glsl"
+            ];
+            fsr.glsl-shaders = "${./mpv/shaders/FSR.glsl}";
+            fsrcnnx-8.glsl-shaders = "${./mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl}";
+            fsrcnnx-16.glsl-shaders = "${./mpv/shaders/FSRCNNX_x2_16-0-4-1.glsl}";
+            shaders-off.glsl-shaders-clr = "";
             hdr-standard = standard;
             hdr-expanded = expanded;
             sdr-to-hdr = expanded // {
