@@ -760,6 +760,9 @@ in
         programs.mpv = {
           scripts = lib.optionals isLinux (with pkgs; [ mpvScripts.mpris ]);
           bindings = {
+            "Ctrl+!" = ''apply-profile hdr-standard ; show-text "HDR: Standard"'';
+            "Ctrl+@" = ''apply-profile hdr-expanded ; show-text "HDR: Expanded"'';
+            "Ctrl+SHARP" = ''apply-profile sdr-to-hdr ; show-text "HDR: SDR to HDR"'';
             "CTRL+1" =
               ''no-osd change-list glsl-shaders set "~~/shaders/Anime4K_Clamp_Highlights.glsl:~~/shaders/Anime4K_Restore_CNN_M.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_M.glsl:~~/shaders/Anime4K_AutoDownscalePre_x2.glsl:~~/shaders/Anime4K_AutoDownscalePre_x4.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_S.glsl"; show-text "Anime4K: Mode A (Fast)"'';
             "CTRL+2" =
@@ -784,11 +787,6 @@ in
             demuxer-max-back-bytes = "256MiB";
             ytdl-raw-options = "extractor-args=youtube:player_client=web_embedded";
             target-colorspace-hint = "yes";
-            input-commands-append = [
-              ''keybind Ctrl+! "apply-profile hdr-standard ; show-text \"HDR: Standard\""''
-              ''keybind Ctrl+@ "apply-profile hdr-expanded ; show-text \"HDR: Expanded\""''
-              ''keybind Ctrl+SHARP "apply-profile sdr-to-hdr ; show-text \"HDR: SDR to HDR\""''
-            ];
           };
           profiles = {
             hdr-standard = standard;
