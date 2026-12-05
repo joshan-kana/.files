@@ -21,6 +21,7 @@ ShellSurface {
     property bool resetAvailable: false
     property bool busy: false
     property bool dragging: false
+    property bool liveUpdates: false
     property real stagedValue: 0
     readonly property bool editing: exactValue.editing
     readonly property string formattedValue: valueAvailable ? Number(value.toFixed(2)) + (unit ? (unit === "×" ? unit : " " + unit) : "") : "Unavailable"
@@ -158,12 +159,22 @@ ShellSurface {
             onInteractionStarted: next => {
                 card.dragging = true;
                 card.stagedValue = card.quantize(next);
+                if (card.liveUpdates && card.stagedValue !== card.value)
+                    card.valueCommitted(card.stagedValue);
             }
-            onInteractionUpdated: next => card.stagedValue = card.quantize(next)
+            onInteractionUpdated: next => {
+                const staged = card.quantize(next);
+                if (staged !== card.stagedValue) {
+                    card.stagedValue = staged;
+                    if (card.liveUpdates)
+                        card.valueCommitted(staged);
+                }
+            }
             onInteractionFinished: next => {
-                card.dragging = false;
                 const selected = card.quantize(next);
-                if (card.valueAvailable && selected !== card.value)
+                const staged = card.stagedValue;
+                card.dragging = false;
+                if (card.valueAvailable && (selected !== card.value || card.liveUpdates && selected !== staged))
                     card.valueCommitted(selected);
             }
             onInteractionCanceled: card.dragging = false

@@ -264,6 +264,9 @@
               qml-lint = {
                 command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
                 includes = [ "*.qml" ];
+                # Quickshell's embedded QML modules resolve only inside the
+                # isolated copied configuration used by the runtime UI test.
+                excludes = [ "tests/input-shell/**" ];
                 options =
                   lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                     "--max-warnings"
@@ -861,6 +864,7 @@
                   ]
                   ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                     pkgs.procps
+                    pkgs.quickshell
                     pkgs.kdePackages.qtdeclarative
                   ];
               }
@@ -871,6 +875,15 @@
                 node --test --test-concurrency=1 tests/test-*.js
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
                   QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml -import ${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml -platform offscreen
+                  mkdir -p "$TMPDIR/input-ui"
+                  cp -r modules/desktop/hyprland/shell/qml "$TMPDIR/input-ui/qml"
+                  cp tests/input-shell/shell.qml "$TMPDIR/input-ui/shell.qml"
+                  mkdir -m 700 "$TMPDIR/input-runtime"
+                  XDG_RUNTIME_DIR="$TMPDIR/input-runtime" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+                    QML_IMPORT_PATH="${pkgs.desktop-shell-visuals}/lib/qt-6/qml" \
+                    DESKTOP_SHELL_RUNTIME="$PWD/tests/input-shell/runtime.json" \
+                    DESKTOP_SHELL_THEME="$PWD/tests/input-shell/theme.json" \
+                    timeout 20s ${lib.getExe pkgs.quickshell} --path "$TMPDIR/input-ui" --no-duplicate
                 ''}
                 python3 tests/test-screen-effects-composition.py glslangValidator
                 python3 tests/test-desktop-scripts.py

@@ -22,6 +22,7 @@ Column {
     property string feedback: ""
     property string operation: "status"
     property bool refreshPending: false
+    property real pendingZoom: NaN
     readonly property bool busy: worker.running
     readonly property bool foregroundBusy: busy && operation !== "status"
     readonly property bool hasTouchpad: (devices.touchpads || []).length > 0
@@ -87,6 +88,7 @@ Column {
         else {
             deviceRefresh.stop();
             refreshPending = false;
+            pendingZoom = NaN;
         }
     }
 
@@ -105,6 +107,16 @@ Column {
         operation = command;
         feedback = command === "status" ? "" : "Applying native input setting…";
         worker.exec([runtime.inputSettings, command, ...args]);
+    }
+    function requestZoom(next: real): void {
+        if (!zoomAvailable || !Number.isFinite(next))
+            return;
+        if (busy) {
+            pendingZoom = next;
+            return;
+        }
+        if (next !== zoom)
+            run("zoom", [String(next)]);
     }
     function refresh(): void {
         if (!engaged)
@@ -256,6 +268,14 @@ Column {
         onExited: (exitCode, exitStatus) => {
             if (!panel.engaged)
                 return;
+            if (Number.isFinite(panel.pendingZoom)) {
+                const target = panel.pendingZoom;
+                panel.pendingZoom = NaN;
+                if (exitCode !== 0)
+                    panel.feedback = errors.text.trim().slice(0, 160) || "Input operation failed";
+                else
+                    Qt.callLater(() => panel.requestZoom(target));
+            }
             if (panel.refreshPending) {
                 panel.refreshPending = false;
                 Qt.callLater(() => panel.refresh());
@@ -303,16 +323,16 @@ Column {
         value: panel.zoom
         valueAvailable: panel.zoomAvailable
         resetAvailable: panel.zoomAvailable && panel.zoom > panel.zoomBounds.min
-        busy: panel.busy
-        onValueCommitted: next => panel.run("zoom", [String(next)])
-        onResetRequested: panel.run("zoom", [String(panel.zoomBounds.min)])
+        busy: panel.busy && !zoomControl.dragging
+        liveUpdates: true
+        onValueCommitted: next => panel.requestZoom(next)
+        onResetRequested: panel.requestZoom(panel.zoomBounds.min)
         onEditEnded: panel.finishEdit()
     }
 
     ShellText {
         width: parent.width
         visible: panel.busy || panel.feedback.length > 0
-        height: visible ? implicitHeight : 0
         runtime: panel.runtime
         theme: panel.theme
         text: panel.busy ? (panel.operation === "status" ? "Reading native input state…" : "Applying input setting…") : panel.feedback
