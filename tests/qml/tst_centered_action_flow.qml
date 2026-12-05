@@ -136,6 +136,21 @@ Item {
         name: "CenteredActionFlow"
         when: windowShown
 
+        function test_rowHeightRespectsAnIndependentMinimum() {
+            const original = equalized.minimumRowHeight;
+            const floor = Math.max(shortAction.implicitHeight, tallAction.implicitHeight, mediumAction.implicitHeight) + 17;
+            equalized.minimumRowHeight = floor;
+            try {
+                tryVerify(() => equalized.rowHeight(shortAction) >= floor);
+                for (const action of [shortAction, tallAction, mediumAction]) {
+                    verify(action.height >= floor, "every child receives the shared row floor");
+                    verify(action.y >= 0 && action.y + action.height <= equalized.implicitHeight, "row floor keeps its children inside the parent");
+                }
+            } finally {
+                equalized.minimumRowHeight = original;
+            }
+        }
+
         function test_equalWidth() {
             for (const row of equalized.rows) {
                 const actions = row.items.map(entry => entry.item);

@@ -31,7 +31,10 @@ Item {
     implicitWidth: minimumButtonsWidth + readbackSurface.implicitWidth
     readonly property bool stacked: width + 1 < implicitWidth
     readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
-    implicitHeight: stacked ? readbackSurface.height + spacing + buttonHeight : Math.max(readbackSurface.height, buttonHeight)
+    // Natural height drives the wrapping layout; painted controls stretch to
+    // the shared row height without feeding that stretch back into sizing.
+    readonly property real readbackNaturalHeight: Math.max(theme.minActionTarget, labels.implicitHeight + theme.spacing2 * 2, buttonHeight)
+    implicitHeight: stacked ? readbackNaturalHeight + spacing + buttonHeight : readbackNaturalHeight
     readonly property real preferredLayoutHeight: implicitHeight
     height: implicitHeight
     opacity: enabled ? 1 : 0.42
@@ -66,7 +69,6 @@ Item {
         motion: stepper.motion
         iconOnly: true
         inlineIconHint: false
-        bottomHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true
@@ -83,7 +85,7 @@ Item {
         id: readbackSurface
         implicitWidth: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.visible ? titleText.implicitWidth + stepper.theme.spacing2 * 2 : 0)
         width: Math.max(1, Math.min(stepper.width, stepper.stacked ? stepper.width : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)))
-        height: Math.max(stepper.theme.minActionTarget, labels.implicitHeight + stepper.theme.spacing2 * 2, stepper.stacked ? 0 : stepper.buttonHeight)
+        height: stepper.stacked ? stepper.readbackNaturalHeight : Math.max(stepper.readbackNaturalHeight, stepper.height)
         x: stepper.stacked ? (stepper.width - width) / 2 : down.width + stepper.spacing
         y: stepper.stacked ? 0 : (stepper.height - height) / 2
         Behavior on x {
@@ -166,7 +168,6 @@ Item {
         motion: stepper.motion
         iconOnly: true
         inlineIconHint: false
-        bottomHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true

@@ -195,6 +195,17 @@ ShellRoot {
         function zoomCard() {
             return panel.children.find(item => item.title === "Zoom");
         }
+        function visibleHints(item) {
+            return descendants(item).filter(child => child.hasShortcut === true && child.shortcut === item.shortcut && child.visible && child.parent.visible);
+        }
+        function verifyActionHint(item, label) {
+            const hints = visibleHints(item);
+            verify(hints.length === 1, label + " exposes one shortcut");
+            const position = hints[0].mapToItem(item, 0, 0);
+            verify(position.x >= 0 && position.x + hints[0].width <= item.width + 1, label + " horizontal shortcut bounds");
+            verify(position.y >= 0 && position.y + hints[0].height <= item.height + 1, label + " vertical shortcut bounds");
+            verify(Math.abs(item.width - position.x - hints[0].width - (item.horizontalCompact ? item.horizontalPadding : theme.spacing2)) <= 2, label + " consistent trailing shortcut inset");
+        }
         function slider(card) {
             return descendants(card).find(item => item.from !== undefined && item.to !== undefined && item.wheelStep !== undefined);
         }
@@ -218,6 +229,21 @@ ShellRoot {
                         if (heading.stacked)
                             verify(trailing.y >= title.y + title.height - 1, name + " status overlaps title at " + width + " / " + scale);
                         verify(group.children[1].y >= heading.height - 1, name + " body overlaps header");
+                    }
+                    for (const card of descendants(panel).filter(item => item.resetTitle !== undefined && item.formattedValue !== undefined)) {
+                        const children = descendants(card);
+                        const name = children.find(item => item.text === card.title && item.visible);
+                        const editor = children.find(item => item.inlineReadback === true && item.title === card.title);
+                        const reset = children.find(item => item.title === card.resetTitle && item.trigger !== undefined);
+                        verify(name && editor && reset, "numeric input identity, editor and reset remain available");
+                        for (const item of [name, editor, reset]) {
+                            const origin = item.mapToItem(card, 0, 0);
+                            verify(origin.x >= -1 && origin.x + item.width <= card.width + 1, card.title + " clips horizontally at " + width + " / " + scale);
+                            verify(origin.y >= -1 && origin.y + item.height <= card.height + 1, card.title + " clips vertically at " + width + " / " + scale);
+                        }
+                        const namePos = name.mapToItem(card, 0, 0);
+                        const editorPos = editor.mapToItem(card, 0, 0);
+                        verify(namePos.x + name.width <= editorPos.x + 1 || namePos.y + name.height <= editorPos.y + 1, card.title + " overlaps its editor at " + width + " / " + scale);
                     }
                     verify(panel.implicitHeight > 0, "panel height");
                 }
@@ -364,7 +390,9 @@ ShellRoot {
                         const surface = children.find(item => item.Accessible?.name === "Synthetic interval, 7.25×");
                         verify(down !== undefined && up !== undefined && surface !== undefined, "stepper action and value identities");
                         verify(down.Accessible.name === "Decrease synthetic interval" && up.Accessible.name === "Increase synthetic interval", "Compact text preserves full semantic names");
-                        verify(!down.inlineIconHint && !up.inlineIconHint && down.bottomHint && up.bottomHint, "Directional keyhints use the stacked placement in both display modes");
+                        verify(!down.inlineIconHint && !up.inlineIconHint, "Directional actions remain ordinary action tiles");
+                        verifyActionHint(down, "Decrease");
+                        verifyActionHint(up, "Increase");
                         verify(down.restingRadius === theme.radiusMedium && up.restingRadius === theme.radiusMedium, "Directional actions share the stepper corner treatment");
                         for (const item of [down, up, surface]) {
                             verify(item.x >= -0.01 && item.x + item.width <= specimenStepper.width + 0.01, "stepper content escapes " + width + " / " + scale + " / " + named);
@@ -375,8 +403,30 @@ ShellRoot {
                 }
             }
             viewport.scaleForTest = 1;
+            for (const named of [true, false]) {
+                viewport.namesForTest = named;
+                driver.wait(30);
+                verifyActionHint(specimenAction, "Horizontal action in " + named);
+            }
             viewport.namesForTest = true;
             specimenStepper.width = 315;
+        }
+
+        function testSharedConnectedPressDeformation() {
+            // A grouped action still compresses on X and Y. Grouping changes
+            // neighbour feedback, not whether the pressed surface deforms.
+            specimenAction.connectedGroup = true;
+            motion.sceneEnabled = true;
+            viewport.namesForTest = true;
+            driver.wait(25);
+            driver.mousePress(specimenAction, specimenAction.width / 2, specimenAction.height / 2);
+            driver.wait(110);
+            verify(specimenAction.visualPressed, "Grouped tile receives pointer press");
+            verify(specimenAction.bodyScaleX < 0.999 && specimenAction.bodyScaleY < 0.999, "Grouped tile deforms on both axes");
+            driver.mouseRelease(specimenAction, specimenAction.width / 2, specimenAction.height / 2);
+            driver.wait(240);
+            specimenAction.connectedGroup = false;
+            motion.sceneEnabled = null;
         }
 
         function testDisconnectedDevices() {
@@ -400,6 +450,7 @@ ShellRoot {
                 viewport.testExactEntry();
                 viewport.testDisconnectedDevices();
                 viewport.testSharedLabelPresentation();
+                viewport.testSharedConnectedPressDeformation();
                 console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices, shared action presentation and live readbacks");
                 Qt.quit();
             }

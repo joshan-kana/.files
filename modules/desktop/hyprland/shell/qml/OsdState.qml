@@ -69,12 +69,14 @@ QtObject {
     }
 
     property Timer hideTimer: Timer {
-        interval: 900
+        interval: root.kind === "mode" ? 2400 : 900
         repeat: false
         onTriggered: {
+            root.visible = false;
+            // An active submap must not pin its entry notice on the screen.
+            // Other feedback stays deferred until passthrough ends.
             if (root.interactionMode.passthroughActive)
                 return;
-            root.visible = false;
             if (root.deferredFeedback) {
                 const deferred = root.deferredFeedback;
                 root.deferredFeedback = null;
@@ -145,10 +147,7 @@ QtObject {
         value = Math.max(0, Math.min(100, amount));
         muted = isMuted;
         visible = true;
-        if (kindName === "mode")
-            hideTimer.stop();
-        else
-            hideTimer.restart();
+        hideTimer.restart();
     }
 
     function showAudio(): void {

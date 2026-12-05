@@ -42,7 +42,6 @@ Item {
     property bool quietAction: false
     readonly property bool inlineSymbol: inlineIconHint || switchControl
     property bool inlineIconHint: false
-    property bool bottomHint: false
     property int horizontalPadding: headerEntry ? theme.spacing4 + theme.spacing2 : compact ? theme.spacing3 : theme.spacing4
 
     property bool foregroundBusy: false
@@ -63,8 +62,8 @@ Item {
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
     readonly property real preferredLayoutHeight: Math.max(theme.minActionTarget, implicitHeight)
-    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
-    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
+    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, readbackMetrics.advanceWidth) + (horizontalCompact ? inlineHintReserve : 0) + theme.spacing2 * 2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
+    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
     TextMetrics {
         id: actionLabelMetrics
@@ -98,7 +97,7 @@ Item {
     property bool connectedGroup: false
     property bool neighborPressed: false
     readonly property bool visualPressed: interaction.visualPressed
-    property real animatedScaleX: !motion.enabled ? 1 : visualPressed ? (connectedGroup ? 1 : motion.pressScaleNormal) : neighborPressed ? motion.pressGroupCompress : connectedGroup ? motion.hoverRestScale : 1
+    property real animatedScaleX: !motion.enabled ? 1 : visualPressed ? motion.pressScaleNormal : neighborPressed ? motion.pressGroupCompress : connectedGroup ? motion.hoverRestScale : 1
     readonly property real bodyScaleX: Math.max(0, Math.min(1, animatedScaleX))
     property real animatedScaleY: motion.enabled && visualPressed ? motion.pressScaleNormal : 1
     readonly property real bodyScaleY: Math.max(0, Math.min(1, animatedScaleY))
@@ -246,15 +245,16 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
-            KeyHint {
-                visible: root.bottomHint && root.shortcut.length > 0
-                anchors.horizontalCenter: parent.horizontalCenter
-                shortcut: root.shortcut
-                compact: true
+            ShellText {
+                visible: root.readback.length > 0
+                width: parent.width
                 runtime: root.runtime
                 theme: root.theme
-                emphasized: root.active
-                emphasisColor: root.activeColor
+                text: root.readback
+                textRole: ShellText.Readback
+                color: root.theme.textMuted
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
             }
         }
 
@@ -357,21 +357,6 @@ Item {
                     font.pixelSize: root.theme.fontSupporting
                 }
             }
-
-            KeyHint {
-                id: inlineHint
-                visible: root.shortcut.length > 0
-                anchors {
-                    verticalCenter: parent.verticalCenter
-                    right: parent.right
-                }
-                shortcut: root.shortcut
-                compact: true
-                runtime: root.runtime
-                theme: root.theme
-                emphasized: root.active
-                emphasisColor: root.activeColor
-            }
         }
 
         // Icon-only action identity and live readback share one measured group.
@@ -386,9 +371,11 @@ Item {
                 }
             }
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: root.horizontalCompact ? -root.inlineHintReserve / 2 : 0
+            width: root.horizontalCompact ? Math.max(1, root.width - root.inlineHintReserve - root.horizontalPadding * 2) : root.width
             spacing: root.theme.spacing1
             Item {
-                width: root.width
+                width: parent.width
                 height: root.symbolHeight
                 Text {
                     anchors.centerIn: parent
@@ -411,7 +398,7 @@ Item {
             }
             ShellText {
                 visible: root.readback.length > 0
-                width: root.width
+                width: parent.width
                 runtime: root.runtime
                 theme: root.theme
                 text: root.readback
@@ -419,16 +406,6 @@ Item {
                 color: root.theme.textMuted
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: root.theme.fontSupporting
-            }
-            KeyHint {
-                visible: root.iconHint && root.shortcut.length > 0
-                anchors.horizontalCenter: parent.horizontalCenter
-                shortcut: root.shortcut
-                compact: true
-                runtime: root.runtime
-                theme: root.theme
-                emphasized: root.active
-                emphasisColor: root.activeColor
             }
         }
 
@@ -481,8 +458,26 @@ Item {
             }
         }
 
+        // A shortcut belongs to its action, not the label-mode layout.
+        // Keep the same keycap and anchor when action names are hidden.
         KeyHint {
-            visible: !root.effectiveIconOnly && !root.horizontalCompact && !root.bottomHint && root.shortcut.length > 0
+            id: inlineHint
+            visible: root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0
+            anchors {
+                verticalCenter: parent.verticalCenter
+                right: parent.right
+                rightMargin: root.horizontalPadding
+            }
+            shortcut: root.shortcut
+            compact: true
+            runtime: root.runtime
+            theme: root.theme
+            emphasized: root.active
+            emphasisColor: root.activeColor
+        }
+
+        KeyHint {
+            visible: !root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0 && root.iconHint
             anchors {
                 top: parent.top
                 right: parent.right

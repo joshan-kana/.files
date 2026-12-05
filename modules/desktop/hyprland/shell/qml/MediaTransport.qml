@@ -112,9 +112,9 @@ Item {
         case "next":
             return "Next track";
         case "back":
-            return "Seek backward " + media.seekSeconds + " seconds";
+            return "Seek backward";
         case "forward":
-            return "Seek forward " + media.seekSeconds + " seconds";
+            return "Seek forward";
         default:
             return media.playing ? "Pause playback" : "Resume playback";
         }
