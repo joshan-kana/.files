@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "NumericValue.js" as NumericValue
+import "DesktopIcons.js" as DesktopIcons
 
 // Exact numeric entry that stages a value only after Enter or explicit confirmation.
 // The surrounding setting owns persistence and enforcement; Escape discards edits.
@@ -20,6 +21,7 @@ Column {
     property string editText: timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
     property string editShortcut: ""
     property bool showEditHint: true
+    property bool confirmable: false
     property string errorText: ""
     property bool editStarted: false
     property bool inlineReadback: false
@@ -29,7 +31,7 @@ Column {
     property bool inlineEditing: false
     property string readbackText: NumericValue.display(value, wholeNumber) + (unit ? " " + unit : "")
     readonly property bool editing: entry.activeFocus || inlineEditing
-    readonly property real preferredWidth: Math.max(theme.fontSize(72), readbackStatic.implicitWidth + (editShortcut ? editHint.implicitWidth + theme.spacing1 : 0) + theme.spacing2 * 2)
+    readonly property real preferredWidth: Math.max(theme.fontSize(72), readbackStatic.implicitWidth + (hintSlot.visible ? hintSlot.width + theme.spacing1 : 0) + theme.spacing3 * 2, confirmable && inlineEditing ? theme.fontSize(150) : 0)
     signal valueCommitted(real next)
     signal textCommitted(string next)
     signal editEnded
@@ -97,7 +99,7 @@ Column {
     ShellSurface {
         id: valueSurface
         width: parent.width
-        height: field.inlineReadback ? Math.max(field.inlineMinimumHeight, readbackStatic.implicitHeight + field.theme.spacing1 * 2) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
+        height: field.inlineReadback ? Math.max(field.inlineMinimumHeight, readbackStatic.implicitHeight + field.theme.spacing1 * 2, field.confirmable ? confirmAction.implicitHeight : 0) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
         theme: field.theme
         motion: field.motion
         surfaceLayer: ShellSurface.Control
@@ -147,7 +149,12 @@ Column {
                         field.errorText = "";
                         selectAll();
                     } else if (field.editStarted) {
-                        field.cancel();
+                        // Let a pointer click on the adjacent Set action commit
+                        // before treating focus loss as a canceled edit.
+                        Qt.callLater(() => {
+                            if (field.editStarted && !entry.activeFocus && !confirmAction.visualPressed)
+                                field.cancel();
+                        });
                     }
                 }
                 onCommitRequested: field.commit()
@@ -171,17 +178,29 @@ Column {
             }
             Item {
                 id: hintSlot
-                visible: field.editShortcut.length > 0
-                width: visible ? editHint.implicitWidth : 0
+                visible: field.editShortcut.length > 0 || field.confirmable
+                width: visible ? Math.max(editHint.implicitWidth, field.confirmable ? confirmAction.implicitWidth : 0) : 0
                 height: parent.height
                 KeyHint {
                     id: editHint
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     visible: field.editShortcut.length > 0 && field.showEditHint && !field.inlineEditing
                     runtime: field.runtime
                     theme: field.theme
                     shortcut: field.editShortcut
                     compact: true
+                }
+                ShellUtilityAction {
+                    id: confirmAction
+                    anchors.centerIn: parent
+                    visible: field.confirmable && field.inlineEditing
+                    runtime: field.runtime
+                    theme: field.theme
+                    motion: field.motion
+                    icon: DesktopIcons.actionGlyph("confirm")
+                    title: "Set " + field.title.toLowerCase()
+                    onActivated: field.commit()
                 }
             }
             ShellText {
