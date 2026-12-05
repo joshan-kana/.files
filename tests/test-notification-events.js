@@ -60,3 +60,40 @@ test("OCR notification action rejects unrelated files and preserves the capture 
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("capture notifications offer a native Show in folder action", () => {
+  const folder = fs.mkdtempSync(
+    path.join(os.tmpdir(), "desktop-notify-reveal-"),
+  );
+  const bin = path.join(folder, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(
+    path.join(bin, "notify-send"),
+    "#!/bin/sh\nprintf 'reveal\n'\n",
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(
+    path.join(bin, "desktop-shell-recordings"),
+    "#!/bin/sh\nprintf '%s\n' \"$@\"\n",
+    { mode: 0o755 },
+  );
+  try {
+    for (const [kind, file] of [
+      ["screenshot", "/home/test/Screenshot-20261205-191050-8.png"],
+      ["recording", "/home/test/Recording-20261205-191050-8.mkv"],
+    ]) {
+      const result = spawnSync(
+        "bash",
+        [script("capture-notify.sh"), kind, file],
+        {
+          env: { ...process.env, PATH: bin + ":" + process.env.PATH },
+          encoding: "utf8",
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "reveal\n" + path.basename(file) + "\n");
+    }
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
