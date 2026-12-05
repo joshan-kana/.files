@@ -8,7 +8,8 @@
     "frameThickness": 4,
     "glassOpacity": 0.5,
     "interfaceSpacingPx": 4,
-    "musicReactiveIntensity": 1
+    "musicReactiveIntensity": 1,
+    "showActionNames": true
   },
   "capture": {
     "encoding": {},
@@ -65,7 +66,9 @@
       "InputSettings.zoomEdit": "Z",
       "InputSettings.zoomIn": "L",
       "InputSettings.zoomOut": "H",
-      "InputSettings.zoomReset": "SHIFT+R"
+      "InputSettings.zoomReset": "SHIFT+R",
+      "Fixture.action": "SHIFT+V",
+      "Fixture.toggle": "SHIFT+X"
     },
     "base": {},
     "navigation": {},

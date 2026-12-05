@@ -14,6 +14,7 @@ ShellRoot {
         id: theme
         runtime: runtime
         textScale: viewport.scaleForTest
+        showActionNames: viewport.namesForTest
     }
     Desktop.Motion {
         id: motion
@@ -28,6 +29,7 @@ ShellRoot {
         color: theme.background
         property real panelWidth: 960
         property real scaleForTest: 1
+        property bool namesForTest: true
         property real zoomForTest: 1
         property var zoomBoundsForTest: ({
                 min: 1,
@@ -83,6 +85,40 @@ ShellRoot {
                     keyboards: ["Synthetic keyboard"],
                     touchpads: []
                 })
+        }
+
+        // Real primitives, intentionally unrelated to current feature titles:
+        // text scale, label visibility and readback are tested as contracts.
+        Desktop.ShellAction {
+            id: specimenAction
+            x: 1070
+            y: 40
+            width: implicitWidth
+            height: implicitHeight
+            runtime: runtime
+            theme: theme
+            motion: motion
+            compact: true
+            horizontalCompact: true
+            icon: "☆"
+            title: "Synthetic action"
+            actionId: "Fixture.action"
+            readback: "62%"
+            animateLayout: true
+        }
+        Desktop.QuickSettingChip {
+            id: specimenTile
+            x: 1070
+            y: 130
+            width: 260
+            height: 125
+            runtime: runtime
+            theme: theme
+            motion: motion
+            icon: "󰍛"
+            title: "Synthetic capability"
+            readback: "87%"
+            actionId: "Fixture.toggle"
         }
 
         TestCase {
@@ -217,6 +253,41 @@ ShellRoot {
             }
         }
 
+        function testSharedLabelPresentation() {
+            // Mode visibility changes presentation only, not semantic action
+            // names, canonical hints, or a live numerical readback.
+            viewport.namesForTest = true;
+            driver.wait(20);
+            verify(!specimenAction.effectiveIconOnly, "Named mode renders full action names");
+            verify(specimenTile.labelsVisible, "Named capability shows its name");
+            verify(specimenAction.Accessible.name === "Synthetic action", "Semantic identity survives rendering");
+            verify(specimenTile.supportingText === "87%", "Named readback remains independent of title");
+            viewport.namesForTest = false;
+            driver.wait(20);
+            verify(specimenAction.effectiveIconOnly, "Minimal mode uses shared icon presentation");
+            verify(!specimenTile.labelsVisible, "Minimal capability omits decorative name");
+            verify(specimenTile.supportingText === "87%", "Minimal mode preserves live numeric state");
+            verify(specimenAction.readback === "62%", "Compact action keeps its independent value");
+            verify(specimenAction.shortcut === runtime.shellHint("Fixture.action"), "Canonical action hint follows the fixture registry");
+            verify(specimenTile.shortcut === runtime.shellHint("Fixture.toggle"), "Tile hint follows its independent canonical action");
+            viewport.namesForTest = true;
+            driver.wait(20);
+            verify(specimenTile.labelsVisible && !specimenAction.effectiveIconOnly, "Reversal restores Named mode");
+            for (const scale of [1, 1.25, 1.5, 2]) {
+                viewport.scaleForTest = scale;
+                viewport.namesForTest = false;
+                driver.wait(20);
+                verify(specimenAction.effectiveIconOnly, "Minimal action at text scale " + scale);
+                verify(specimenAction.readback === "62%" && specimenTile.supportingText === "87%", "Live values at scale " + scale);
+                verify(specimenAction.implicitWidth >= theme.minActionTarget, "Minimum action target at scale " + scale);
+                viewport.namesForTest = true;
+                driver.wait(20);
+                verify(!specimenAction.effectiveIconOnly && specimenTile.labelsVisible, "Named action at scale " + scale);
+                verify(specimenAction.Accessible.name === "Synthetic action", "Accessible name at scale " + scale);
+            }
+            viewport.scaleForTest = 1;
+        }
+
         function testDisconnectedDevices() {
             viewport.overridesForTest = {
                 scroll_factor: 1.6
@@ -237,7 +308,8 @@ ShellRoot {
                 viewport.testPointerAndKeyboard();
                 viewport.testExactEntry();
                 viewport.testDisconnectedDevices();
-                console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices");
+                viewport.testSharedLabelPresentation();
+                console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices, shared action presentation and live readbacks");
                 Qt.quit();
             }
         }

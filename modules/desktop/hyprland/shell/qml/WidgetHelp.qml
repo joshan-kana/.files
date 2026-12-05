@@ -147,16 +147,38 @@ Item {
                             shortcut: helpBinding.modelData.key
                         }
 
-                        Text {
+                        Column {
                             id: description
                             x: helpBinding.stacked ? 0 : Math.min(helpBinding.width * 0.48, Math.max(help.theme.fontSize(100), shortcutHint.implicitWidth)) + help.theme.spacing3
                             y: helpBinding.stacked ? shortcutHint.implicitHeight + help.theme.spacing1 : (helpBinding.height - height) / 2
                             width: Math.max(1, parent.width - x)
-                            text: helpBinding.modelData.action
-                            color: help.theme.text
-                            font.family: help.runtime.fontSans
-                            font.pixelSize: help.theme.fontAction
-                            wrapMode: Text.WordWrap
+                            spacing: help.theme.spacing1
+                            Text {
+                                width: parent.width
+                                text: helpBinding.modelData.action
+                                color: help.theme.text
+                                font.family: help.runtime.fontSans
+                                font.pixelSize: help.theme.fontAction
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                visible: !!helpBinding.modelData.state || helpBinding.modelData.available === false
+                                width: parent.width
+                                text: (helpBinding.modelData.state || "") + (helpBinding.modelData.available === false ? " · Unavailable" : "")
+                                color: helpBinding.modelData.available === false ? help.theme.warning : help.theme.textMuted
+                                font.family: help.runtime.fontSans
+                                font.pixelSize: help.theme.fontSupporting
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                visible: !!helpBinding.modelData.description
+                                width: parent.width
+                                text: helpBinding.modelData.description || ""
+                                color: help.theme.textMuted
+                                font.family: help.runtime.fontSans
+                                font.pixelSize: help.theme.fontSupporting
+                                wrapMode: Text.WordWrap
+                            }
                         }
                     }
                 }

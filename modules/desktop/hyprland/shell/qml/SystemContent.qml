@@ -238,7 +238,7 @@ FocusScope {
             key: root.runtime.shellHint("SystemContent.legend.back"),
             action: "Back to Controls"
         },
-        ...(settingsPanel.panel?.kind === "scenes" ? [
+        ...(settingsPanel.panel?.kind === "textScale" ? settingsPanel.panel.labelHelp : []), ...(settingsPanel.panel?.kind === "scenes" ? [
                 {
                     key: root.runtime.shellHint("ScenePanel.select"),
                     action: "Select saved scene"
@@ -1327,7 +1327,8 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("alerts", {
                                 active: !root.notificationState.silent
                             })
-                            title: root.notificationState.manualSilent ? "Silent" : root.notificationState.temporarilySilent ? "Timed quiet" : root.notificationState.silent ? "Scheduled quiet" : "Alerts"
+                            title: "Alerts"
+                            readback: root.notificationState.manualSilent ? "Silent" : root.notificationState.temporarilySilent ? "Timed quiet" : root.notificationState.silent ? "Scheduled quiet" : "Allowed"
                             actionId: "SystemContent.alerts"
                             primaryName: "Toggle manual notification silence"
                             switchControl: true
@@ -1348,7 +1349,8 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("stay", {
                                 active: root.system.idleInhibited
                             })
-                            title: root.system.idleInhibited ? "Stay awake" : "Idle allowed"
+                            title: "Stay Awake"
+                            readback: root.system.idleInhibited ? "Active" : "Idle allowed"
                             actionId: "SystemContent.stayAwake"
                             primaryName: "Toggle Stay Awake"
                             switchControl: true
@@ -1370,7 +1372,7 @@ FocusScope {
                                 batteryLevelIcon: root.system.batteryLevelIcon
                             })
                             title: "Power"
-                            subtitle: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Unavailable") + (root.system.batteryAvailable ? " · " + root.system.batteryPercent + "%" : "")
+                            readback: (root.powerProfile.available ? root.powerProfile.label(root.powerProfile.current) : "Unavailable") + (root.system.batteryAvailable ? " · " + root.system.batteryPercent + "%" : "")
                             actionId: "SystemContent.powerProfile"
                             primaryName: "Toggle Power saver"
                             switchControl: true
@@ -1458,6 +1460,8 @@ FocusScope {
                             motion: root.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: root.resetRunning ? "Restoring…" : "Restore defaults"
+                            essentialLabel: true
+                            readback: root.resetRunning ? "Restoring…" : ""
                             actionId: "SystemContent.reset"
                             foregroundBusy: root.dashboardExposed && root.resetRunning
                             active: root.resetConfirmPending
@@ -1558,7 +1562,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("lyrics")
-                            title: root.appearance.wallpaperLyricsEnabled ? "Lyrics on" : "Lyrics off"
+                            title: "Lyrics"
+                            readback: root.appearance.wallpaperLyricsEnabled ? "On" : "Off"
                             actionId: "SystemContent.lyricsToggle"
                             primaryName: "Toggle wallpaper lyrics"
                             switchControl: true
@@ -1577,7 +1582,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("audioMixer")
-                            title: root.musicReactiveEnabled ? "Audio reactive" : "Reactive off"
+                            title: "Reactive"
+                            readback: root.musicReactiveEnabled ? "On" : "Off"
                             actionId: "SystemContent.musicReactive"
                             primaryName: "Toggle audio-reactive visuals"
                             switchControl: true
@@ -1596,7 +1602,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("windows")
-                            title: "Windows " + Math.round(root.appearance.windowOpacity * 100) + "%"
+                            title: "Windows"
+                            readback: (root.windowTransparencyEnabled ? "" : "Off · ") + Math.round(root.appearance.windowOpacity * 100) + "%"
                             actionId: "SystemContent.windowTransparency"
                             primaryName: "Toggle window transparency"
                             switchControl: true
@@ -1615,7 +1622,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("glass")
-                            title: "Glass " + Math.round(root.appearance.glassOpacity * 100) + "%"
+                            title: "Glass"
+                            readback: (root.shellGlassEnabled ? "" : "Off · ") + Math.round(root.appearance.glassOpacity * 100) + "%"
                             actionId: "SystemContent.shellGlass"
                             primaryName: "Toggle frosted glass"
                             switchControl: true
@@ -1634,7 +1642,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("vhs")
-                            title: "VHS " + Math.round(root.appearance.vhsIntensity * 100) + "%"
+                            title: "VHS"
+                            readback: (root.appearance.vhsEnabled ? "" : "Off · ") + Math.round(root.appearance.vhsIntensity * 100) + "%"
                             actionId: "SystemContent.vhsToggle"
                             primaryName: "Toggle VHS effect"
                             switchControl: true
@@ -1698,7 +1707,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("bar")
-                            title: root.barVisible ? "Bar visible" : "Bar hidden"
+                            title: "Bar"
+                            readback: root.barVisible ? "Visible" : "Hidden"
                             actionId: "SystemContent.bar"
                             primaryName: "Toggle desktop bar"
                             switchControl: true
@@ -1718,7 +1728,8 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("frame", {
                                 active: root.frameVisible
                             })
-                            title: root.frameVisible ? "Frame visible" : "Frame hidden"
+                            title: "Frame"
+                            readback: root.frameVisible ? "Visible" : "Hidden"
                             actionId: "SystemContent.frame"
                             primaryName: "Toggle desktop frame"
                             switchControl: true
@@ -1739,7 +1750,8 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("motion", {
                                 active: root.motion.enabled
                             })
-                            title: root.motion.enabled ? "Animations" : "Reduced motion"
+                            title: "Animations"
+                            readback: root.motion.enabled ? "Enabled" : "Reduced"
                             actionId: "SystemContent.motion"
                             primaryName: "Toggle animations"
                             switchControl: true
@@ -1758,7 +1770,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("spacing")
-                            title: "Spacing " + Number(root.appearance.interfaceSpacingPx.toFixed(2)) + " px"
+                            title: "Spacing"
+                            readback: Number(root.appearance.interfaceSpacingPx.toFixed(2)) + " px"
                             detailActionId: "SystemContent.spacingDetails"
                             detailName: "Interface spacing"
                             activeColor: root.theme.roleColor("display")
@@ -1772,7 +1785,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("textScale")
-                            title: "Text " + Number(root.appearance.textScale.toFixed(2)) + "×"
+                            title: "Text size"
+                            readback: Number(root.appearance.textScale.toFixed(2)) + "×"
                             detailActionId: "SystemContent.textDetails"
                             detailName: "Text size"
                             activeColor: root.theme.roleColor("display")
@@ -1788,7 +1802,8 @@ FocusScope {
                             icon: DesktopIcons.capabilityGlyph("nightLight", {
                                 active: root.nightLight.active
                             })
-                            title: root.nightLight.supported ? "Night " + root.nightLight.temperature + " K" : "Night unavailable"
+                            title: "Night Light"
+                            readback: root.nightLight.supported ? (root.nightLight.active ? "" : "Off · ") + root.nightLight.temperature + " K" : "Unavailable"
                             actionId: "SystemContent.nightLight"
                             primaryName: "Toggle Night Light"
                             switchControl: true
@@ -1810,7 +1825,8 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("scenes")
-                            title: root.scenes.active ? "Scene active" : "Scenes"
+                            title: "Scenes"
+                            readback: root.scenes.active ? "Active" : "Inactive"
                             detailActionId: "SystemContent.scenes"
                             detailName: "Desktop scenes"
                             active: root.scenes.active

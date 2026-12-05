@@ -143,24 +143,28 @@ Item {
             glyph: "󰓎",
             active: favoritesOnly,
             title: favoritesOnly ? "Favourites only" : "All wallpapers",
+            readback: favoritesOnly ? "Favourites" : "All",
             enabled: true
         },
         {
             action: "WallpaperPanel.collection",
             glyph: "󰉋",
             title: collectionFilter || "All folders",
+            readback: collectionFilter || "All folders",
             enabled: collections.length > 1
         },
         {
             action: "WallpaperPanel.display",
             glyph: panel.outputName === "all" ? "󰍺" : "󰍹",
             title: panel.outputLabel,
+            readback: panel.outputLabel,
             enabled: !panel.busy && (panel.outputChoices.length > 1 || !panel.outputAvailable)
         },
         {
             action: "WallpaperPanel.fit",
             glyph: panel.resizeMode === "fit" ? "󰩨" : "󰊓",
             title: panel.resizeMode === "fit" ? "Fit" : "Fill",
+            readback: panel.resizeMode === "fit" ? "Fit" : "Fill",
             enabled: !panel.busy
         },
         {
@@ -168,6 +172,7 @@ Item {
             glyph: "󰥔",
             active: policy.mode !== "off",
             title: "Schedule · " + (policy.mode === "dayNight" ? "Day/night" : policy.mode === "interval" ? "Interval" : "Off"),
+            readback: policy.mode === "dayNight" ? "Day/night" : policy.mode === "interval" ? "Interval" : "Off",
             enabled: !!runtime.wallpaperPolicy
         },
         {

@@ -57,6 +57,51 @@ Item {
         }
     }
 
+    Desktop.CenteredActionFlow {
+        id: toolbar
+        y: 250
+        width: 530
+        spacing: 10
+        fillWidth: true
+        property bool named: true
+        Rectangle {
+            id: one
+            implicitWidth: toolbar.named ? 140 : 55
+            width: toolbar.actionWidth(one)
+            height: 40
+        }
+        Rectangle {
+            id: two
+            implicitWidth: toolbar.named ? 160 : 55
+            width: toolbar.actionWidth(two)
+            height: 40
+        }
+        Rectangle {
+            id: three
+            implicitWidth: toolbar.named ? 150 : 55
+            width: toolbar.actionWidth(three)
+            height: 40
+        }
+        Rectangle {
+            id: four
+            implicitWidth: toolbar.named ? 100 : 55
+            width: toolbar.actionWidth(four)
+            height: 40
+        }
+        Rectangle {
+            id: five
+            implicitWidth: toolbar.named ? 140 : 55
+            width: toolbar.actionWidth(five)
+            height: 40
+        }
+        Rectangle {
+            id: six
+            implicitWidth: toolbar.named ? 150 : 55
+            width: toolbar.actionWidth(six)
+            height: 40
+        }
+    }
+
     TestCase {
         name: "CenteredActionFlow"
         when: windowShown
@@ -75,6 +120,64 @@ Item {
             tryCompare(fillThird, "height", 60);
             filled.width = 500;
             tryVerify(() => Math.abs(fillThird.x + fillThird.width - filled.width) < 0.01);
+        }
+
+        function test_filledRowsReflowWithoutDeadGutters(): void {
+            toolbar.width = 530;
+            toolbar.named = true;
+            tryCompare(one, "x", 0);
+            tryCompare(three, "y", 0);
+            tryCompare(four, "y", 50);
+            tryVerify(() => Math.abs(three.x + three.width - toolbar.width) < 0.01);
+            tryVerify(() => Math.abs(six.x + six.width - toolbar.width) < 0.01);
+            toolbar.width = 360;
+            tryCompare(one, "x", 0);
+            tryCompare(three, "y", 50);
+            tryCompare(five, "y", 100);
+            tryVerify(() => Math.abs(two.x + two.width - toolbar.width) < 0.01);
+            tryVerify(() => Math.abs(four.x + four.width - toolbar.width) < 0.01);
+            tryVerify(() => Math.abs(six.x + six.width - toolbar.width) < 0.01);
+            toolbar.named = false;
+            tryCompare(four, "y", 50);
+            tryCompare(six, "y", 50);
+            tryVerify(() => Math.abs(three.x + three.width - toolbar.width) < 0.01);
+            tryVerify(() => Math.abs(six.x + six.width - toolbar.width) < 0.01);
+            toolbar.named = true;
+            tryCompare(three, "y", 50);
+            toolbar.width = 530;
+        }
+
+        function test_rowsFillAtVariedWidthsAndVisibility(): void {
+            const items = [one, two, three, four, five, six];
+            for (const named of [false, true]) {
+                toolbar.named = named;
+                for (const hidden of [[], [two], [two, five]]) {
+                    for (const item of items)
+                        item.visible = !hidden.includes(item);
+                    for (const width of [240, 300, 360, 415, 530, 670]) {
+                        toolbar.width = width;
+                        const rows = new Map();
+                        for (const item of items.filter(item => item.visible)) {
+                            const y = Math.round(item.y);
+                            if (!rows.has(y))
+                                rows.set(y, []);
+                            rows.get(y).push(item);
+                        }
+                        for (const row of rows.values()) {
+                            row.sort((a, b) => a.x - b.x);
+                            verify(Math.abs(row[0].x) < 0.01, "first action should touch track edge");
+                            verify(Math.abs(row[row.length - 1].x + row[row.length - 1].width - width) < 0.01, "last action should touch opposite track edge");
+                            for (let i = 1; i < row.length; i++) {
+                                verify(row[i].x >= row[i - 1].x + row[i - 1].width, "action hit regions must never overlap");
+                            }
+                        }
+                    }
+                }
+            }
+            for (const item of items)
+                item.visible = true;
+            toolbar.width = 530;
+            toolbar.named = true;
         }
 
         function test_wrapping(): void {

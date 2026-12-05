@@ -4,6 +4,8 @@ import QtQuick
 // selection; activation never changes selection optimistically.
 ShellAction {
     id: choice
+    // Choice names identify actual option values, never optional action labels.
+    essentialLabel: true
     property Repeater choices: null
     property int choiceIndex: -1
     property bool joined: true

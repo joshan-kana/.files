@@ -84,6 +84,7 @@ ShellRoot {
         runtime: qmlRuntime
         interfaceSpacingPx: qmlAppearance.interfaceSpacingPx
         textScale: qmlAppearance.textScale
+        showActionNames: qmlAppearance.showActionNames
         musicReactiveEnabled: root.musicReactiveSurfaceVisible
         shellGlassEnabled: qmlAppearance.shellGlassEnabled
         glassOpacity: qmlAppearance.glassOpacity
@@ -234,6 +235,7 @@ ShellRoot {
     ShellExpansionHost {
         id: expansionHost
         runtime: qmlRuntime
+        appearance: qmlAppearance
         theme: qmlTheme
         motion: qmlMotion
         frameEnabled: qmlAppearance.frameVisible

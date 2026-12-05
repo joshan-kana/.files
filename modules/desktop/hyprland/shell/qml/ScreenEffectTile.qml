@@ -10,6 +10,7 @@ QuickSettingChip {
 
     icon: descriptor?.glyph || ""
     title: descriptor?.title || ""
+    readback: appearance.screenEffectsSuspended ? "Suspended" : active ? "On" : "Off"
     detailName: title + " effect settings"
     actionId: "SystemContent." + mode + "Toggle"
     detailActionId: "SystemContent." + mode + "Details"
