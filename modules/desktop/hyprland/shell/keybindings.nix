@@ -372,10 +372,6 @@
           "SessionPanel.suspend" = "W";
           "LyricsDetail.online" = "P";
           "LyricsDetail.onlineReset" = "SHIFT+P";
-          "LyricsDetail.offsetDecrease" = "SHIFT+H";
-          "LyricsDetail.offsetIncrease" = "SHIFT+L";
-          "LyricsDetail.offsetReset" = "SHIFT+O";
-          "LyricsDetail.offsetEdit" = "SHIFT+E";
           "LyricsDetail.refresh" = "F";
           "LyricsDetail.sources" = "S";
           "LyricsDetail.highlightMode" = "M";
@@ -385,7 +381,6 @@
           "LyricsDetail.romanization" = "SHIFT+J";
           "LyricsDetail.background" = "SHIFT+B";
           "LyricsDetail.duet" = "SHIFT+D";
-          "LyricsDetail.output" = "O";
           "SettingsDetail.toggle" = "T";
           "SpectrumDetail.off" = "Q";
           "SpectrumDetail.bars" = "W";

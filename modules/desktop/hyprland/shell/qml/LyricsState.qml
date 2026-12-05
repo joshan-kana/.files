@@ -107,13 +107,6 @@ QtObject {
     function useAutomaticSource(): void {
         appearance.setLyricsPreferredRecord(recordingKey, 0);
     }
-    function adjustTimingOffset(direction: int): void {
-        if (!recordingKey || !direction)
-            return;
-        const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
-        const next = Math.max(bounds.min, Math.min(bounds.max, trackOffsetMs + Math.sign(direction) * 100));
-        appearance.setLyricsTrackOffset(recordingKey, next);
-    }
 
     function resetTimingOffset(): void {
         appearance.setLyricsTrackOffset(recordingKey, 0);

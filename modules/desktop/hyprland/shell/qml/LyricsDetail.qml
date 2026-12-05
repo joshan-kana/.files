@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "DesktopIcons.js" as DesktopIcons
 
 Column {
@@ -13,49 +12,23 @@ Column {
     required property LyricsState lyrics
 
     spacing: theme.spacing3
-    readonly property bool editing: timing.editing
-    signal keyboardRequested
-
-    readonly property var outputChoices: ["all", ...new Set(Quickshell.screens.map(screen => screen.name))]
-    readonly property string outputLabel: appearance.lyricsTargetOutput === "all" ? "All outputs" : outputChoices.includes(appearance.lyricsTargetOutput) ? appearance.lyricsTargetOutput : "Unavailable · " + appearance.lyricsTargetOutput
-
     function cycleOption(key: string, choices: var): void {
         const current = choices.indexOf(appearance[key]);
         appearance.setLyricsChoice(key, choices[(current + 1) % choices.length]);
     }
 
-    function cycleOutput(): void {
-        const index = outputChoices.indexOf(appearance.lyricsTargetOutput);
-        appearance.setLyricsTargetOutput(outputChoices[(index + 1) % outputChoices.length]);
-    }
-
     function cancelNested(): bool {
-        return timing.cancelEdit() || sources.closePicker();
+        return sources.closePicker();
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
-        if (timing.editing)
-            return false;
         if (sources.handleKey(key, modifiers, autoRepeat))
             return true;
-        const actions = [["LyricsDetail.online", onlineToggle], ["LyricsDetail.onlineReset", onlineReset], ["LyricsDetail.refresh", refreshAction], ["LyricsDetail.offsetReset", offsetReset], ["LyricsDetail.highlightMode", highlightAction], ["LyricsDetail.position", positionAction], ["LyricsDetail.alignment", alignmentAction], ["LyricsDetail.translation", translationAction], ["LyricsDetail.romanization", romanizationAction], ["LyricsDetail.background", backgroundAction], ["LyricsDetail.duet", duetAction], ["LyricsDetail.output", outputAction]];
+        const actions = [["LyricsDetail.online", onlineToggle], ["LyricsDetail.onlineReset", onlineReset], ["LyricsDetail.refresh", refreshAction], ["LyricsDetail.highlightMode", highlightAction], ["LyricsDetail.position", positionAction], ["LyricsDetail.alignment", alignmentAction], ["LyricsDetail.translation", translationAction], ["LyricsDetail.romanization", romanizationAction], ["LyricsDetail.background", backgroundAction], ["LyricsDetail.duet", duetAction]];
         const action = actions.find(([id, button]) => runtime.shellMatchesHint(id, key, modifiers));
         if (action) {
             if (!autoRepeat)
                 action[1].trigger();
-            return true;
-        }
-        if (runtime.shellMatchesHint("LyricsDetail.offsetEdit", key, modifiers)) {
-            if (!autoRepeat)
-                timing.beginEdit();
-            return true;
-        }
-        if (runtime.shellMatchesHint("LyricsDetail.offsetDecrease", key, modifiers)) {
-            timing.decrease();
-            return true;
-        }
-        if (runtime.shellMatchesHint("LyricsDetail.offsetIncrease", key, modifiers)) {
-            timing.increase();
             return true;
         }
         return false;
@@ -337,84 +310,6 @@ Column {
                 switchControl: true
                 onActivated: lyricsDetail.appearance.toggleLyricsOption("lyricsDuetLayout")
             }
-        }
-
-        ShellAction {
-            id: outputAction
-            width: parent.width
-            height: implicitHeight
-            runtime: lyricsDetail.runtime
-            theme: lyricsDetail.theme
-            motion: lyricsDetail.motion
-            compact: true
-            horizontalCompact: true
-            title: "Wallpaper output · " + lyricsDetail.outputLabel
-            shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.output")
-            onActivated: lyricsDetail.cycleOutput()
-        }
-    }
-
-    ShellSection {
-        width: parent.width
-        runtime: lyricsDetail.runtime
-        theme: lyricsDetail.theme
-        title: "Timing"
-
-        Row {
-            width: parent.width
-            spacing: lyricsDetail.theme.spacing2
-
-            ShellStepper {
-                id: timing
-                width: Math.max(1, parent.width - offsetResetSlot.width - parent.spacing)
-                runtime: lyricsDetail.runtime
-                theme: lyricsDetail.theme
-                motion: lyricsDetail.motion
-                title: "Recording offset"
-                readback: (lyricsDetail.lyrics.trackOffsetMs > 0 ? "+" : "") + lyricsDetail.lyrics.trackOffsetMs + " ms"
-                decreaseShortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetDecrease")
-                increaseShortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetIncrease")
-                fillAvailableWidth: true
-                editable: true
-                editShortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetEdit")
-                numericValue: lyricsDetail.lyrics.trackOffsetMs
-                minimum: lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.min
-                maximum: lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.max
-                canDecrease: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.trackOffsetMs > lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.min
-                canIncrease: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.trackOffsetMs < lyricsDetail.runtime.constraints.appearance.lyricsTimingOffsetMs.max
-                onDecreased: lyricsDetail.lyrics.adjustTimingOffset(-1)
-                onIncreased: lyricsDetail.lyrics.adjustTimingOffset(1)
-                onValueCommitted: milliseconds => lyricsDetail.appearance.setLyricsTrackOffset(lyricsDetail.lyrics.recordingKey, Math.round(milliseconds))
-                onEditEnded: lyricsDetail.keyboardRequested()
-            }
-
-            Item {
-                id: offsetResetSlot
-                anchors.verticalCenter: parent.verticalCenter
-                width: offsetReset.implicitWidth
-                height: timing.height
-
-                ShellUtilityAction {
-                    id: offsetReset
-                    anchors.centerIn: parent
-                    enabled: lyricsDetail.lyrics.hasTimingOverride
-                    runtime: lyricsDetail.runtime
-                    theme: lyricsDetail.theme
-                    motion: lyricsDetail.motion
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Reset recording offset"
-                    shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.offsetReset")
-                    onActivated: lyricsDetail.lyrics.resetTimingOffset()
-                }
-            }
-        }
-
-        ShellText {
-            width: parent.width
-            runtime: lyricsDetail.runtime
-            theme: lyricsDetail.theme
-            text: "Recording correction is independent of the global timing offset"
-            textRole: ShellText.Supporting
         }
     }
 }
