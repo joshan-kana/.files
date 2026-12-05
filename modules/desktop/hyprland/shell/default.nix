@@ -2510,12 +2510,13 @@ in
               sessionTarget
               "pipewire.service"
             ];
+            StartLimitIntervalSec = 0;
           };
 
           Service = {
             ExecStart = lib.getExe spectrumAnalyzer;
             Restart = "on-failure";
-            RestartSec = 1;
+            RestartSec = 2;
           };
 
           Install.WantedBy = [ sessionTarget ];
