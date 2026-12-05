@@ -388,6 +388,12 @@ in
             monitorsFile:close()
             require("monitors")
           end
+          local layoutsFile = configHome .. "/hypr/workspace-layouts.lua"
+          local layouts = io.open(layoutsFile, "r")
+          if layouts then
+            layouts:close()
+            dofile(layoutsFile)
+          end
 
           -- Size the tiled special workspaces relative to their actual output.
           local function setSpecialWorkspaceGaps(name, monitor)

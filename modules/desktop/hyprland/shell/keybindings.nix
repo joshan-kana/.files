@@ -125,6 +125,7 @@
     "SystemContent.barDetails" = "SHIFT+9";
     "SystemContent.frameDetails" = "SHIFT+0";
     "SystemContent.motionDetails" = "SHIFT+-";
+    "SystemContent.spacingDetails" = "SHIFT+O";
 
   };
 
@@ -144,6 +145,9 @@
           "NotificationCard.policy" = "SHIFT+E";
           "NotificationCard.reply" = "R";
           "NotificationCard.silent" = "SHIFT+G";
+          "NotificationCard.snoozeShort" = "SHIFT+D";
+          "NotificationCard.snoozeHour" = "SHIFT+S";
+          "NotificationCard.snoozeCustom" = "SHIFT+T";
           "NotificationCard.submit" = "ENTER";
           "NotificationCard.criticalOnly" = "SHIFT+U";
           "NotificationCard.privatePreview" = "SHIFT+V";
@@ -184,6 +188,7 @@
           "ScreenshotPicker.options" = "NAV_VERTICAL";
           "ScreenshotPicker.resize" = "NAV_ALL_SHIFT";
           "ScreenshotPicker.freeze" = "Z";
+          "ScreenshotPicker.text" = "SHIFT+O";
           "ScreenshotPicker.format" = "T";
           "ScreenshotPicker.quality" = "Q";
           "ScreenshotPicker.codec" = "C";
@@ -254,6 +259,7 @@
           "RecordingLibrary.edit" = "E";
           "RecordingLibrary.extend" = "NAV_HORIZONTAL_SHIFT";
           "RecordingLibrary.ocr" = "SHIFT+O";
+          "RecordingLibrary.qr" = "SHIFT+Q";
           "RecordingLibrary.open" = "ENTER";
           "RecordingLibrary.pageUp" = "U";
           "RecordingLibrary.pageDown" = "D";
@@ -289,6 +295,9 @@
           "DisplaySettings.deleteProfile" = "SHIFT+X";
           "DisplaySettings.confirmDelete" = "ENTER";
           "DisplaySettings.cancelDelete" = "ESC";
+          "DisplaySettings.colorSrgb" = "SHIFT+C";
+          "DisplaySettings.colorWide" = "SHIFT+W";
+          "DisplaySettings.colorHdr" = "SHIFT+Y";
           "ResourceDashboard.refresh" = "R";
           "ResourceDashboard.interval" = "T";
           "ResourceDashboard.history" = "H";
@@ -704,6 +713,14 @@
           "OverviewPanel.target" = "NAV_HORIZONTAL";
           "OverviewPanel.toggleFloating" = "F";
           "OverviewPanel.togglePin" = "P";
+          "OverviewPanel.toggleGroup" = "G";
+          "OverviewPanel.groupPrevious" = "SHIFT+H";
+          "OverviewPanel.groupNext" = "SHIFT+L";
+          "OverviewPanel.layoutDwindle" = "SHIFT+D";
+          "OverviewPanel.layoutMaster" = "SHIFT+M";
+          "OverviewPanel.layoutScrolling" = "SHIFT+S";
+          "OverviewPanel.layoutMonocle" = "SHIFT+O";
+          "OverviewPanel.layoutDefault" = "SHIFT+R";
           "OverviewPanel.workspace" = "1–0";
         };
         palette = {

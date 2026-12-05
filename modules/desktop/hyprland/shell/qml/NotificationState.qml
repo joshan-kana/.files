@@ -34,6 +34,41 @@ QtObject {
     property double clockMs: Date.now()
     property double temporarySilentUntil: 0
     property double quietPauseUntil: 0
+    // Snoozes are session-scoped and never override persistent application policy.
+    property var snoozedApplications: ({})
+    property Timer snoozeClock: Timer {
+        interval: 15000
+        repeat: true
+        running: Object.keys(root.snoozedApplications).length > 0
+        onTriggered: {
+            root.clockMs = Date.now();
+            const active = {};
+            for (const [key, deadline] of Object.entries(root.snoozedApplications))
+                if (deadline > root.clockMs)
+                    active[key] = deadline;
+            root.snoozedApplications = active;
+        }
+    }
+    function applicationSnoozeRemaining(notification): int {
+        const now = clockMs;
+        return Policy.snoozeMinutes(snoozedApplications[applicationKey(notification)] || 0, now);
+    }
+    function snoozeApplication(notification, minutes: int): void {
+        if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 1440)
+            return;
+        const key = applicationKey(notification);
+        if (!key || key.endsWith(":"))
+            return;
+        clockMs = Date.now();
+        const next = Object.assign({}, snoozedApplications);
+        if (minutes > 0)
+            next[key] = clockMs + minutes * 60000;
+        else
+            delete next[key];
+        snoozedApplications = next;
+        if (minutes > 0)
+            hideApplicationPopups(key, true);
+    }
     readonly property bool quietActive: quietEnabled && Schedule.activeAt(new Date(clockMs), quietStart, quietEnd, quietDays)
     readonly property bool temporarilySilent: temporarySilentUntil > clockMs
     readonly property bool silent: manualSilent || temporarilySilent || (quietActive && quietPauseUntil <= clockMs)
@@ -225,9 +260,15 @@ QtObject {
     readonly property var managedApplications: {
         const overrides = settings.value("applications");
         const declared = runtime.notificationApplications;
-        return [...new Set([...Object.keys(declared), ...Object.keys(overrides)])].sort().map(key => ({
+        const observed = {};
+        for (const record of history) {
+            const key = applicationKey(record);
+            if (key && !key.endsWith(":"))
+                observed[key] = record.appName || key.replace(/^(desktop|name):/, "");
+        }
+        return [...new Set([...Object.keys(declared), ...Object.keys(overrides), ...Object.keys(snoozedApplications), ...Object.keys(observed)])].sort().map(key => ({
                     key: key,
-                    name: overrides[key]?.name || declared[key]?.name || key.replace(/^(desktop|name):/, "")
+                    name: overrides[key]?.name || declared[key]?.name || observed[key] || key.replace(/^(desktop|name):/, "")
                 }));
     }
 
@@ -275,6 +316,7 @@ QtObject {
         else
             settings.reset("applications");
         hideApplicationPopups(key);
+        snoozeApplication(key, 0);
     }
 
     function setApplicationPreference(notification, field: string, value: bool): void {
@@ -450,7 +492,8 @@ QtObject {
         notification.closed.connect(reason => closeRecord(notification, reason));
 
         const critical = notification.urgency === NotificationUrgency.Critical;
-        const show = !notification.lastGeneration && policy.popups !== false && policy.silent !== true && (!policy.criticalOnly || critical) && Policy.mayShowToast(locked, presentation, outputFullscreen, silent, critical);
+        const snoozed = Policy.snoozeBlocks(snoozedApplications[applicationKey(notification)] || 0, Date.now(), critical);
+        const show = !notification.lastGeneration && policy.popups !== false && policy.silent !== true && !snoozed && (!policy.criticalOnly || critical) && Policy.mayShowToast(locked, presentation, outputFullscreen, silent, critical);
         if (show)
             showPopup(notification);
         else if (isTransient || !historyEnabled || policy.history === false)
@@ -663,11 +706,11 @@ QtObject {
         schedulePopups();
     }
 
-    function hideApplicationPopups(groupKey: string): void {
+    function hideApplicationPopups(groupKey: string, ordinaryOnly = false): void {
         for (let i = popups.count - 1; i >= 0; --i) {
             const item = popups.get(i);
             const notification = item.notification;
-            if (notification && NotificationSemantics.groupKey(notification) === groupKey) {
+            if (notification && NotificationSemantics.groupKey(notification) === groupKey && (!ordinaryOnly || notification.urgency !== NotificationUrgency.Critical)) {
                 popups.remove(i);
                 if ((notification.transient || !recordKey(notification)) && isLive(notification))
                     notification.expire();

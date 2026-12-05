@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Hyprland
+import Quickshell.Io
+import "DesktopIcons.js" as DesktopIcons
 
 Item {
     id: overview
@@ -35,6 +37,84 @@ Item {
     readonly property var chosenWindow: windows.find(toplevel => windowAddress(toplevel) === selectedAddress) || (selectedIndex >= 0 && selectedIndex < windows.length ? windows[selectedIndex] : null)
     readonly property bool chosenFloating: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).floating)
     readonly property bool chosenPinned: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).pinned)
+    readonly property bool chosenGrouped: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 0)
+    readonly property bool chosenGroupHasTabs: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 1)
+    function cycleGroup(forward: bool): void {
+        if (!chosenGroupHasTabs || moveMode || movePending || actionPending)
+            return;
+        const address = windowAddress(chosenWindow);
+        if (!/^0x[0-9a-f]+$/i.test(address))
+            return;
+        Hyprland.dispatch('hl.dsp.group.' + (forward ? 'next' : 'prev') + '({ window = "address:' + address + '" })');
+        Qt.callLater(() => Hyprland.refreshToplevels());
+    }
+    property var workspaceLayouts: ({
+            overrides: {},
+            current: {}
+        })
+    readonly property int layoutWorkspace: showAllWorkspaces ? focusedWorkspace : browsedWorkspace
+    readonly property string currentWorkspaceLayout: workspaceLayouts.overrides[String(layoutWorkspace)] || workspaceLayouts.current[String(layoutWorkspace)] || ""
+    readonly property bool layoutBusy: layoutProcess.running
+    property Process layoutProcess: Process {
+        stdout: StdioCollector {
+            id: layoutOutput
+        }
+        stderr: StdioCollector {
+            id: layoutError
+        }
+        onExited: (code, status) => {
+            if (code !== 0) {
+                overview.statusText = layoutError.text.trim() || "NATIVE WORKSPACE LAYOUT UNAVAILABLE";
+                overviewFeedback.restart();
+                return;
+            }
+            try {
+                overview.workspaceLayouts = JSON.parse(layoutOutput.text);
+                if (overview.layoutOperation !== "status") {
+                    overview.statusText = "WORKSPACE LAYOUT APPLIED";
+                    overviewFeedback.restart();
+                }
+            } catch (_) {
+                overview.statusText = "INVALID WORKSPACE LAYOUT READBACK";
+                overviewFeedback.restart();
+            }
+        }
+    }
+    readonly property var layoutOptions: [
+        {
+            value: "dwindle",
+            title: "Dwindle",
+            action: "OverviewPanel.layoutDwindle"
+        },
+        {
+            value: "master",
+            title: "Master",
+            action: "OverviewPanel.layoutMaster"
+        },
+        {
+            value: "scrolling",
+            title: "Scrolling",
+            action: "OverviewPanel.layoutScrolling"
+        },
+        {
+            value: "monocle",
+            title: "Monocle",
+            action: "OverviewPanel.layoutMonocle"
+        }
+    ]
+    property string layoutOperation: "status"
+    function updateWorkspaceLayout(layout: string): void {
+        if (!open || layoutProcess.running || !runtime.workspaceLayouts)
+            return;
+        layoutOperation = "set";
+        layoutProcess.exec([runtime.workspaceLayouts, "set", String(layoutWorkspace), layout]);
+    }
+    function refreshWorkspaceLayouts(): void {
+        if (layoutProcess.running || !runtime.workspaceLayouts)
+            return;
+        layoutOperation = "status";
+        layoutProcess.exec([runtime.workspaceLayouts, "status"]);
+    }
 
     readonly property var allWindows: Hyprland.toplevels.values.filter(toplevel => {
         if (!toplevel || !toplevel.workspace || toplevel.workspace.id <= 0)
@@ -122,12 +202,13 @@ Item {
         if (!actionPending || !actionTarget)
             return;
         const info = actionTarget.lastIpcObject || {};
-        if (Boolean(actionKind === "float" ? info.floating : info.pinned) !== actionExpected)
+        const actual = actionKind === "float" ? !!info.floating : actionKind === "pin" ? !!info.pinned : (info.grouped || []).length > 0;
+        if (actual !== actionExpected)
             return;
         actionPending = false;
         actionTarget = null;
         actionTimeout.stop();
-        statusText = actionKind === "float" ? (actionExpected ? "FLOATING · CONFIRMED" : "TILED · CONFIRMED") : (actionExpected ? "PINNED · CONFIRMED" : "UNPINNED · CONFIRMED");
+        statusText = actionKind === "group" ? (actionExpected ? "WINDOW GROUPED · CONFIRMED" : "GROUP REMOVED · CONFIRMED") : actionKind === "float" ? (actionExpected ? "FLOATING · CONFIRMED" : "TILED · CONFIRMED") : (actionExpected ? "PINNED · CONFIRMED" : "UNPINNED · CONFIRMED");
         overviewFeedback.restart();
     }
 
@@ -212,7 +293,7 @@ Item {
     }
 
     function toggleWindowState(kind: string): void {
-        if (moveMode || movePending || actionPending || !chosenWindow || (kind !== "float" && kind !== "pin"))
+        if (moveMode || movePending || actionPending || !chosenWindow || !["float", "pin", "group"].includes(kind))
             return;
         const addr = String((chosenWindow.lastIpcObject || {}).address || "");
         if (!/^0x[0-9a-f]+$/i.test(addr)) {
@@ -227,10 +308,13 @@ Item {
         }
         actionTarget = chosenWindow;
         actionKind = kind;
-        actionExpected = kind === "float" ? !chosenFloating : !chosenPinned;
+        actionExpected = kind === "float" ? !chosenFloating : kind === "pin" ? !chosenPinned : !chosenGrouped;
         actionPending = true;
-        statusText = kind === "float" ? "CHANGING WINDOW LAYOUT…" : "CHANGING PIN STATE…";
-        Hyprland.dispatch('hl.dsp.window.' + kind + '({ action = "toggle", window = "address:' + addr + '" })');
+        statusText = kind === "group" ? "UPDATING NATIVE WINDOW GROUP…" : kind === "float" ? "CHANGING WINDOW LAYOUT…" : "CHANGING PIN STATE…";
+        if (kind === "group")
+            Hyprland.dispatch('hl.dsp.group.toggle({ window = "address:' + addr + '" })');
+        else
+            Hyprland.dispatch('hl.dsp.window.' + kind + '({ action = "toggle", window = "address:' + addr + '" })');
         Qt.callLater(() => Hyprland.refreshToplevels());
         actionTimeout.restart();
     }
@@ -271,6 +355,7 @@ Item {
         chooseIndex(Math.max(0, windows.findIndex(toplevel => toplevel.activated)));
         cancelMove();
         Hyprland.refreshToplevels();
+        refreshWorkspaceLayouts();
         Qt.callLater(() => {
             if (open)
                 keyboard.forceActiveFocus();
@@ -465,6 +550,66 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                visible: !overview.moveMode
+                spacing: overview.theme.spacing2
+                ShellText {
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    text: "Workspace " + overview.layoutWorkspace + " layout"
+                    textRole: ShellText.Supporting
+                }
+                Repeater {
+                    id: layoutChoices
+                    model: overview.layoutOptions
+                    delegate: ShellChoice {
+                        required property int index
+                        required property var modelData
+                        Layout.preferredWidth: Math.max(150, implicitWidth)
+                        height: Math.max(overview.theme.minActionTarget, implicitHeight)
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        choices: layoutChoices
+                        choiceIndex: index
+                        title: modelData.title
+                        shortcut: overview.runtime.shellHint(modelData.action)
+                        active: overview.currentWorkspaceLayout === modelData.value
+                        enabled: !overview.layoutBusy && !overview.movePending && !overview.actionPending
+                        onActivated: {
+                            if (!active)
+                                overview.updateWorkspaceLayout(modelData.value);
+                        }
+                    }
+                }
+                Item {
+                    Layout.preferredWidth: Math.max(146, resetLayoutAction.implicitWidth)
+                    Layout.preferredHeight: overview.theme.minActionTarget
+                    ShellAction {
+                        id: resetLayoutAction
+                        visible: !!overview.workspaceLayouts.overrides[String(overview.layoutWorkspace)]
+                        width: visible ? implicitWidth : 0
+                        height: Math.max(overview.theme.minActionTarget, implicitHeight)
+                        runtime: overview.runtime
+                        theme: overview.theme
+                        motion: overview.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: DesktopIcons.actionGlyph("reset")
+                        title: "Restore"
+                        shortcut: overview.runtime.shellHint("OverviewPanel.layoutDefault")
+                        enabled: !overview.layoutBusy && !overview.movePending && !overview.actionPending
+                        onActivated: overview.updateWorkspaceLayout("default")
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
                 spacing: overview.theme.spacing3
                 Text {
                     Layout.fillWidth: true
@@ -593,7 +738,7 @@ Item {
                 spacing: overview.theme.spacing3
                 Text {
                     Layout.fillWidth: true
-                    text: overview.chosenWindow ? (overview.chosenWindow.lastIpcObject.class || "WINDOW") + " · WS " + overview.chosenWindow.workspace.id + " · " + (overview.chosenFloating ? "FLOATING" : "TILED") + (overview.chosenPinned ? " · PINNED" : "") : overview.scopeLabel
+                    text: overview.chosenWindow ? (overview.chosenWindow.lastIpcObject.class || "WINDOW") + " · WS " + overview.chosenWindow.workspace.id + " · " + (overview.chosenFloating ? "FLOATING" : "TILED") + (overview.chosenPinned ? " · PINNED" : "") + (overview.chosenGrouped ? " · GROUPED" : "") : overview.scopeLabel
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: overview.theme.textMuted
@@ -615,6 +760,50 @@ Item {
                     activeColor: theme.toggleColor
                     enabled: !!overview.chosenWindow && !overview.moveMode && !overview.movePending && !overview.actionPending
                     onActivated: overview.toggleWindowState("float")
+                }
+                ShellAction {
+                    visible: overview.chosenGroupHasTabs
+                    width: visible ? implicitWidth : 0
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Previous tab"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.groupPrevious")
+                    enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.cycleGroup(false)
+                }
+                ShellAction {
+                    visible: overview.chosenGroupHasTabs
+                    width: visible ? implicitWidth : 0
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Next tab"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.groupNext")
+                    enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.cycleGroup(true)
+                }
+                ShellAction {
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: overview.chosenGrouped ? "Ungroup" : "Group"
+                    icon: "󰕙"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.toggleGroup")
+                    active: overview.chosenGrouped
+                    activeColor: theme.choiceColor
+                    enabled: !!overview.chosenWindow && !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.toggleWindowState("group")
                 }
                 ShellAction {
                     width: implicitWidth
@@ -650,30 +839,58 @@ Item {
                     overview.cancelMove();
                 else
                     overview.hide();
+            } else if (!overview.moveMode && overview.layoutOptions.some(option => overview.runtime.shellMatchesHint(option.action, event.key, event.modifiers))) {
+                if (!event.isAutoRepeat) {
+                    const choice = overview.layoutOptions.find(option => overview.runtime.shellMatchesHint(option.action, event.key, event.modifiers));
+                    const button = layoutChoices.itemAt(overview.layoutOptions.indexOf(choice)) as ShellAction;
+                    button?.trigger();
+                }
+            } else if (!overview.moveMode && overview.runtime.shellMatchesHint("OverviewPanel.layoutDefault", event.key, event.modifiers)) {
+                if (!event.isAutoRepeat)
+                    resetLayoutAction.trigger();
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.move", event.key, event.modifiers) && !overview.movePending) {
-                overview.startMove(overview.selectedIndex);
+                if (!event.isAutoRepeat)
+                    overview.startMove(overview.selectedIndex);
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.toggleFloating", event.key, event.modifiers) && !overview.moveMode) {
-                overview.toggleWindowState("float");
+                if (!event.isAutoRepeat)
+                    overview.toggleWindowState("float");
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.togglePin", event.key, event.modifiers) && !overview.moveMode) {
-                overview.toggleWindowState("pin");
+                if (!event.isAutoRepeat)
+                    overview.toggleWindowState("pin");
+            } else if (overview.runtime.shellMatchesHint("OverviewPanel.toggleGroup", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.toggleWindowState("group");
+            } else if (overview.runtime.shellMatchesHint("OverviewPanel.groupPrevious", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.cycleGroup(false);
+            } else if (overview.runtime.shellMatchesHint("OverviewPanel.groupNext", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.cycleGroup(true);
             } else if (event.key === overview.runtime.shellKeyCode("overview", "Return") || event.key === overview.runtime.shellKeyCode("overview", "Enter")) {
-                if (overview.moveMode)
-                    overview.executeMove(overview.destinationWorkspace);
-                else
-                    overview.activateSelection();
+                if (!event.isAutoRepeat) {
+                    if (overview.moveMode)
+                        overview.executeMove(overview.destinationWorkspace);
+                    else
+                        overview.activateSelection();
+                }
             } else if (overview.runtime.shellNumberIndex("overview", event.key, 9, event.modifiers) >= 0) {
                 const workspace = overview.runtime.shellNumberIndex("overview", event.key, 9, event.modifiers) + 1;
-                if (overview.moveMode)
-                    overview.destinationWorkspace = workspace;
-                else
-                    overview.focusWorkspace(workspace);
+                if (!event.isAutoRepeat) {
+                    if (overview.moveMode)
+                        overview.destinationWorkspace = workspace;
+                    else
+                        overview.focusWorkspace(workspace);
+                }
             } else if (event.key === overview.runtime.shellKeyCode("overview", "0")) {
-                if (overview.moveMode)
-                    overview.destinationWorkspace = 10;
-                else
-                    overview.focusWorkspace(10);
+                if (!event.isAutoRepeat) {
+                    if (overview.moveMode)
+                        overview.destinationWorkspace = 10;
+                    else
+                        overview.focusWorkspace(10);
+                }
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.all", event.key, event.modifiers) && !overview.moveMode) {
-                overview.browseAllWorkspaces();
+                if (!event.isAutoRepeat)
+                    overview.browseAllWorkspaces();
             } else if (overview.runtime.shellNavigates("overview", "left", event.key, "all", event.modifiers)) {
                 if (overview.moveMode)
                     overview.destinationWorkspace = Math.max(1, overview.destinationWorkspace - 1);

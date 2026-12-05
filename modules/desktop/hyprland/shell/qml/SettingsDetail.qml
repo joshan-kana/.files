@@ -88,7 +88,7 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || ["bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPercent") || ["bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool masterOverridden: {
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind);
@@ -128,6 +128,7 @@ Item {
             bar: "Desktop bar",
             frame: "Desktop frame",
             motion: "Animations",
+            spacing: "Interface spacing",
             displays: "Displays",
             scenes: "Desktop scenes"
         })[kind] || "Settings"
@@ -144,6 +145,7 @@ Item {
             bar: "Desktop islands and bar layout",
             frame: "Connected desktop contour and thickness",
             motion: "Transition timing and reduced motion",
+            spacing: "Space between controls, independently of text and target size",
             displays: "Output layout, resolution and refresh rate",
             scenes: "Save and switch desktop appearance presets"
         })[kind] || "Settings"
@@ -185,6 +187,18 @@ Item {
     readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "nightLight" && nightLight.foregroundBusy
     readonly property bool masterAvailable: kind !== "nightLight" || nightLight.supported && !nightLight.busy
     readonly property var parameters: {
+        if (kind === "spacing")
+            return [
+                {
+                    key: "interfaceSpacingPercent",
+                    title: "Spacing",
+                    description: "Fine-tune to any percentage within the supported range",
+                    minimum: runtime.constraints.appearance.interfaceSpacingPercent.min,
+                    maximum: runtime.constraints.appearance.interfaceSpacingPercent.max,
+                    step: runtime.constraints.appearance.interfaceSpacingPercent.step,
+                    suffix: "%"
+                }
+            ];
         if (kind === "bar")
             return [
                 {
@@ -355,6 +369,8 @@ Item {
     }
 
     function currentValue(key: string): real {
+        if (key === "interfaceSpacingPercent")
+            return appearance.interfaceSpacingPercent;
         if (key === "barIslandHeight" || key === "frameThickness")
             return appearance[key];
         if (key === "motionDuration")
@@ -385,7 +401,9 @@ Item {
     }
 
     function setValue(key: string, value: real): void {
-        if (key === "barIslandHeight" || key === "frameThickness")
+        if (key === "interfaceSpacingPercent")
+            appearance.setInterfaceSpacingPercent(value);
+        else if (key === "barIslandHeight" || key === "frameThickness")
             appearance.setGeometryPreference(key, value);
         else if (key === "motionDuration")
             motion.setDurationMultiplier(value / 240);
@@ -565,6 +583,10 @@ Item {
             motion.resetToDeclared();
             return;
         }
+        if (kind === "spacing") {
+            appearance.clearOverride("interfaceSpacingPercent");
+            return;
+        }
         if (kind === "nightLight") {
             nightLight.resetToDeclared();
             return;
@@ -599,7 +621,7 @@ Item {
     }
 
     readonly property var spectrumModeActions: spectrumDetails.modeActions
-    readonly property int choiceCount: screenTuning ? 3 : spectrumTuning ? spectrumDetails.choiceCount : kind === "nightLight" ? nightModes.count + nightDays.count + nightPauses.count : reactiveTuning ? reactivePresets.count + reactiveEmphases.count : kind === "alerts" ? alertPauses.count + quietDays.count : kind === "power" ? powerProfiles.count : kind === "stay" ? stayDurations.count : 0
+    readonly property int choiceCount: kind === "spacing" ? 3 : screenTuning ? 3 : spectrumTuning ? spectrumDetails.choiceCount : kind === "nightLight" ? nightModes.count + nightDays.count + nightPauses.count : reactiveTuning ? reactivePresets.count + reactiveEmphases.count : kind === "alerts" ? alertPauses.count + quietDays.count : kind === "power" ? powerProfiles.count : kind === "stay" ? stayDurations.count : 0
 
     function activateNumber(number: int): bool {
         let repeater = null;
@@ -611,7 +633,9 @@ Item {
             choice.trigger();
             return true;
         }
-        if (kind === "nightLight") {
+        if (kind === "spacing") {
+            repeater = spacingChoices;
+        } else if (kind === "nightLight") {
             if (number <= nightModes.count)
                 repeater = nightModes;
             else if (number <= nightModes.count + nightDays.count && nightLight.mode === "custom") {
@@ -759,7 +783,7 @@ Item {
                 return true;
             }
         }
-        if (kind === "power" || kind === "stay" || kind === "alerts" || kind === "nightLight" || reactiveTuning || spectrumTuning || screenTuning) {
+        if (kind === "power" || kind === "stay" || kind === "alerts" || kind === "nightLight" || kind === "spacing" || reactiveTuning || spectrumTuning || screenTuning) {
             const numberIndex = runtime.shellChoiceIndex(key, modifiers, choiceCount);
             if (numberIndex >= 0)
                 return activateNumber(numberIndex + 1);
@@ -983,6 +1007,58 @@ Item {
                         panel.appearance.applyBlurSize();
                         panel.appearance.applyWindowTransparency();
                         panel.appearance.applyShellGlass();
+                    }
+                }
+            }
+        }
+
+        ShellSection {
+            visible: panel.kind === "spacing"
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            title: "Starting points"
+            detail: "Adjust the spacing parameter below for custom values"
+            Flow {
+                width: parent.width
+                spacing: panel.theme.spacing2
+                Repeater {
+                    id: spacingChoices
+                    model: [
+                        {
+                            title: "Compact",
+                            percent: 85
+                        },
+                        {
+                            title: "Default",
+                            percent: null
+                        },
+                        {
+                            title: "Spacious",
+                            percent: 120
+                        }
+                    ]
+                    delegate: ShellChoice {
+                        required property int index
+                        required property var modelData
+                        width: Math.max(implicitWidth, (parent.width - panel.theme.spacing2 * 2) / 3)
+                        height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        compact: true
+                        horizontalCompact: true
+                        choices: spacingChoices
+                        choiceIndex: index
+                        title: modelData.title
+                        shortcut: panel.runtime.shellChoiceHint(index)
+                        active: modelData.percent === null ? !panel.appearance.hasOverride("interfaceSpacingPercent") : panel.appearance.hasOverride("interfaceSpacingPercent") && panel.appearance.interfaceSpacingPercent === modelData.percent
+                        onActivated: {
+                            if (modelData.percent === null)
+                                panel.appearance.clearOverride("interfaceSpacingPercent");
+                            else
+                                panel.appearance.setInterfaceSpacingPercent(modelData.percent);
+                        }
                     }
                 }
             }

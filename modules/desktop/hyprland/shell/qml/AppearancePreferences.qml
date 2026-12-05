@@ -93,6 +93,12 @@ QtObject {
             saved.write(next);
     }
 
+    readonly property real interfaceSpacingPercent: effective("interfaceSpacingPercent")
+    function setInterfaceSpacingPercent(value: real): void {
+        const bounds = runtime.constraints.appearance.interfaceSpacingPercent;
+        if (Number.isFinite(value) && value >= bounds.min && value <= bounds.max)
+            storeOverride("interfaceSpacingPercent", value);
+    }
     readonly property bool atmosphereEnabled: effective("atmosphereEnabled")
     readonly property string atmosphereMode: effective("atmosphereMode")
     readonly property string atmospherePresentation: atmosphereEnabled ? atmosphereMode : "off"

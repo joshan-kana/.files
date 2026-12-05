@@ -43,6 +43,16 @@ Item {
             value: content.system.audioAvailable ? content.system.muted ? "Muted" : content.system.volumePercent + "%" : "Unavailable"
         },
         {
+            label: "Screen capture",
+            glyph: "󰍹",
+            value: content.system.screenShareDescription
+        },
+        {
+            label: "Input capture",
+            glyph: "󰍬",
+            value: content.system.captureDescription
+        },
+        {
             label: "Brightness",
             glyph: "󰃟",
             value: content.brightness.supported ? content.brightness.percent + "%" : "Unavailable"

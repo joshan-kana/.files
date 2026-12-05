@@ -56,6 +56,28 @@ Item {
             }
 
             Text {
+                visible: island.system.screenSharing
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰍹"
+                color: island.theme.critical
+                font.family: "Symbols Nerd Font"
+                font.pixelSize: island.theme.fontSize(18)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: island.system.screenShareDescription
+            }
+
+            Text {
+                visible: island.system.activeCaptureStreams.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰍬"
+                color: island.theme.warning
+                font.family: "Symbols Nerd Font"
+                font.pixelSize: island.theme.fontSize(18)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: "Microphone capture: " + island.system.captureDescription
+            }
+
+            Text {
                 visible: !island.compact && island.system.microphoneMuted
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰍭"

@@ -104,6 +104,8 @@ def matches(monitor, target):
         and monitor["transform"] == target["transform"]
         and monitor["x"] == target["x"]
         and monitor["y"] == target["y"]
+        and ("cm" not in target or monitor.get("colorManagementPreset") == target["cm"])
+        and ("expect10bit" not in target or "2101010" in monitor.get("currentFormat", ""))
     )
 
 
@@ -179,6 +181,10 @@ def status():
             and monitor.get("mirrorOf", "none") == "none"
             and monitor.get("transform", 0) <= 3
         )
+        hardware = monitor.get("hardwareDetails") or {}
+        monitor["availableColorModes"] = (
+            ["srgb"] + (["wide"] if hardware.get("bt2020") else []) + (["hdr"] if hardware.get("hdr") and hardware.get("bt2020") else [])
+        )
         if monitor["editable"]:
             monitor["currentMode"] = mode_value(monitor)
         else:
@@ -188,6 +194,7 @@ def status():
         "monitors": monitors,
         "deadline": transaction["deadline"] if transaction else 0,
         "profiles": [{"label": profile_label(profile), "compatible": compatible(profile, monitors, rules)} for profile in read_profiles()],
+        "autoEligible": auto_profile_for(monitors, rules) is not None,
     }
 
 
@@ -252,6 +259,38 @@ def compatible(profile, monitors, rules):
         and all(editable(monitor, rules) for monitor in monitors)
         and sorted(entry["identity"] for entry in profile) == sorted(identity(monitor) for monitor in monitors)
     )
+
+
+def auto_profile_for(monitors, rules):
+    """Auto-apply only a unique saved layout with trustworthy hardware IDs."""
+    if not monitors or not all(editable(monitor, rules) for monitor in monitors):
+        return None
+    hardware = [(monitor.get("make", ""), monitor.get("model", ""), monitor.get("serial", "")) for monitor in monitors]
+    if any(not (make and model) for make, model, _ in hardware) or len(set(hardware)) != len(hardware):
+        return None
+    compatible_profiles = [profile for profile in read_profiles() if compatible(profile, monitors, rules)]
+    return compatible_profiles[0] if len(compatible_profiles) == 1 else None
+
+
+def apply_auto_profile():
+    """Apply only a previously confirmed, uniquely compatible monitor layout."""
+    if pending():
+        return
+    text = config_text()
+    rules = generated_rules(text)
+    monitors = read_monitors()
+    profile = auto_profile_for(monitors, rules)
+    if profile is None:
+        return
+    targets = {entry["identity"][0]: entry["target"] for entry in profile}
+    if all(matches(monitor, targets[monitor["name"]]) for monitor in monitors):
+        return
+    topology = sorted(identity(monitor) for monitor in monitors)
+    if sorted(identity(monitor) for monitor in read_monitors()) != topology:
+        return
+    prepared = [prepare_change(monitor, rules[monitor["name"]], targets[monitor["name"]]) for monitor in monitors]
+    begin_preview(text, prepared, topology)
+    confirm(pending())
 
 
 def save_profile():
@@ -342,6 +381,28 @@ def preview(args):
     begin_preview(text, [prepare_change(current, rules[name], target)])
 
 
+def preview_color(name, preset):
+    """Use the existing timed monitor transaction for capability-tested color modes."""
+    text = config_text()
+    rules = generated_rules(text)
+    monitor = next((entry for entry in read_monitors() if entry["name"] == name), None)
+    if not monitor or not editable(monitor, rules):
+        raise ValueError("Use the native display editor for this output")
+    hardware = monitor.get("hardwareDetails") or {}
+    supported = (
+        ["srgb"] + (["wide"] if hardware.get("bt2020") else []) + (["hdr"] if hardware.get("hdr") and hardware.get("bt2020") else [])
+    )
+    if preset not in supported:
+        raise ValueError("This output does not advertise the requested color mode")
+    original = build_rule(rules[name], **geometry(monitor))
+    replacement = rule_field(original, "cm", preset)
+    target = {**geometry(monitor), "cm": preset}
+    if preset == "hdr":
+        replacement = rule_field(replacement, "bitdepth", 10)
+        target["expect10bit"] = True
+    begin_preview(text, [{"name": name, "original": original, "replacement": replacement, "target": target}])
+
+
 def preview_profile(raw_index):
     """Preview a compatible saved layout using the native transaction."""
     profiles, index = selected_profile(raw_index)
@@ -388,8 +449,14 @@ def main(args):
         if transaction and (action == "rollback" or time.time() >= transaction["deadline"]):
             rollback(transaction)
             transaction = None
-        if action == "preview":
+        if action == "auto":
+            apply_auto_profile()
+        elif action == "preview":
             preview(args[1:])
+        elif action == "preview-color":
+            if len(args) != 3:
+                raise ValueError("Color preview requires an output and preset")
+            preview_color(args[1], args[2])
         elif action == "save-profile":
             save_profile()
         elif action == "preview-profile":

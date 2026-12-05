@@ -45,7 +45,7 @@ clear-preview)
   [ ! -L "$preview_dir" ] || exit 2
   rm -rf -- "$preview_dir"
   ;;
-preview | open | edit | copy | trash | ocr)
+preview | open | edit | copy | trash | ocr | qr)
   [ "$#" -eq 2 ] || exit 2
   name="$2"
   if [[ $name =~ ^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv)$ ]]; then
@@ -70,7 +70,7 @@ preview | open | edit | copy | trash | ocr)
     exec wl-copy --type "$mime" <"$path"
   elif [ "$action" = trash ]; then
     exec gio trash "$path"
-  elif [ "$action" = ocr ]; then
+  elif [ "$action" = ocr ] || [ "$action" = qr ]; then
     # Recognise text only when requested from a saved image or the video
     # preview frame. Any other video frame can be captured normally.
     if [ "$kind" = recording ]; then
@@ -79,6 +79,18 @@ preview | open | edit | copy | trash | ocr)
       trap 'rm -f -- "$frame"' EXIT
       ffmpeg -hide_banner -loglevel error -ss 0.2 -i "$path" -frames:v 1 -y "$frame"
       path="$frame"
+    fi
+    if [ "$action" = qr ]; then
+      code="$(zbarimg --quiet --raw "$path" 2>/dev/null)" || {
+        printf '%s\n' 'QR decoding failed' >&2
+        exit 1
+      }
+      [ -n "$code" ] || {
+        printf '%s\n' 'No QR code found' >&2
+        exit 1
+      }
+      jq -n --arg text "$code" '{text:$text,width:1,height:1,tsv:""}'
+      exit 0
     fi
     text="$(tesseract "$path" stdout -l eng 2>/dev/null)" || {
       printf '%s\n' "Text recognition failed" >&2

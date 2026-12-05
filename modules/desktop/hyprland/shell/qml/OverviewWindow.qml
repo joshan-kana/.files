@@ -80,6 +80,30 @@ ShellSurface {
         ShellSurface {
             anchors {
                 left: parent.left
+                top: parent.top
+                margins: tile.theme.spacing2
+            }
+            width: 78
+            height: 30
+            theme: tile.theme
+            motion: tile.motion
+            surfaceLayer: ShellSurface.Control
+            cornerRadius: theme.radiusSmall
+            fillColor: theme.paneBase
+            visible: !!tile.toplevel && ((tile.toplevel.lastIpcObject || {}).grouped || []).length > 0
+            Text {
+                anchors.centerIn: parent
+                text: "GROUP " + (((tile.toplevel.lastIpcObject || {}).grouped || []).length)
+                color: tile.theme.choiceColor
+                font.family: tile.runtime.fontSans
+                font.pixelSize: tile.theme.fontSize(10)
+                font.weight: Font.DemiBold
+            }
+        }
+
+        ShellSurface {
+            anchors {
+                left: parent.left
                 right: parent.right
                 bottom: parent.bottom
             }

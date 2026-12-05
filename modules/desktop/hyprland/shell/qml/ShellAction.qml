@@ -20,7 +20,10 @@ Item {
     property color activeColor: switchControl ? theme.toggleColor : theme.commandColor
     property bool prominentAction: false
     property color actionForeground: prominentAction ? theme.onColor(actionFill) : active ? theme.readableColor(activeColor, actionFill.a > 0 ? actionFill : theme.panelBase) : theme.textStrong
-    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || switchControl ? "transparent" : active ? theme.blend(theme.controlBase, activeColor, theme.dark ? 0.20 : 0.12) : theme.expressiveSurfaceStrong
+    // Text-labelled switches and ordinary actions need a distinct painted
+    // control layer even inside another control surface. Only icon-only
+    // switches and intentionally quiet actions omit their outer shape.
+    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || (switchControl && iconOnly) ? "transparent" : active ? theme.blend(theme.layer3, activeColor, theme.dark ? 0.18 : 0.12) : theme.layer3
     property color iconColor: prominentAction || active ? actionForeground : theme.readableColor(activeColor, actionFill.a > 0 ? actionFill : theme.panelBase)
     property bool compact: false
     property bool horizontalCompact: false

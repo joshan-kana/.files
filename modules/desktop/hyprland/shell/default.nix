@@ -9,6 +9,11 @@ let
   # Option constraints also govern runtime controls and backend validation.
   constraints = {
     appearance = {
+      interfaceSpacingPercent = {
+        min = 60;
+        max = 160;
+        step = 0.5;
+      };
       wallpaperResizeMode = {
         values = [
           "fit"
@@ -870,6 +875,11 @@ in
           description = "Spectrum opacity multiplier, capped at 100%.";
         };
 
+        interfaceSpacingPercent = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.interfaceSpacingPercent.min constraints.appearance.interfaceSpacingPercent.max;
+          default = 100;
+          description = "Shared interface spacing percentage; text and pointer target sizes stay independent.";
+        };
         barIslandHeight = lib.mkOption {
           type = lib.types.ints.between constraints.appearance.barIslandHeight.min constraints.appearance.barIslandHeight.max;
           default = 50;
@@ -1642,6 +1652,17 @@ in
             qsb --glsl "100 es,120,150,300 es" -o "$out" ${./shaders/atmosphere.frag}
           '';
 
+      workspaceLayouts = pkgs.writeShellApplication {
+        name = "desktop-shell-workspace-layouts";
+        runtimeInputs = [
+          pkgs.python3
+          osConfig.programs.hyprland.package
+        ];
+        text = ''
+          exec python3 ${./scripts/workspace-layouts.py} "$@"
+        '';
+      };
+
       runtimeConfig = json.generate "desktop-shell-runtime.json" {
         constraints = constraints // {
           appearance = constraints.appearance // {
@@ -1739,6 +1760,7 @@ in
           networkConnectionEditor = lib.getExe' pkgs.networkmanagerapplet "nm-connection-editor";
           nmcli = lib.getExe' pkgs.networkmanager "nmcli";
           hyprctl = lib.getExe' osConfig.programs.hyprland.package "hyprctl";
+          workspaceLayouts = lib.getExe workspaceLayouts;
           easyeffects = lib.getExe pkgs.easyeffects;
           easyeffectsCli = lib.getExe (
             pkgs.writeShellApplication {
@@ -1910,6 +1932,8 @@ in
           pkgs.wl-clipboard
           pkgs.systemd
           pkgs.satty
+          pkgs.tesseract
+          pkgs.libnotify
         ];
         text = captureEncodingEnvironment + builtins.readFile ./scripts/frozen-capture.sh;
       };
@@ -1955,6 +1979,7 @@ in
         runtimeInputs = [
           captureLocations
           pkgs.tesseract
+          pkgs.zbar
           imageMarkup
           pkgs.coreutils
           pkgs.findutils
@@ -2035,6 +2060,7 @@ in
         wallpaperLibrary
         recordingToggle
         imageMarkup
+        workspaceLayouts
         (pkgs.makeDesktopItem {
           name = "desktop-shell-markup";
           desktopName = "Annotate Image";

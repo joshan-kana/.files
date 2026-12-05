@@ -1,3 +1,15 @@
+// Snooze applies only to ordinary application notifications. Urgent
+// delivery retains its independent freedesktop priority semantics.
+function snoozeBlocks(deadline, now, critical) {
+  return !critical && Number.isFinite(deadline) && deadline > now;
+}
+
+function snoozeMinutes(deadline, now) {
+  return Number.isFinite(deadline)
+    ? Math.max(0, Math.ceil((deadline - now) / 60000))
+    : 0;
+}
+
 // One presentation decision for live notifications, independent of their sender.
 function mayShowToast(locked, presentation, fullscreen, silent, critical) {
   if (locked || presentation) return false;
