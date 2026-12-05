@@ -103,12 +103,16 @@ stop_worker() {
 }
 
 wait_for_operation() {
-  local phase missing=0
+  local phase missing=0 shown=0 size
   while :; do
     phase="$(cat "$operationDir/phase" 2>/dev/null || printf failed)"
+    size="$(wc -c <"$operationDir/output.log")"
+    if ((size > shown)); then
+      dd if="$operationDir/output.log" bs=64K iflag=skip_bytes,count_bytes skip="$shown" count="$((size - shown))" 2>/dev/null
+      shown="$size"
+    fi
     case "$phase" in
     completed)
-      printf 'Activated %s.\n' "$selected"
       return 0
       ;;
     cancelled)
@@ -151,9 +155,13 @@ if (($# == 0)); then
   export THEME_SET_EXEC="$0"
   # shellcheck disable=SC2016 # fzf runs the quoted preview in its own shell.
   choice="$(
-    jq -r '.themes[] | [.name, .label, .polarity] | @tsv' "$manifest" |
+    jq -r '
+      (.themes | map(.label | length) | max) as $width |
+      .themes[] |
+      [.name, (.label + (" " * ($width - (.label | length) + 2)) + .polarity)] | @tsv
+    ' "$manifest" |
       fzf --layout=reverse --border --height=85% \
-        --delimiter=$'\t' --with-nth=2,3 --nth=2 \
+        --delimiter=$'\t' --with-nth=2 \
         --header='Enter: activate  ·  Esc: cancel' \
         --preview='"$THEME_SET_EXEC" preview {1}' \
         --preview-window=right:50%:wrap,border-left

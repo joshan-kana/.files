@@ -4,6 +4,8 @@ import json
 import os
 import pty
 import pwd
+import select
+import shutil
 import subprocess
 import tempfile
 import time
@@ -406,24 +408,27 @@ esac
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
     def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
-        """The picker delegates selection to fzf without duplicating registry state."""
+        """Visible names and polarities stay aligned and independently searchable."""
+        real_fzf = shutil.which("fzf")
+        self.themes[1]["label"] = "Rose"
         operation = self.state / "theme-set"
         source = self.theme_runner(operation)
         marker = self.home / "fzf-args"
+        entries = self.home / "fzf-input"
         self.env.update(
             {
                 "FZF_MARKER": str(marker),
+                "FZF_INPUT": str(entries),
                 "PICKED_THEME": self.next_theme,
                 "PICKED_LABEL": self.themes[1]["label"],
-                "PICKED_POLARITY": self.themes[1]["polarity"],
             }
         )
         self.executable(
             "fzf",
             """
 printf '%s\n' "$@" > "$FZF_MARKER"
-cat >/dev/null
-printf '%s\t%s\t%s\n' "$PICKED_THEME" "$PICKED_LABEL" "$PICKED_POLARITY"
+cat > "$FZF_INPUT"
+printf '%s\t%s\n' "$PICKED_THEME" "$PICKED_LABEL"
 """,
         )
         self.executable("systemctl", "exit 1\n")
@@ -452,12 +457,30 @@ printf '%s\t%s\t%s\n' "$PICKED_THEME" "$PICKED_LABEL" "$PICKED_POLARITY"
             "--layout=reverse",
             "--border",
             "--height=85%",
-            "--with-nth=2,3",
-            "--nth=2",
+            "--with-nth=2",
             "--preview-window=right:50%:wrap,border-left",
         ):
             self.assertIn(option, args)
         self.assertIn(self.next_theme, (operation / "target").read_text())
+        rows = [line.split("\t", 1) for line in entries.read_text().splitlines()]
+        self.assertEqual([row[0] for row in rows], [self.current_theme, self.next_theme])
+        column = max(len(theme["label"]) for theme in self.themes) + 2
+        self.assertEqual(
+            [row[1].index(mode) for row, mode in zip(rows, ("dark", "light"), strict=True)],
+            [column] * len(rows),
+        )
+        if real_fzf:
+            for query, matching_theme in (("rose", self.next_theme), ("dark", self.current_theme)):
+                with self.subTest(query=query):
+                    filtered = subprocess.run(
+                        [real_fzf, f"--filter={query}", "--delimiter=\t", "--with-nth=2"],
+                        input=entries.read_text(),
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(filtered.returncode, 0, filtered.stderr)
+                    self.assertEqual(filtered.stdout.split("\t", 1)[0], matching_theme)
 
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
@@ -530,6 +553,75 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
 
+    def test_theme_switch_streams_output_before_completion(self):
+        """A synchronous switch relays the full worker log while it is running."""
+        operation = self.state / "theme-set"
+        source = self.theme_runner(operation)
+        started = self.home / "build-started"
+        release = self.home / "build-release"
+        self.env.update(
+            {
+                "THEME_BUILD_STARTED": str(started),
+                "THEME_BUILD_RELEASE": str(release),
+                "THEME_RUNNER": str(source),
+                "THEME_TARGET": self.next_theme,
+            }
+        )
+        self.executable("systemctl", "exit 1\n")
+        self.executable("systemd-run", 'bash "$THEME_RUNNER" switch "$THEME_TARGET" --worker </dev/null >/dev/null 2>&1 &\n')
+        self.executable(
+            "nh",
+            """
+if [ "$2" = build ]; then
+  printf 'nix build started\\n'
+  touch "$THEME_BUILD_STARTED"
+  while [ ! -e "$THEME_BUILD_RELEASE" ]; do sleep 0.02; done
+  printf 'nix build finished\\n'
+else
+  printf 'nix switch finished\\n'
+fi
+""",
+        )
+        with subprocess.Popen(
+            ["bash", str(source), "switch", self.next_theme],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as running:
+            try:
+                deadline = time.monotonic() + 5
+                while not started.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(started.exists(), "worker never reached the build")
+                ready, _, _ = select.select([running.stdout], [], [], 4)
+                self.assertTrue(ready, "worker output was not streamed while building")
+                first = os.read(running.stdout.fileno(), 4096)
+                self.assertIn(b"Building", first)
+                self.assertIsNone(running.poll(), "switch returned before its worker finished")
+            finally:
+                release.touch()
+            remainder, errors = running.communicate(timeout=5)
+            self.assertEqual(running.returncode, 0, errors.decode())
+        output = (first + remainder).decode()
+        self.assertEqual(output, (operation / "output.log").read_text())
+        self.assertIn("nix build finished", output)
+        self.assertIn("nix switch finished", output)
+        self.assertIn(f"Activated {self.next_theme}.", output)
+
+    def test_theme_failed_switch_streams_diagnostics(self):
+        """Failures preserve the build error in foreground output and saved logs."""
+        operation = self.state / "theme-set"
+        source = self.theme_runner(operation)
+        self.env.update({"THEME_RUNNER": str(source), "THEME_TARGET": self.next_theme})
+        self.executable("systemctl", "exit 1\n")
+        self.executable("systemd-run", 'bash "$THEME_RUNNER" switch "$THEME_TARGET" --worker </dev/null >/dev/null 2>&1 &\n')
+        self.executable("nh", "printf 'builder error: details\\n'; exit 42\n")
+        result = self.run_script(source, "switch", self.next_theme)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("builder error: details", result.stdout)
+        self.assertEqual(result.stdout, (operation / "output.log").read_text())
+        self.assertEqual((operation / "phase").read_text().strip(), "failed")
+
     def test_theme_synchronous_switch_reports_terminal_result(self):
         """The default switch reports activation success or failure, not just scheduling."""
         operation = self.state / "theme-set"
@@ -537,11 +629,11 @@ esac
         self.executable("systemctl", "exit 1\n")
         self.executable(
             "systemd-run",
-            f"printf 'completed\n' > '{operation}/phase'\n",
+            f"printf 'Activated {self.current_theme}.\n' > '{operation}/output.log'\nprintf 'completed\n' > '{operation}/phase'\n",
         )
         result = self.run_script(source, "switch", self.current_theme)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Activated {self.current_theme}", result.stdout)
+        self.assertEqual(result.stdout, f"Activated {self.current_theme}.\n")
         self.executable(
             "systemd-run",
             f"printf 'failed\n' > '{operation}/phase'\n",
