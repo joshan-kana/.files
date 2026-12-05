@@ -775,6 +775,7 @@
                   python3
                   bash
                   flock
+                  fzf
                   jq
                 ];
               }
