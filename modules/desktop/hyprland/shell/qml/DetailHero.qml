@@ -67,7 +67,7 @@ ShellSurface {
         anchors {
             left: parent.left
             leftMargin: hero.theme.spacing4
-            verticalCenter: parent.verticalCenter
+            verticalCenter: heroCopy.verticalCenter
         }
         theme: hero.theme
         motion: hero.motion
@@ -91,7 +91,7 @@ ShellSurface {
         anchors {
             left: parent.left
             leftMargin: hero.theme.spacing4 + hero.theme.spacing2
-            verticalCenter: parent.verticalCenter
+            verticalCenter: heroCopy.verticalCenter
         }
         text: hero.glyph
         color: hero.theme.readableColor(hero.glyphColor, hero.theme.panelBase)

@@ -376,30 +376,34 @@ Column {
                             anchors.centerIn: parent
                             width: parent.width - panel.theme.spacing3 * 2
                             spacing: panel.theme.spacing2
+                            Column {
+                                width: parent.width
+                                spacing: panel.theme.spacing1
+                                ShellText {
+                                    width: parent.width
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    text: "Acceleration"
+                                    textRole: ShellText.Action
+                                }
+                                ShellText {
+                                    width: parent.width
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    text: "Pointer movement curve"
+                                    textRole: ShellText.Supporting
+                                }
+                            }
                             Row {
                                 width: parent.width
-                                spacing: panel.theme.spacing2
-                                Column {
-                                    width: Math.max(1, parent.width - accelerationReset.width - parent.spacing)
-                                    spacing: panel.theme.spacing1
-                                    ShellText {
-                                        width: parent.width
-                                        runtime: panel.runtime
-                                        theme: panel.theme
-                                        text: "Acceleration"
-                                        textRole: ShellText.Action
-                                    }
-                                    ShellText {
-                                        width: parent.width
-                                        runtime: panel.runtime
-                                        theme: panel.theme
-                                        text: "Pointer movement curve"
-                                        textRole: ShellText.Supporting
-                                    }
+                                height: accelerationReset.implicitHeight
+                                Item {
+                                    width: Math.max(0, parent.width - accelerationReset.width)
+                                    height: 1
                                 }
                                 ShellUtilityAction {
                                     id: accelerationReset
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, parent.width)
                                     runtime: panel.runtime
                                     theme: panel.theme
                                     motion: panel.motion

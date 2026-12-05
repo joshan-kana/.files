@@ -821,52 +821,70 @@ Column {
             color: panel.externalBrightnessError ? panel.theme.warning : panel.theme.textMuted
             wrapMode: Text.WordWrap
         }
-        Row {
+        Column {
             width: parent.width
-            spacing: panel.theme.spacing2
-            ShellAction {
-                id: externalBrightnessDown
-                width: Math.max(115, implicitWidth)
-                height: Math.max(panel.theme.minActionTarget, implicitHeight)
+            spacing: panel.theme.spacing1
+            ShellText {
+                width: parent.width
                 runtime: panel.runtime
                 theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                title: "−" + panel.externalBrightnessStep + "%"
-                shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
-                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
-                onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - panel.externalBrightnessStep))
+                text: "Hardware brightness"
+                textRole: ShellText.Supporting
             }
-            ShellNumericInput {
-                id: externalBrightnessInput
-                width: Math.max(1, parent.width - externalBrightnessDown.width - externalBrightnessUp.width - parent.spacing * 2)
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Hardware brightness"
-                unit: "%"
-                value: panel.externalBrightness.percent || 0
-                minimum: 0
-                maximum: 100
-                editShortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessEdit")
-                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy
-                onValueCommitted: next => panel.changeExternalBrightness(next)
-                onEditEnded: panel.keyboardRequested()
-            }
-            ShellAction {
-                id: externalBrightnessUp
-                width: Math.max(115, implicitWidth)
-                height: Math.max(panel.theme.minActionTarget, implicitHeight)
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                title: "+" + panel.externalBrightnessStep + "%"
-                shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
-                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
-                onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + panel.externalBrightnessStep))
+            Row {
+                width: parent.width
+                spacing: panel.theme.spacing2
+                height: Math.max(externalBrightnessDown.implicitHeight, externalBrightnessInput.implicitHeight, externalBrightnessUp.implicitHeight)
+                ShellAction {
+                    id: externalBrightnessDown
+                    width: Math.max(115, implicitWidth)
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    anchors.verticalCenter: parent.verticalCenter
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "−" + panel.externalBrightnessStep + "%"
+                    shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
+                    enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
+                    onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - panel.externalBrightnessStep))
+                }
+                ShellNumericInput {
+                    id: externalBrightnessInput
+                    width: Math.max(1, parent.width - externalBrightnessDown.width - externalBrightnessUp.width - parent.spacing * 2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Hardware brightness"
+                    inlineReadback: true
+                    inlineFilled: true
+                    inlineMinimumHeight: panel.theme.minActionTarget
+                    unit: "%"
+                    value: panel.externalBrightness.percent || 0
+                    minimum: 0
+                    maximum: 100
+                    editShortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessEdit")
+                    enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy
+                    onValueCommitted: next => panel.changeExternalBrightness(next)
+                    onEditEnded: panel.keyboardRequested()
+                }
+                ShellAction {
+                    id: externalBrightnessUp
+                    width: Math.max(115, implicitWidth)
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    anchors.verticalCenter: parent.verticalCenter
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "+" + panel.externalBrightnessStep + "%"
+                    shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
+                    enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
+                    onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + panel.externalBrightnessStep))
+                }
             }
         }
     }

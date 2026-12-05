@@ -7,6 +7,7 @@ Item {
     property real spacing: 8
     property bool fillWidth: false
     property bool equalWidth: false
+    property real minimumRowHeight: 0
     implicitHeight: layout.height
     height: implicitHeight
 
@@ -84,7 +85,7 @@ Item {
         const positions = [];
         let y = 0;
         for (const current of flow.rows) {
-            const targetHeight = entry => flow.fillWidth && entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.height;
+            const targetHeight = entry => Math.max(flow.minimumRowHeight, flow.fillWidth && entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.height);
             const rowHeight = Math.max(...current.items.map(targetHeight));
             let x = flow.fillWidth ? 0 : Math.max(0, (flow.width - current.width) / 2);
             for (const entry of current.items) {
@@ -110,7 +111,7 @@ Item {
     // particular action has an additional readback or longer named label.
     function rowHeight(item: Item): real {
         const row = rows.find(row => row.items.some(entry => entry.item === item));
-        return row ? Math.max(...row.items.map(entry => entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight)) : item.implicitHeight;
+        return Math.max(minimumRowHeight, row ? Math.max(...row.items.map(entry => entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight)) : item.implicitHeight);
     }
 
     function actionWidth(item: Item): real {
