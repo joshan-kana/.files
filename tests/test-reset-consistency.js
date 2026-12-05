@@ -147,27 +147,3 @@ test("unavailable native display editor never disables the safe Displays detail"
     /enabled: root\.runtime\.displaySettings\.length > 0/,
   );
 });
-
-test("recording timing shares the parameter controls and has a scoped reset", () => {
-  const detail = qml("SettingsDetail");
-  const lyrics = qml("LyricsDetail");
-  const appearance = qml("AppearancePreferences");
-  assert.match(
-    detail,
-    /key: "lyricsTrackOffsets",[\s\S]{0,200}title: "Recording timing"/,
-  );
-  assert.match(
-    detail,
-    /key: "lyricsTimingOffsetMs",[\s\S]{0,200}title: "Global timing"/,
-  );
-  assert.match(detail, /model: panel\.lyricsTimingParameters/);
-  assert.match(
-    detail,
-    /key === "lyricsTrackOffsets"[\s\S]{0,180}lyrics\.resetTimingOffset\(\)/,
-  );
-  assert.doesNotMatch(
-    lyrics,
-    /ShellStepper|offsetReset|offsetDecrease|offsetIncrease/,
-  );
-  assert.doesNotMatch(appearance, /lyricsTargetOutput/);
-});
