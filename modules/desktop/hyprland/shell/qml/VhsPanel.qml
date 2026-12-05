@@ -216,8 +216,10 @@ Item {
                     theme: panel.theme
                     motion: panel.motion
                     compact: true
+                    horizontalCompact: true
                     iconOnly: true
                     switchControl: true
+                    icon: DesktopIcons.toggleGlyph(active)
                     active: panel.appearance.vhsEnabled
                     title: active ? "Disable VHS effect" : "Enable VHS effect"
                     shortcut: panel.runtime.shellHint("VhsPanel.toggle")

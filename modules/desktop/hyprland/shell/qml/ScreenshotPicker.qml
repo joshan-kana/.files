@@ -884,6 +884,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Text"
+                        icon: "󰭖"
                         active: picker.recogniseText
                         shortcut: picker.runtime.shellHint("ScreenshotPicker.text")
                         onActivated: picker.toggleRecognition()
@@ -913,6 +914,8 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: picker.selectionMode === "record" ? picker.audioLabel : picker.frozenForCapture ? "Frozen" : "Live"
+                        icon: picker.selectionMode === "record" ? "󰎆" : picker.frozenForCapture ? "󰁯" : "󰐊"
+                        essentialLabel: true
                         shortcut: picker.selectionMode === "record" ? picker.runtime.shellHint("ScreenshotPicker.edit") : picker.runtime.shellHint("ScreenshotPicker.freeze")
                         onActivated: {
                             if (picker.selectionMode === "record")

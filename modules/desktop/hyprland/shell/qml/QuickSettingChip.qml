@@ -76,6 +76,7 @@ Item {
     readonly property real namedContentHeight: chip.theme.fontSize(21) + chip.theme.spacing1 + tileLabel.implicitHeight + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
     readonly property real minimalContentHeight: chip.theme.fontSize(21) + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
     implicitHeight: Math.max(72, (labelsVisible ? namedContentHeight : minimalContentHeight) + theme.spacing4 * 2)
+    readonly property real preferredLayoutHeight: implicitHeight
     Behavior on x {
         Anim {
             motion: chip.motion

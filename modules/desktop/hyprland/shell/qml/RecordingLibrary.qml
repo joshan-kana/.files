@@ -845,6 +845,8 @@ Item {
                             motion: library.motion
                             compact: true
                             title: "Format · " + library.exportFormat.toUpperCase()
+                            icon: "󰈙"
+                            essentialLabel: true
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportFormat")
                             enabled: !library.exportProcess.running
                             onActivated: {
@@ -865,6 +867,8 @@ Item {
                             motion: library.motion
                             compact: true
                             title: "Codec · " + (library.exportCodec === "libx265" ? "H.265" : "H.264")
+                            icon: "󰕎"
+                            essentialLabel: true
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportCodec")
                             enabled: !library.exportProcess.running
                             onActivated: library.exportCodec = library.exportCodec === "libx264" ? "libx265" : "libx264"
@@ -877,6 +881,8 @@ Item {
                             motion: library.motion
                             compact: true
                             title: "Audio · " + (library.exportAudio ? "Include" : "Exclude")
+                            icon: "󰎆"
+                            essentialLabel: true
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportAudio")
                             enabled: !library.exportProcess.running
                             onActivated: library.exportAudio = !library.exportAudio
@@ -945,6 +951,8 @@ Item {
                             theme: library.theme
                             motion: library.motion
                             title: library.exportProcess.running ? "Exporting…" : "Export copy"
+                            icon: DesktopIcons.actionGlyph("save")
+                            essentialLabel: true
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportRun")
                             prominentAction: true
                             enabled: !library.isBusy

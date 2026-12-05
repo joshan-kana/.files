@@ -11,7 +11,7 @@ ShellAction {
     property bool joined: true
     activeColor: theme.choiceColor
     connectedGroup: joined
-    actionFill: active ? theme.choiceFill(activeColor) : theme.layer3
+    actionFill: active ? theme.choiceFill(activeColor) : theme.expressiveSurfaceStrong
     actionForeground: active ? theme.choiceForeground(activeColor) : theme.textStrong
     labelAlignment: joined ? Text.AlignHCenter : Text.AlignLeft
     restingRadius: active && joined ? height / 2 : joined && choices !== null && choiceIndex > 0 && choiceIndex < choices.count - 1 ? theme.spacing2 : theme.radiusMedium

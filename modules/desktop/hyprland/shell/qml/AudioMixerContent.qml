@@ -588,6 +588,7 @@ FocusScope {
                 compact: true
                 horizontalCompact: true
                 title: "Device profiles and ports"
+                icon: DesktopIcons.actionGlyph("settings")
                 shortcut: mixer.runtime.shellHint("AudioMixerContent.hardware")
                 onActivated: {
                     mixer.routeOpen = false;
@@ -703,6 +704,7 @@ FocusScope {
                     compact: true
                     horizontalCompact: true
                     title: effectsState.presetsKnown && effectsState.presets.length === 0 ? "No local presets · Create one in EasyEffects" : "Choose effects preset"
+                    icon: DesktopIcons.actionGlyph("expand")
                     shortcut: mixer.runtime.shellHint("AudioMixerContent.effectsPresets")
                     active: mixer.presetOpen
                     enabled: effectsState.presetsKnown && !effectsState.presetBusy && effectsState.presets.length > 0
@@ -893,6 +895,7 @@ FocusScope {
                     compact: true
                     horizontalCompact: true
                     title: "Centre"
+                    icon: DesktopIcons.actionGlyph("reset")
                     shortcut: mixer.runtime.shellHint("AudioMixerContent.balanceReset")
                     onActivated: mixer.system.setBalance(mixer.balanceNode, 0)
                 }

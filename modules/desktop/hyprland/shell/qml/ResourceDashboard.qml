@@ -667,6 +667,8 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: panel.resourceState.sortByMemory ? "Sort: memory" : "Sort: CPU"
+                icon: "󰒺"
+                essentialLabel: true
                 shortcut: panel.runtime.shellHint("ResourceDashboard.sort")
                 onActivated: panel.activateAction("ResourceDashboard.sort")
             }

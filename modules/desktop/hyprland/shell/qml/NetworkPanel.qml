@@ -1508,6 +1508,7 @@ Item {
             compact: true
             horizontalCompact: true
             title: "Cancel hotspot request"
+            icon: DesktopIcons.actionGlyph("cancel")
             shortcut: panel.runtime.shellHint("NetworkPanel.cancelHotspot")
             onActivated: panel.cancelHotspot()
         }
@@ -1523,6 +1524,7 @@ Item {
             compact: true
             horizontalCompact: true
             title: "Check connectivity"
+            icon: DesktopIcons.actionGlyph("refresh")
             shortcut: panel.runtime.shellHint("NetworkPanel.checkConnectivity")
             enabled: panel.canCheckConnectivity
             onActivated: panel.checkConnectivity()
@@ -1557,6 +1559,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Back · discard unsaved"
+                icon: DesktopIcons.actionGlyph("revert")
                 shortcut: panel.runtime.shellHint("NetworkPanel.passwordCancel")
                 onActivated: panel.closeProfileEditor()
             }

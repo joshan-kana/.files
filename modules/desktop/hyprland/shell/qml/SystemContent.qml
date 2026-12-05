@@ -1092,20 +1092,18 @@ FocusScope {
                 }
             }
 
-            Row {
+            CenteredActionFlow {
                 id: controlsHeading
                 width: parent.width
-                height: 40
+                fillWidth: true
                 spacing: root.theme.spacing2
-
-                readonly property real entryWidth: Math.max(1, (width - spacing * 2) / 3)
 
                 ShellAction {
                     id: appearanceButton
                     headerEntry: true
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: controlsHeading.entryWidth
-                    height: 36
+                    width: controlsHeading.actionWidth(appearanceButton)
+                    height: controlsHeading.rowHeight(appearanceButton)
+                    animateLayout: true
                     runtime: root.runtime
                     theme: root.theme
                     motion: root.motion
@@ -1121,9 +1119,9 @@ FocusScope {
                 ShellAction {
                     id: wallpaperButton
                     headerEntry: true
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: controlsHeading.entryWidth
-                    height: 36
+                    width: controlsHeading.actionWidth(wallpaperButton)
+                    height: controlsHeading.rowHeight(wallpaperButton)
+                    animateLayout: true
                     runtime: root.runtime
                     theme: root.theme
                     motion: root.motion
@@ -1139,9 +1137,9 @@ FocusScope {
                 ShellAction {
                     id: sessionButton
                     headerEntry: true
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: controlsHeading.entryWidth
-                    height: 36
+                    width: controlsHeading.actionWidth(sessionButton)
+                    height: controlsHeading.rowHeight(sessionButton)
+                    animateLayout: true
                     runtime: root.runtime
                     theme: root.theme
                     motion: root.motion
@@ -1320,7 +1318,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1342,7 +1340,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1363,7 +1361,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1387,7 +1385,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1400,7 +1398,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1414,7 +1412,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1428,7 +1426,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1441,7 +1439,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1454,7 +1452,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: actionTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1543,7 +1541,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1557,7 +1555,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1577,7 +1575,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1597,7 +1595,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1617,7 +1615,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1637,7 +1635,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1659,7 +1657,7 @@ FocusScope {
                         ScreenEffectTile {
                             mode: "crt"
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1670,7 +1668,7 @@ FocusScope {
                         ScreenEffectTile {
                             mode: "glitch"
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1681,7 +1679,7 @@ FocusScope {
                         ScreenEffectTile {
                             mode: "comfort"
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1692,7 +1690,7 @@ FocusScope {
                         ScreenEffectTile {
                             mode: "monochrome"
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1702,7 +1700,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1721,7 +1719,7 @@ FocusScope {
                         }
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1743,7 +1741,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1765,7 +1763,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1780,7 +1778,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1795,7 +1793,7 @@ FocusScope {
 
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
@@ -1820,7 +1818,7 @@ FocusScope {
                         }
                         QuickSettingChip {
                             width: visualTiles.cellWidth(this)
-                            height: Math.max(root.dashboardTileHeight, implicitHeight)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion

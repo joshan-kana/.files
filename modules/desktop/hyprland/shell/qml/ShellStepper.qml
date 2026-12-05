@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "DesktopIcons.js" as DesktopIcons
 
-Row {
+Item {
     id: stepper
     required property RuntimeConfig runtime
     required property Theme theme
@@ -26,7 +26,13 @@ Row {
     signal increased
     signal valueCommitted(real next)
     signal editEnded
-    spacing: Math.max(2, theme.spacing1 / 2)
+    property real spacing: Math.max(2, theme.spacing1 / 2)
+    readonly property real minimumButtonsWidth: Math.max(down.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + Math.max(up.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + spacing * 2
+    implicitWidth: minimumButtonsWidth + readbackSurface.implicitWidth
+    readonly property bool stacked: width + 1 < implicitWidth
+    readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
+    implicitHeight: stacked ? readbackSurface.height + spacing + buttonHeight : Math.max(readbackSurface.height, buttonHeight)
+    height: implicitHeight
     opacity: enabled ? 1 : 0.42
     Behavior on opacity {
         Anim {
@@ -49,9 +55,11 @@ Row {
     }
     ShellAction {
         id: down
-        width: Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
-        height: readbackSurface.height
-        anchors.verticalCenter: parent.verticalCenter
+        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
+        height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
+        x: stepper.stacked ? (stepper.width - down.width - up.width - stepper.spacing) / 2 : 0
+        y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2
+        animateLayout: true
         runtime: stepper.runtime
         theme: stepper.theme
         motion: stepper.motion
@@ -70,9 +78,23 @@ Row {
     }
     ShellSurface {
         id: readbackSurface
-        width: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.implicitWidth + stepper.theme.spacing2 * 2, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)
-        height: Math.max(down.implicitHeight, up.implicitHeight, labels.implicitHeight + stepper.theme.spacing2 * 2)
-        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.implicitWidth + stepper.theme.spacing2 * 2)
+        width: Math.max(1, Math.min(stepper.width, stepper.stacked ? stepper.width : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)))
+        height: Math.max(stepper.theme.minActionTarget, labels.implicitHeight + stepper.theme.spacing2 * 2, stepper.stacked ? 0 : stepper.buttonHeight)
+        x: stepper.stacked ? (stepper.width - width) / 2 : down.width + stepper.spacing
+        y: stepper.stacked ? 0 : (stepper.height - height) / 2
+        Behavior on x {
+            Anim {
+                motion: stepper.motion
+                type: Anim.DefaultSpatial
+            }
+        }
+        Behavior on y {
+            Anim {
+                motion: stepper.motion
+                type: Anim.DefaultSpatial
+            }
+        }
         theme: stepper.theme
         motion: stepper.motion
         surfaceLayer: ShellSurface.Control
@@ -92,6 +114,7 @@ Row {
                 runtime: stepper.runtime
                 theme: stepper.theme
                 text: stepper.title
+                wrapMode: Text.WordWrap
                 textRole: ShellText.Utility
             }
             ShellText {
@@ -103,6 +126,7 @@ Row {
                 runtime: stepper.runtime
                 theme: stepper.theme
                 text: stepper.readback
+                wrapMode: Text.WordWrap
                 textRole: ShellText.Readback
                 color: stepper.enabled ? stepper.theme.readableColor(stepper.theme.valueColor, readbackSurface.fillColor) : stepper.theme.textMuted
             }
@@ -128,9 +152,11 @@ Row {
     }
     ShellAction {
         id: up
-        width: Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
-        height: readbackSurface.height
-        anchors.verticalCenter: parent.verticalCenter
+        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
+        height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
+        x: stepper.stacked ? down.x + down.width + stepper.spacing : readbackSurface.x + readbackSurface.width + stepper.spacing
+        y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2
+        animateLayout: true
         runtime: stepper.runtime
         theme: stepper.theme
         motion: stepper.motion

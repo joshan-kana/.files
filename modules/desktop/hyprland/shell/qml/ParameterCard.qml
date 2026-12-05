@@ -71,27 +71,27 @@ ShellSurface {
         anchors.centerIn: parent
         spacing: card.theme.spacing1
 
-        Row {
+        CenteredActionFlow {
             id: parameterHeading
             width: parent.width
-            height: Math.max(parameterTitle.implicitHeight, valueReadback.implicitHeight, resetSlot.height)
             spacing: card.theme.spacing2
 
             ShellText {
                 id: parameterTitle
-                width: Math.max(1, parent.width - valueReadback.width - resetSlot.width - parameterHeading.spacing * 2)
+                width: Math.max(1, Math.min(implicitWidth, parameterHeading.width))
+                height: implicitHeight
+                horizontalAlignment: Text.AlignHCenter
                 runtime: card.runtime
                 theme: card.theme
                 text: card.title
                 textRole: ShellText.Action
                 wrapMode: Text.WordWrap
-                anchors.verticalCenter: parent.verticalCenter
             }
 
             ShellNumericInput {
                 id: valueReadback
-                width: preferredWidth
-                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(preferredWidth, parameterHeading.width)
+                height: implicitHeight
                 runtime: card.runtime
                 theme: card.theme
                 motion: card.motion
@@ -112,9 +112,10 @@ ShellSurface {
 
             Item {
                 id: resetSlot
-                width: card.resetShortcut.length > 0 ? resetAction.implicitWidth : 0
-                height: card.resetShortcut.length > 0 ? resetAction.implicitHeight : 0
-                anchors.verticalCenter: parent.verticalCenter
+                visible: card.selectedParameter && card.resetShortcut.length > 0
+                implicitWidth: resetAction.implicitWidth
+                width: visible ? Math.min(implicitWidth, parameterHeading.width) : 0
+                height: visible ? resetAction.implicitHeight : 0
 
                 ShellAction {
                     id: resetAction

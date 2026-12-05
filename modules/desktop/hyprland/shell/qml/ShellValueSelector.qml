@@ -111,6 +111,7 @@ Column {
             theme: selector.theme
             text: selector.options[selector.selectedIndex] || "Unavailable"
             textRole: ShellText.Readback
+            horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
         }
     }
@@ -127,6 +128,7 @@ Column {
         restingRadius: selector.theme.radiusMedium
         icon: DesktopIcons.actionGlyph(selector.expanded ? "collapse" : "expand")
         title: selector.options[selector.selectedIndex] || "Unavailable"
+        essentialLabel: true
         shortcut: selector.expanded ? "" : selector.shortcut
         active: selector.expanded
         highlighted: selector.highlighted && !selector.expanded
@@ -150,24 +152,24 @@ Column {
     }
     // Exact entry and preset selection share one field without duplicating
     // text parsing, focus ownership or keyboard lifecycle.
-    Row {
+    CenteredActionFlow {
         id: exactRow
         visible: selector.showField && selector.exactEditable
         width: parent.width
-        height: visible ? Math.max(selector.theme.minActionTarget, presetAction.implicitHeight, exactField.implicitHeight) : 0
+        height: visible ? implicitHeight : 0
         spacing: selector.theme.spacing1
 
         ShellNumericInput {
             id: exactField
-            width: Math.max(1, parent.width - presetAction.width - (presetAction.visible ? parent.spacing : 0))
-            height: implicitHeight
+            width: Math.max(1, Math.min(preferredWidth, exactRow.width))
+            height: Math.max(selector.theme.minActionTarget, implicitHeight)
             runtime: selector.runtime
             theme: selector.theme
             motion: selector.motion
             title: selector.title
             inlineReadback: true
             inlineFilled: true
-            inlineAlignment: Text.AlignLeft
+            inlineAlignment: Text.AlignHCenter
             inlineMinimumHeight: Math.max(selector.theme.minActionTarget, presetAction.implicitHeight)
             readbackText: selector.exactText
             editText: selector.editText
@@ -187,7 +189,7 @@ Column {
         ShellAction {
             id: presetAction
             visible: selector.canChoose
-            width: visible ? implicitWidth : 0
+            width: visible ? Math.min(implicitWidth, exactRow.width) : 0
             height: Math.max(selector.theme.minActionTarget, implicitHeight)
             runtime: selector.runtime
             theme: selector.theme

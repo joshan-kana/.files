@@ -337,6 +337,7 @@ Item {
                 theme: panel.theme
                 motion: panel.motion
                 title: "Rename device"
+                icon: DesktopIcons.actionGlyph("edit")
                 shortcut: panel.runtime.shellHint("BluetoothPanel.rename")
                 horizontalCompact: true
                 enabled: !!panel.detailDevice?.paired
@@ -628,6 +629,7 @@ Item {
             compact: true
             horizontalCompact: true
             title: "Forget selected device"
+            icon: DesktopIcons.actionGlyph("delete")
             actionId: "BluetoothPanel.forget"
             onActivated: panel.forgetSelected()
         }
@@ -642,6 +644,8 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Confirm forget"
+                icon: DesktopIcons.actionGlyph("confirm")
+                essentialLabel: true
                 actionId: "BluetoothPanel.confirmForget"
                 onActivated: panel.confirmForget()
             }
@@ -652,6 +656,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Cancel"
+                icon: DesktopIcons.actionGlyph("cancel")
                 actionId: "BluetoothPanel.cancelForget"
                 onActivated: panel.cancelForget()
             }

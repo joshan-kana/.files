@@ -1521,6 +1521,7 @@ Item {
             }
             ShellStepper {
                 id: phaseStepper
+                width: Math.min(implicitWidth, parent.width)
                 anchors.horizontalCenter: parent.horizontalCenter
                 runtime: panel.runtime
                 theme: panel.theme
