@@ -631,6 +631,41 @@ test("precise editor shortcuts remain distinct from sibling actions", () => {
   }
 });
 
+test("every dashboard tile has a unique shortcut for each available action", () => {
+  const qml = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
+  const tileSource = qml;
+  const explicitActions = [
+    ...tileSource.matchAll(
+      /\b(?:actionId|detailActionId):\s*"([A-Za-z]+\.[A-Za-z]+)"/g,
+    ),
+  ].map((match) => match[1]);
+  const effectModes = [
+    ...tileSource.matchAll(/ScreenEffectTile\s*\{\s*mode:\s*"([^"]+)"/g),
+  ].map((match) => match[1]);
+  const actions = [
+    ...explicitActions,
+    ...effectModes.flatMap((mode) => [
+      `SystemContent.${mode}Toggle`,
+      `SystemContent.${mode}Details`,
+    ]),
+  ];
+  assert.ok(
+    actions.length > 0 && effectModes.length > 0,
+    "dashboard actions are discovered from their owners",
+  );
+  const byChord = new Map();
+  for (const action of actions) {
+    const shortcut = f.hint(registry, action);
+    assert.ok(shortcut, `${action} has a shortcut`);
+    assert.equal(
+      byChord.get(shortcut),
+      undefined,
+      `${action} conflicts with ${byChord.get(shortcut) || "another action"} at ${shortcut}`,
+    );
+    byChord.set(shortcut, action);
+  }
+});
+
 test("new direct controls have distinct canonical shortcut chords within each active view", () => {
   const groups = [
     [
