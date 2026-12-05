@@ -298,6 +298,9 @@
           "DisplaySettings.colorSrgb" = "SHIFT+C";
           "DisplaySettings.colorWide" = "SHIFT+W";
           "DisplaySettings.colorHdr" = "SHIFT+Y";
+          "DisplaySettings.externalBrightnessEdit" = "SHIFT+B";
+          "DisplaySettings.externalBrightnessDown" = "SHIFT+K";
+          "DisplaySettings.externalBrightnessUp" = "SHIFT+L";
           "ResourceDashboard.refresh" = "R";
           "ResourceDashboard.interval" = "T";
           "ResourceDashboard.history" = "H";
@@ -716,6 +719,8 @@
           "OverviewPanel.toggleGroup" = "G";
           "OverviewPanel.groupPrevious" = "SHIFT+H";
           "OverviewPanel.groupNext" = "SHIFT+L";
+          "OverviewPanel.joinGroupLeft" = "SHIFT+J";
+          "OverviewPanel.joinGroupRight" = "SHIFT+K";
           "OverviewPanel.layoutDwindle" = "SHIFT+D";
           "OverviewPanel.layoutMaster" = "SHIFT+M";
           "OverviewPanel.layoutScrolling" = "SHIFT+S";
