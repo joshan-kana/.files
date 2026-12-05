@@ -159,6 +159,8 @@ FocusScope {
                 compact: true
                 horizontalCompact: true
                 title: panel.weather.units === "metric" ? "°C / km/h" : "°F / mph"
+                icon: "󰔏"
+                essentialLabel: true
                 shortcut: panel.runtime.shellHint("WeatherContent.units")
                 onActivated: panel.weather.toggleUnits()
             }

@@ -23,7 +23,7 @@ Item {
     // Text-labelled switches and ordinary actions need a distinct painted
     // control layer even inside another control surface. Only icon-only
     // switches and intentionally quiet actions omit their outer shape.
-    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || (switchControl && effectiveIconOnly) ? "transparent" : active ? theme.blend(theme.layer3, activeColor, theme.dark ? 0.18 : 0.12) : theme.layer3
+    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || (switchControl && effectiveIconOnly) ? "transparent" : active ? theme.blend(theme.controlBase, activeColor, theme.dark ? 0.20 : 0.12) : theme.expressiveSurfaceStrong
     property color iconColor: prominentAction || active ? actionForeground : theme.readableColor(activeColor, actionFill.a > 0 ? actionFill : theme.panelBase)
     property bool compact: false
     property bool horizontalCompact: false
@@ -53,11 +53,13 @@ Item {
     }
     readonly property real inlineGlyphWidth: iconName.length > 0 ? theme.fontSize(17) : icon.length > 0 ? inlineIcon.implicitWidth : 0
     readonly property real inlineHintWidth: shortcut.length > 0 ? inlineHint.implicitWidth : 0
+    readonly property real namedLabelWidth: Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width))
+    readonly property real inlineHintReserve: inlineHintWidth > 0 ? inlineHintWidth + theme.spacing2 : 0
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
     readonly property real preferredLayoutHeight: Math.max(theme.minActionTarget, implicitHeight)
-    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width)) + theme.spacing1 + inlineGlyphWidth + inlineHintWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0) + (inlineHintWidth > 0 ? theme.spacing2 : 0) : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
-    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineLabel.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
+    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve * 2 : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
+    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
     TextMetrics {
         id: actionLabelMetrics
@@ -86,7 +88,7 @@ Item {
     // Keep the pointer/keyboard target fixed; deform the painted body only.
     // Choice controls supply their own resting shape, while retaining the
     // fixed hit region and the common press/hover implementation.
-    property int labelAlignment: Text.AlignLeft
+    property int labelAlignment: Text.AlignHCenter
     property real restingRadius: active || prominentAction ? theme.radiusLarge : compact ? theme.radiusSmall : theme.radiusMedium
     property bool connectedGroup: false
     property bool neighborPressed: false
@@ -203,7 +205,7 @@ Item {
                 id: stackedLabel
                 visible: true
                 width: Math.max(1, root.width - root.horizontalPadding * 2)
-                horizontalAlignment: root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
+                horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 runtime: root.runtime
                 theme: root.theme
@@ -217,7 +219,7 @@ Item {
                 id: stackedSubtitle
                 visible: root.subtitle.length > 0
                 width: Math.max(1, root.width - root.horizontalPadding * 2)
-                horizontalAlignment: root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
+                horizontalAlignment: Text.AlignHCenter
                 runtime: root.runtime
                 theme: root.theme
                 text: root.subtitle
@@ -229,7 +231,10 @@ Item {
 
         // The 40-pixel header tiles use one line, leaving actual room for their
         // labels, symbols and keyboard hints instead of stacking three rows.
-        Row {
+        // The glyph and complete name are one optically centered group.
+        // The independently right-anchored keycap reserves matching space on
+        // both sides, so changing a shortcut never shifts the action centre.
+        Item {
             id: inlineContent
             visible: root.horizontalCompact && (!root.effectiveIconOnly || opacity > 0)
             opacity: root.effectiveIconOnly ? 0 : 1
@@ -246,48 +251,77 @@ Item {
                 leftMargin: root.horizontalPadding
                 rightMargin: root.horizontalPadding
             }
-            spacing: root.theme.spacing2
+            height: inlineCenter.implicitHeight
 
-            Image {
-                id: inlineThemeIcon
-                visible: root.iconName.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: visible ? root.theme.fontSize(17) : 0
-                height: width
-                source: visible ? Quickshell.iconPath(root.iconName) : ""
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-            }
+            Column {
+                id: inlineCenter
+                anchors.centerIn: parent
+                spacing: root.theme.spacing1
 
-            Text {
-                id: inlineIcon
-                visible: root.iconName.length === 0 && root.icon.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.icon
-                rotation: root.iconRotation
-                color: root.iconColor
-                font.family: "Symbols Nerd Font"
-                font.pixelSize: root.theme.fontSize(15)
-            }
+                Row {
+                    id: inlineGroup
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: root.theme.spacing2
 
-            ShellText {
-                id: inlineLabel
-                horizontalAlignment: root.labelAlignment
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(1, inlineContent.width - root.inlineGlyphWidth - root.inlineHintWidth - (root.inlineGlyphWidth > 0 ? inlineContent.spacing : 0) - (root.inlineHintWidth > 0 ? inlineContent.spacing : 0))
-                text: root.title
-                wrapMode: Text.WordWrap
-                runtime: root.runtime
-                theme: root.theme
-                color: root.actionForeground
-                font.pixelSize: root.compact ? root.theme.fontCompactAction : root.theme.fontAction
-                font.weight: Font.DemiBold
+                    Image {
+                        id: inlineThemeIcon
+                        visible: root.iconName.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: visible ? root.theme.fontSize(17) : 0
+                        height: width
+                        source: visible ? Quickshell.iconPath(root.iconName) : ""
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+
+                    Text {
+                        id: inlineIcon
+                        visible: root.iconName.length === 0 && root.icon.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.icon
+                        rotation: root.iconRotation
+                        color: root.iconColor
+                        font.family: "Symbols Nerd Font"
+                        font.pixelSize: root.theme.fontSize(15)
+                    }
+
+                    ShellText {
+                        id: inlineLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: root.labelAlignment
+                        width: Math.max(1, Math.min(root.namedLabelWidth, inlineContent.width - root.inlineHintReserve * 2 - root.inlineGlyphWidth - (root.inlineGlyphWidth > 0 ? inlineGroup.spacing : 0)))
+                        text: root.title
+                        wrapMode: Text.WordWrap
+                        runtime: root.runtime
+                        theme: root.theme
+                        color: root.actionForeground
+                        font.pixelSize: root.compact ? root.theme.fontCompactAction : root.theme.fontAction
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                ShellText {
+                    visible: root.readback.length > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(1, Math.min(readbackMetrics.advanceWidth + root.theme.spacing2, inlineContent.width - root.inlineHintReserve * 2))
+                    runtime: root.runtime
+                    theme: root.theme
+                    text: root.readback
+                    textRole: ShellText.Readback
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: root.theme.textMuted
+                    font.pixelSize: root.theme.fontSupporting
+                }
             }
 
             KeyHint {
                 id: inlineHint
                 visible: root.shortcut.length > 0
-                anchors.verticalCenter: parent.verticalCenter
+                anchors {
+                    verticalCenter: parent.verticalCenter
+                    right: parent.right
+                }
                 shortcut: root.shortcut
                 compact: true
                 runtime: root.runtime

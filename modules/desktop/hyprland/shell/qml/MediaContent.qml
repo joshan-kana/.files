@@ -484,75 +484,79 @@ FocusScope {
                 }
             }
 
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
+            Column {
+                width: parent.width
                 spacing: content.theme.spacing2
-
-                ShellAction {
-                    id: shuffleAction
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(58, implicitWidth)
-                    height: Math.max(46, implicitHeight)
-                    runtime: content.runtime
-                    theme: content.theme
-                    motion: content.motion
-                    compact: true
-                    iconOnly: true
-                    iconHint: true
-                    icon: "󰒝"
-                    title: content.media.shuffled ? "Shuffle on" : "Shuffle off"
-                    shortcut: content.runtime.shellHint("MediaContent.shuffle")
-                    active: content.media.shuffled
-                    activeColor: theme.toggleColor
-                    enabled: content.media.shuffleAvailable
-                    onActivated: content.media.toggleShuffle()
-                }
-
-                ShellAction {
-                    id: repeatAction
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(58, implicitWidth)
-                    height: Math.max(46, implicitHeight)
-                    runtime: content.runtime
-                    theme: content.theme
-                    motion: content.motion
-                    compact: true
-                    iconOnly: true
-                    iconHint: true
-                    icon: content.media.repeatState === 1 ? "󰑘" : "󰑖"
-                    title: "Repeat " + content.media.repeatLabel
-                    shortcut: content.runtime.shellHint("MediaContent.repeat")
-                    active: content.media.repeatState !== 0
-                    activeColor: theme.toggleColor
-                    enabled: content.media.repeatAvailable
-                    onActivated: content.media.toggleRepeat()
-                }
 
                 MediaTransport {
                     id: fullTransport
-                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     media: content.media
                 }
 
-                ShellAction {
-                    id: playerAction
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: implicitWidth
-                    height: Math.max(46, implicitHeight)
-                    runtime: content.runtime
-                    theme: content.theme
-                    motion: content.motion
-                    compact: true
-                    horizontalCompact: true
-                    icon: "󰎄"
-                    title: content.media.available ? "Player " + (content.media.selectedPlayerIndex + 1) + "/" + content.media.playerCount : "No player"
-                    shortcut: content.runtime.shellHint("MediaContent.player")
-                    active: content.media.playerCount > 1
-                    enabled: content.media.playerCount > 1
-                    onActivated: content.media.cyclePlayer()
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: content.theme.spacing2
+                    ShellAction {
+                        id: shuffleAction
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(58, implicitWidth)
+                        height: Math.max(46, implicitHeight)
+                        runtime: content.runtime
+                        theme: content.theme
+                        motion: content.motion
+                        compact: true
+                        iconOnly: true
+                        iconHint: true
+                        icon: "󰒝"
+                        title: content.media.shuffled ? "Shuffle on" : "Shuffle off"
+                        shortcut: content.runtime.shellHint("MediaContent.shuffle")
+                        active: content.media.shuffled
+                        activeColor: theme.toggleColor
+                        enabled: content.media.shuffleAvailable
+                        onActivated: content.media.toggleShuffle()
+                    }
+
+                    ShellAction {
+                        id: repeatAction
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(58, implicitWidth)
+                        height: Math.max(46, implicitHeight)
+                        runtime: content.runtime
+                        theme: content.theme
+                        motion: content.motion
+                        compact: true
+                        iconOnly: true
+                        iconHint: true
+                        icon: content.media.repeatState === 1 ? "󰑘" : "󰑖"
+                        title: "Repeat " + content.media.repeatLabel
+                        shortcut: content.runtime.shellHint("MediaContent.repeat")
+                        active: content.media.repeatState !== 0
+                        activeColor: theme.toggleColor
+                        enabled: content.media.repeatAvailable
+                        onActivated: content.media.toggleRepeat()
+                    }
+
+                    ShellAction {
+                        id: playerAction
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: implicitWidth
+                        height: Math.max(46, implicitHeight)
+                        runtime: content.runtime
+                        theme: content.theme
+                        motion: content.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰎄"
+                        title: content.media.available ? "Player " + (content.media.selectedPlayerIndex + 1) + "/" + content.media.playerCount : "No player"
+                        shortcut: content.runtime.shellHint("MediaContent.player")
+                        active: content.media.playerCount > 1
+                        enabled: content.media.playerCount > 1
+                        onActivated: content.media.cyclePlayer()
+                    }
                 }
             }
         }
@@ -606,6 +610,7 @@ FocusScope {
 
                 ShellStepper {
                     id: seekStepper
+                    width: Math.min(implicitWidth, parent.width)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
@@ -640,6 +645,7 @@ FocusScope {
                     compact: true
                     horizontalCompact: true
                     title: content.media.persistentPreference !== "" ? "Use auto selection" : "Prefer current app"
+                    icon: DesktopIcons.actionGlyph(content.media.persistentPreference !== "" ? "reset" : "save")
                     shortcut: content.runtime.shellHint("MediaContent.prefer")
                     active: content.media.persistentPreference !== ""
                     activeColor: theme.toggleColor
@@ -657,11 +663,13 @@ FocusScope {
                     compact: true
                     horizontalCompact: true
                     title: "Open player"
+                    icon: "󰈹"
                     shortcut: content.runtime.shellHint("MediaContent.raise")
                     onActivated: content.openPlayer()
                 }
                 ShellStepper {
                     id: speedStepper
+                    width: Math.min(implicitWidth, parent.width)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
@@ -734,7 +742,11 @@ FocusScope {
             return;
         }
 
-        if (helpKey) {
+        if (content.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                content.appearance.toggleLabels();
+            event.accepted = true;
+        } else if (helpKey) {
             content.helpOpen = true;
             event.accepted = true;
         } else if (content.runtime.shellMatchesHint("MediaContent.close", event.key, event.modifiers)) {

@@ -561,7 +561,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.labels")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.systemContent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+        enabled: host.expansionState.hasCurrent && !host.systemContent && !host.mediaContent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
         onActivated: host.appearance.toggleLabels()
     }
 
@@ -971,6 +971,8 @@ PanelWindow {
                 onTabRequested: destination => host.navigate(destination)
                 onBackRequested: host.navigateBack()
                 onHelpRequested: host.toggleHelp()
+                labelsEnabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+                onLabelsRequested: host.appearance.toggleLabels()
             }
 
             // The same raised material as Controls groups keeps footer key hints
@@ -1032,26 +1034,6 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: host.theme.keyHintGroupGap
 
-                    ShellAction {
-                        id: labelsAction
-                        width: implicitWidth
-                        height: Math.max(implicitHeight, host.theme.minActionTarget)
-                        runtime: host.runtime
-                        theme: host.theme
-                        motion: host.motion
-                        compact: true
-                        horizontalCompact: true
-                        icon: "󰘋"
-                        iconOnly: true
-                        inlineIconHint: true
-                        title: "Labels"
-                        subtitle: host.theme.showActionNames ? "Visible" : "Hidden"
-                        active: host.theme.showActionNames
-                        shortcut: host.runtime.shellHint("ShellExpansionHost.labels")
-                        enabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
-                        animateLayout: true
-                        onActivated: host.appearance.toggleLabels()
-                    }
                     Repeater {
                         model: (host.tabShortcutsEnabled ? [
                                 {

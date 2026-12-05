@@ -10,9 +10,9 @@ Item {
     height: implicitHeight
 
     readonly property var rows: {
-        const items = body.children.filter(item => item.visible && item.implicitWidth > 0);
+        const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
         const limit = Math.max(1, flow.width);
-        const preferred = item => Math.min(limit, flow.fillWidth ? item.implicitWidth : item.width);
+        const preferred = item => Math.min(limit, flow.fillWidth ? (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) : item.width);
         const asRow = members => ({
                     items: members.map(item => ({
                                 item,
@@ -96,6 +96,13 @@ Item {
             positions: positions,
             height: Math.max(0, y - flow.spacing)
         };
+    }
+
+    // The row owns one shared painted height, independent of whether any
+    // particular action has an additional readback or longer named label.
+    function rowHeight(item: Item): real {
+        const row = rows.find(row => row.items.some(entry => entry.item === item));
+        return row ? Math.max(...row.items.map(entry => entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight)) : item.implicitHeight;
     }
 
     function actionWidth(item: Item): real {

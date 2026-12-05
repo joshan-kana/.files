@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 
 // Shared, data-driven feature header for detailed shell surfaces.
 // Text always uses the configured mono face; tonal colours come from Theme.
@@ -17,9 +16,24 @@ ShellSurface {
     property string glyph: "◇"
     property string glyphFont: runtime.fontMono
     property color glyphColor: theme.accent
-    property alias actions: headerActions.data
+    property alias actions: headerActions.actions
 
-    implicitHeight: Math.max(quiet ? 66 : 126, heroCopy.implicitHeight + theme.spacing3 * 2, headerActions.implicitHeight + theme.spacing2 * 2)
+    // Measure the full action group and the title before choosing side-by-side
+    // or a second row. Named controls never steal text or clip at the edge.
+    TextMetrics {
+        id: titleMetrics
+        text: hero.title
+        font.family: hero.runtime.fontMono
+        font.pixelSize: hero.quiet ? hero.theme.fontDetailTitle : hero.theme.fontSubpanelTitle
+        font.weight: Font.DemiBold
+    }
+    readonly property real actionsNaturalWidth: {
+        const entries = headerActions.actions.filter(item => item.visible);
+        return entries.reduce((sum, item) => sum + item.implicitWidth, 0) + Math.max(0, entries.length - 1) * theme.spacing2;
+    }
+    readonly property real minimumCopyWidth: (quiet ? theme.fontSize(26) : 68) + Math.max(theme.fontSize(160), titleMetrics.advanceWidth) + theme.spacing4 * 3
+    readonly property bool actionsBelow: actionsNaturalWidth > 0 && actionsNaturalWidth + minimumCopyWidth > width
+    implicitHeight: actionsBelow ? Math.max(quiet ? 66 : 126, heroCopy.implicitHeight + headerActions.implicitHeight + theme.spacing3 * 3) : Math.max(quiet ? 66 : 126, heroCopy.implicitHeight + theme.spacing3 * 2, headerActions.implicitHeight + theme.spacing2 * 2)
     surfaceLayer: ShellSurface.Group
     luminous: !quiet
     luminousColor: hero.glyphColor
@@ -85,21 +99,24 @@ ShellSurface {
         font.pixelSize: hero.theme.fontSize(25)
     }
 
-    RowLayout {
+    CenteredActionFlow {
         id: headerActions
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: hero.theme.spacing1
+        width: hero.actionsBelow ? Math.max(1, hero.width - hero.theme.spacing4 * 2) : hero.actionsNaturalWidth
+        x: hero.actionsBelow ? hero.theme.spacing4 : Math.max(0, hero.width - width - hero.theme.spacing3)
+        y: hero.actionsBelow ? heroCopy.y + heroCopy.implicitHeight + hero.theme.spacing3 : (hero.height - height) / 2
+        spacing: hero.theme.spacing2
     }
 
     Column {
         id: heroCopy
         anchors {
             left: hero.quiet ? quietGlyph.right : iconTile.right
-            right: headerActions.implicitWidth > 0 ? headerActions.left : parent.right
-            verticalCenter: parent.verticalCenter
+            right: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? parent.right : headerActions.left
+            verticalCenter: hero.actionsBelow ? undefined : parent.verticalCenter
+            top: hero.actionsBelow ? parent.top : undefined
+            topMargin: hero.actionsBelow ? hero.theme.spacing3 : 0
             leftMargin: hero.quiet ? hero.theme.spacing2 : hero.theme.spacing4
-            rightMargin: headerActions.implicitWidth > 0 ? hero.theme.spacing3 : hero.quiet ? 0 : hero.theme.spacing4
+            rightMargin: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? hero.theme.spacing4 : hero.theme.spacing3
         }
         spacing: hero.quiet ? hero.theme.spacing1 : hero.theme.spacing2
 

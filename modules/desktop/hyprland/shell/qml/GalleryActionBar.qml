@@ -25,7 +25,7 @@ CenteredActionFlow {
             required property int index
             readonly property var modelData: bar.entries[index]
             width: bar.actionWidth(button)
-            height: Math.max(bar.theme.minActionTarget, implicitHeight)
+            height: Math.max(bar.theme.minActionTarget, bar.rowHeight(button))
             runtime: bar.runtime
             theme: bar.theme
             motion: bar.motion
@@ -33,8 +33,8 @@ CenteredActionFlow {
             horizontalCompact: true
             title: modelData.title
             icon: modelData.glyph || ""
-            iconOnly: !bar.theme.showActionNames
-            readback: !bar.theme.showActionNames ? modelData.readback || "" : ""
+            iconOnly: true
+            readback: modelData.readback || ""
             animateLayout: true
             inlineIconHint: false
             active: !!modelData.active

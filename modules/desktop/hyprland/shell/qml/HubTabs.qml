@@ -25,6 +25,8 @@ Item {
 
     signal tabRequested(string destination)
     signal helpRequested
+    signal labelsRequested
+    property bool labelsEnabled: true
     signal backRequested
     property bool helpOpen: false
     property string backLabel: "Back"
@@ -33,7 +35,7 @@ Item {
 
     ShellSurface {
         id: track
-        width: Math.max(0, parent.width - backButton.width - helpButton.width - root.theme.spacing2 * 2)
+        width: Math.max(0, parent.width - backButton.width - helpButton.width - labelsButton.width - root.theme.spacing2 * 3)
         height: 42
         anchors.left: backButton.right
         anchors.leftMargin: root.theme.spacing2
@@ -214,6 +216,35 @@ Item {
             compact: true
             emphasized: root.helpOpen
         }
+    }
+
+    // Presentation belongs beside Help, not in the navigation footer.
+    // Keep the current keycap and action identity; pointer and direct keyboard
+    // activation continue to dispatch through the same appearance owner.
+    ShellAction {
+        id: labelsButton
+        anchors {
+            right: helpButton.left
+            rightMargin: root.theme.spacing2
+            top: parent.top
+        }
+        width: Math.max(root.theme.minActionTarget, implicitWidth)
+        height: 42
+        runtime: root.runtime
+        theme: root.theme
+        motion: root.motion
+        compact: true
+        horizontalCompact: true
+        inlineIconHint: true
+        headerEntry: true
+        iconOnly: true
+        icon: "󰘋"
+        title: "Labels"
+        shortcut: root.runtime.shellHint("ShellExpansionHost.labels")
+        active: root.theme.showActionNames
+        enabled: root.labelsEnabled
+        animateLayout: true
+        onActivated: root.labelsRequested()
     }
 
     StateLayer {

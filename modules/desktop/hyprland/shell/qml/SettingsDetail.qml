@@ -1001,8 +1001,10 @@ Item {
                     theme: panel.theme
                     motion: panel.motion
                     compact: true
+                    horizontalCompact: true
                     iconOnly: true
                     switchControl: true
+                    icon: DesktopIcons.toggleGlyph(panel.masterState)
                     title: (panel.masterState ? "Disable " : "Enable ") + panel.titleText
                     shortcut: panel.runtime.shellHint("SettingsDetail.toggle")
                     active: panel.masterState
