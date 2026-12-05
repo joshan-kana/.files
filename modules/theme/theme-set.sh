@@ -87,7 +87,9 @@ pending_launch() {
 }
 
 worker_active_or_pending() {
-  worker_active || pending_launch
+  # NixOS activation can reload the user manager while this worker is running.
+  # The service may briefly appear inactive; its lock remains held through EXIT.
+  worker_active || { [ -f "$operationDir/worker.lock" ] && ! flock -n "$operationDir/worker.lock" true; } || pending_launch
 }
 
 stop_worker() {
@@ -321,6 +323,8 @@ switch)
     exit 0
   fi
   exec >>"$operationDir/output.log" 2>&1
+  exec 7>"$operationDir/worker.lock"
+  flock -x 7
   trap finish_operation EXIT
   exec 9>"$operationDir/operation.lock"
   flock -x 9
@@ -332,7 +336,7 @@ switch)
   set_phase building
   flock -u 9
   printf 'Building %s...\n' "$selected"
-  nh "$os" build "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
+  nh "$os" build "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never 7>&-
   flock -x 9
   if [ "$(cat "$operationDir/phase" 2>/dev/null || :)" = cancelled ]; then
     flock -u 9
@@ -342,7 +346,7 @@ switch)
   flock -u 9
   printf 'Requesting permission to activate %s...\n' "$selected"
   set_phase activating
-  nh "$os" switch "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never
+  nh "$os" switch "$themeFlakeRef" --hostname "$configurationName-$selected" --diff never 7>&-
   if [ "$configuredTheme" != "$selected" ]; then
     printf '%s\n' "$configuredTheme" >"$operationDir/previous"
   fi

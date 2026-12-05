@@ -261,6 +261,47 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual((self.runtime / "stopped-unit").read_text().strip(), "--user stop theme-set-apply.service")
 
+    def test_theme_activation_survives_transient_service_disappearance(self):
+        """A user manager reload must not overwrite a live worker's outcome."""
+        operation = self.state / "theme-set"
+        operation.mkdir(parents=True)
+        (operation / "phase").write_text("preparing\n")
+        (operation / "target").write_text("fixture-light\n")
+        self.executable("systemctl", "exit 1\n")
+        started = self.home / "switch-started"
+        release = self.home / "switch-release"
+        self.env.update({"THEME_SWITCH_STARTED": str(started), "THEME_SWITCH_RELEASE": str(release)})
+        self.executable(
+            "nh",
+            'if [ "$2" = switch ]; then\n'
+            '  touch "$THEME_SWITCH_STARTED"\n'
+            '  while [ ! -e "$THEME_SWITCH_RELEASE" ]; do sleep 0.02; done\n'
+            "fi\n",
+        )
+        source = self.theme_runner(operation)
+        with subprocess.Popen(
+            ["bash", str(source), "switch", "fixture-light", "--worker"],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as worker:
+            try:
+                deadline = time.monotonic() + 3
+                while not started.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(started.exists(), "worker did not reach activation")
+                state = json.loads(self.run_script(source, "status", "--json").stdout)
+                self.assertTrue(state["running"])
+                self.assertEqual(state["phase"], "activating")
+                self.assertEqual((operation / "phase").read_text().strip(), "activating")
+            finally:
+                release.touch()
+            stdout, stderr = worker.communicate(timeout=5)
+            self.assertEqual(worker.returncode, 0, (stdout, stderr))
+        state = json.loads(self.run_script(source, "status", "--json").stdout)
+        self.assertFalse(state["running"])
+        self.assertEqual(state["phase"], "completed")
+
     def test_theme_failed_build_does_not_attempt_activation(self):
         """A real build failure remains an error and never switches systems."""
         operation = self.state / "theme-set"
