@@ -122,7 +122,7 @@ Item {
         if (kind === "frame")
             return appearance.settings.hasAnyOverrides(["frameVisible", "frameThickness"]);
         if (kind === "lyrics")
-            return appearance.settings.hasAnyOverrides(["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]);
+            return appearance.lyricsOverridden;
         return false;
     }
     readonly property bool masterOverridden: {
@@ -225,7 +225,7 @@ Item {
     readonly property string foregroundRole: screenTuning ? "reactive" : theme.capabilityRole(kind)
     readonly property bool displayOperationBusy: displayDetails.foregroundBusy
     readonly property bool inputOperationBusy: inputDetails.foregroundBusy
-    readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "input" ? inputOperationBusy : kind === "nightLight" && nightLight.foregroundBusy
+    readonly property bool foregroundBusy: kind === "displays" ? displayOperationBusy : kind === "input" ? inputOperationBusy : kind === "nightLight" ? nightLight.foregroundBusy : kind === "lyrics" && lyrics.busy
     readonly property bool masterAvailable: kind !== "nightLight" || nightLight.supported && !nightLight.busy
     readonly property var parameters: {
         if (kind === "textScale")
@@ -336,6 +336,8 @@ Item {
             return ScreenEffects.parameters(screenKind, runtime.constraints.appearance.screenEffectTuning);
         if (spectrumTuning)
             return appearance.spectrumParameters;
+        if (kind === "lyrics")
+            return appearance.lyricsParameters;
         if (kind === "alerts")
             return [
                 {
@@ -422,6 +424,8 @@ Item {
     }
 
     function currentValue(key: string): real {
+        if (kind === "lyrics" && appearance.lyricsParameters.some(entry => entry.key === key))
+            return Number((appearance[key] * displayScale(key)).toFixed(2));
         if (key === "textScale")
             return appearance.textScale;
         if (key === "interfaceSpacingPx")
@@ -456,7 +460,9 @@ Item {
     }
 
     function setValue(key: string, value: real): void {
-        if (key === "textScale")
+        if (kind === "lyrics" && appearance.lyricsParameters.some(entry => entry.key === key))
+            appearance.setLyricsParameter(key, value / displayScale(key));
+        else if (key === "textScale")
             appearance.setTextScale(value);
         else if (key === "interfaceSpacingPx")
             appearance.setInterfaceSpacingPx(value);
@@ -629,8 +635,7 @@ Item {
             return;
         }
         if (kind === "lyrics") {
-            for (const key of ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsTimingOffsetMs", "lyricsTrackOffsets"])
-                appearance.clearOverride(key);
+            appearance.resetLyricsPreferences();
             return;
         }
         if (kind === "bar" || kind === "frame") {
@@ -748,12 +753,12 @@ Item {
             if (field.editing)
                 return field.cancel();
         }
-        return kind === "displays" && displayDetails.cancelNested() || kind === "input" && inputDetails.cancelNested() || kind === "scenes" && sceneDetails.cancelNested();
+        return kind === "displays" && displayDetails.cancelNested() || kind === "input" && inputDetails.cancelNested() || kind === "scenes" && sceneDetails.cancelNested() || kind === "lyrics" && lyricsDetails.cancelNested();
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         const card = parameterRepeater.itemAt(selectedIndex) as ParameterCard;
-        if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
+        if (card?.editing || kind === "lyrics" && lyricsDetails.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
             return false;
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
@@ -1178,6 +1183,7 @@ Item {
             motion: panel.motion
             appearance: panel.appearance
             lyrics: panel.lyrics
+            onKeyboardRequested: panel.keyboardRequested()
         }
 
         Column {
@@ -1403,7 +1409,7 @@ Item {
         Flow {
             id: parameterFlow
             width: parent.width
-            readonly property int columns: (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight") && width >= panel.theme.fontSize(750) ? 2 : 1
+            readonly property int columns: (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight" || panel.kind === "lyrics") && width >= panel.theme.fontSize(750) ? 2 : 1
             spacing: panel.theme.spacing3
             Repeater {
                 id: parameterRepeater

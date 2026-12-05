@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 
 import yaml
 
@@ -29,6 +30,165 @@ def normalize(value):
     """Normalize metadata for conservative identity comparisons."""
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
     return " ".join(re.findall(r"\w+", FEATURE.sub("", text), re.UNICODE))
+
+
+def text_direction(value):
+    """Use the first strong Unicode bidi character, not the desktop locale."""
+    for character in value:
+        direction = unicodedata.bidirectional(character)
+        if direction in ("R", "AL"):
+            return "rtl"
+        if direction == "L":
+            return "ltr"
+    return "ltr"
+
+
+def tag_name(value):
+    """Return a local XML element or attribute name without its namespace."""
+    return value.rsplit("}", 1)[-1]
+
+
+def ttml_seconds(value):
+    """Read standard TTML clock and offset time expressions."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if raw.endswith("ms"):
+        try:
+            return float(raw[:-2]) / 1000
+        except ValueError:
+            return None
+    if raw.endswith("s"):
+        try:
+            return float(raw[:-1])
+        except ValueError:
+            return None
+    components = raw.split(":")
+    if len(components) not in (1, 2, 3):
+        return None
+    try:
+        fields = [float(part) for part in components]
+    except ValueError:
+        return None
+    if len(fields) > 1 and any(part >= 60 for part in fields[1:]):
+        return None
+    result = 0
+    for field in fields:
+        result = result * 60 + field
+    return result if 0 <= result <= 36000 and result != float("inf") else None
+
+
+def parse_ttml(document):
+    """Read timed TTML paragraphs and inline spans using W3C time syntax.
+
+    Inline AMLL/Apple-style translation and romanization roles are optional;
+    unsupported extensions are not guessed from the lyric text.
+    """
+    if "<!DOCTYPE" in document.upper() or "<!ENTITY" in document.upper():
+        return []
+    try:
+        root = ElementTree.fromstring(document)
+    except ElementTree.ParseError:
+        return []
+    if tag_name(root.tag) != "tt":
+        return []
+    translations = {}
+    romanizations = {}
+    for group in root.iter():
+        name = tag_name(group.tag)
+        if name not in ("translation", "transliteration"):
+            continue
+        target = translations if name == "translation" else romanizations
+        for item in group:
+            if tag_name(item.tag) == "text" and item.get("for"):
+                target[item.get("for")] = "".join(item.itertext()).strip()
+    lines = []
+    speakers = {}
+    for element in root.iter():
+        if tag_name(element.tag) != "p" or len(lines) >= MAX_LINES:
+            continue
+        start = ttml_seconds(element.get("begin"))
+        if start is None:
+            continue
+        end = ttml_seconds(element.get("end"))
+        if end is None:
+            duration = ttml_seconds(element.get("dur"))
+            end = start + duration if duration is not None else None
+        segments = []
+        words = []
+        backgrounds = []
+        translation = ""
+        romanization = ""
+        has_untimed_text = bool((element.text or "").strip())
+        if has_untimed_text:
+            segments.append(element.text)
+        for child in element:
+            role = next((value for key, value in child.attrib.items() if tag_name(key) == "role"), "")
+            value = "".join(child.itertext())
+            tail = child.tail if child.tail and "\n" not in child.tail else ""
+            if role == "x-translation":
+                translation = value.strip()
+                continue
+            if role in ("x-roman", "x-romanization"):
+                romanization = value.strip()
+                continue
+            if role == "x-bg":
+                # Keep the independent background-vocal timeline rather than
+                # pretending that these words are the lead singer's syllables.
+                background_text = "".join(
+                    span.text or ""
+                    for span in child.iter()
+                    if not any(tag_name(key) == "role" and value in ("x-translation", "x-roman") for key, value in span.attrib.items())
+                ).strip()
+                if background_text:
+                    backgrounds.append(
+                        {
+                            "text": background_text,
+                            "at": ttml_seconds(child.get("begin")) or start,
+                            "end": ttml_seconds(child.get("end")) or end,
+                        }
+                    )
+                continue
+            segment = value + tail
+            segments.append(segment)
+            onset = ttml_seconds(child.get("begin"))
+            finish = ttml_seconds(child.get("end"))
+            if onset is not None and finish is not None and finish >= onset and segment:
+                words.append({"text": segment, "from": onset, "to": finish})
+            elif segment.strip():
+                has_untimed_text = True
+        text = "".join(segments).strip()
+        if not text:
+            continue
+        if has_untimed_text or normalize("".join(word["text"] for word in words)) != normalize(text):
+            words = []
+        key = next((value for attr, value in element.attrib.items() if tag_name(attr) == "key"), "")
+        speaker = next((value for attr, value in element.attrib.items() if tag_name(attr) == "agent"), "")
+        if speaker and speaker not in speakers:
+            speakers[speaker] = len(speakers)
+        lines.append(
+            {
+                "at": start,
+                "end": end,
+                "text": text,
+                "words": words,
+                "direction": text_direction(text),
+                "translation": translation or translations.get(key, ""),
+                "romanization": romanization or romanizations.get(key, ""),
+                "speakerIndex": speakers.get(speaker, -1),
+                "backgrounds": backgrounds,
+            }
+        )
+    lines.sort(key=lambda item: item["at"])
+    duet = len(speakers) > 1
+    for index, line in enumerate(lines):
+        if line["end"] is None or line["end"] <= line["at"]:
+            line["end"] = lines[index + 1]["at"] if index + 1 < len(lines) else line["at"] + 4
+        line["duet"] = duet
+        for voice in line["backgrounds"]:
+            if voice["end"] is None:
+                voice["end"] = line["end"]
+    return lines
 
 
 def seconds(stamp):
@@ -85,7 +245,17 @@ def parse_lyricsfile(document):
         # Reject a corrupt word array rather than showing unrelated highlighted fragments.
         if words and normalize("".join(w["text"] for w in words)) != normalize(text):
             words = []
-        result.append({"at": start, "end": end, "text": text, "words": words})
+        result.append(
+            {
+                "at": start,
+                "end": end,
+                "text": text,
+                "words": words,
+                "direction": text_direction(text),
+                "translation": str(row.get("translation") or ""),
+                "romanization": str(row.get("romanization") or ""),
+            }
+        )
     return sorted(result, key=lambda row: row["at"])
 
 
@@ -102,6 +272,16 @@ def parse_lrc(document):
         word_marks = list(WORD_STAMP.finditer(body))
         plain = WORD_STAMP.sub("", body).strip()
         if not plain:
+            # Empty timestamped LRC rows explicitly signal a vocal break.
+            # Preserve the break rather than holding the previous verse
+            # highlighted until the next nonempty line begins.
+            for mark in marks:
+                try:
+                    result.append({"at": max(0, seconds(mark) - offset), "text": "", "words": [], "silent": True})
+                except ValueError:
+                    continue
+            if len(result) >= MAX_LINES:
+                break
             continue
         for mark in marks:
             try:
@@ -116,7 +296,7 @@ def parse_lrc(document):
                     words.append({"text": fragment, "from": onset, "to": end})
                 if words and normalize("".join(w["text"] for w in words)) != normalize(plain):
                     words = []
-                result.append({"at": start, "text": plain, "words": words})
+                result.append({"at": start, "text": plain, "words": words, "direction": text_direction(plain)})
             except ValueError:
                 continue
             if len(result) >= MAX_LINES:
@@ -146,11 +326,11 @@ def lyric_data(record):
     document = record.get("syncedLyrics")
     if isinstance(document, str) and len(document) <= MAX_DOCUMENT:
         lines = parse_lrc(document)
-        if lines:
+        if any(line["text"] for line in lines):
             return lines, "word" if any(line["words"] for line in lines) else "line"
     document = record.get("plainLyrics")
     if isinstance(document, str) and len(document) <= MAX_DOCUMENT:
-        lines = [{"text": text.strip(), "words": []} for text in document.splitlines() if text.strip()]
+        lines = [{"text": text.strip(), "words": [], "direction": text_direction(text)} for text in document.splitlines() if text.strip()]
         if lines:
             return lines[:MAX_LINES], "plain"
     return [], ""
@@ -189,19 +369,93 @@ def candidate_score(item, title, artist, album, duration):
 def choose_result(candidates, title, artist, album, duration):
     """Rank validated matches by synchronization quality and recording identity."""
     best = None
+    instrumental = False
     for item in candidates[:100]:
         if not isinstance(item, dict):
             continue
         match_score = candidate_score(item, title, artist, album, duration)
         if match_score is None:
             continue
+        if item.get("instrumental") is True:
+            instrumental = True
+            continue
         lines, quality = lyric_data(item)
         if not lines:
             continue
         score = {"word": 30, "line": 15, "plain": 1}[quality] + match_score
         if best is None or score > best[0]:
-            best = (score, {"status": "ready", "source": "LRCLIB", "quality": quality, "lines": lines})
-    return best[1] if best else {"status": "unavailable", "source": "", "quality": "", "lines": []}
+            best = (score, {"status": "ready", "source": "LRCLIB", "recordId": item.get("id", 0), "quality": quality, "lines": lines})
+    return (
+        best[1]
+        if best
+        else {
+            "status": "instrumental" if instrumental else "unavailable",
+            "source": "LRCLIB" if instrumental else "",
+            "quality": "",
+            "lines": [],
+        }
+    )
+
+
+def search_candidates(title, artist, album, duration):
+    """Use LRCLIB v2's metadata-only search for explicit user selection."""
+    url = "https://lrclib.net/api/v2/search?" + urlencode({"track_name": title, "artist_name": artist})
+    request = Request(
+        url, headers={"User-Agent": "desktop-shell/1.0 (https://github.com/joshan-kana/.files)", "Accept": "application/json"}
+    )
+    with urlopen(request, timeout=9) as response:
+        if response.status != 200:
+            raise URLError("Unexpected lyrics response")
+        data = response.read(MAX_DOCUMENT + 1)
+    if len(data) > MAX_DOCUMENT:
+        raise ValueError("Oversized lyrics response")
+    results = json.loads(data)
+    if not isinstance(results, list):
+        raise TypeError("Invalid lyrics response")
+    selected = []
+    for record in results[:100]:
+        if not isinstance(record, dict) or candidate_score(record, title, artist, album, duration) is None:
+            continue
+        identifier = record.get("id")
+        if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier <= 0:
+            continue
+        selected.append(
+            {
+                "id": identifier,
+                "title": str(record.get("trackName") or ""),
+                "artist": str(record.get("artistName") or ""),
+                "album": str(record.get("albumName") or ""),
+                "duration": record.get("duration") if isinstance(record.get("duration"), (int, float)) else 0,
+                "quality": "instrumental"
+                if record.get("instrumental") is True
+                else "word"
+                if record.get("hasWordSync")
+                else "line"
+                if record.get("hasSyncedLyrics")
+                else "plain"
+                if record.get("hasPlainLyrics")
+                else "unavailable",
+            }
+        )
+    return selected
+
+
+def fetch_record(identifier):
+    """Fetch a selected official LRCLIB record without additional providers."""
+    url = f"https://lrclib.net/api/get/{identifier}"
+    request = Request(
+        url, headers={"User-Agent": "desktop-shell/1.0 (https://github.com/joshan-kana/.files)", "Accept": "application/json"}
+    )
+    with urlopen(request, timeout=9) as response:
+        if response.status != 200:
+            raise URLError("Unexpected lyrics response")
+        data = response.read(MAX_DOCUMENT + 1)
+    if len(data) > MAX_DOCUMENT:
+        raise ValueError("Oversized lyrics response")
+    record = json.loads(data)
+    if not isinstance(record, dict):
+        raise TypeError("Invalid lyrics record")
+    return record
 
 
 def fetch(title, artist):
@@ -222,10 +476,10 @@ def fetch(title, artist):
     return records
 
 
-def cache_path(title, artist, album, duration):
+def cache_path(title, artist, album, duration, record_id=0):
     """Derive a private cache filename without exposing track metadata in paths."""
     home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
-    key = json.dumps([normalize(title), normalize(artist), normalize(album), round(duration)], ensure_ascii=False)
+    key = json.dumps([normalize(title), normalize(artist), normalize(album), round(duration), record_id], ensure_ascii=False)
     return home / "desktop-shell" / "lyrics" / (hashlib.sha256(key.encode()).hexdigest() + ".json")
 
 
@@ -235,9 +489,9 @@ def load_cache(path):
         if path.stat().st_size > MAX_DOCUMENT * 2:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("status") not in ("ready", "unavailable"):
+        if not isinstance(data, dict) or data.get("status") not in ("ready", "unavailable", "instrumental"):
             return None
-        if data["status"] == "unavailable" and time.time() - path.stat().st_mtime >= MISSING_TTL:
+        if data["status"] in ("unavailable", "instrumental") and time.time() - path.stat().st_mtime >= MISSING_TTL:
             return None
         return data
     except (OSError, ValueError, TypeError):
@@ -264,27 +518,40 @@ def resolve(args):
         return {"status": "unavailable", "source": "", "quality": "", "lines": []}
     if args.local:
         path = Path(args.local)
-        for source in (path.with_suffix(".lyricsfile"), path):
+        for source in (path.with_suffix(".ttml"), path.with_suffix(".lyricsfile"), path):
             try:
                 if source.stat().st_size > MAX_DOCUMENT:
                     continue
                 content = source.read_text(encoding="utf-8")
-                lines, quality = (
-                    lyric_data({"lyricsfile": content}) if source.suffix == ".lyricsfile" else lyric_data({"syncedLyrics": content})
-                )
+                if source.suffix == ".ttml":
+                    lines = parse_ttml(content)
+                    quality = "word" if any(line["words"] for line in lines) else "line"
+                elif source.suffix == ".lyricsfile":
+                    lines, quality = lyric_data({"lyricsfile": content})
+                else:
+                    lines, quality = lyric_data({"syncedLyrics": content})
                 if lines:
                     return {"status": "ready", "source": "Local", "quality": quality, "lines": lines}
             except (OSError, UnicodeError):
                 pass
-    target = cache_path(args.title, args.artist, args.album, args.duration)
-    if not args.refresh:
+    if getattr(args, "candidates", False):
+        if not args.online:
+            return {"status": "unavailable", "candidates": []}
+        try:
+            return {"status": "ready", "candidates": search_candidates(args.title, args.artist, args.album, args.duration)}
+        except (HTTPError, URLError, TimeoutError, ValueError, TypeError, UnicodeError) as error:
+            return {"status": "error", "candidates": [], "message": type(error).__name__}
+    record_id = getattr(args, "record_id", 0)
+    target = cache_path(args.title, args.artist, args.album, args.duration, record_id)
+    if not args.refresh or not args.online:
         cached = load_cache(target)
         if cached is not None:
             return cached
     if not args.online:
         return {"status": "unavailable", "source": "", "quality": "", "lines": []}
     try:
-        response = choose_result(fetch(args.title, args.artist), args.title, args.artist, args.album, args.duration)
+        candidates = [fetch_record(record_id)] if record_id > 0 else fetch(args.title, args.artist)
+        response = choose_result(candidates, args.title, args.artist, args.album, args.duration)
     except (HTTPError, URLError, TimeoutError, ValueError, TypeError, UnicodeError) as error:
         return {"status": "error", "source": "", "quality": "", "lines": [], "message": type(error).__name__}
     save_cache(target, response)
@@ -301,7 +568,11 @@ def main():
     parser.add_argument("--local", default="")
     parser.add_argument("--online", action="store_true")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--candidates", action="store_true")
+    parser.add_argument("--record-id", type=int, default=0)
     args = parser.parse_args()
+    if args.record_id < 0:
+        parser.error("--record-id must be a positive LRCLIB ID")
     print(json.dumps(resolve(args), ensure_ascii=False, separators=(",", ":")))
 
 

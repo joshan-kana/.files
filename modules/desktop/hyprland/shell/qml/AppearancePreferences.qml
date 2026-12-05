@@ -22,6 +22,9 @@ QtObject {
                         return false;
                     const bounds = appearance.runtime.constraints.appearance.lyricsTimingOffsetMs;
                     return Object.entries(values).every(([key, offset]) => key.length > 0 && Number.isInteger(offset) && offset >= bounds.min && offset <= bounds.max);
+                },
+                lyricsPreferredRecords: values => {
+                    return values && typeof values === "object" && !Array.isArray(values) && Object.entries(values).every(([key, record]) => key.length > 0 && Number.isSafeInteger(record) && record > 0 && record <= 2147483647);
                 }
             };
         }
@@ -652,8 +655,90 @@ QtObject {
     readonly property string mediaVisualizerMode: effective("mediaVisualizerMode")
     readonly property bool wallpaperLyricsEnabled: effective("wallpaperLyricsEnabled")
     readonly property bool lyricsOnlineEnabled: effective("lyricsOnlineEnabled")
+    readonly property string lyricsHighlightMode: effective("lyricsHighlightMode")
+    readonly property real lyricsFontScale: effective("lyricsFontScale")
+    readonly property real lyricsLineSpacing: effective("lyricsLineSpacing")
+    readonly property int lyricsContextLines: effective("lyricsContextLines")
+    readonly property real lyricsWidth: effective("lyricsWidth")
+    readonly property real lyricsHeight: effective("lyricsHeight")
+    readonly property string lyricsPosition: effective("lyricsPosition")
+    readonly property string lyricsAlignment: effective("lyricsAlignment")
+    readonly property real lyricsBackdropOpacity: effective("lyricsBackdropOpacity")
+    readonly property bool lyricsShowTranslation: effective("lyricsShowTranslation")
+    readonly property bool lyricsShowRomanization: effective("lyricsShowRomanization")
+    readonly property bool lyricsShowBackgroundVocals: effective("lyricsShowBackgroundVocals")
+    readonly property bool lyricsDuetLayout: effective("lyricsDuetLayout")
+    readonly property string lyricsTargetOutput: effective("lyricsTargetOutput")
+    readonly property var lyricsPreferredRecords: effective("lyricsPreferredRecords")
     readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
     readonly property var lyricsTrackOffsets: effective("lyricsTrackOffsets")
+    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsTargetOutput", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
+    readonly property bool lyricsOverridden: lyricsPreferenceKeys.some(key => hasOverride(key))
+    readonly property var lyricsParameters: [
+        {
+            key: "lyricsFontScale",
+            title: "Font size",
+            description: "Relative to the shared theme",
+            minimum: runtime.constraints.appearance.lyricsFontScale.min * 100,
+            maximum: runtime.constraints.appearance.lyricsFontScale.max * 100,
+            step: runtime.constraints.appearance.lyricsFontScale.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsLineSpacing",
+            title: "Line spacing",
+            description: "Minimum distance between verses",
+            minimum: runtime.constraints.appearance.lyricsLineSpacing.min,
+            maximum: runtime.constraints.appearance.lyricsLineSpacing.max,
+            step: runtime.constraints.appearance.lyricsLineSpacing.step,
+            suffix: "×"
+        },
+        {
+            key: "lyricsContextLines",
+            title: "Visible context",
+            description: "Lines before and after the active verse",
+            minimum: runtime.constraints.appearance.lyricsContextLines.min,
+            maximum: runtime.constraints.appearance.lyricsContextLines.max,
+            step: runtime.constraints.appearance.lyricsContextLines.step,
+            suffix: " lines"
+        },
+        {
+            key: "lyricsWidth",
+            title: "Wallpaper width",
+            description: "Percentage of the output width",
+            minimum: runtime.constraints.appearance.lyricsWidth.min * 100,
+            maximum: runtime.constraints.appearance.lyricsWidth.max * 100,
+            step: runtime.constraints.appearance.lyricsWidth.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsHeight",
+            title: "Wallpaper height",
+            description: "Percentage of the output height",
+            minimum: runtime.constraints.appearance.lyricsHeight.min * 100,
+            maximum: runtime.constraints.appearance.lyricsHeight.max * 100,
+            step: runtime.constraints.appearance.lyricsHeight.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsBackdropOpacity",
+            title: "Readability backdrop",
+            description: "Theme-derived shadow behind wallpaper lyrics",
+            minimum: runtime.constraints.appearance.lyricsBackdropOpacity.min * 100,
+            maximum: runtime.constraints.appearance.lyricsBackdropOpacity.max * 100,
+            step: runtime.constraints.appearance.lyricsBackdropOpacity.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsTimingOffsetMs",
+            title: "Global timing",
+            description: "Correction applied to all lyrics",
+            minimum: runtime.constraints.appearance.lyricsTimingOffsetMs.min,
+            maximum: runtime.constraints.appearance.lyricsTimingOffsetMs.max,
+            step: 100,
+            suffix: " ms"
+        }
+    ]
     readonly property bool mediaLyricsVisible: effective("mediaLyricsVisible")
     readonly property var seekIntervals: runtime.constraints.appearance.mediaSeekSeconds.values
     readonly property string mediaPreferredPlayer: effective("mediaPreferredPlayer")
@@ -1162,6 +1247,50 @@ QtObject {
 
     function toggleLyricsOnline(): void {
         storeOverride("lyricsOnlineEnabled", !lyricsOnlineEnabled);
+    }
+
+    function setLyricsChoice(key: string, value: string): void {
+        const allowed = ["lyricsHighlightMode", "lyricsPosition", "lyricsAlignment"];
+        if (allowed.includes(key) && runtime.constraints.appearance[key].values.includes(value))
+            storeOverride(key, value);
+    }
+
+    function toggleLyricsOption(key: string): void {
+        const allowed = ["lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout"];
+        if (allowed.includes(key))
+            storeOverride(key, !effective(key));
+    }
+
+    function setLyricsParameter(key: string, value: real): void {
+        const allowed = ["lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsBackdropOpacity", "lyricsTimingOffsetMs"];
+        if (!allowed.includes(key) || !Number.isFinite(value))
+            return;
+        const bounds = runtime.constraints.appearance[key];
+        const next = Math.max(bounds.min, Math.min(bounds.max, value));
+        storeOverride(key, key === "lyricsContextLines" || key === "lyricsTimingOffsetMs" ? Math.round(next) : Number(next.toFixed(3)));
+    }
+
+    function setLyricsTargetOutput(name: string): void {
+        if (name && typeof name === "string")
+            storeOverride("lyricsTargetOutput", name);
+    }
+
+    function setLyricsPreferredRecord(recordingKey: string, identifier: int): void {
+        if (!recordingKey || !Number.isSafeInteger(identifier) || identifier < 0 || identifier > 2147483647)
+            return;
+        const next = Object.assign({}, lyricsPreferredRecords);
+        if (identifier === 0)
+            delete next[recordingKey];
+        else
+            next[recordingKey] = identifier;
+        if (Object.keys(next).length > 0)
+            storeOverride("lyricsPreferredRecords", next);
+        else
+            clearOverride("lyricsPreferredRecords");
+    }
+
+    function resetLyricsPreferences(): void {
+        saved.resetMany(lyricsPreferenceKeys);
     }
 
     function setLyricsTrackOffset(recordingKey: string, milliseconds: int): void {
