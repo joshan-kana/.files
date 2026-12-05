@@ -9,10 +9,10 @@ let
   # Option constraints also govern runtime controls and backend validation.
   constraints = {
     appearance = {
-      interfaceSpacingPercent = {
-        min = 60;
-        max = 160;
-        step = 0.5;
+      interfaceSpacingPx = {
+        min = 2.5;
+        max = 6.5;
+        step = 0.25;
       };
       wallpaperResizeMode = {
         values = [
@@ -875,10 +875,10 @@ in
           description = "Spectrum opacity multiplier, capped at 100%.";
         };
 
-        interfaceSpacingPercent = lib.mkOption {
-          type = lib.types.numbers.between constraints.appearance.interfaceSpacingPercent.min constraints.appearance.interfaceSpacingPercent.max;
-          default = 100;
-          description = "Shared interface spacing percentage; text and pointer target sizes stay independent.";
+        interfaceSpacingPx = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.interfaceSpacingPx.min constraints.appearance.interfaceSpacingPx.max;
+          default = 4;
+          description = "Base gap between controls in logical pixels, independent of text and pointer target sizes.";
         };
         barIslandHeight = lib.mkOption {
           type = lib.types.ints.between constraints.appearance.barIslandHeight.min constraints.appearance.barIslandHeight.max;

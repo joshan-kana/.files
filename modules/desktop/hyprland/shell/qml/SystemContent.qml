@@ -1725,7 +1725,7 @@ FocusScope {
                             theme: root.theme
                             motion: root.motion
                             icon: DesktopIcons.glyphFor("spacing")
-                            title: "Spacing " + Number(root.appearance.interfaceSpacingPercent.toFixed(1)) + "%"
+                            title: "Spacing " + Number(root.appearance.interfaceSpacingPx.toFixed(2)) + " px"
                             detailActionId: "SystemContent.spacingDetails"
                             detailName: "Interface spacing"
                             activeColor: root.theme.roleColor("display")

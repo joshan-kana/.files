@@ -662,6 +662,9 @@ test("new direct controls have distinct canonical shortcut chords within each ac
       "DisplaySettings.colorSrgb",
       "DisplaySettings.colorWide",
       "DisplaySettings.colorHdr",
+      "DisplaySettings.externalBrightnessEdit",
+      "DisplaySettings.externalBrightnessDown",
+      "DisplaySettings.externalBrightnessUp",
     ],
     [
       "SettingsDetail.toggle",
@@ -690,6 +693,9 @@ test("new direct controls have distinct canonical shortcut chords within each ac
     ["DisplaySettings.colorSrgb", "C"],
     ["DisplaySettings.colorWide", "W"],
     ["DisplaySettings.colorHdr", "Y"],
+    ["DisplaySettings.externalBrightnessEdit", "B"],
+    ["DisplaySettings.externalBrightnessDown", "K"],
+    ["DisplaySettings.externalBrightnessUp", "L"],
   ])
     assert.equal(
       f.matchesHint(registry, id, key.charCodeAt(0), Qt.ShiftModifier, Qt),
@@ -711,15 +717,15 @@ test("spacing tile has its own detail action and exact numeric editor, without m
   const source = fs.readFileSync(path.join(dir, "default.nix"), "utf8");
   assert.match(root, /detailActionId: "SystemContent\.spacingDetails"/);
   assert.match(root, /root\.openSetting\("spacing"\)/);
-  assert.match(detail, /key: "interfaceSpacingPercent"/);
+  assert.match(detail, /key: "interfaceSpacingPx"/);
   assert.match(
     detail,
     /onExactValueRequested: next => panel\.setValue\(modelData\.key, next\)/,
   );
   assert.match(detail, /panel\.kind === "spacing"/);
-  assert.match(preferences, /setInterfaceSpacingPercent\(value: real\)/);
+  assert.match(preferences, /setInterfaceSpacingPx\(value: real\)/);
   assert.doesNotMatch(detail, /interfaceDensity/);
-  assert.match(source, /interfaceSpacingPercent = lib\.mkOption/);
+  assert.match(source, /interfaceSpacingPx = lib\.mkOption/);
   assert.equal(f.hint(registry, "SystemContent.spacingDetails"), "SHIFT+O");
   assert.equal(
     f.matchesHint(

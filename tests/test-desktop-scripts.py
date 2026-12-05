@@ -386,7 +386,9 @@ esac
             self.assertEqual(ddc.operate("DP-1")["percent"], 45)
             result = ddc.operate("DP-1", 55)
             self.assertEqual(result, {"supported": True, "output": "DP-1", "percent": 55})
-            self.assertIn(("ddcutil", "--sn", "SERIAL-B", "setvcp", "10", "55"), calls)
+            selector = ("ddcutil", "--mfg", "DEL", "--model", "Panel B", "--sn", "SERIAL-B")
+            self.assertIn((*selector, "setvcp", "10", "55"), calls)
+            self.assertEqual(sum(args[: len(selector)] == selector for args in calls if args[0] == "ddcutil" and args[1] != "detect"), 4)
             self.assertFalse(any("--display" in args for args in calls))
             with self.assertRaises(ValueError):
                 ddc.operate("DP-1", 101)
@@ -401,6 +403,9 @@ esac
         with mock.patch.object(ddc, "command", return_value=json.dumps([output, {**output, "name": "DP-2"}])):
             self.assertIsNone(ddc.output_identity("DP-1"))
 
+        with mock.patch.object(ddc, "command", return_value=reported + "Display 3\n   Monitor: ACR:Panel B:SERIAL-B\n"):
+            self.assertIsNone(ddc.detected_display("Panel B", "SERIAL-B"))
+
         with (
             mock.patch.object(ddc, "output_identity", return_value=("Panel B", "SERIAL-B")),
             mock.patch.object(ddc, "has_interface", return_value=False),
@@ -413,11 +418,11 @@ esac
         ddc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ddc)
         with mock.patch.object(ddc, "command", return_value="VCP 10 ERR"), self.assertRaises(ValueError):
-            ddc.read(2)
+            ddc.read(("DEL", "Panel B", "SERIAL-B"))
         with (
             mock.patch.object(ddc, "output_identity", return_value=("Panel B", "SERIAL-B")),
             mock.patch.object(ddc, "has_interface", return_value=True),
-            mock.patch.object(ddc, "detected_display", return_value=True),
+            mock.patch.object(ddc, "detected_display", return_value=("DEL", "Panel B", "SERIAL-B")),
             mock.patch.object(ddc, "read", side_effect=[(45, 100), (45, 100)]),
             mock.patch.object(ddc, "command"),
             self.assertRaises(ValueError),

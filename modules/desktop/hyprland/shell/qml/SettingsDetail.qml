@@ -88,7 +88,7 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
-    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPercent") || ["bar", "frame", "motion", "lyrics"].includes(kind)
+    readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "spacing" && appearance.hasOverride("interfaceSpacingPx") || ["bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool masterOverridden: {
         if (screenTuning)
             return appearance.screenEffectEnabledOverridden(screenKind);
@@ -190,13 +190,13 @@ Item {
         if (kind === "spacing")
             return [
                 {
-                    key: "interfaceSpacingPercent",
-                    title: "Spacing",
-                    description: "Fine-tune to any percentage within the supported range",
-                    minimum: runtime.constraints.appearance.interfaceSpacingPercent.min,
-                    maximum: runtime.constraints.appearance.interfaceSpacingPercent.max,
-                    step: runtime.constraints.appearance.interfaceSpacingPercent.step,
-                    suffix: "%"
+                    key: "interfaceSpacingPx",
+                    title: "Base gap",
+                    description: "Shared spacing unit in logical pixels",
+                    minimum: runtime.constraints.appearance.interfaceSpacingPx.min,
+                    maximum: runtime.constraints.appearance.interfaceSpacingPx.max,
+                    step: runtime.constraints.appearance.interfaceSpacingPx.step,
+                    suffix: " px"
                 }
             ];
         if (kind === "bar")
@@ -369,8 +369,8 @@ Item {
     }
 
     function currentValue(key: string): real {
-        if (key === "interfaceSpacingPercent")
-            return appearance.interfaceSpacingPercent;
+        if (key === "interfaceSpacingPx")
+            return appearance.interfaceSpacingPx;
         if (key === "barIslandHeight" || key === "frameThickness")
             return appearance[key];
         if (key === "motionDuration")
@@ -401,8 +401,8 @@ Item {
     }
 
     function setValue(key: string, value: real): void {
-        if (key === "interfaceSpacingPercent")
-            appearance.setInterfaceSpacingPercent(value);
+        if (key === "interfaceSpacingPx")
+            appearance.setInterfaceSpacingPx(value);
         else if (key === "barIslandHeight" || key === "frameThickness")
             appearance.setGeometryPreference(key, value);
         else if (key === "motionDuration")
@@ -443,7 +443,7 @@ Item {
         const value = currentValue(entry.key);
         if (entry.suffix === "time")
             return ClockFormatting.minutesLabel(value);
-        return Number(value.toFixed(entry.suffix === "×" ? 2 : 1)) + entry.suffix;
+        return Number(value.toFixed(entry.key === "interfaceSpacingPx" || entry.suffix === "×" ? 2 : 1)) + entry.suffix;
     }
 
     function toggleMaster(): void {
@@ -584,7 +584,7 @@ Item {
             return;
         }
         if (kind === "spacing") {
-            appearance.clearOverride("interfaceSpacingPercent");
+            appearance.clearOverride("interfaceSpacingPx");
             return;
         }
         if (kind === "nightLight") {
@@ -1027,15 +1027,15 @@ Item {
                     model: [
                         {
                             title: "Compact",
-                            percent: 85
+                            pixels: 3.5
                         },
                         {
                             title: "Default",
-                            percent: null
+                            pixels: null
                         },
                         {
                             title: "Spacious",
-                            percent: 120
+                            pixels: 5
                         }
                     ]
                     delegate: ShellChoice {
@@ -1052,12 +1052,12 @@ Item {
                         choiceIndex: index
                         title: modelData.title
                         shortcut: panel.runtime.shellChoiceHint(index)
-                        active: modelData.percent === null ? !panel.appearance.hasOverride("interfaceSpacingPercent") : panel.appearance.hasOverride("interfaceSpacingPercent") && panel.appearance.interfaceSpacingPercent === modelData.percent
+                        active: modelData.pixels === null ? !panel.appearance.hasOverride("interfaceSpacingPx") : panel.appearance.hasOverride("interfaceSpacingPx") && panel.appearance.interfaceSpacingPx === modelData.pixels
                         onActivated: {
-                            if (modelData.percent === null)
-                                panel.appearance.clearOverride("interfaceSpacingPercent");
+                            if (modelData.pixels === null)
+                                panel.appearance.clearOverride("interfaceSpacingPx");
                             else
-                                panel.appearance.setInterfaceSpacingPercent(modelData.percent);
+                                panel.appearance.setInterfaceSpacingPx(modelData.pixels);
                         }
                     }
                 }
