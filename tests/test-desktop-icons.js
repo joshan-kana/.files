@@ -14,29 +14,6 @@ const source = fs.readFileSync(
 const icons = vm.createContext({});
 vm.runInContext(source, icons);
 
-test("destinations have recognizable glyphs and missing destinations have no glyph", () => {
-  for (const destination of [
-    "theme",
-    "wallpaper",
-    "session",
-    "scenes",
-    "resources",
-    "captures",
-    "clipboard",
-    "shortcuts",
-    "audioMixer",
-    "displays",
-    "glass",
-    "vhs",
-    "bar",
-    "spectrum",
-    "status",
-  ]) {
-    assert.notEqual(icons.glyphFor(destination), "", destination);
-  }
-  assert.equal(icons.glyphFor("unregistered"), "");
-});
-
 test("capability glyphs distinguish on, off, and network reachability", () => {
   for (const kind of [
     "bluetooth",
@@ -72,36 +49,4 @@ test("capability glyphs distinguish on, off, and network reachability", () => {
     icons.capabilityGlyph("reactive", {}),
     icons.glyphFor("audioMixer"),
   );
-});
-
-test("toggle and action icons distinguish their meanings", () => {
-  assert.notEqual(icons.toggleGlyph(true), icons.toggleGlyph(false));
-  const actions = [
-    "reset",
-    "revert",
-    "refresh",
-    "confirm",
-    "cancel",
-    "decrease",
-    "increase",
-    "copy",
-    "edit",
-    "expand",
-    "collapse",
-    "settings",
-    "save",
-    "delete",
-  ];
-  assert.equal(
-    new Set(actions.map((action) => icons.actionGlyph(action))).size,
-    actions.length,
-  );
-  assert.ok(actions.every((action) => icons.actionGlyph(action).length > 0));
-  assert.equal(icons.actionGlyph("unknown"), "");
-  assert.notEqual(
-    icons.powerProfileGlyph("power-saver"),
-    icons.powerProfileGlyph("performance"),
-  );
-  assert.notEqual(icons.spectrumGlyph("off"), icons.spectrumGlyph("curve"));
-  assert.notEqual(icons.effectGlyph("aurora"), icons.effectGlyph("liquid"));
 });

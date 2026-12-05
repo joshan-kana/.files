@@ -17,7 +17,7 @@ test("application policy overrides accept sparse dynamic application keys with s
   assert.equal(valid({}), true);
   assert.equal(
     valid({
-      "name:spotify_player": { popups: true, history: false },
+      "name:fixture-player": { popups: true, history: false },
       "desktop:org.example.Client": { name: "Client", silent: true },
     }),
     true,

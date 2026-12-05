@@ -19,11 +19,6 @@ test("weather formatting and coordinate validation do not alter provider measure
   );
   assert.equal(f.coordinates(", "), null);
   assert.equal(f.coordinates("91, 115"), null);
-  assert.match(
-    source("WeatherState.qml"),
-    /preferredLocation: saved\.value\("location"\)/,
-  );
-  assert.match(source("WeatherState.qml"), /weather.finishObsoleteRequest\(\)/);
 });
 test("media selection distinguishes the current session from persistent app identity", () => {
   const f = vm.runInNewContext(

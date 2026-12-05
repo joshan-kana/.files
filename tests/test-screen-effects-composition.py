@@ -15,8 +15,17 @@ SPEC = importlib.util.spec_from_file_location("screen_compositor", MODULE)
 compositor = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(compositor)
 
-SCREEN_VALUES = {"intensity": 0.6, "shape": 0.5, "color": 0.5, "texture": 0.5, "lines": 0.5, "speed": 1, "artifacts": 0.2}
-VHS_VALUES = {"vhsIntensity": 0.45, "vhsTracking": 1, "vhsChroma": 1, "vhsNoise": 1, "vhsScanlines": 1, "vhsSpeed": 1, "vhsDropouts": 0}
+# Fixed synthetic inputs, not copies of the Nix appearance defaults.
+SCREEN_VALUES = {"intensity": 0.41, "shape": 0.36, "color": 0.63, "texture": 0.19, "lines": 0.74, "speed": 1.35, "artifacts": 0.29}
+VHS_VALUES = {
+    "vhsIntensity": 0.44,
+    "vhsTracking": 0.28,
+    "vhsChroma": 0.65,
+    "vhsNoise": 0.71,
+    "vhsScanlines": 0.39,
+    "vhsSpeed": 1.17,
+    "vhsDropouts": 0.22,
+}
 DEFAULTS = {
     "screen": {effect: SCREEN_VALUES for effect in compositor.ORDER if effect != "vhs"},
     "vhs": VHS_VALUES,

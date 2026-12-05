@@ -7,13 +7,11 @@ TestCase {
 
     function test_appearanceValues() {
         const appearance = {};
+        const effects = {};
+        for (const effect of Profiles.effectKeys)
+            effects[effect] = false;
         for (const key of Profiles.appearanceKeys)
-            appearance[key] = key === "atmosphereMode" ? "aurora" : key === "screenEffectsEnabled" ? ({
-                    vhs: false,
-                    crt: false,
-                    glitch: false,
-                    monochrome: false
-                }) : false;
+            appearance[key] = key === "atmosphereMode" ? "aurora" : key === "screenEffectsEnabled" ? effects : false;
         appearance.wallpaperSpectrumEnabled = true;
         const profile = {
             name: "Focus",

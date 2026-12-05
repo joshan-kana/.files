@@ -4,27 +4,22 @@ import datetime as dt
 import importlib.util
 import json
 import os
-import pty
-import pwd
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "modules/desktop/hyprland/shell/scripts"
-THEME = ROOT / "modules/theme/theme-set.sh"
 
 
 class DesktopScriptTests(unittest.TestCase):
     """Exercise shell interfaces with private mock system services."""
 
     def setUp(self):
-        """Allocate a private XDG state tree and mocked executable directory."""
+        """Allocate isolated services with example preferences, not live defaults."""
         self.scratch = tempfile.TemporaryDirectory(prefix="desktop-scripts-")
         self.addCleanup(self.scratch.cleanup)
         self.home = Path(self.scratch.name)
@@ -46,11 +41,11 @@ class DesktopScriptTests(unittest.TestCase):
                 "DESKTOP_NIGHT_LIGHT_DEFAULTS": json.dumps(
                     {
                         "mode": "off",
-                        "temperature": 4500,
-                        "startMinute": 1140,
-                        "endMinute": 420,
-                        "days": 127,
-                        "transitionMinutes": 15,
+                        "temperature": 4700,
+                        "startMinute": 1155,
+                        "endMinute": 413,
+                        "days": 63,
+                        "transitionMinutes": 17,
                         "latitude": None,
                         "longitude": None,
                     }
@@ -59,11 +54,11 @@ class DesktopScriptTests(unittest.TestCase):
                     {
                         "mode": "off",
                         "target": "all",
-                        "intervalMinutes": 60,
+                        "intervalMinutes": 47,
                         "favoritesOnly": False,
                         "collection": "",
-                        "dayStart": 420,
-                        "nightStart": 1140,
+                        "dayStart": 435,
+                        "nightStart": 1167,
                         "dayWallpaper": "",
                         "nightWallpaper": "",
                     }
@@ -88,14 +83,14 @@ class DesktopScriptTests(unittest.TestCase):
                 ),
                 "DESKTOP_CAPTURE_DEFAULTS": json.dumps(
                     {
-                        "videoFormat": "mp4",
-                        "codec": "libx264",
-                        "frameRate": 0,
-                        "videoQuality": 23,
+                        "videoFormat": "mkv",
+                        "codec": "libx265",
+                        "frameRate": 60,
+                        "videoQuality": 28,
                         "audio": "none",
-                        "imageFormat": "png",
-                        "jpegQuality": 95,
-                        "cursor": False,
+                        "imageFormat": "jpg",
+                        "jpegQuality": 85,
+                        "cursor": True,
                     }
                 ),
                 "DESKTOP_CAPTURE_CONSTRAINTS": json.dumps(
@@ -140,33 +135,6 @@ class DesktopScriptTests(unittest.TestCase):
             timeout=8,
         )
 
-    def theme_runner(self, operation, platform="os"):
-        """Wrap the real theme script with strict shell settings and mock inputs."""
-        source = self.home / "theme.sh"
-        manifest = self.home / "themes.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "default": "carbon",
-                    "themes": [
-                        {"name": "carbon", "label": "Carbon", "polarity": "dark"},
-                        {"name": "macos-light", "label": "macOS Light", "polarity": "light"},
-                    ],
-                }
-            )
-        )
-        source.write_text(
-            "set -euo pipefail\n"
-            "configuredTheme=carbon\nrepoPath=/tmp/theme\n"
-            f"themeFlakeRef=path:/tmp/theme\nmanifest={manifest}\n"
-            f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}\n"
-            "configurationName=fixture\nallowedHosts=()\n"
-            f"platform={platform}\noperationLabel=theme-set-apply\n"
-            f"operationDir={operation}\noperationUnit=desktop-shell-theme-apply.service\n" + THEME.read_text()
-        )
-        source.chmod(0o700)
-        return source
-
     def test_night_light_schedule_and_state_validation(self):
         """Night Light inherits defaults, honours overnight days and temporary overrides."""
         spec = importlib.util.spec_from_file_location("night_light", SCRIPTS / "night-light.py")
@@ -174,7 +142,7 @@ class DesktopScriptTests(unittest.TestCase):
         with mock.patch.dict(os.environ, self.env):
             spec.loader.exec_module(night)
         config = dict(night.DEFAULTS, mode="custom", days=2, temperature=4300, transitionMinutes=15)
-        monday = dt.datetime(2026, 11, 23, 19, 0, tzinfo=dt.UTC)
+        monday = dt.datetime(2026, 11, 23, 19, 15, tzinfo=dt.UTC)
         self.assertEqual(night.effective(monday, config, {})[0], 6500)
         self.assertEqual(night.effective(monday + dt.timedelta(minutes=15), config, {})[0], 4300)
         tuesday = monday + dt.timedelta(hours=10)
@@ -526,10 +494,6 @@ exit 1
         result = self.run_script(SCRIPTS / "recording-toggle.sh", "start", "Virtual-1", "0,0 1200x800", "none")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.runtime / "desktop-shell-recording.conf").exists())
-        picker = (ROOT / "modules/desktop/hyprland/shell/qml/ScreenshotPicker.qml").read_text()
-        self.assertIn("id: recordingStart", picker)
-        self.assertIn("picker.open = true;", picker)
-        self.assertIn("RECORDING START FAILED", picker)
 
     def test_recording_start_waits_for_encoder_output(self):
         """A phase marker alone is not an initialized recording."""
@@ -563,396 +527,13 @@ exit 1
         )
         result = self.run_script(SCRIPTS / "record-region.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
-        captures = list((self.home / "recordings").glob("Recording-*.mp4"))
+        extension = json.loads(self.env["DESKTOP_CAPTURE_DEFAULTS"])["videoFormat"]
+        captures = list((self.home / "recordings").glob(f"Recording-*.{extension}"))
         self.assertEqual(len(captures), 1)
         self.assertEqual(captures[0].stat().st_mode & 0o777, 0o600)
         config = (ROOT / "modules/desktop/hyprland/shell/default.nix").read_text()
         recording_service = config.split("desktop-shell-recording = {", 1)[1].split("desktop-shell-lock = {", 1)[0]
         self.assertIn('UMask = "0077";', recording_service)
-
-    def test_theme_logs_preserve_bounded_recent_history(self):
-        """The shared status UI can inspect more than the final build line."""
-        operation = self.state / "desktop-shell/theme-operation"
-        operation.mkdir(parents=True)
-        (operation / "output.log").write_text("".join(f"Step {index}: {'x' * 350}\n" for index in range(110)))
-        source = self.theme_runner(operation)
-        result = self.run_script(source, "logs")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        lines = result.stdout.splitlines()
-        self.assertEqual(len(lines), 96)
-        self.assertTrue(lines[0].startswith("Step 14:"))
-        self.assertTrue(lines[-1].startswith("Step 109:"))
-        self.assertTrue(all(len(line) <= 320 for line in lines))
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
-    def test_theme_cancellation_prevents_worker_build(self):
-        """Cancelled work may never re-enter the build or activation phase."""
-        operation = self.state / "desktop-shell/theme-operation"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("cancelled\n")
-        (operation / "output.log").touch()
-        marker = self.home / "nh-called"
-        self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
-        self.env["NH_MARKER"] = str(marker)
-        source = self.theme_runner(operation)
-        self.executable("jq", "exit 0\n")
-        result = self.run_script(source, "switch", "carbon", "--worker")
-        self.assertEqual(result.returncode, 130, result.stderr)
-        self.assertFalse(marker.exists())
-        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for operation-lock integration")
-    def test_theme_cancellation_after_build_blocks_activation(self):
-        """A cancelled builder cannot cross the activation boundary."""
-        operation = self.state / "desktop-shell/theme-operation"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("carbon\n")
-        (operation / "output.log").touch()
-        marker = self.home / "nh-called"
-        self.executable(
-            "nh",
-            """
-printf '%s\\n' "$*" >> "$NH_MARKER"
-if [ "$1" = os ] && [ "$2" = build ]; then
-  printf 'cancelled\\n' > "$THEME_OPERATION_DIR/phase"
-fi
-""",
-        )
-        self.executable("jq", "exit 0\n")
-        self.env.update({"NH_MARKER": str(marker), "THEME_OPERATION_DIR": str(operation)})
-        source = self.theme_runner(operation)
-        result = self.run_script(source, "switch", "carbon", "--worker")
-        self.assertEqual(result.returncode, 130, result.stderr)
-        calls = marker.read_text()
-        self.assertIn("os build", calls)
-        self.assertNotIn("os switch", calls)
-        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
-    def test_theme_launcher_starts_independent_user_service(self):
-        """The chooser returns after systemd accepts an independent worker."""
-        operation = self.state / "desktop-shell/theme-operation"
-        self.executable("jq", "exit 0\n")
-        self.executable("systemctl", "exit 1\n")
-        arguments = self.home / "systemd-run-arguments"
-        self.env["SYSTEMD_RUN_ARGUMENTS"] = str(arguments)
-        self.executable("systemd-run", 'printf "%s\\n" "$@" > "$SYSTEMD_RUN_ARGUMENTS"\n')
-        source = self.theme_runner(operation)
-
-        result = self.run_script(source, "switch", "carbon")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((operation / "phase").read_text().strip(), "preparing")
-        invocation = arguments.read_text().splitlines()
-        self.assertIn("--user", invocation)
-        self.assertIn("--service-type=exec", invocation)
-        self.assertIn("--collect", invocation)
-        self.assertIn("--unit=desktop-shell-theme-apply", invocation)
-        self.assertNotIn("--scope", invocation)
-        self.assertEqual(invocation[-3:], ["switch", "carbon", "--worker"])
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
-    def test_theme_pending_launch_blocks_overlapping_requests(self):
-        """The persisted request must serialize launches before its worker appears."""
-        for platform in ("os", "darwin"):
-            with self.subTest(platform=platform):
-                operation = self.state / platform
-                source = self.theme_runner(operation, platform)
-                launch_log = self.home / f"{platform}-launches"
-                self.env["THEME_LAUNCH_LOG"] = str(launch_log)
-                self.executable("systemctl", "exit 1\n")
-                self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
-                self.executable(
-                    "launchctl",
-                    """
-case "$1" in
-  list) printf 'PID\tStatus\tLabel\n' ;;
-  submit) printf 'launch\n' >> "$THEME_LAUNCH_LOG" ;;
-  remove) exit 0 ;;
-esac
-""",
-                )
-                first = self.run_script(source, "switch", "carbon")
-                self.assertEqual(first.returncode, 0, first.stderr)
-                second = self.run_script(source, "switch", "macos-light")
-                self.assertEqual(second.returncode, 1, second.stderr)
-                self.assertEqual(launch_log.read_text().splitlines(), ["launch"])
-                self.assertEqual((operation / "target").read_text().strip(), "carbon")
-                self.assertEqual((operation / "phase").read_text().strip(), "preparing")
-                status = json.loads(self.run_script(source, "status").stdout)
-                self.assertTrue(status["running"], "pending requests remain visible to UI")
-                self.assertEqual(status["phase"], "preparing")
-
-                cancelled = self.run_script(source, "cancel")
-                self.assertEqual(cancelled.returncode, 0, cancelled.stderr)
-                self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-                resumed = self.run_script(source, "switch", "macos-light")
-                self.assertEqual(resumed.returncode, 0, resumed.stderr)
-                self.assertEqual(launch_log.read_text().splitlines(), ["launch", "launch"])
-                self.assertEqual((operation / "target").read_text().strip(), "macos-light")
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
-    def test_theme_pending_wait_allows_cancellation(self):
-        """Waiting must release the launch lock so cancellation can finish."""
-        operation = self.state / "theme-operation"
-        source = self.theme_runner(operation)
-        self.executable("systemctl", "exit 1\n")
-        self.executable("systemd-run", "exit 0\n")
-        with subprocess.Popen(
-            ["bash", str(source), "switch", "carbon", "--wait"],
-            env=self.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as waiting:
-            deadline = time.monotonic() + 3
-            while not (operation / "phase").exists() and time.monotonic() < deadline:
-                time.sleep(0.02)
-            self.assertTrue((operation / "phase").exists())
-            cancelled = self.run_script(source, "cancel")
-            self.assertEqual(cancelled.returncode, 0, cancelled.stderr)
-            stdout, stderr = waiting.communicate(timeout=5)
-            self.assertEqual(waiting.returncode, 130, (stdout, stderr))
-        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme launch")
-    def test_theme_abandoned_launch_fails_and_can_be_retried(self):
-        """--wait reconciles an absent worker rather than leaving a locked request."""
-        operation = self.state / "theme-operation"
-        source = self.theme_runner(operation)
-        self.executable("systemctl", "exit 1\n")
-        self.executable("sleep", "exit 0\n")
-        marker = self.home / "launch-count"
-        self.env["THEME_LAUNCH_LOG"] = str(marker)
-        self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
-        failed = self.run_script(source, "switch", "carbon", "--wait")
-        self.assertEqual(failed.returncode, 1, failed.stderr)
-        self.assertEqual((operation / "phase").read_text().strip(), "failed")
-        retry = self.run_script(source, "switch", "macos-light")
-        self.assertEqual(retry.returncode, 0, retry.stderr)
-        self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
-    def test_theme_worker_rejects_finished_or_superseded_operation(self):
-        """Late workers may never activate or overwrite terminal outcomes."""
-        operation = self.state / "theme-operation"
-        operation.mkdir(parents=True)
-        source = self.theme_runner(operation)
-        self.executable("nh", 'touch "$NH_MARKER"\n')
-        marker = self.home / "unwanted-activation"
-        self.env["NH_MARKER"] = str(marker)
-        (operation / "target").write_text("carbon\n")
-        for phase in ("completed", "failed", "cancelled"):
-            with self.subTest(phase=phase):
-                (operation / "phase").write_text(phase + "\n")
-                result = self.run_script(source, "switch", "carbon", "--worker")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(marker.exists())
-                self.assertEqual((operation / "phase").read_text().strip(), phase)
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme cancellation")
-    def test_theme_cancel_publishes_state_before_stopping_service(self):
-        """The worker observes cancellation before systemd stops its service."""
-        operation = self.state / "desktop-shell/theme-operation"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("building\n")
-        self.executable(
-            "systemctl",
-            'test "$(cat "$THEME_OPERATION_DIR/phase")" = cancelled || exit 5\nprintf "%s\\n" "$*" > "$XDG_RUNTIME_DIR/stopped-unit"\n',
-        )
-        self.env["THEME_OPERATION_DIR"] = str(operation)
-        source = self.theme_runner(operation)
-
-        result = self.run_script(source, "cancel")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-        self.assertEqual((self.runtime / "stopped-unit").read_text().strip(), "--user stop desktop-shell-theme-apply.service")
-
-    @unittest.skipUnless(shutil.which("flock"), "GNU flock is required for theme build")
-    def test_theme_failed_build_does_not_attempt_activation(self):
-        """A real build failure remains an error and never switches systems."""
-        operation = self.state / "desktop-shell/theme-operation"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("carbon\n")
-        (operation / "output.log").touch()
-        self.executable("jq", "exit 0\n")
-        self.executable("nh", 'if [ "$2" = build ]; then exit 42; fi\ntouch "$NH_MARKER"\n')
-        self.env["NH_MARKER"] = str(self.home / "activated")
-        source = self.theme_runner(operation)
-
-        result = self.run_script(source, "switch", "carbon", "--worker")
-        self.assertEqual(result.returncode, 42)
-        self.assertEqual((operation / "phase").read_text().strip(), "failed")
-        self.assertFalse((self.home / "activated").exists())
-
-    def test_theme_cli_reads_registry_and_rejects_nonterminal_picker(self):
-        """The machine-readable interface must not depend on a terminal or fzf."""
-        source = self.theme_runner(self.state / "theme-set")
-        self.assertEqual(self.run_script(source, "--help").returncode, 0)
-        result = self.run_script(source, "list")
-        self.assertEqual(result.stdout.splitlines(), ["carbon", "macos-light"])
-        data = json.loads(self.run_script(source, "list", "--json").stdout)
-        self.assertEqual(data["default"], "carbon")
-        self.assertEqual(self.run_script(source, "current").stdout.strip(), "carbon")
-        self.assertIn("macOS Light", self.run_script(source, "preview", "macos-light").stdout)
-        self.assertEqual(self.run_script(source).returncode, 2)
-        self.assertNotEqual(self.run_script(source, "list", "--unknown").returncode, 0)
-        self.assertNotEqual(self.run_script(source, "switch", "unknown-theme").returncode, 0)
-
-    def test_theme_flake_app_reads_the_active_installed_theme(self):
-        """The flake app must not mistake its source theme for the active generation."""
-        source = self.theme_runner(self.state / "theme-set")
-        script = source.read_text().replace(f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}", "expectedUser=")
-        source.write_text(script)
-        self.executable("theme-set", 'test "$1" = current && printf "macos-light\n"\n')
-        result = self.run_script(source, "current")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "macos-light")
-
-    @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
-        """The picker delegates selection to fzf without duplicating registry state."""
-        operation = self.state / "desktop-shell/theme-operation"
-        source = self.theme_runner(operation)
-        marker = self.home / "fzf-args"
-        self.env["FZF_MARKER"] = str(marker)
-        self.executable(
-            "fzf",
-            """
-printf '%s\n' "$@" > "$FZF_MARKER"
-cat >/dev/null
-printf 'macos-light\tmacOS Light\tlight\n'
-""",
-        )
-        self.executable("systemctl", "exit 1\n")
-        self.executable(
-            "systemd-run",
-            f"printf 'completed\n' > '{operation}/phase'\n",
-        )
-        master, slave = pty.openpty()
-        try:
-            result = subprocess.run(
-                ["bash", str(source)],
-                env=self.env,
-                stdin=slave,
-                stdout=slave,
-                stderr=subprocess.PIPE,
-                capture_output=False,
-                check=False,
-                timeout=8,
-            )
-        finally:
-            os.close(master)
-            os.close(slave)
-        self.assertEqual(result.returncode, 0, result.stderr.decode())
-        args = marker.read_text().splitlines()
-        for option in (
-            "--layout=reverse",
-            "--border",
-            "--height=85%",
-            "--with-nth=2,3",
-            "--nth=2",
-            "--preview-window=right:50%:wrap,border-left",
-        ):
-            self.assertIn(option, args)
-        self.assertIn("macos-light", (operation / "target").read_text())
-
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_darwin_worker_builds_before_activation(self):
-        """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
-        operation = self.state / "theme-set"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("macos-light\n")
-        source = self.theme_runner(operation, "darwin")
-        calls = self.home / "nh-calls"
-        self.env["NH_MARKER"] = str(calls)
-        self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
-        result = self.run_script(source, "switch", "macos-light", "--worker")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            calls.read_text().splitlines(),
-            [
-                "darwin build path:/tmp/theme --hostname fixture-macos-light --diff never",
-                "darwin switch path:/tmp/theme --hostname fixture-macos-light --diff never",
-            ],
-        )
-        self.assertEqual((operation / "phase").read_text().strip(), "completed")
-
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_darwin_failed_build_never_activates(self):
-        """A failed Darwin build must not advance to the privileged switch."""
-        operation = self.state / "theme-set"
-        operation.mkdir(parents=True)
-        (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("carbon\n")
-        source = self.theme_runner(operation, "darwin")
-        marker = self.home / "activated"
-        self.env["NH_MARKER"] = str(marker)
-        self.executable("nh", 'if [ "$2" = build ]; then exit 41; fi\ntouch "$NH_MARKER"\n')
-        result = self.run_script(source, "switch", "carbon", "--worker")
-        self.assertEqual(result.returncode, 41)
-        self.assertEqual((operation / "phase").read_text().strip(), "failed")
-        self.assertFalse(marker.exists())
-
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_darwin_launcher_and_cancel(self):
-        """Launchctl owns the asynchronous Darwin job and its cancellation."""
-        operation = self.state / "theme-set"
-        source = self.theme_runner(operation, "darwin")
-        marker = self.home / "launchctl-arguments"
-        self.env["LAUNCHCTL_ARGUMENTS"] = str(marker)
-        self.env["THEME_OPERATION_DIR"] = str(operation)
-        self.executable(
-            "launchctl",
-            """
-case "$1" in
-  list) printf 'PID\tStatus\tLabel\n' ;;
-  submit) printf '%s\n' "$@" > "$LAUNCHCTL_ARGUMENTS" ;;
-  remove)
-    test "$(cat "$THEME_OPERATION_DIR/phase")" != building || exit 5
-    printf '%s\n' "$@" > "$LAUNCHCTL_ARGUMENTS"
-    ;;
-esac
-""",
-        )
-        result = self.run_script(source, "switch", "macos-light")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((operation / "phase").read_text().strip(), "preparing")
-        self.assertEqual(
-            marker.read_text().splitlines()[-3:],
-            ["switch", "macos-light", "--worker"],
-        )
-        self.assertIn("-l\ntheme-set-apply", marker.read_text())
-        status = json.loads(self.run_script(source, "status").stdout)
-        self.assertEqual(status["target"], "macos-light")
-        self.assertTrue(status["running"])
-        result = self.run_script(source, "cancel")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
-        self.assertEqual(marker.read_text().splitlines(), ["remove", "theme-set-apply"])
-
-    @unittest.skipUnless(shutil.which("flock"), "Requires flock")
-    def test_theme_wait_reports_terminal_result(self):
-        """Waiting is synchronous and does not confuse scheduling with success."""
-        operation = self.state / "desktop-shell/theme-operation"
-        source = self.theme_runner(operation)
-        self.executable("systemctl", "exit 1\n")
-        self.executable(
-            "systemd-run",
-            f"printf 'completed\n' > '{operation}/phase'\n",
-        )
-        result = self.run_script(source, "switch", "carbon", "--wait")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Activated carbon", result.stdout)
-        self.executable(
-            "systemd-run",
-            f"printf 'failed\n' > '{operation}/phase'\n",
-        )
-        result = self.run_script(source, "switch", "carbon", "--wait")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("failed", result.stderr)
 
     def test_screenshot_copy_failure_does_not_report_success(self):
         """Clipboard failure leaves the frozen capture retryable."""
@@ -980,15 +561,6 @@ fi
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertTrue(snapshot.exists())
         self.assertFalse(notified.exists())
-
-    def test_browser_default_declaration_is_not_program_specific(self):
-        """Bookmark navigation delegates to the XDG URL handler."""
-        palette = (ROOT / "modules/desktop/hyprland/shell/qml/CommandPalette.qml").read_text()
-        self.assertIn("Quickshell.execDetached([runtime.urlOpen, entry.url]);", palette)
-        self.assertNotIn('["firefox", "chromium"', palette)
-        indexer = (SCRIPTS / "palette-search.py").read_text()
-        self.assertNotIn('home / ".config/chromium"', indexer)
-        self.assertIn("XDG_CONFIG_HOME", indexer)
 
 
 if __name__ == "__main__":

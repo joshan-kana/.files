@@ -31,10 +31,4 @@ test("routing readback uses real directed links and never the default device", (
   assert.equal(f.linkedDevice(groups, stream, true), source);
   assert.equal(f.linkedDevice(groups, stream, false), sink);
   assert.equal(f.linkedDevice([], stream, false), null);
-  const mixer = fs.readFileSync(
-    path.join(root, "AudioMixerContent.qml"),
-    "utf8",
-  );
-  assert.match(mixer, /"target.object", target.name, "Spa:String"/);
-  assert.match(mixer, /Routing was not confirmed by PipeWire/);
 });

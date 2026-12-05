@@ -21,15 +21,16 @@ function fixture(t) {
     XDG_PICTURES_DIR: path.join(home, "Pictures"),
     DESKTOP_SHELL_RECORDING_DIR: path.join(home, "Videos", "Screencasts"),
     PATH: bin + ":" + process.env.PATH,
+    // Exercise synthetic preferences, not a copy of the active capture defaults.
     DESKTOP_CAPTURE_DEFAULTS: JSON.stringify({
-      videoFormat: "mp4",
-      codec: "libx264",
-      frameRate: 0,
-      videoQuality: 23,
-      audio: "none",
-      imageFormat: "png",
-      jpegQuality: 95,
-      cursor: false,
+      videoFormat: "mkv",
+      codec: "libx265",
+      frameRate: 30,
+      videoQuality: 28,
+      audio: "system",
+      imageFormat: "jpg",
+      jpegQuality: 75,
+      cursor: true,
     }),
     DESKTOP_CAPTURE_CONSTRAINTS: JSON.stringify(
       Object.fromEntries(

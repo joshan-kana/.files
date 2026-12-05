@@ -6,11 +6,6 @@ const os = require("node:os");
 const { spawnSync } = require("node:child_process");
 
 const root = path.join(__dirname, "../");
-const qml = (name) =>
-  fs.readFileSync(
-    path.join(root, "modules/desktop/hyprland/shell/qml", name),
-    "utf8",
-  );
 const script = (name) =>
   path.join(root, "modules/desktop/hyprland/shell/scripts", name);
 
