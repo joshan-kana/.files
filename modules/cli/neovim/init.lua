@@ -98,6 +98,15 @@ require("editor.statement").setup()
 require("blink.cmp").setup({
 	keymap = {
 		preset = "enter",
+		["<C-Space>"] = {
+			function(cmp)
+				if not cmp.is_visible() then
+					return cmp.show({ providers = require("blink.cmp.sources.lib").get_enabled_provider_ids("default") })
+				end
+			end,
+			"show_documentation",
+			"hide_documentation",
+		},
 		["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
 		["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
 		["<Esc>"] = { "cancel", "fallback" },
@@ -115,34 +124,116 @@ require("blink.cmp").setup({
 		},
 		completion = { menu = { auto_show = true } },
 	},
-	completion = { documentation = { auto_show = true } },
+	completion = {
+		documentation = { auto_show = true },
+		menu = {
+			draw = { columns = { { "kind_icon" }, { "label", "label_description", gap = 1 }, { "source_name" } } },
+		},
+	},
 	fuzzy = { implementation = "rust", prebuilt_binaries = { download = false } },
 	sources = {
-		-- Blink uses buffer words only when its LSP and path sources fall back.
 		default = { "lsp", "path", "snippets", "buffer" },
-		transform_items = function(_, items)
+		providers = {
+			buffer = {
+				name = "Word",
+				min_keyword_length = function(ctx)
+					return ctx.trigger.initial_kind == "manual" and 0 or 3
+				end,
+				max_items = function(ctx)
+					if ctx.trigger.initial_kind ~= "manual" then
+						return 12
+					end
+				end,
+				transform_items = function(ctx, items)
+					if
+						ctx.trigger.initial_kind == "manual"
+						or #vim.lsp.get_clients({ bufnr = ctx.bufnr, method = "textDocument/completion" }) == 0
+					then
+						return items
+					end
+					local prefix = ctx.line:sub(1, ctx.cursor[2])
+					local receiver = prefix:match("([%w_%.%-]+%.)[%w_%-]*$")
+						or prefix:match("([%w_:%-]+::)[%w_%-]*$")
+						or prefix:match("([%w_%.%-]+%-%>)[%w_%-]*$")
+					if not receiver and not prefix:match("[/\\][%w_.%-]*$") then
+						return items
+					end
+					local parsed, node = pcall(vim.treesitter.get_node, {
+						bufnr = ctx.bufnr,
+						pos = { ctx.cursor[1] - 1, math.max(0, ctx.cursor[2] - 1) },
+					})
+					while parsed and node do
+						local kind = node:type()
+						if kind:find("string", 1, true) or kind:find("comment", 1, true) then
+							return items
+						end
+						node = node:parent()
+					end
+					if not receiver then
+						return {}
+					end
+					local text = table.concat(vim.api.nvim_buf_get_lines(ctx.bufnr, 0, -1, false), "\n")
+					return vim.tbl_filter(function(item)
+						return text:find(receiver .. item.label, 1, true) ~= nil
+					end, items)
+				end,
+			},
+		},
+		transform_items = function(ctx, items)
 			local seen, unique = {}, {}
+			local allowAssignmentSnippet
 			for _, item in ipairs(items) do
 				if item.source_id == "lsp" then
 					local name = item.filterText or item.label
 					local insertion = item.textEdit and item.textEdit.newText or item.insertText
-					-- An option-name completion should not insert the language server's
-					-- full sample assignment. Explicit snippet completions are unaffected.
+					-- Keep the option's example/default snippet for a new binding.
+					-- In an existing assignment or a selected value, only insert its name.
 					if
-						item.insertTextFormat == 2
+						vim.bo[ctx.bufnr].filetype == "nix"
+						and item.insertTextFormat == 2
 						and type(name) == "string"
 						and type(insertion) == "string"
 						and insertion:sub(1, #name + 3) == name .. " = "
 					then
-						if item.textEdit then
-							item.textEdit.newText = name
+						if allowAssignmentSnippet == nil then
+							allowAssignmentSnippet = false
+							local ok, node = pcall(vim.treesitter.get_node, {
+								bufnr = ctx.bufnr,
+								pos = { ctx.cursor[1] - 1, math.max(0, ctx.cursor[2] - 1) },
+							})
+							local inPath = false
+							while ok and node do
+								if node:type() == "select_expression" then
+									break
+								elseif node:type() == "attrpath" then
+									inPath = true
+								elseif node:type() == "binding" then
+									allowAssignmentSnippet = inPath
+										and not ctx.line:sub(ctx.cursor[2] + 1):match("^%s*=")
+									break
+								end
+								node = node:parent()
+							end
 						end
-						item.insertText = name
-						item.insertTextFormat = 1
+						if not allowAssignmentSnippet then
+							if item.textEdit then
+								item.textEdit.newText = name
+							end
+							item.insertText = name
+							item.insertTextFormat = 1
+							item.label = name
+						end
 					end
 				end
 				local replacement = item.textEdit and item.textEdit.newText or item.insertText or item.label
-				local key = table.concat({ item.label, item.detail or "", replacement, tostring(item.kind) }, "\0")
+				local key = table.concat({
+					item.label,
+					replacement,
+					tostring(item.kind),
+					item.textEdit and vim.json.encode(item.textEdit.range) or "",
+					item.additionalTextEdits and vim.json.encode(item.additionalTextEdits) or "",
+					item.command and vim.json.encode(item.command) or "",
+				}, "\0")
 				if not seen[key] then
 					seen[key] = true
 					table.insert(unique, item)

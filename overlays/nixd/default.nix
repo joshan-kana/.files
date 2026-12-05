@@ -30,6 +30,7 @@ _: {
             patches = (old.patches or [ ]) ++ [
               ../../patches/nixd/join-evaluation-workers-before-callback-teardown.patch
               ../../patches/nixd/complete-options-in-merged-attrsets.patch
+              ../../patches/nixd/complete-semantic-selectors.patch
             ];
             passthru = (old.passthru or { }) // {
               autoUpdate = false;
