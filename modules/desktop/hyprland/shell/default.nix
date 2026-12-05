@@ -1194,11 +1194,6 @@ in
           default = true;
           description = "Separate duet singer lines by voice lane when the source identifies them.";
         };
-        lyricsTargetOutput = lib.mkOption {
-          type = lib.types.str;
-          default = "all";
-          description = "Output name for wallpaper lyrics, or all for every eligible output.";
-        };
         lyricsPreferredRecords = lib.mkOption {
           type = lib.types.attrsOf (lib.types.ints.between 1 2147483647);
           default = { };

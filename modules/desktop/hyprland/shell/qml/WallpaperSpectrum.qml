@@ -22,26 +22,22 @@ Variants {
 
     // ScreenRouter refreshes fullscreen IPC state on compositor events.
     readonly property bool lyricsVisible: appearance.wallpaperLyricsEnabled && lyrics.hasLyrics
-    function lyricsOnOutput(screen: var): bool {
-        return !!screen && lyricsVisible && (appearance.lyricsTargetOutput === "all" || appearance.lyricsTargetOutput === screen.name);
-    }
-    readonly property var eligibleScreens: !locked ? Quickshell.screens.filter(screen => (appearance.atmosphereEnabled || enabled || lyricsOnOutput(screen)) && !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
+    readonly property var eligibleScreens: !locked ? Quickshell.screens.filter(screen => (appearance.atmosphereEnabled || enabled || lyricsVisible) && !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
     // The silent wallpaper needs audio to discover the first beat, but not
     // while every output is locked or unavailable behind exclusive fullscreen.
     readonly property bool demandEligible: enabled && eligibleScreens.length > 0
-    readonly property bool lyricsEligible: lyricsVisible && eligibleScreens.some(screen => lyricsOnOutput(screen))
+    readonly property bool lyricsEligible: lyricsVisible && eligibleScreens.length > 0
     model: eligibleScreens
 
     delegate: Scope {
         id: output
         required property var modelData
-        readonly property bool lyricOutput: visuals.lyricsOnOutput(modelData)
 
         // Wayland layer-shell can retain obsolete margins when anchors and
         // margins change in the same commit. Map a fresh surface with fixed
         // geometry when switching between the two compositions.
         LazyLoader {
-            active: visuals.appearance.atmosphereEnabled || output.lyricOutput
+            active: visuals.appearance.atmosphereEnabled || visuals.lyricsVisible
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: visuals.appearance.atmosphereEnabled
@@ -51,14 +47,14 @@ Variants {
         // Radial and linear modes use distinct window geometry. Remapping
         // a layer's anchors and margins together can retain stale offsets.
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && !output.lyricOutput && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
+            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
             }
         }
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && !output.lyricOutput && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
+            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
@@ -128,7 +124,7 @@ Variants {
             y: visuals.appearance.lyricsPosition === "top" ? safeInset : visuals.appearance.lyricsPosition === "bottom" ? parent.height - height - safeInset : (parent.height - height) / 2
             width: Math.max(1, parent.width * visuals.appearance.lyricsWidth)
             height: Math.max(1, Math.min(parent.height * visuals.appearance.lyricsHeight, parent.height - safeInset * 2))
-            visible: wallpaperLayer.fullCanvas && wallpaperLayer.visible && visuals.lyricsVisible && visuals.lyricsOnOutput(wallpaperLayer.screen)
+            visible: wallpaperLayer.fullCanvas && wallpaperLayer.visible && visuals.lyricsVisible
             Behavior on width {
                 Anim {
                     motion: visuals.motion

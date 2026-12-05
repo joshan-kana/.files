@@ -338,8 +338,29 @@ Item {
             return ScreenEffects.parameters(screenKind, runtime.constraints.appearance.screenEffectTuning);
         if (spectrumTuning)
             return appearance.spectrumParameters;
-        if (kind === "lyrics")
-            return appearance.lyricsParameters;
+        if (kind === "lyrics") {
+            const bounds = runtime.constraints.appearance.lyricsTimingOffsetMs;
+            return [...appearance.lyricsParameters,
+                {
+                    key: "lyricsTrackOffsets",
+                    title: "Recording timing",
+                    description: "Correction for the current recording",
+                    minimum: bounds.min,
+                    maximum: bounds.max,
+                    step: 100,
+                    suffix: " ms"
+                },
+                {
+                    key: "lyricsTimingOffsetMs",
+                    title: "Global timing",
+                    description: "Correction for all recordings",
+                    minimum: bounds.min,
+                    maximum: bounds.max,
+                    step: 100,
+                    suffix: " ms"
+                }
+            ];
+        }
         if (kind === "alerts")
             return [
                 {
@@ -426,7 +447,9 @@ Item {
     }
 
     function currentValue(key: string): real {
-        if (kind === "lyrics" && appearance.lyricsParameters.some(entry => entry.key === key))
+        if (kind === "lyrics" && key === "lyricsTrackOffsets")
+            return lyrics.trackOffsetMs;
+        if (kind === "lyrics" && (key === "lyricsTimingOffsetMs" || appearance.lyricsParameters.some(entry => entry.key === key)))
             return Number((appearance[key] * displayScale(key)).toFixed(2));
         if (key === "textScale")
             return appearance.textScale;
@@ -462,7 +485,9 @@ Item {
     }
 
     function setValue(key: string, value: real): void {
-        if (kind === "lyrics" && appearance.lyricsParameters.some(entry => entry.key === key))
+        if (kind === "lyrics" && key === "lyricsTrackOffsets" && lyrics.media.available)
+            appearance.setLyricsTrackOffset(lyrics.recordingKey, Math.round(value));
+        else if (kind === "lyrics" && (appearance.lyricsParameters.some(entry => entry.key === key) || key === "lyricsTimingOffsetMs"))
             appearance.setLyricsParameter(key, value / displayScale(key));
         else if (key === "textScale")
             appearance.setTextScale(value);
@@ -506,6 +531,8 @@ Item {
 
     function valueLabel(entry: var): string {
         const value = currentValue(entry.key);
+        if (kind === "lyrics" && entry.suffix === " ms")
+            return (value > 0 ? "+" : "") + Math.round(value) + " ms";
         if (entry.suffix === "time")
             return ClockFormatting.minutesLabel(value);
         return Number(value.toFixed(entry.key === "interfaceSpacingPx" || entry.suffix === "×" ? 2 : 1)) + entry.suffix;
@@ -552,6 +579,8 @@ Item {
     }
 
     function parameterOverridden(key: string): bool {
+        if (kind === "lyrics" && key === "lyricsTrackOffsets")
+            return lyrics.hasTimingOverride;
         if (kind === "nightLight") {
             const field = ({
                     temperature: "temperature",
@@ -617,6 +646,8 @@ Item {
             appearance.resetScreenEffectParameter(screenKind, key.split(".")[2]);
         } else if (key === "motionDuration") {
             motion.resetDurationMultiplier();
+        } else if (kind === "lyrics" && key === "lyricsTrackOffsets") {
+            lyrics.resetTimingOffset();
         } else {
             appearance.clearOverride(key);
             if (key === "windowOpacity")
@@ -739,12 +770,16 @@ Item {
 
     onParametersChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, parameters.length - 1))
 
+    function parameterCard(index: int): var {
+        return index < parameterRepeater.count ? parameterRepeater.itemAt(index) : timingParameterRepeater.itemAt(index - parameterRepeater.count);
+    }
+
     function selectParameter(index: int): void {
         if (parameters.length === 0)
             return;
         selectedIndex = (index + parameters.length) % parameters.length;
         keyboardRequested();
-        const card = parameterRepeater.itemAt(selectedIndex);
+        const card = parameterCard(selectedIndex);
         if (card) {
             const top = card.mapToItem(panel, 0, 0).y;
             revealSelection(top, top + card.height);
@@ -752,7 +787,7 @@ Item {
     }
 
     function cancelNested(): bool {
-        const card = parameterRepeater.itemAt(selectedIndex) as ParameterCard;
+        const card = parameterCard(selectedIndex) as ParameterCard;
         if (card?.editing)
             return card.cancelExactEntry();
         for (const field of [customSilenceMinutes, customStayMinutes, customPauseMinutes]) {
@@ -763,8 +798,8 @@ Item {
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
-        const card = parameterRepeater.itemAt(selectedIndex) as ParameterCard;
-        if (card?.editing || kind === "lyrics" && lyricsDetails.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
+        const card = parameterCard(selectedIndex) as ParameterCard;
+        if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
             return false;
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
@@ -838,7 +873,7 @@ Item {
             return true;
         }
         if (runtime.shellMatchesHint("SettingsDetail.resetParameter", key, modifiers) && parameters.length > 0) {
-            (parameterRepeater.itemAt(selectedIndex) as ParameterCard)?.triggerReset();
+            (parameterCard(selectedIndex) as ParameterCard)?.triggerReset();
             return true;
         }
         if (runtime.shellMatchesHint("SettingsDetail.reset", key, modifiers) && hasReset) {
@@ -1215,7 +1250,6 @@ Item {
             motion: panel.motion
             appearance: panel.appearance
             lyrics: panel.lyrics
-            onKeyboardRequested: panel.keyboardRequested()
         }
 
         Column {
@@ -1438,6 +1472,47 @@ Item {
             phaseColor: panel.theme.roleColor(panel.kind === "alerts" ? "schedule" : "warmth")
         }
 
+        Component {
+            id: parameterCardDelegate
+            ParameterCard {
+                id: parameterCard
+                required property int index
+                required property var modelData
+                readonly property int parameterIndex: panel.parameters.findIndex(entry => entry.key === modelData.key)
+                width: modelData.key === "temperature" || parameterIndex === panel.parameters.length - 1 && panel.parameters.length % parameterFlow.columns === 1 ? parameterFlow.width : Math.floor((parameterFlow.width - (parameterFlow.columns - 1) * parameterFlow.spacing) / parameterFlow.columns)
+                height: implicitHeight
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: modelData.title
+                description: modelData.description
+                readback: panel.valueLabel(modelData)
+                from: modelData.minimum
+                to: modelData.maximum
+                value: panel.currentValue(modelData.key)
+                temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
+                exactTimeOfDay: modelData.suffix === "time"
+                exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
+                selectedParameter: panel.selectedIndex === parameterIndex
+                adjustable: (panel.kind !== "nightLight" || panel.nightLight.supported) && (modelData.key !== "lyricsTrackOffsets" || panel.lyrics.media.available)
+                adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
+                resetShortcut: panel.runtime.shellHint("SettingsDetail.resetParameter")
+                resetAvailable: panel.parameterOverridden(modelData.key)
+                onSelectedRequested: panel.selectParameter(parameterIndex)
+                onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
+                onExactValueRequested: next => panel.setValue(modelData.key, next)
+                onEditFinished: panel.keyboardRequested()
+                onResetRequested: panel.resetParameter()
+                Connections {
+                    target: panel
+                    function onParameterAdjustmentRequested(index: int): void {
+                        if (index === parameterCard.parameterIndex)
+                            parameterCard.beginKeyboardAdjustment();
+                    }
+                }
+            }
+        }
+
         Flow {
             id: parameterFlow
             width: parent.width
@@ -1445,42 +1520,26 @@ Item {
             spacing: panel.theme.spacing3
             Repeater {
                 id: parameterRepeater
-                model: panel.parameters
-                delegate: ParameterCard {
-                    id: parameterCard
-                    required property int index
-                    required property var modelData
-                    width: modelData.key === "temperature" || index === panel.parameters.length - 1 && panel.parameters.length % parameterFlow.columns === 1 ? parameterFlow.width : Math.floor((parameterFlow.width - (parameterFlow.columns - 1) * parameterFlow.spacing) / parameterFlow.columns)
-                    height: implicitHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: modelData.title
-                    description: modelData.description
-                    readback: panel.valueLabel(modelData)
-                    from: modelData.minimum
-                    to: modelData.maximum
-                    value: panel.currentValue(modelData.key)
-                    temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
-                    exactTimeOfDay: modelData.suffix === "time"
-                    exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
-                    selectedParameter: panel.selectedIndex === index
-                    adjustable: panel.kind !== "nightLight" || panel.nightLight.supported
-                    adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
-                    resetShortcut: panel.parameters.length > 0 ? panel.runtime.shellHint("SettingsDetail.resetParameter") : ""
-                    resetAvailable: panel.parameterOverridden(modelData.key)
-                    onSelectedRequested: panel.selectParameter(index)
-                    onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
-                    onExactValueRequested: next => panel.setValue(modelData.key, next)
-                    onEditFinished: panel.keyboardRequested()
-                    onResetRequested: panel.resetParameter()
-                    Connections {
-                        target: panel
-                        function onParameterAdjustmentRequested(index: int): void {
-                            if (index === parameterCard.index)
-                                parameterCard.beginKeyboardAdjustment();
-                        }
-                    }
+                model: panel.kind === "lyrics" ? panel.appearance.lyricsParameters : panel.parameters
+                delegate: parameterCardDelegate
+            }
+        }
+
+        ShellSection {
+            visible: panel.kind === "lyrics"
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            title: "Timing"
+            Flow {
+                id: timingFlow
+                width: parent.width
+                readonly property int columns: parameterFlow.columns
+                spacing: parameterFlow.spacing
+                Repeater {
+                    id: timingParameterRepeater
+                    model: panel.kind === "lyrics" ? panel.parameters.slice(-2) : []
+                    delegate: parameterCardDelegate
                 }
             }
         }
