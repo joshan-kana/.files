@@ -52,6 +52,11 @@ function trackOffset(offsets, recording) {
   return Number.isInteger(value) ? value : 0;
 }
 
+// QML exposes nested lists as array-like sequences, not JavaScript arrays.
+function hasEntries(items) {
+  return items != null && typeof items.length === "number" && items.length > 0;
+}
+
 // Resolve presentation from actual per-line timing. An unavailable word array
 // must never be animated as though it were word-synchronised.
 function highlightMode(quality, preferred, hasWords) {
