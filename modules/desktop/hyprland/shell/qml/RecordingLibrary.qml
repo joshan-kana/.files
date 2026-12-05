@@ -14,6 +14,14 @@ Item {
     signal keyboardRequested
 
     property bool open: false
+    property bool exportOptionsOpen: false
+    property string exportEntryName: ""
+    property string exportFormat: "mp4"
+    property string exportCodec: "libx264"
+    property int exportFps: 0
+    property int exportBitrate: 0
+    property int exportQuality: 23
+    property bool exportAudio: true
     property var entries: []
     property string listingSignature: ""
     property int selectedIndex: 0
@@ -42,7 +50,7 @@ Item {
     property string statusText: ""
     property bool statusError: false
     property string locationCommand: ""
-    readonly property bool foregroundBusy: editorRequestRunning || actionProcess.running || ocrProcess.running || (locationProcess.running && locationCommand !== "status")
+    readonly property bool foregroundBusy: editorRequestRunning || actionProcess.running || exportProcess.running || ocrProcess.running || (locationProcess.running && locationCommand !== "status")
     property bool editorRequestRunning: false
     property var destinations: ({
             screenshots: "",
@@ -102,7 +110,7 @@ Item {
         return true;
     }
     readonly property var selectedEntry: entries.length > 0 ? entries[Math.max(0, Math.min(selectedIndex, entries.length - 1))] : null
-    readonly property bool isBusy: listProcess.running || actionProcess.running || ocrProcess.running || locationProcess.running
+    readonly property bool isBusy: listProcess.running || actionProcess.running || exportProcess.running || ocrProcess.running || locationProcess.running
 
     implicitHeight: 128 + statusBanner.implicitHeight + theme.spacing4 * 3 + 392 + footer.implicitHeight
     visible: open
@@ -125,6 +133,7 @@ Item {
         listProcess.exec([runtime.recordingLibrary, "list"]);
     }
     function openView(): void {
+        exportOptionsOpen = false;
         open = true;
         selectedIndex = 0;
         entries = [];
@@ -137,7 +146,7 @@ Item {
         keyboardRequested();
     }
     function queueText(name: string): void {
-        if (!/^(?:Screenshot-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:png|jpg)|Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:mp4|mkv))$/.test(name))
+        if (!/^(?:Screenshot-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:png|jpg)|Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:mp4|mkv|gif))$/.test(name))
             return;
         pendingTextName = name;
         if (open) {
@@ -175,6 +184,7 @@ Item {
     function closeView(): void {
         if (!open)
             return;
+        exportOptionsOpen = false;
         open = false;
         deleteConfirmation.cancel();
         previewName = "";
@@ -193,7 +203,7 @@ Item {
         const result = [];
         for (const row of output.split("\n")) {
             const columns = row.split("\t");
-            if (columns.length !== 4 || !/^(Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:mp4|mkv)|Screenshot-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:png|jpg))$/.test(columns[1]))
+            if (columns.length !== 4 || !/^(Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:mp4|mkv|gif)|Screenshot-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:png|jpg))$/.test(columns[1]))
                 continue;
             const size = Number(columns[2]);
             const modified = Number(columns[0]);
@@ -216,6 +226,7 @@ Item {
         selectedIndex = Math.max(0, Math.min(entries.length - 1, index));
         deleteConfirmation.cancel();
         statusText = "";
+        exportOptionsOpen = false;
         closeText();
     }
     function moveSelection(delta: int): void {
@@ -234,6 +245,63 @@ Item {
         Quickshell.execDetached([runtime.recordingLibrary, "reveal", selectedEntry.name]);
         statusText = "OPENING CAPTURE DIRECTORY · " + selectedEntry.name;
         statusError = false;
+    }
+    function openExport(): void {
+        if (!open || !selectedEntry || selectedEntry.isImage || isBusy || deletePending.length > 0)
+            return;
+        exportEntryName = selectedEntry.name;
+        exportFormat = runtime.captureEncoding.videoFormat || "mp4";
+        exportCodec = runtime.captureEncoding.codec || "libx264";
+        exportFps = 0;
+        exportBitrate = 0;
+        exportQuality = runtime.captureEncoding.videoQuality || 23;
+        exportAudio = true;
+        exportOptionsOpen = true;
+        statusError = false;
+        statusText = "CUSTOM EXPORT · SELECT CONTAINER, CODEC, RATE AND AUDIO";
+        keyboardRequested();
+    }
+    function closeExport(): void {
+        if (exportProcess.running)
+            return;
+        exportOptionsOpen = false;
+        statusText = "";
+        keyboardRequested();
+    }
+    function startExport(): void {
+        if (!open || !exportOptionsOpen || !selectedEntry || selectedEntry.name !== exportEntryName || isBusy)
+            return;
+        statusError = false;
+        statusText = "EXPORTING PRIVATE LOCAL CAPTURE…";
+        exportProcess.exec([runtime.recordingLibrary, "export", exportEntryName, exportFormat, exportCodec, String(exportFps), String(exportBitrate), String(exportQuality), exportAudio && exportFormat !== "gif" ? "yes" : "no"]);
+    }
+    function cancelExportNested(): bool {
+        for (const editor of [exportFpsEditor, exportBitrateEditor, exportQualityEditor]) {
+            if (editor.cancel())
+                return true;
+        }
+        return false;
+    }
+    function handleExportKey(key: int, modifiers: int, repeat: bool): bool {
+        if (!exportOptionsOpen)
+            return false;
+        if (exportFpsEditor.editing || exportBitrateEditor.editing || exportQualityEditor.editing)
+            return false;
+        for (const [action, button] of [["RecordingLibrary.exportFormat", formatAction], ["RecordingLibrary.exportCodec", codecAction], ["RecordingLibrary.exportAudio", audioAction], ["RecordingLibrary.exportRun", startExportAction], ["RecordingLibrary.exportCancel", cancelExportAction]]) {
+            if (runtime.shellMatchesHint(action, key, modifiers)) {
+                if (!repeat && button.visible)
+                    button.trigger();
+                return true;
+            }
+        }
+        for (const [action, editor] of [["RecordingLibrary.exportFps", exportFpsEditor], ["RecordingLibrary.exportRate", exportBitrateEditor], ["RecordingLibrary.exportQuality", exportQualityEditor]]) {
+            if (runtime.shellMatchesHint(action, key, modifiers)) {
+                if (!repeat && editor.visible)
+                    editor.beginEdit();
+                return true;
+            }
+        }
+        return true;
     }
     function editSelected(): void {
         if (!selectedEntry || !open || isBusy || runtime.recordingLibrary.length === 0)
@@ -513,6 +581,24 @@ Item {
             }
         }
     }
+    property StdioCollector exportOutput: StdioCollector {}
+    property StdioCollector exportError: StdioCollector {}
+    property Process exportProcess: Process {
+        stdout: library.exportOutput
+        stderr: library.exportError
+        onExited: (exitCode, exitStatus) => {
+            library.statusError = exitCode !== 0;
+            if (exitCode === 0) {
+                const name = library.exportOutput.text.trim();
+                library.statusText = /^Recording-[0-9]{8}-[0-9]{6}-[0-9]+\.(mp4|mkv|gif)$/.test(name) ? "EXPORTED · " + name : "EXPORT SAVED";
+                library.exportOptionsOpen = false;
+                library.refresh();
+            } else {
+                library.statusText = library.exportError.text.trim().slice(0, 150) || "CAPTURE EXPORT FAILED";
+            }
+            library.keyboardRequested();
+        }
+    }
     property Process actionProcess: Process {
         onExited: (exitCode, exitStatus) => {
             const deleted = library.deletingName;
@@ -602,7 +688,7 @@ Item {
 
         ShellSurface {
             id: listPane
-            visible: !library.ocrVisible || panes.width >= 620
+            visible: !library.exportOptionsOpen && (!library.ocrVisible || panes.width >= 620)
             width: previewPane.visible ? Math.max(230, parent.width * 0.36) : parent.width
             height: parent.height
             theme: library.theme
@@ -713,7 +799,7 @@ Item {
 
         ShellSurface {
             id: previewPane
-            visible: library.ocrVisible || panes.width >= 620
+            visible: library.exportOptionsOpen || library.ocrVisible || panes.width >= 620
             width: Math.max(1, listPane.visible ? panes.width - listPane.width - panes.spacing : panes.width)
             height: parent.height
             theme: library.theme
@@ -722,7 +808,164 @@ Item {
             cornerRadius: library.theme.radiusMedium
             clip: true
 
+            Flickable {
+                visible: library.exportOptionsOpen
+                anchors.fill: parent
+                anchors.margins: library.theme.spacing3
+                clip: true
+                contentHeight: exportControls.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                Column {
+                    id: exportControls
+                    width: parent.width
+                    spacing: library.theme.spacing3
+                    ShellText {
+                        width: parent.width
+                        runtime: library.runtime
+                        theme: library.theme
+                        text: "Export · " + library.exportEntryName
+                        textRole: ShellText.Title
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    ShellText {
+                        width: parent.width
+                        runtime: library.runtime
+                        theme: library.theme
+                        text: "Create a local copy. The original remains unchanged; GIF has no audio."
+                        textRole: ShellText.Supporting
+                        wrapMode: Text.WordWrap
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: library.theme.spacing2
+                        ShellAction {
+                            id: formatAction
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            compact: true
+                            title: "Format · " + library.exportFormat.toUpperCase()
+                            shortcut: library.runtime.shellHint("RecordingLibrary.exportFormat")
+                            enabled: !library.exportProcess.running
+                            onActivated: {
+                                library.exportFormat = ({
+                                        mp4: "mkv",
+                                        mkv: "gif",
+                                        gif: "mp4"
+                                    })[library.exportFormat] || "mp4";
+                                if (library.exportFormat === "gif")
+                                    library.exportFps = Math.min(30, library.exportFps);
+                            }
+                        }
+                        ShellAction {
+                            id: codecAction
+                            visible: library.exportFormat !== "gif"
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            compact: true
+                            title: "Codec · " + (library.exportCodec === "libx265" ? "H.265" : "H.264")
+                            shortcut: library.runtime.shellHint("RecordingLibrary.exportCodec")
+                            enabled: !library.exportProcess.running
+                            onActivated: library.exportCodec = library.exportCodec === "libx264" ? "libx265" : "libx264"
+                        }
+                        ShellAction {
+                            id: audioAction
+                            visible: library.exportFormat !== "gif"
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            compact: true
+                            title: "Audio · " + (library.exportAudio ? "Include" : "Exclude")
+                            shortcut: library.runtime.shellHint("RecordingLibrary.exportAudio")
+                            enabled: !library.exportProcess.running
+                            onActivated: library.exportAudio = !library.exportAudio
+                        }
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: library.theme.spacing2
+                        ShellEditableAction {
+                            id: exportFpsEditor
+                            width: Math.max(1, (parent.width - parent.spacing) / 2)
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            title: "Export frame rate"
+                            readbackText: "FPS · " + (library.exportFps || (library.exportFormat === "gif" ? "12" : "Source"))
+                            editShortcut: library.runtime.shellHint("RecordingLibrary.exportFps")
+                            value: library.exportFps
+                            minimum: 0
+                            maximum: library.exportFormat === "gif" ? 30 : 120
+                            unit: " FPS"
+                            onValueCommitted: next => library.exportFps = Math.round(next)
+                            onEditEnded: library.keyboardRequested()
+                        }
+                        ShellEditableAction {
+                            id: exportBitrateEditor
+                            visible: library.exportFormat !== "gif"
+                            width: Math.max(1, (parent.width - parent.spacing) / 2)
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            title: "Video bitrate"
+                            readbackText: library.exportBitrate === 0 ? "Bitrate · CRF" : "Bitrate · " + library.exportBitrate + " kbps"
+                            editShortcut: library.runtime.shellHint("RecordingLibrary.exportRate")
+                            value: library.exportBitrate
+                            minimum: 0
+                            maximum: 80000
+                            unit: " kbps"
+                            onValueCommitted: next => library.exportBitrate = Math.round(next) > 0 ? Math.max(250, Math.round(next)) : 0
+                            onEditEnded: library.keyboardRequested()
+                        }
+                    }
+                    ShellEditableAction {
+                        id: exportQualityEditor
+                        visible: library.exportFormat !== "gif" && library.exportBitrate === 0
+                        width: parent.width
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        title: "Video quality"
+                        readbackText: "CRF · " + library.exportQuality + " (lower is better)"
+                        editShortcut: library.runtime.shellHint("RecordingLibrary.exportQuality")
+                        value: library.exportQuality
+                        minimum: 18
+                        maximum: 40
+                        onValueCommitted: next => library.exportQuality = Math.round(next)
+                        onEditEnded: library.keyboardRequested()
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: library.theme.spacing2
+                        ShellAction {
+                            id: startExportAction
+                            width: (parent.width - parent.spacing) / 2
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            title: library.exportProcess.running ? "Exporting…" : "Export copy"
+                            shortcut: library.runtime.shellHint("RecordingLibrary.exportRun")
+                            prominentAction: true
+                            enabled: !library.isBusy
+                            onActivated: library.startExport()
+                        }
+                        ShellAction {
+                            id: cancelExportAction
+                            width: (parent.width - parent.spacing) / 2
+                            runtime: library.runtime
+                            theme: library.theme
+                            motion: library.motion
+                            title: "Back"
+                            shortcut: library.runtime.shellHint("RecordingLibrary.exportCancel")
+                            enabled: !library.exportProcess.running
+                            onActivated: library.closeExport()
+                        }
+                    }
+                }
+            }
             Column {
+                visible: !library.exportOptionsOpen
                 anchors {
                     fill: parent
                     margins: library.theme.spacing3
@@ -923,6 +1166,21 @@ Item {
                         shortcut: library.runtime.shellHint("RecordingLibrary.reveal")
                         enabled: !!library.selectedEntry && !library.isBusy
                         onActivated: library.revealSelected()
+                    }
+                    ShellAction {
+                        visible: !!library.selectedEntry && !library.selectedEntry.isImage
+                        width: Math.min(parent.width, implicitWidth)
+                        height: implicitHeight
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰈔"
+                        title: "Export"
+                        shortcut: library.runtime.shellHint("RecordingLibrary.exportOpen")
+                        enabled: !library.isBusy && library.deletePending.length === 0
+                        onActivated: library.openExport()
                     }
                     ShellAction {
                         width: Math.min(parent.width, implicitWidth)
