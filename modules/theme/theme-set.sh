@@ -108,7 +108,7 @@ wait_for_operation() {
     phase="$(cat "$operationDir/phase" 2>/dev/null || printf failed)"
     size="$(wc -c <"$operationDir/output.log")"
     if ((size > shown)); then
-      dd if="$operationDir/output.log" bs=1 skip="$shown" count="$((size - shown))" 2>/dev/null
+      dd if="$operationDir/output.log" bs=64K iflag=skip_bytes,count_bytes skip="$shown" count="$((size - shown))" 2>/dev/null
       shown="$size"
     fi
     case "$phase" in

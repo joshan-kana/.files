@@ -629,11 +629,11 @@ fi
         self.executable("systemctl", "exit 1\n")
         self.executable(
             "systemd-run",
-            f"printf 'completed\n' > '{operation}/phase'\n",
+            f"printf 'Activated {self.current_theme}.\n' > '{operation}/output.log'\nprintf 'completed\n' > '{operation}/phase'\n",
         )
         result = self.run_script(source, "switch", self.current_theme)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stdout, f"Activated {self.current_theme}.\n")
         self.executable(
             "systemd-run",
             f"printf 'failed\n' > '{operation}/phase'\n",
