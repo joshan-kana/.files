@@ -10,6 +10,7 @@ let
   luaFiles = builtins.filter (name: lib.hasSuffix ".lua" name) (
     builtins.attrNames (builtins.readDir ./files)
   );
+  hammerspoonLabel = "com.joshankana.hammerspoon";
   configHash = builtins.hashString "sha256" (
     lib.concatMapStringsSep "\n" (name: "${name}\n${builtins.readFile (./files + "/${name}")}") luaFiles
   );
@@ -46,7 +47,7 @@ in
       launchd.agents.hammerspoon = {
         enable = true;
         config = {
-          Label = "com.joshankana.hammerspoon";
+          Label = hammerspoonLabel;
           ProgramArguments = [
             "${pkgs.hammerspoon}/Applications/Hammerspoon.app/Contents/MacOS/Hammerspoon"
           ];
@@ -64,10 +65,13 @@ in
         // {
           ".hammerspoon/nix_runtime.lua".text = runtime;
           ".hammerspoon/.nix-config-hash" = {
-            text = builtins.hashString "sha256" "${configHash}\n${runtime}\n${lib.boolToString config.stylix.enable}";
+            # Include the generated theme so theme and config changes reload once.
+            text = builtins.hashString "sha256" "${configHash}\n${runtime}\n${lib.boolToString config.stylix.enable}\n${
+              config.home.file.".hammerspoon/nix_theme.lua".text or ""
+            }";
             onChange = ''
               if /usr/bin/pgrep -x Hammerspoon > /dev/null; then
-                ${pkgs.hammerspoon}/Applications/Hammerspoon.app/Contents/Frameworks/hs/hs -q -c 'hs.reload()'
+                /bin/launchctl kickstart -k "gui/$UID/${hammerspoonLabel}"
               fi
             '';
           };
