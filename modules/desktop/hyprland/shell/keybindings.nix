@@ -375,6 +375,11 @@
           "LyricsDetail.refresh" = "F";
           "LyricsDetail.sources" = "S";
           "LyricsDetail.highlightMode" = "M";
+          "LyricsDetail.colorMode" = "C";
+          "LyricsDetail.pickColor" = "SHIFT+C";
+          "LyricsDetail.resetColor" = "SHIFT+K";
+          "LyricsDetail.applyColor" = "ENTER";
+          "LyricsDetail.cancelColor" = "ESC";
           "LyricsDetail.position" = "V";
           "LyricsDetail.alignment" = "A";
           "LyricsDetail.translation" = "SHIFT+G";

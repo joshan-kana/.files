@@ -845,6 +845,8 @@ Item {
         }
         if (kind === "scenes")
             return sceneDetails.handleKey(key, modifiers, autoRepeat);
+        if (kind === "lyrics" && lyricsDetails.colorEditorOpen && lyricsDetails.colorEditing)
+            return false;
         if (kind === "lyrics" && lyricsDetails.handleKey(key, modifiers, autoRepeat))
             return true;
         if (["alerts", "stay", "nightLight"].includes(kind) && runtime.shellMatchesHint("SettingsDetail.editDuration", key, modifiers)) {

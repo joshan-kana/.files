@@ -65,6 +65,21 @@ function highlightMode(quality, preferred, hasWords) {
   return "line";
 }
 
+function validHexColor(value) {
+  return typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value);
+}
+
+function validHighlightColor(value, modes) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 2 &&
+    modes.includes(value.mode) &&
+    validHexColor(value.custom)
+  );
+}
+
 // A verse remains current through its final word's trailing silence, until
 // the next line begins. Explicit silent rows remain non-vocal.
 function isCurrentLine(index, current, text) {
@@ -76,6 +91,18 @@ function lyricOpacity(index, current, context, plain) {
   if (current < 0 || index === current) return index === current ? 1 : 0;
   const distance = Math.abs(index - current);
   return distance <= context ? Math.max(0.25, 0.66 - (distance - 1) * 0.16) : 0;
+}
+
+// The global motion preference and the word movement setting both gate lift.
+function wordLift(fill, amplitude, enabled) {
+  return enabled &&
+    fill > 0 &&
+    fill < 1 &&
+    Number.isFinite(fill) &&
+    Number.isFinite(amplitude) &&
+    amplitude > 0
+    ? -Math.sin(fill * Math.PI) * amplitude
+    : 0;
 }
 
 function lyricFill(mode, from, to, seconds, current) {

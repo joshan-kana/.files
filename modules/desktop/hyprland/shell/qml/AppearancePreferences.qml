@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import "AudioTiming.js" as AudioTiming
+import "Lyrics.js" as Lyrics
 import Quickshell.Io
 
 // One persistent owner for user-selected visual modes. These are preferences,
@@ -25,7 +26,8 @@ QtObject {
                 },
                 lyricsPreferredRecords: values => {
                     return values && typeof values === "object" && !Array.isArray(values) && Object.entries(values).every(([key, record]) => key.length > 0 && Number.isSafeInteger(record) && record > 0 && record <= 2147483647);
-                }
+                },
+                lyricsHighlightColor: value => Lyrics.validHighlightColor(value, appearance.runtime.constraints.appearance.lyricsHighlightColorMode.values)
             };
         }
         objectConstraints: {
@@ -672,6 +674,8 @@ QtObject {
     readonly property bool wallpaperLyricsEnabled: effective("wallpaperLyricsEnabled")
     readonly property bool lyricsOnlineEnabled: effective("lyricsOnlineEnabled")
     readonly property string lyricsHighlightMode: effective("lyricsHighlightMode")
+    readonly property var lyricsHighlightColor: effective("lyricsHighlightColor")
+    readonly property real lyricsWordMovement: effective("lyricsWordMovement")
     readonly property real lyricsFontScale: effective("lyricsFontScale")
     readonly property real lyricsLineSpacing: effective("lyricsLineSpacing")
     readonly property int lyricsContextLines: effective("lyricsContextLines")
@@ -689,9 +693,18 @@ QtObject {
     readonly property var lyricsPreferredRecords: effective("lyricsPreferredRecords")
     readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
     readonly property var lyricsTrackOffsets: effective("lyricsTrackOffsets")
-    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
+    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsHighlightColor", "lyricsWordMovement", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
     readonly property bool lyricsOverridden: lyricsPreferenceKeys.some(key => hasOverride(key))
     readonly property var lyricsParameters: [
+        {
+            key: "lyricsWordMovement",
+            title: "Word lift",
+            description: "Vertical motion",
+            minimum: runtime.constraints.appearance.lyricsWordMovement.min * 100,
+            maximum: runtime.constraints.appearance.lyricsWordMovement.max * 100,
+            step: runtime.constraints.appearance.lyricsWordMovement.step * 100,
+            suffix: "%"
+        },
         {
             key: "lyricsFontScale",
             title: "Font size",
@@ -1281,6 +1294,22 @@ QtObject {
             storeOverride(key, value);
     }
 
+    function setLyricsHighlightColorMode(mode: string): void {
+        if (runtime.constraints.appearance.lyricsHighlightColorMode.values.includes(mode))
+            storeOverride("lyricsHighlightColor", {
+                mode,
+                custom: lyricsHighlightColor.custom
+            });
+    }
+
+    function setLyricsHighlightCustomColor(value: string): void {
+        if (Lyrics.validHexColor(value))
+            storeOverride("lyricsHighlightColor", {
+                mode: "custom",
+                custom: value.toUpperCase()
+            });
+    }
+
     function toggleLyricsOption(key: string): void {
         const allowed = ["lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout"];
         if (allowed.includes(key))
@@ -1288,7 +1317,7 @@ QtObject {
     }
 
     function setLyricsParameter(key: string, value: real): void {
-        const allowed = ["lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsTimingOffsetMs"];
+        const allowed = ["lyricsWordMovement", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsTimingOffsetMs"];
         if (!allowed.includes(key) || !Number.isFinite(value))
             return;
         const bounds = runtime.constraints.appearance[key];
