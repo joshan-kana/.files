@@ -33,7 +33,7 @@ ShellSurface {
     }
     readonly property real minimumCopyWidth: (quiet ? theme.fontSize(26) : 68) + Math.max(theme.fontSize(160), titleMetrics.advanceWidth) + theme.spacing4 * 3
     readonly property bool actionsBelow: actionsNaturalWidth > 0 && actionsNaturalWidth + minimumCopyWidth > width
-    implicitHeight: actionsBelow ? Math.max(quiet ? 66 : 126, heroCopy.implicitHeight + headerActions.implicitHeight + theme.spacing3 * 3) : Math.max(quiet ? 66 : 126, heroCopy.implicitHeight + theme.spacing3 * 2, headerActions.implicitHeight + theme.spacing2 * 2)
+    implicitHeight: actionsBelow ? Math.max(quiet ? 66 : 126, heroCopy.height + headerActions.height + theme.spacing3 * 3) : Math.max(quiet ? 66 : 126, heroCopy.height + theme.spacing3 * 2, headerActions.height + theme.spacing2 * 2)
     surfaceLayer: ShellSurface.Group
     luminous: !quiet
     luminousColor: hero.glyphColor
@@ -103,7 +103,7 @@ ShellSurface {
         id: headerActions
         width: hero.actionsBelow ? Math.max(1, hero.width - hero.theme.spacing4 * 2) : hero.actionsNaturalWidth
         x: hero.actionsBelow ? hero.theme.spacing4 : Math.max(0, hero.width - width - hero.theme.spacing3)
-        y: hero.actionsBelow ? heroCopy.y + heroCopy.implicitHeight + hero.theme.spacing3 : (hero.height - height) / 2
+        y: hero.actionsBelow ? heroCopy.y + heroCopy.height + hero.theme.spacing3 : Math.max(hero.theme.spacing2, (hero.height - height) / 2)
         spacing: hero.theme.spacing2
     }
 
@@ -112,12 +112,10 @@ ShellSurface {
         anchors {
             left: hero.quiet ? quietGlyph.right : iconTile.right
             right: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? parent.right : headerActions.left
-            verticalCenter: hero.actionsBelow ? undefined : parent.verticalCenter
-            top: hero.actionsBelow ? parent.top : undefined
-            topMargin: hero.actionsBelow ? hero.theme.spacing3 : 0
             leftMargin: hero.quiet ? hero.theme.spacing2 : hero.theme.spacing4
             rightMargin: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? hero.theme.spacing4 : hero.theme.spacing3
         }
+        y: hero.actionsBelow ? hero.theme.spacing3 : Math.max(hero.theme.spacing3, (hero.height - height) / 2)
         spacing: hero.quiet ? hero.theme.spacing1 : hero.theme.spacing2
 
         ShellText {

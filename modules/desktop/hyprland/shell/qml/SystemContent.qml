@@ -699,8 +699,11 @@ FocusScope {
     }
 
     function backFromDetail(): void {
+        // Hide the outgoing detail before returning navigation to Controls.
+        // Otherwise the next key can arrive while the deferred view update
+        // still routes it to the gallery that was just dismissed.
+        closeDetails();
         backRequested();
-        keyboardFocus.forceActiveFocus();
     }
 
     function navigateBack(): void {
@@ -866,8 +869,14 @@ FocusScope {
         }
     }
 
-    onDetailsVisibleChanged: if (engaged && !detailsVisible)
-        shellActions.refreshResetAvailability()
+    onDetailsVisibleChanged: {
+        if (engaged && !detailsVisible) {
+            // The dashboard must own the very next key, not only the one after
+            // a delayed focus pass when a gallery has already disappeared.
+            keyboardFocus.forceActiveFocus();
+            shellActions.refreshResetAvailability();
+        }
+    }
     onResetRunningChanged: if (!resetRunning)
         shellActions.refreshResetAvailability()
 

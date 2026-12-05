@@ -133,9 +133,9 @@ QtObject {
     property var frameDocksByOutput: ({})
     readonly property bool locked: ["requested", "locked"].includes(lockState.text().trim())
     property var journal: []
+    // Live notifications are already owned by this bounded record index.
+    // Do not maintain a second QObject-keyed lookup beside the journal.
     property var liveById: ({})
-    // Weak references avoid retaining sender QObjects after they close.
-    property var objectKeys: new WeakMap()
     property int nextRecord: 0
     readonly property var history: journal.map(record => liveById[record.recordId] || record)
     readonly property int count: history.length
@@ -425,7 +425,11 @@ QtObject {
     }
 
     function recordKey(notification): string {
-        return notification ? (notification.recordId || objectKeys.get(notification) || "") : "";
+        if (!notification)
+            return "";
+        if (notification.recordId)
+            return notification.recordId;
+        return Object.keys(liveById).find(key => liveById[key] === notification) || "";
     }
 
     // A retained Notification keeps its QML wrapper after the notification
@@ -490,7 +494,6 @@ QtObject {
             delete next[key];
             liveById = next;
         }
-        objectKeys.delete(notification);
         // Retain only inert record metadata. Close reasons are not callbacks.
         journal = journal.map(record => record.recordId === key ? Object.assign({}, record, {
                 closeReason: Number(reason) || 0
@@ -526,7 +529,6 @@ QtObject {
         notification.tracked = true;
         const prior = !isTransient && journal.slice().reverse().find(record => record.protocolId === notification.id && record.appName === notification.appName && (notification.lastGeneration || liveById[record.recordId] === notification));
         const key = prior ? prior.recordId : String(Date.now()) + "-" + (++nextRecord);
-        objectKeys.set(notification, key);
         if (!isTransient && historyEnabled && policy.history !== false) {
             const record = Journal.snapshot(notification, key, prior ? prior.when : Date.now(), prior ? prior.read : false);
             applyJournal([...journal.filter(item => item.recordId !== key), record]);
