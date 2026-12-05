@@ -243,6 +243,16 @@ let
         max = 0.7;
         step = 0.05;
       };
+      lyricsShadowOpacity = {
+        min = 0.0;
+        max = 1.0;
+        step = 0.05;
+      };
+      lyricsShadowBlur = {
+        min = 0.0;
+        max = 1.0;
+        step = 0.05;
+      };
       lyricsPosition.values = [
         "top"
         "center"
@@ -1173,6 +1183,16 @@ in
           type = lib.types.numbers.between constraints.appearance.lyricsBackdropOpacity.min constraints.appearance.lyricsBackdropOpacity.max;
           default = 0.0;
           description = "Opacity of the theme-derived wallpaper lyric readability scrim.";
+        };
+        lyricsShadowOpacity = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsShadowOpacity.min constraints.appearance.lyricsShadowOpacity.max;
+          default = 0.46;
+          description = "Opacity of the theme-coloured drop shadow behind lyric text.";
+        };
+        lyricsShadowBlur = lib.mkOption {
+          type = lib.types.numbers.between constraints.appearance.lyricsShadowBlur.min constraints.appearance.lyricsShadowBlur.max;
+          default = 0.85;
+          description = "Softness of the drop shadow behind lyric text.";
         };
         lyricsShowTranslation = lib.mkOption {
           type = lib.types.bool;

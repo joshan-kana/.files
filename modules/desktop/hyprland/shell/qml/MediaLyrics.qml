@@ -137,13 +137,13 @@ Item {
                 layoutDirection: lineRow.modelData.direction === "rtl" ? Qt.RightToLeft : Qt.LeftToRight
                 // One shadow per visible lyric row, shared by Now Playing and
                 // the wallpaper. Never allocate a separate blur for each word.
-                layer.enabled: root.active && lineRow.visible && lineRow.opacity > 0
+                layer.enabled: root.active && lineRow.visible && lineRow.opacity > 0 && root.lyrics.appearance.lyricsShadowOpacity > 0
                 layer.smooth: true
                 layer.effect: MultiEffect {
                     shadowEnabled: true
                     blurMax: 24
-                    shadowBlur: 0.85
-                    shadowOpacity: 0.46
+                    shadowBlur: root.lyrics.appearance.lyricsShadowBlur
+                    shadowOpacity: root.lyrics.appearance.lyricsShadowOpacity
                     shadowColor: root.theme.scrimBase
                     shadowVerticalOffset: root.theme.spacing1 / 2
                     autoPaddingEnabled: true
