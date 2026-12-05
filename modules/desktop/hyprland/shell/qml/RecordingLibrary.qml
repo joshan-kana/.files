@@ -25,6 +25,7 @@ Item {
     property int ocrImageWidth: 1
     property int ocrImageHeight: 1
     property string ocrRequestName: ""
+    property string ocrRequestKind: "ocr"
     property string pendingTextName: ""
     property int wordSelectionStart: -1
     property int wordSelectionEnd: -1
@@ -285,7 +286,22 @@ Item {
         statusText = selectedEntry.isImage ? "READING IMAGE TEXT…" : "READING VIDEO PREVIEW FRAME…";
         statusError = false;
         ocrRequestName = selectedEntry.name;
+        ocrRequestKind = "ocr";
         ocrProcess.exec([runtime.recordingLibrary, "ocr", selectedEntry.name]);
+    }
+    function showQr(): void {
+        if (ocrVisible) {
+            closeText();
+            keyboardRequested();
+            return;
+        }
+        if (!selectedEntry || isBusy || runtime.recordingLibrary.length === 0)
+            return;
+        statusText = "DECODING QR CODES…";
+        statusError = false;
+        ocrRequestName = selectedEntry.name;
+        ocrRequestKind = "qr";
+        ocrProcess.exec([runtime.recordingLibrary, "qr", selectedEntry.name]);
     }
 
     function wordAt(x: real, y: real): int {
@@ -472,7 +488,7 @@ Item {
             try {
                 const result = JSON.parse(library.ocrOutput.text);
                 const words = library.parseWords(result.tsv);
-                if (!result.text.trim() || words.length === 0)
+                if (!result.text.trim() || (library.ocrRequestKind === "ocr" && words.length === 0))
                     throw new Error("No readable text in this capture");
                 library.ocrImageWidth = result.width;
                 library.ocrImageHeight = result.height;
@@ -482,11 +498,11 @@ Item {
                 library.wordSelectionEnd = -1;
                 library.ocrVisible = true;
                 library.statusError = false;
-                library.statusText = "SELECT TEXT IN THE PREVIEW OR RECOGNISED CONTENT";
+                library.statusText = library.ocrRequestKind === "qr" ? "QR DECODED · SELECT AND COPY CONTENT" : "SELECT TEXT IN THE PREVIEW OR RECOGNISED CONTENT";
                 library.keyboardRequested();
             } catch (error) {
                 library.statusError = true;
-                library.statusText = "NO READABLE TEXT FOUND";
+                library.statusText = library.ocrRequestKind === "qr" ? "NO QR CODE FOUND" : "NO READABLE TEXT FOUND";
             }
         }
     }
@@ -971,6 +987,20 @@ Item {
                         shortcut: library.runtime.shellHint("RecordingLibrary.ocr")
                         enabled: !!library.selectedEntry && !library.isBusy
                         onActivated: library.showText()
+                    }
+                    ShellAction {
+                        width: Math.min(parent.width, implicitWidth)
+                        height: implicitHeight
+                        runtime: library.runtime
+                        theme: library.theme
+                        motion: library.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰀚"
+                        title: "Decode QR"
+                        shortcut: library.runtime.shellHint("RecordingLibrary.qr")
+                        enabled: !!library.selectedEntry && !library.isBusy
+                        onActivated: library.showQr()
                     }
                 }
             }

@@ -40,6 +40,7 @@ QtObject {
     readonly property string lyricsResolver: root.configData.tools.lyricsResolver
     readonly property string nmcli: root.configData.tools.nmcli
     readonly property string hyprctl: root.configData.tools.hyprctl
+    readonly property string workspaceLayouts: root.configData.tools.workspaceLayouts
     readonly property string easyeffectsCli: root.configData.tools.easyeffectsCli
     readonly property string easyeffects: root.configData.tools.easyeffects
     readonly property string vhsControl: root.configData.tools.vhsControl

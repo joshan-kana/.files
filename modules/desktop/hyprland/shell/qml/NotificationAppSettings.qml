@@ -10,7 +10,23 @@ Item {
     required property Theme theme
     required property Motion motion
     property int selectedIndex: 0
+    property int customSnoozeMinutes: 30
     readonly property var selectedApp: notificationState.managedApplications[selectedIndex] || null
+    signal keyboardRequested
+
+    function selectApplication(notification): void {
+        const key = notificationState.applicationKey(notification);
+        const index = notificationState.managedApplications.findIndex(entry => entry.key === key);
+        if (index >= 0) {
+            selectedIndex = index;
+            appList.positionViewAtIndex(index, ListView.Contain);
+        }
+    }
+
+    function editSnooze(): void {
+        if (selectedApp)
+            customSnoozeInput.beginEdit();
+    }
 
     function move(delta: int): void {
         selectedIndex = Math.max(0, Math.min(notificationState.managedApplications.length - 1, selectedIndex + delta));
@@ -22,6 +38,12 @@ Item {
             return;
         const value = notificationState.applicationPreferences(selectedApp.key)[field];
         notificationState.setApplicationPreference(selectedApp.key, field, ["popups", "history"].includes(field) ? value === false : value !== true);
+    }
+
+    function snooze(minutes: int): void {
+        if (!selectedApp || (minutes === 60 && notificationState.applicationSnoozeRemaining(selectedApp.key) > 0))
+            return;
+        notificationState.snoozeApplication(selectedApp.key, minutes === 15 && notificationState.applicationSnoozeRemaining(selectedApp.key) > 0 ? 0 : minutes);
     }
 
     function reset(): void {
@@ -38,9 +60,65 @@ Item {
         color: panel.theme.textMuted
     }
 
+    ShellSurface {
+        id: snoozeEditor
+        width: parent.width
+        height: snoozeControls.implicitHeight + panel.theme.spacing2 * 2
+        theme: panel.theme
+        motion: panel.motion
+        surfaceLayer: ShellSurface.Group
+        cornerRadius: panel.theme.radiusMedium
+        fillColor: panel.theme.groupBase
+        Row {
+            id: snoozeControls
+            width: parent.width - panel.theme.spacing3 * 2
+            anchors.centerIn: parent
+            spacing: panel.theme.spacing2
+            ShellText {
+                width: Math.max(1, parent.width - customSnoozeInput.width - parent.spacing)
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: panel.runtime
+                theme: panel.theme
+                text: panel.selectedApp ? "Custom snooze · " + panel.selectedApp.name : "Select an application"
+                textRole: ShellText.Action
+                wrapMode: Text.WordWrap
+            }
+            ShellNumericInput {
+                id: customSnoozeInput
+                width: Math.max(panel.theme.fontSize(165), implicitWidth)
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Custom snooze duration"
+                value: panel.customSnoozeMinutes
+                minimum: 1
+                maximum: 1440
+                wholeNumber: true
+                inlineReadback: true
+                readbackText: panel.customSnoozeMinutes + " min"
+                editShortcut: panel.runtime.shellHint("NotificationCard.snoozeCustom")
+                enabled: !!panel.selectedApp
+                onValueCommitted: minutes => {
+                    if (panel.selectedApp) {
+                        panel.customSnoozeMinutes = minutes;
+                        panel.notificationState.snoozeApplication(panel.selectedApp.key, minutes);
+                    }
+                }
+                onEditEnded: panel.keyboardRequested()
+            }
+        }
+    }
+
     ListView {
         id: appList
-        anchors.fill: parent
+        anchors {
+            top: snoozeEditor.bottom
+            bottom: parent.bottom
+            left: parent.left
+            right: parent.right
+            topMargin: panel.theme.spacing2
+        }
         clip: true
         spacing: panel.theme.spacing2
         currentIndex: panel.selectedIndex
@@ -73,6 +151,13 @@ Item {
                     textRole: ShellText.Section
                     width: parent.width
                     wrapMode: Text.WordWrap
+                }
+                ShellText {
+                    visible: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Snoozed · " + panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) + " min left"
+                    color: panel.theme.textMuted
                 }
                 Flow {
                     width: parent.width
@@ -118,6 +203,37 @@ Item {
                                     onActivated: panel.notificationState.resetApplicationField(entry.modelData.key, fieldPair.modelData.key)
                                 }
                             }
+                        }
+                    }
+                    ShellAction {
+                        width: implicitWidth
+                        height: Math.max(40, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0 ? "Resume alerts" : "Snooze 15m"
+                        shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.snoozeShort") : ""
+                        onActivated: {
+                            panel.selectedIndex = entry.index;
+                            panel.notificationState.snoozeApplication(entry.modelData.key, panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0 ? 0 : 15);
+                        }
+                    }
+                    ShellAction {
+                        visible: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) === 0
+                        width: implicitWidth
+                        height: Math.max(40, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Snooze 1h"
+                        shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.snoozeHour") : ""
+                        onActivated: {
+                            panel.selectedIndex = entry.index;
+                            panel.notificationState.snoozeApplication(entry.modelData.key, 60);
                         }
                     }
                     ShellAction {

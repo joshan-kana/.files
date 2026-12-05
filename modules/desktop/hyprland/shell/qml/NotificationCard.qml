@@ -29,6 +29,7 @@ SquircleSurface {
 
     signal activated
     signal policyRequested
+    signal customSnoozeRequested
     signal defaultRequested
     signal actionRequested(int index)
     signal replyRequested(string message)
@@ -405,6 +406,48 @@ SquircleSurface {
                         shortcut: card.selected ? card.runtime.shellHint("NotificationCard.defaults") : ""
                         onActivated: card.notificationState.resetApplicationPreferences(card.notification)
                     }
+                }
+                Flow {
+                    width: policyContent.width
+                    spacing: card.theme.spacing2
+                    ShellAction {
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? "Resume" : "Snooze 15m"
+                        shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeShort") : ""
+                        onActivated: card.notificationState.snoozeApplication(card.notification, card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? 0 : 15)
+                    }
+                    ShellAction {
+                        visible: card.notificationState.applicationSnoozeRemaining(card.notification) === 0
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Snooze 1h"
+                        shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeHour") : ""
+                        onActivated: card.notificationState.snoozeApplication(card.notification, 60)
+                    }
+                    ShellAction {
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Custom time"
+                        shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeCustom") : ""
+                        onActivated: card.customSnoozeRequested()
+                    }
+                }
+                ShellText {
+                    visible: card.notificationState.applicationSnoozeRemaining(card.notification) > 0
+                    runtime: card.runtime
+                    theme: card.theme
+                    text: card.notificationState.applicationSnoozeRemaining(card.notification) + " min until ordinary alerts resume"
+                    color: card.theme.textMuted
                 }
                 Repeater {
                     model: Policy.applicationFields()
