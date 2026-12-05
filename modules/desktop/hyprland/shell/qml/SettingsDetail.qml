@@ -116,7 +116,7 @@ Item {
         if (kind === "reactive")
             return appearance.settings.hasAnyOverrides([...appearance.musicReactiveParameterKeys, "musicReactiveEnabled"]);
         if (spectrumTuning)
-            return appearance.settings.hasAnyOverrides([...appearance.spectrumParameters.map(parameter => parameter.key), ...appearance.spectrumSurfaces.flatMap(surface => [surface.key, surface.enabledKey])]);
+            return appearance.settings.hasAnyOverrides([...appearance.spectrumParameters.map(parameter => parameter.key), ...appearance.spectrumSurfaces.reduce((keys, surface) => [...keys, surface.key, surface.enabledKey], [])]);
         if (kind === "motion")
             return motion.preferences.hasOverrides;
         if (kind === "bar")

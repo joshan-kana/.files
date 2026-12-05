@@ -180,6 +180,29 @@ test(
 );
 
 test(
+  "burst notifications do not interrupt the server or enter transient history",
+  { skip: !live },
+  async () => {
+    const summary = "Burst QA " + process.pid;
+    for (let index = 0; index < 16; index++) {
+      const id = notify({
+        app: "Integration Sender",
+        summary: summary + " " + index,
+        hints: [["transient", "b", "true"]],
+        timeout: 600,
+      });
+      bus("CloseNotification", "u", id);
+    }
+    await settle();
+    assert.ok(bus("GetCapabilities", "").includes('"body"'));
+    assert.equal(
+      journal().filter((entry) => entry.summary.startsWith(summary)).length,
+      0,
+    );
+  },
+);
+
+test(
   "native urgency, resident, image-data, action labels and icon parameters are accepted",
   { skip: !live },
   async () => {
