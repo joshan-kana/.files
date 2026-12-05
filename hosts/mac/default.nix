@@ -80,21 +80,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
         };
       })
       {
-        preferences = _: {
-          system.defaults = {
-            dock = {
-              autohide = true;
-              show-recents = false;
-              tilesize = 47;
-              mru-spaces = false;
-            };
-            NSGlobalDomain = {
-              KeyRepeat = 2;
-              InitialKeyRepeat = 15;
-            };
-          };
-        };
-
         homebrew = _: {
           homebrew = {
             enable = true;
