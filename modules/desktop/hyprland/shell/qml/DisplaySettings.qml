@@ -30,6 +30,13 @@ Column {
     readonly property bool canSaveProfile: profileActionsAvailable && monitors.length > 0 && monitors.every(entry => entry.editable)
     readonly property var output: monitors[outputIndex] || null
     readonly property var availableColorModes: output?.availableColorModes || []
+    property var externalBrightness: ({
+            supported: false,
+            output: "",
+            reason: ""
+        })
+    property string externalBrightnessError: ""
+    readonly property bool externalBrightnessBusy: ddcWorker.running
     readonly property var colorActions: ({
             srgb: "DisplaySettings.colorSrgb",
             wide: "DisplaySettings.colorWide",
@@ -135,6 +142,8 @@ Column {
                     panel.deadline = data.deadline;
                     panel.clockMs = Date.now();
                     panel.loadValues();
+                    if (panel.engaged)
+                        Qt.callLater(() => panel.refreshExternalBrightness());
                     if (!panel.engaged && panel.previewActive)
                         Qt.callLater(() => panel.run("rollback"));
                 } catch (_) {
@@ -147,6 +156,48 @@ Column {
             }
         }
     }
+    Process {
+        id: ddcWorker
+        stdout: StdioCollector {
+            id: ddcResponse
+        }
+        stderr: StdioCollector {
+            id: ddcErrors
+        }
+        onExited: (code, status) => {
+            if (code === 0) {
+                try {
+                    const data = JSON.parse(ddcResponse.text);
+                    if (data.output === panel.output?.name) {
+                        panel.externalBrightness = data;
+                        panel.externalBrightnessError = "";
+                    } else if (panel.engaged) {
+                        Qt.callLater(() => panel.refreshExternalBrightness());
+                    }
+                } catch (_) {
+                    panel.externalBrightnessError = "Invalid DDC/CI readback";
+                }
+            } else {
+                panel.externalBrightnessError = ddcErrors.text.trim() || "External brightness adjustment was not confirmed";
+            }
+        }
+    }
+    function refreshExternalBrightness(): void {
+        if (!engaged || !output || externalBrightnessBusy || !runtime.displayDdc)
+            return;
+        externalBrightnessError = "";
+        ddcWorker.exec([runtime.displayDdc, "status", output.name]);
+    }
+    function changeExternalBrightness(value: real): void {
+        if (!externalBrightness.supported || externalBrightness.output !== output?.name || externalBrightnessBusy)
+            return;
+        const percent = Math.round(value);
+        if (percent < 0 || percent > 100)
+            return;
+        externalBrightnessError = "";
+        ddcWorker.exec([runtime.displayDdc, "set", output.name, String(percent)]);
+    }
+
     function run(action: string, args = []): void {
         if (busy || !runtime.displayControl)
             return;
@@ -175,6 +226,12 @@ Column {
             return;
         outputIndex = index;
         loadValues();
+        externalBrightness = {
+            supported: false,
+            output: "",
+            reason: ""
+        };
+        Qt.callLater(() => refreshExternalBrightness());
     }
     function cycleOutput(): void {
         if (!canRefresh || monitors.length < 2)
@@ -282,7 +339,7 @@ Column {
         run("delete-profile", [String(profileIndex)]);
     }
     readonly property var exactFields: [positionXInput, positionYInput]
-    readonly property bool textEditing: resolutionSelector.editing || refreshSelector.editing || scaleStepper.editing || exactFields.some(field => field.editing)
+    readonly property bool textEditing: resolutionSelector.editing || refreshSelector.editing || scaleStepper.editing || externalBrightnessInput.editing || exactFields.some(field => field.editing)
     function cancelNested(): bool {
         if (resolutionSelector.editing)
             return resolutionSelector.cancel();
@@ -290,6 +347,8 @@ Column {
             return refreshSelector.cancel();
         if (scaleStepper.editing)
             return scaleStepper.cancelEdit();
+        if (externalBrightnessInput.editing)
+            return externalBrightnessInput.cancel();
         const editingField = exactFields.find(field => field.editing);
         if (editingField)
             return editingField.cancel();
@@ -321,6 +380,18 @@ Column {
         }
         if (autoRepeat && key === runtime.shellKeyCode("controls", "Escape"))
             return true;
+        if (runtime.shellMatchesHint("DisplaySettings.externalBrightnessEdit", key, modifiers)) {
+            if (!autoRepeat && externalBrightness.supported)
+                externalBrightnessInput.beginEdit();
+            return true;
+        }
+        if (runtime.shellMatchesHint("DisplaySettings.externalBrightnessDown", key, modifiers) || runtime.shellMatchesHint("DisplaySettings.externalBrightnessUp", key, modifiers)) {
+            if (!autoRepeat) {
+                const decrease = runtime.shellMatchesHint("DisplaySettings.externalBrightnessDown", key, modifiers);
+                (decrease ? externalBrightnessDown : externalBrightnessUp).trigger();
+            }
+            return true;
+        }
         const exact = [["DisplaySettings.editResolution", resolutionSelector], ["DisplaySettings.editRefresh", refreshSelector], ["DisplaySettings.editScale", scaleStepper], ["DisplaySettings.editPositionX", positionXInput], ["DisplaySettings.editPositionY", positionYInput]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
         if (exact) {
             if (!autoRepeat && editable) {
@@ -681,6 +752,74 @@ Column {
             wrapMode: Text.WordWrap
         }
     }
+    ShellSection {
+        visible: !!panel.output && (panel.externalBrightness.supported || (!!panel.output.model && !!panel.output.serial))
+        width: parent.width
+        runtime: panel.runtime
+        theme: panel.theme
+        title: "External monitor brightness"
+        detail: "DDC/CI hardware control · confirmed by monitor readback"
+        ShellText {
+            visible: !panel.externalBrightness.supported || panel.externalBrightnessError.length > 0
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: panel.externalBrightnessError || panel.externalBrightness.reason || "Checking external hardware…"
+            textRole: ShellText.Supporting
+            color: panel.externalBrightnessError ? panel.theme.warning : panel.theme.textMuted
+            wrapMode: Text.WordWrap
+        }
+        Row {
+            width: parent.width
+            visible: panel.externalBrightness.supported
+            spacing: panel.theme.spacing2
+            ShellAction {
+                id: externalBrightnessDown
+                width: Math.max(115, implicitWidth)
+                height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "−5%"
+                shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
+                enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
+                onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - 5))
+            }
+            ShellNumericInput {
+                id: externalBrightnessInput
+                width: Math.max(1, parent.width - externalBrightnessDown.width - externalBrightnessUp.width - parent.spacing * 2)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Hardware brightness"
+                unit: "%"
+                value: panel.externalBrightness.percent || 0
+                minimum: 0
+                maximum: 100
+                editShortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessEdit")
+                enabled: !panel.externalBrightnessBusy
+                onValueCommitted: next => panel.changeExternalBrightness(next)
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellAction {
+                id: externalBrightnessUp
+                width: Math.max(115, implicitWidth)
+                height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "+5%"
+                shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
+                enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
+                onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + 5))
+            }
+        }
+    }
+
     ShellText {
         width: parent.width
         runtime: panel.runtime

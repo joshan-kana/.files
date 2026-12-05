@@ -39,6 +39,22 @@ Item {
     readonly property bool chosenPinned: !!(chosenWindow && (chosenWindow.lastIpcObject || {}).pinned)
     readonly property bool chosenGrouped: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 0)
     readonly property bool chosenGroupHasTabs: !!(chosenWindow && ((chosenWindow.lastIpcObject || {}).grouped || []).length > 1)
+    readonly property bool canJoinGroup: !!chosenWindow && !chosenGrouped && !chosenFloating && allWindows.some(entry => entry !== chosenWindow && entry.workspace?.id === chosenWindow.workspace?.id && ((entry.lastIpcObject || {}).grouped || []).length > 0)
+    function joinGroup(direction: string): void {
+        if (!canJoinGroup || moveMode || movePending || actionPending || !["l", "r"].includes(direction))
+            return;
+        const address = windowAddress(chosenWindow);
+        if (!/^0x[0-9a-f]+$/i.test(address))
+            return;
+        actionTarget = chosenWindow;
+        actionKind = "group";
+        actionExpected = true;
+        actionPending = true;
+        statusText = "JOINING NATIVE WINDOW GROUP…";
+        Hyprland.dispatch('hl.dsp.window.move({ window = "address:' + address + '", into_group = "' + direction + '" })');
+        Qt.callLater(() => Hyprland.refreshToplevels());
+        actionTimeout.restart();
+    }
     function cycleGroup(forward: bool): void {
         if (!chosenGroupHasTabs || moveMode || movePending || actionPending)
             return;
@@ -762,6 +778,34 @@ Item {
                     onActivated: overview.toggleWindowState("float")
                 }
                 ShellAction {
+                    visible: overview.canJoinGroup
+                    width: visible ? implicitWidth : 0
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Join left"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.joinGroupLeft")
+                    enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.joinGroup("l")
+                }
+                ShellAction {
+                    visible: overview.canJoinGroup
+                    width: visible ? implicitWidth : 0
+                    height: implicitHeight
+                    runtime: overview.runtime
+                    theme: overview.theme
+                    motion: overview.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Join right"
+                    shortcut: overview.runtime.shellHint("OverviewPanel.joinGroupRight")
+                    enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
+                    onActivated: overview.joinGroup("r")
+                }
+                ShellAction {
                     visible: overview.chosenGroupHasTabs
                     width: visible ? implicitWidth : 0
                     height: implicitHeight
@@ -860,6 +904,12 @@ Item {
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.toggleGroup", event.key, event.modifiers) && !overview.moveMode) {
                 if (!event.isAutoRepeat)
                     overview.toggleWindowState("group");
+            } else if (overview.runtime.shellMatchesHint("OverviewPanel.joinGroupLeft", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.joinGroup("l");
+            } else if (overview.runtime.shellMatchesHint("OverviewPanel.joinGroupRight", event.key, event.modifiers) && !overview.moveMode) {
+                if (!event.isAutoRepeat)
+                    overview.joinGroup("r");
             } else if (overview.runtime.shellMatchesHint("OverviewPanel.groupPrevious", event.key, event.modifiers) && !overview.moveMode) {
                 if (!event.isAutoRepeat)
                     overview.cycleGroup(false);

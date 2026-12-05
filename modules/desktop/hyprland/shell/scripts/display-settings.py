@@ -266,7 +266,7 @@ def auto_profile_for(monitors, rules):
     if not monitors or not all(editable(monitor, rules) for monitor in monitors):
         return None
     hardware = [(monitor.get("make", ""), monitor.get("model", ""), monitor.get("serial", "")) for monitor in monitors]
-    if any(not (make and model) for make, model, _ in hardware) or len(set(hardware)) != len(hardware):
+    if any(not (make and model and serial) for make, model, serial in hardware) or len(set(hardware)) != len(hardware):
         return None
     compatible_profiles = [profile for profile in read_profiles() if compatible(profile, monitors, rules)]
     return compatible_profiles[0] if len(compatible_profiles) == 1 else None

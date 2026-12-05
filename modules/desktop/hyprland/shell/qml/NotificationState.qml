@@ -34,8 +34,43 @@ QtObject {
     property double clockMs: Date.now()
     property double temporarySilentUntil: 0
     property double quietPauseUntil: 0
-    // Snoozes are session-scoped and never override persistent application policy.
+    // Runtime-only deadlines remain valid across a shell restart but never
+    // become durable preference overrides or survive the login session.
     property var snoozedApplications: ({})
+    property FileView snoozeSession: FileView {
+        id: snoozeFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/desktop-shell-app-snoozes.json"
+        blockLoading: true
+        atomicWrites: true
+        printErrors: false
+        onLoaded: root.restoreSnoozes()
+    }
+    function activeSnoozes(values): var {
+        const now = Date.now();
+        const active = {};
+        if (!values || typeof values !== "object" || Array.isArray(values))
+            return active;
+        let count = 0;
+        for (const [key, deadline] of Object.entries(values)) {
+            if (count >= 128)
+                break;
+            if (key.length > 0 && key.length <= 256 && Number.isSafeInteger(deadline) && deadline > now && deadline <= now + 86400000) {
+                active[key] = deadline;
+                count += 1;
+            }
+        }
+        return active;
+    }
+    function restoreSnoozes(): void {
+        try {
+            snoozedApplications = activeSnoozes(JSON.parse(snoozeFile.text()));
+        } catch (_) {
+            snoozedApplications = {};
+        }
+    }
+    function persistSnoozes(): void {
+        snoozeFile.setText(JSON.stringify(snoozedApplications));
+    }
     property Timer snoozeClock: Timer {
         interval: 15000
         repeat: true
@@ -46,7 +81,10 @@ QtObject {
             for (const [key, deadline] of Object.entries(root.snoozedApplications))
                 if (deadline > root.clockMs)
                     active[key] = deadline;
-            root.snoozedApplications = active;
+            if (Object.keys(active).length !== Object.keys(root.snoozedApplications).length) {
+                root.snoozedApplications = active;
+                root.persistSnoozes();
+            }
         }
     }
     function applicationSnoozeRemaining(notification): int {
@@ -66,6 +104,7 @@ QtObject {
         else
             delete next[key];
         snoozedApplications = next;
+        persistSnoozes();
         if (minutes > 0)
             hideApplicationPopups(key, true);
     }
@@ -339,12 +378,16 @@ QtObject {
     Component.onCompleted: {
         journal = Journal.restore(archiveFile.text());
         nextRecord = journal.length;
+        if (snoozeFile.loaded)
+            restoreSnoozes();
     }
 
     // A normal systemd/Quickshell restart should not lose the final 300 ms
     // of coalesced updates. One blocking atomic write on teardown is bounded
     // by Journal.maxBytes and happens after the UI stops accepting input.
     Component.onDestruction: {
+        snoozeFile.blockWrites = true;
+        persistSnoozes();
         if (saveTimer.running) {
             saveTimer.stop();
             archiveFile.blockWrites = true;
