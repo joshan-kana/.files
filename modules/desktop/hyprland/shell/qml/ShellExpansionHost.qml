@@ -11,6 +11,7 @@ PanelWindow {
     id: host
 
     required property RuntimeConfig runtime
+    required property AppearancePreferences appearance
     required property Theme theme
     required property Motion motion
     required property ShellExpansionState expansionState
@@ -176,18 +177,10 @@ PanelWindow {
                     key: host.runtime.shellHint("NotificationCard.defaults"),
                     action: "Restore app defaults"
                 }
-            ] : []),
-        {
-            key: host.runtime.shellHint("ShellExpansionHost.legend.toggle_read_mark_all_read"),
-            action: "Toggle read / mark all read"
-        },
+            ] : []), ...(activityContent?.toolbarHelp || []),
         {
             key: host.runtime.shellHint("ShellExpansionHost.legend.dismiss_selected_notification"),
             action: "Dismiss selected notification"
-        },
-        {
-            key: host.runtime.shellHint("ShellExpansionHost.legend.toggle_silence_clear_history"),
-            action: "Toggle silence / clear history"
         },
         {
             key: host.runtime.shellHint("ShellExpansionHost.legend.esc"),
@@ -248,7 +241,12 @@ PanelWindow {
             action: "Close Home"
         }
     ]
-    readonly property var helpKeys: systemContent ? systemContent.helpBindings : mediaContent ? mediaContent.helpBindings : otherHelpKeys
+    readonly property var helpKeys: [
+        {
+            key: host.runtime.shellHint("ShellExpansionHost.labels"),
+            action: host.theme.showActionNames ? "Hide action labels" : "Show action labels"
+        },
+        ...(systemContent ? systemContent.helpBindings : mediaContent ? mediaContent.helpBindings : otherHelpKeys)]
 
     function toggleHelp(): void {
         if (systemContent)
@@ -555,6 +553,16 @@ PanelWindow {
         context: Qt.ApplicationShortcut
         enabled: host.otherHelpOpen
         onActivated: scopedHelp.scrollHints(-1)
+    }
+
+    // A shell-wide presentation action is not a new per-widget shortcut bank.
+    // The higher-priority focused editor and confirmation keep their keys.
+    Shortcut {
+        sequence: host.runtime.shellSequence("ShellExpansionHost.labels")
+        autoRepeat: false
+        context: Qt.ApplicationShortcut
+        enabled: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+        onActivated: host.appearance.toggleLabels()
     }
 
     // Home, Weather and Activity use the shared Help viewer rather than
@@ -980,6 +988,12 @@ PanelWindow {
                 color: host.theme.expressiveSurface
                 border.width: host.theme.borderThin
                 border.color: host.theme.subtleBorder
+                Behavior on width {
+                    Anim {
+                        motion: host.motion
+                        type: Anim.DefaultSpatial
+                    }
+                }
             }
 
             Column {
@@ -1018,6 +1032,26 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: host.theme.keyHintGroupGap
 
+                    ShellAction {
+                        id: labelsAction
+                        width: implicitWidth
+                        height: Math.max(implicitHeight, host.theme.minActionTarget)
+                        runtime: host.runtime
+                        theme: host.theme
+                        motion: host.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: "󰘋"
+                        iconOnly: true
+                        inlineIconHint: true
+                        title: "Labels"
+                        subtitle: host.theme.showActionNames ? "Visible" : "Hidden"
+                        active: host.theme.showActionNames
+                        shortcut: host.runtime.shellHint("ShellExpansionHost.labels")
+                        enabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+                        animateLayout: true
+                        onActivated: host.appearance.toggleLabels()
+                    }
                     Repeater {
                         model: (host.tabShortcutsEnabled ? [
                                 {
@@ -1046,6 +1080,7 @@ PanelWindow {
                             runtime: host.runtime
                             theme: host.theme
                             compact: true
+                            anchors.verticalCenter: footerHints.verticalCenter
                         }
                     }
                 }
