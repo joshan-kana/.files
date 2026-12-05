@@ -77,7 +77,8 @@ function lyricFill(mode, from, to, seconds, current) {
 
 // The key is metadata-derived, not a player-specific or machine-specific ID.
 function selectedRecord(records, recording) {
-  if (!recording || !records || !Object.hasOwn(records, recording)) return 0;
+  if (!recording || !records || !Object.keys(records).includes(recording))
+    return 0;
   const value = records[recording];
-  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  return Number.isInteger(value) && value > 0 ? value : 0;
 }
