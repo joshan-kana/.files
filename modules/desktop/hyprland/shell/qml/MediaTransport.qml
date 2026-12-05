@@ -38,7 +38,7 @@ Item {
     ].filter(item => !simple || item.action === "previous" || item.action === "play" || item.action === "next")
     onSimpleChanged: pressedIndex = -1
 
-    implicitWidth: buttons.implicitWidth
+    implicitWidth: buttons.naturalWidth
     implicitHeight: buttons.implicitHeight
 
     function canActivate(action: string): bool {
@@ -120,9 +120,19 @@ Item {
         }
     }
 
-    Row {
+    CenteredActionFlow {
         id: buttons
+        width: root.width
         spacing: root.theme.spacing2
+        readonly property real naturalWidth: {
+            const actions = bodyItems;
+            return actions.reduce((sum, item) => sum + item.implicitWidth, 0) + Math.max(0, actions.length - 1) * spacing;
+        }
+        // A Repeater owns the actual action instances, not a second list of
+        // transport state. Geometry follows their current titles and keycaps.
+        readonly property var bodyItems: transportButtons.count > 0 ? Array.from({
+            length: transportButtons.count
+        }, (_, index) => transportButtons.itemAt(index)).filter(item => item !== null) : []
 
         Repeater {
             id: transportButtons
@@ -131,10 +141,9 @@ Item {
                 id: transportButton
                 required property var modelData
                 required property int index
-                width: Math.max(implicitWidth, root.minimal ? (modelData.action === "play" ? 58 : 48) : (modelData.action === "play" ? 86 : 70))
-                height: Math.max(!root.compact && !root.minimal && modelData.action === "play" ? 58 : 46, implicitHeight)
-                // Delegate parenting can be briefly unset during Row teardown.
-                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                width: Math.min(root.width, Math.max(implicitWidth, root.minimal ? (modelData.action === "play" ? 58 : 48) : (modelData.action === "play" ? 86 : 70)))
+                height: Math.max(!root.compact && !root.minimal && modelData.action === "play" ? 58 : 46, buttons.rowHeight(transportButton))
+                animateLayout: true
                 runtime: root.runtime
                 theme: root.theme
                 motion: root.motion

@@ -102,6 +102,35 @@ Item {
         }
     }
 
+    Desktop.CenteredActionFlow {
+        id: equalized
+        y: 320
+        width: 360
+        fillWidth: true
+        spacing: 10
+        Rectangle {
+            id: shortAction
+            implicitWidth: 145
+            implicitHeight: 40
+            width: equalized.actionWidth(this)
+            height: equalized.rowHeight(this)
+        }
+        Rectangle {
+            id: tallAction
+            implicitWidth: 130
+            implicitHeight: 68
+            width: equalized.actionWidth(this)
+            height: equalized.rowHeight(this)
+        }
+        Rectangle {
+            id: mediumAction
+            implicitWidth: 155
+            implicitHeight: 51
+            width: equalized.actionWidth(this)
+            height: equalized.rowHeight(this)
+        }
+    }
+
     TestCase {
         name: "CenteredActionFlow"
         when: windowShown
@@ -178,6 +207,24 @@ Item {
                 item.visible = true;
             toolbar.width = 530;
             toolbar.named = true;
+        }
+
+        function test_rowHeightHonorsTallestContent(): void {
+            for (const width of [270, 360, 470, 600]) {
+                equalized.width = width;
+                const rows = new Map();
+                for (const tile of [shortAction, tallAction, mediumAction]) {
+                    const y = Math.round(tile.y);
+                    if (!rows.has(y))
+                        rows.set(y, []);
+                    rows.get(y).push(tile);
+                }
+                for (const row of rows.values()) {
+                    const expected = Math.max(...row.map(item => item.implicitHeight));
+                    for (const tile of row)
+                        tryCompare(tile, "height", expected);
+                }
+            }
         }
 
         function test_wrapping(): void {

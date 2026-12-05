@@ -121,6 +121,20 @@ ShellRoot {
             actionId: "Fixture.toggle"
         }
 
+        Desktop.ShellStepper {
+            id: specimenStepper
+            x: 1070
+            y: 285
+            width: 315
+            runtime: runtime
+            theme: theme
+            motion: motion
+            title: "Synthetic interval"
+            readback: "7.25×"
+            decreaseShortcut: "SHIFT+Q"
+            increaseShortcut: "SHIFT+W"
+        }
+
         TestCase {
             id: driver
             name: "InputSettings"
@@ -285,7 +299,31 @@ ShellRoot {
                 verify(!specimenAction.effectiveIconOnly && specimenTile.labelsVisible, "Named action at scale " + scale);
                 verify(specimenAction.Accessible.name === "Synthetic action", "Accessible name at scale " + scale);
             }
+            // The same reusable stepper must not lose a live value or clip
+            // directional actions when Named requires a second row.
+            for (const scale of [1, 1.25, 1.5, 2]) {
+                viewport.scaleForTest = scale;
+                for (const named of [true, false]) {
+                    viewport.namesForTest = named;
+                    for (const width of [280, 315, 450]) {
+                        specimenStepper.width = width;
+                        driver.wait(25);
+                        const children = specimenStepper.children;
+                        const down = children.find(item => item.title === "Decrease synthetic interval");
+                        const up = children.find(item => item.title === "Increase synthetic interval");
+                        const surface = children.find(item => item.Accessible?.name === "Synthetic interval, 7.25×");
+                        verify(down !== undefined && up !== undefined && surface !== undefined, "stepper action and value identities");
+                        for (const item of [down, up, surface]) {
+                            verify(item.x >= -0.01 && item.x + item.width <= specimenStepper.width + 0.01, "stepper content escapes " + width + " / " + scale + " / " + named);
+                            verify(item.y >= -0.01 && item.y + item.height <= specimenStepper.height + 0.01, "stepper content height escapes " + width + " / " + scale + " / " + named);
+                        }
+                        verify(specimenStepper.readback === "7.25×", "changing presentation never loses the numeric readback");
+                    }
+                }
+            }
             viewport.scaleForTest = 1;
+            viewport.namesForTest = true;
+            specimenStepper.width = 315;
         }
 
         function testDisconnectedDevices() {

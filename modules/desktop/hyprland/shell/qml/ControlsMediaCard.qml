@@ -40,7 +40,7 @@ Item {
     // Use theme geometry, not the child Column's implicitHeight: the hub
     // measures our own implicitHeight to choose the expansion size.
     readonly property real contentTopInset: Math.max(theme.spacing3, theme.spacing2 * 2 + theme.keycapHeight)
-    readonly property real controlsHeight: heroSize + (media.available ? theme.spacing2 * 2 + Math.max(24, progressSlider.implicitHeight) + transportRow.implicitHeight : 0)
+    readonly property real controlsHeight: heroSize + (media.available ? theme.spacing2 * 2 + Math.max(24, progressSlider.implicitHeight) + transportGroup.implicitHeight : 0)
     implicitHeight: Math.max(178, controlsHeight + contentTopInset + theme.spacing3)
     StateLayer {
         id: cardHit
@@ -183,66 +183,69 @@ Item {
                 onInteractionFinished: fraction => card.media.seekTo(card.media.length * fraction)
             }
 
-            Row {
-                id: transportRow
-                width: implicitWidth
+            Column {
+                id: transportGroup
+                width: parent.width
                 height: visible ? implicitHeight : 0
                 visible: card.media.available
-                anchors.horizontalCenter: parent.horizontalCenter
                 spacing: card.theme.spacing2
-
-                ShellAction {
-                    id: shuffleButton
-                    width: Math.max(44, implicitWidth)
-                    height: Math.max(46, implicitHeight)
-                    anchors.verticalCenter: parent.verticalCenter
-                    runtime: card.runtime
-                    theme: card.theme
-                    motion: card.motion
-                    compact: true
-                    iconOnly: true
-                    iconHint: true
-                    icon: "󰒝"
-                    title: card.media.shuffled ? "Shuffle on" : "Shuffle off"
-                    shortcut: card.runtime.shellHint("ControlsMediaCard.shuffle")
-                    active: card.media.shuffled
-                    activeColor: theme.toggleColor
-                    enabled: card.media.shuffleAvailable
-                    onActivated: card.media.toggleShuffle()
-                }
 
                 MediaTransport {
                     id: compactTransport
-                    width: implicitWidth
+                    width: parent.width
                     visible: card.media.available
-                    anchors.verticalCenter: parent.verticalCenter
                     media: card.media
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
                     compact: true
                     minimal: true
-                    simple: card.width < 490
+                    simple: false
                 }
 
-                ShellAction {
-                    id: repeatButton
-                    width: Math.max(44, implicitWidth)
-                    height: Math.max(46, implicitHeight)
-                    anchors.verticalCenter: parent.verticalCenter
-                    runtime: card.runtime
-                    theme: card.theme
-                    motion: card.motion
-                    compact: true
-                    iconOnly: true
-                    iconHint: true
-                    icon: card.media.repeatState === 1 ? "󰑘" : "󰑖"
-                    title: "Repeat " + card.media.repeatLabel
-                    shortcut: card.runtime.shellHint("ControlsMediaCard.repeat")
-                    active: card.media.repeatState !== 0
-                    activeColor: theme.toggleColor
-                    enabled: card.media.repeatAvailable
-                    onActivated: card.media.toggleRepeat()
+                Row {
+                    id: modeRow
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: card.theme.spacing2
+                    ShellAction {
+                        id: shuffleButton
+                        width: Math.max(44, implicitWidth)
+                        height: Math.max(46, implicitHeight)
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        compact: true
+                        iconOnly: true
+                        iconHint: true
+                        icon: "󰒝"
+                        title: card.media.shuffled ? "Shuffle on" : "Shuffle off"
+                        shortcut: card.runtime.shellHint("ControlsMediaCard.shuffle")
+                        active: card.media.shuffled
+                        activeColor: theme.toggleColor
+                        enabled: card.media.shuffleAvailable
+                        onActivated: card.media.toggleShuffle()
+                    }
+
+                    ShellAction {
+                        id: repeatButton
+                        width: Math.max(44, implicitWidth)
+                        height: Math.max(46, implicitHeight)
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        compact: true
+                        iconOnly: true
+                        iconHint: true
+                        icon: card.media.repeatState === 1 ? "󰑘" : "󰑖"
+                        title: "Repeat " + card.media.repeatLabel
+                        shortcut: card.runtime.shellHint("ControlsMediaCard.repeat")
+                        active: card.media.repeatState !== 0
+                        activeColor: theme.toggleColor
+                        enabled: card.media.repeatAvailable
+                        onActivated: card.media.toggleRepeat()
+                    }
                 }
             }
         }

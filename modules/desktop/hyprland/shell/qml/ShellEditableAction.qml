@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "DesktopIcons.js" as DesktopIcons
 
 // A custom numerical choice has the same resting button anatomy as its
 // presets, then reveals the shared exact-value editor only while editing.
@@ -42,6 +43,8 @@ Item {
         theme: choice.theme
         motion: choice.motion
         title: choice.readbackText
+        icon: DesktopIcons.actionGlyph("edit")
+        essentialLabel: true
         shortcut: choice.editShortcut
         compact: true
         horizontalCompact: true
@@ -65,7 +68,7 @@ Item {
         wholeNumber: choice.wholeNumber
         inlineReadback: true
         inlineFilled: true
-        inlineAlignment: Text.AlignLeft
+        inlineAlignment: Text.AlignHCenter
         inlineMinimumHeight: choice.minimumHeight
         readbackText: choice.readbackText
         editShortcut: choice.editShortcut

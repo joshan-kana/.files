@@ -25,7 +25,7 @@ Item {
     readonly property var logEntries: OperationLog.lines(logText)
     readonly property bool hasLog: logEntries.length > 0
     readonly property string visibleLog: (logExpanded ? logEntries : logEntries.slice(-5)).join("\n")
-    readonly property real summaryHeight: Math.max(42, theme.fontSize(12) + (detail.length > 0 && message.length > 0 ? theme.fontSize(10) : 0) + theme.spacing3)
+    readonly property real summaryHeight: Math.max(theme.minActionTarget, theme.fontSize(12) + (detail.length > 0 && message.length > 0 ? theme.fontSize(10) : 0) + theme.spacing3, cancelAction.visible ? cancelAction.implicitHeight + theme.spacing2 * 2 : 0, toggleLog.visible ? toggleLog.implicitHeight + theme.spacing2 * 2 : 0)
     readonly property bool busy: phase === "busy"
     readonly property bool hasMessage: message.length > 0 || idleMessage.length > 0 || hasLog
     readonly property string symbol: phase === "busy" ? "󰔟" : phase === "success" ? "󰄬" : phase === "warning" ? "󰀨" : phase === "error" ? "󰅙" : "󰋽"
@@ -152,6 +152,7 @@ Item {
             iconOnly: true
             iconHint: true
             inlineIconHint: true
+            horizontalCompact: true
             runtime: status.runtime
             theme: status.theme
             motion: status.motion
@@ -172,8 +173,10 @@ Item {
             motion: status.motion
             compact: true
             iconOnly: true
+            horizontalCompact: true
             icon: status.logExpanded ? "󰅃" : "󰅀"
-            title: status.logExpanded ? "Show recent output" : "Show full operation log"
+            title: status.logExpanded ? "Recent log" : "Full log"
+            Accessible.name: status.logExpanded ? "Show recent output" : "Show full operation log"
             shortcut: status.logShortcut
             iconHint: status.logShortcut.length > 0
             inlineIconHint: true

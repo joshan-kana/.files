@@ -84,6 +84,51 @@ TestCase {
         tryVerify(() => tiles.children.length === 0);
     }
 
+    Component {
+        id: variableHeightTile
+        Rectangle {
+            property real naturalHeight: 72
+            implicitWidth: 140
+            implicitHeight: naturalHeight
+            readonly property real preferredLayoutHeight: naturalHeight
+            width: tiles.cellWidth(this)
+            height: tiles.cellHeight(this, 72)
+        }
+    }
+
+    function test_equalHeightWithinEveryBalancedRow(): void {
+        const naturalHeights = [72, 96, 80, 117, 72, 88, 102, 75, 93, 108, 72];
+        const added = naturalHeights.map(height => variableHeightTile.createObject(tiles, {
+                naturalHeight: height
+            }));
+        try {
+            for (const scale of [1, 1.25, 1.5, 2]) {
+                fontScale = scale;
+                for (const panel of [360, 480, 760, 1120]) {
+                    panelWidth = panel;
+                    tiles.forceLayout();
+                    const rowsByY = new Map();
+                    for (const tile of added) {
+                        const y = Math.round(tile.y);
+                        if (!rowsByY.has(y))
+                            rowsByY.set(y, []);
+                        rowsByY.get(y).push(tile);
+                    }
+                    for (const row of rowsByY.values()) {
+                        const expected = Math.max(72, ...row.map(tile => tile.naturalHeight));
+                        for (const tile of row)
+                            tryCompare(tile, "height", expected);
+                    }
+                }
+            }
+        } finally {
+            for (const tile of added)
+                tile.destroy();
+            panelWidth = 1120;
+            fontScale = 1;
+        }
+    }
+
     function test_repeaterRowsFillAvailableWidth(): void {
         for (const panel of [1120, 860, 560]) {
             panelWidth = panel;

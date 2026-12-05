@@ -32,6 +32,7 @@ Column {
     property string readbackText: NumericValue.display(value, wholeNumber) + (unit ? " " + unit : "")
     readonly property bool editing: entry.activeFocus || inlineEditing
     readonly property real preferredWidth: Math.max(theme.fontSize(72), readbackStatic.implicitWidth + (hintSlot.visible ? hintSlot.width + theme.spacing1 : 0) + theme.spacing3 * 2, confirmable && inlineEditing ? theme.fontSize(150) : 0)
+    readonly property real preferredLayoutWidth: preferredWidth
     signal valueCommitted(real next)
     signal textCommitted(string next)
     signal editEnded
@@ -171,6 +172,7 @@ Column {
                 textRole: ShellText.Readback
                 color: field.enabled ? field.theme.valueColor : field.theme.textMuted
                 horizontalAlignment: field.inlineAlignment
+                wrapMode: Text.WordWrap
                 font.underline: readbackArea.containsMouse
                 Accessible.role: Accessible.Button
                 Accessible.name: "Edit " + field.title + ", current " + field.readbackText
