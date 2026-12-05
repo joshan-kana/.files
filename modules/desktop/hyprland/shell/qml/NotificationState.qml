@@ -327,6 +327,12 @@ QtObject {
         return Object.prototype.hasOwnProperty.call(all[key] || {}, field);
     }
 
+    function applicationCanReset(notification): bool {
+        const key = applicationKey(notification);
+        const all = settings.has("applications") ? settings.overrides.applications : {};
+        return Object.keys(all[key] || {}).some(field => field !== "name") || applicationSnoozeRemaining(key) > 0;
+    }
+
     function resetApplicationField(notification, field: string): void {
         if (!Policy.applicationFields().some(entry => entry.key === field) || !applicationFieldOverridden(notification, field))
             return;

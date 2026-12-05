@@ -67,6 +67,13 @@ Item {
 
     implicitWidth: Math.max(140 * theme.textScale, labelMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
     implicitHeight: Math.max(72, tileContent.implicitHeight + (subtitle.length > 0 ? theme.spacing2 : theme.spacing3) + 3 + theme.spacing2)
+    opacity: enabled ? 1 : 0.42
+    Behavior on opacity {
+        Anim {
+            motion: chip.motion
+            type: Anim.FastEffects
+        }
+    }
     TextMetrics {
         id: labelMetrics
         text: chip.title
@@ -156,6 +163,7 @@ Item {
         Item {
             id: primaryAffordance
             visible: chip.hasPrimary && chip.hasDetails
+            opacity: chip.primaryAvailable ? 1 : 0.42
             width: Math.max(Math.max(switchVisual.width, cycleVisual.width), chip.shortcut.length > 0 ? primaryHint.implicitWidth : 0)
             height: (chip.hasDetails ? Math.max(switchVisual.height, cycleVisual.height) + chip.theme.spacing1 : 0) + (chip.primaryHintFits ? primaryHint.implicitHeight : 0)
             anchors {

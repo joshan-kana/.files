@@ -354,7 +354,7 @@ Item {
                 }
             }
             ShellAction {
-                visible: content.canRevoke && content.selectedGrant !== null
+                enabled: content.canRevoke && content.selectedGrant !== null && !content.revokeProcess.running
                 runtime: content.runtime
                 theme: content.theme
                 motion: content.motion
@@ -362,9 +362,8 @@ Item {
                 height: Math.max(42, implicitHeight)
                 compact: true
                 horizontalCompact: true
-                title: content.pendingRevoke ? "Confirm revoke for " + content.selectedGrant.app : "Revoke selected stored permission"
+                title: content.pendingRevoke ? "Confirm revoke for " + (content.selectedGrant?.app || "selected application") : "Revoke selected stored permission"
                 shortcut: content.runtime.shellHint(content.pendingRevoke ? "StatusContent.confirmRevoke" : "StatusContent.revoke")
-                enabled: !content.revokeProcess.running
                 onActivated: content.requestRevoke()
             }
         }

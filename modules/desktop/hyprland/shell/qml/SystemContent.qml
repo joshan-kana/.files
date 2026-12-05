@@ -80,7 +80,7 @@ FocusScope {
     }
 
     function startDefaultReset(): void {
-        if (!resetConfirmPending || resetRunning)
+        if (!resetConfirmPending || resetRunning || !shellActions.resetAvailable)
             return;
         if (resetConfirmation.confirm("desktop"))
             shellActions.restoreDesktopDefaults();
@@ -874,6 +874,11 @@ FocusScope {
         }
     }
 
+    onDetailsVisibleChanged: if (engaged && !detailsVisible)
+        shellActions.refreshResetAvailability()
+    onResetRunningChanged: if (!resetRunning)
+        shellActions.refreshResetAvailability()
+
     onEngagedChanged: {
         if (engaged) {
             trayIndex = Math.max(0, Math.min(trayIndex, Math.max(0, system.trayCount - 1)));
@@ -881,6 +886,7 @@ FocusScope {
             selectedSlider = "";
             keyboardFocus.forceActiveFocus();
             nightLight.refresh();
+            shellActions.refreshResetAvailability();
             requestedViewTimer.restart();
         } else {
             resetConfirmation.cancel();
@@ -1415,7 +1421,6 @@ FocusScope {
                             detailActionId: "SystemContent.displays"
                             foregroundBusy: root.dashboardExposed && root.displayBusy
                             activeColor: root.theme.roleColor("display")
-                            enabled: root.runtime.displaySettings.length > 0
                             onDetailsRequested: root.openSetting("displays")
                         }
 
@@ -1456,7 +1461,7 @@ FocusScope {
                             actionId: "SystemContent.reset"
                             foregroundBusy: root.dashboardExposed && root.resetRunning
                             active: root.resetConfirmPending
-                            enabled: !root.resetRunning
+                            enabled: !root.resetRunning && root.shellActions.resetAvailable
                             activeColor: root.theme.roleColor("warning")
                             onActivated: {
                                 if (!root.resetConfirmPending) {

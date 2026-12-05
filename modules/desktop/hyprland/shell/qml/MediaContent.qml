@@ -246,14 +246,13 @@ FocusScope {
                 spacing: content.theme.spacing2
 
                 Row {
-                    visible: content.media.available
                     width: parent.width
                     height: visible ? implicitHeight : 0
                     spacing: content.theme.spacing2
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(1, parent.width - resetPreferredAction.width - parent.spacing)
-                        text: "Now playing"
+                        text: content.media.available ? "Now playing" : "Media player"
                         color: content.theme.readableRoleColor("media")
                         font.family: content.runtime.fontSans
                         font.pixelSize: content.theme.fontSize(12)
@@ -269,6 +268,7 @@ FocusScope {
                         title: "Restore default player"
                         icon: DesktopIcons.actionGlyph("reset")
                         shortcut: content.runtime.shellHint("MediaContent.preferReset")
+                        enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
                         onActivated: content.media.resetPreferredPlayer()
                     }
                 }
@@ -648,8 +648,7 @@ FocusScope {
                 }
                 ShellAction {
                     id: raiseAction
-                    visible: content.media.canRaise
-                    enabled: visible && !playerWindowLookup.running
+                    enabled: content.media.canRaise && !playerWindowLookup.running
                     width: implicitWidth
                     height: Math.max(40, implicitHeight)
                     runtime: content.runtime

@@ -26,6 +26,7 @@ Item {
     readonly property bool policyView: view === "schedule"
     property var policy: runtime.configData.wallpaperRotation
     property bool policyKnown: false
+    property bool policyOverridden: false
     property string policyError: ""
     property double nextDue: 0
     property string policyPhase: ""
@@ -47,6 +48,7 @@ Item {
                 try {
                     const data = JSON.parse(policyOutput.text);
                     panel.policy = data.policy;
+                    panel.policyOverridden = data.hasOverrides === true;
                     panel.favoritePaths = data.favorites;
                     panel.policyKnown = true;
                     panel.policyError = data.error || "";
@@ -179,7 +181,7 @@ Item {
             action: "WallpaperPanel.default",
             glyph: DesktopIcons.actionGlyph("reset"),
             title: "Default wallpaper",
-            enabled: !panel.busy
+            enabled: !panel.busy && panel.wallpaperOverridden
         }
     ]
     readonly property var scheduleActions: [
@@ -260,6 +262,8 @@ Item {
             return true;
         if (!policyKnown || policyBusy)
             return false;
+        if (action === "WallpaperPolicy.defaults")
+            return policyOverridden;
         if (action === "WallpaperPolicy.day" || action === "WallpaperPolicy.night")
             return scheduleCandidate !== "";
         if (action === "WallpaperPolicy.next")
@@ -403,6 +407,34 @@ Item {
     }
 
     property string currentPath: ""
+    property bool wallpaperOverridden: false
+    property string overrideQueryOutput: ""
+    property bool overrideRefreshPending: false
+    function refreshWallpaperOverride(): void {
+        if (!open || !outputAvailable || !runtime.wallpaperLibrary.length) {
+            wallpaperOverridden = false;
+            return;
+        }
+        if (overrideProbe.running) {
+            overrideRefreshPending = true;
+            return;
+        }
+        overrideQueryOutput = outputName;
+        overrideProbe.exec([runtime.wallpaperLibrary, "has-override", outputName]);
+    }
+    property Process overrideProbe: Process {
+        stdout: StdioCollector {
+            id: overrideReadback
+        }
+        onExited: (code, status) => {
+            if (panel.overrideQueryOutput === panel.outputName)
+                panel.wallpaperOverridden = code !== 0 || overrideReadback.text.trim() !== "false";
+            if (panel.overrideRefreshPending) {
+                panel.overrideRefreshPending = false;
+                Qt.callLater(() => panel.refreshWallpaperOverride());
+            }
+        }
+    }
     property string applyingPath: ""
     property string searchText: ""
     readonly property string resizeMode: appearance.wallpaperResizeMode
@@ -442,6 +474,7 @@ Item {
     readonly property string outputLabel: outputName === "all" ? "All displays" : outputName + (outputAvailable ? "" : " (disconnected)")
     onOutputNameChanged: {
         currentPath = "";
+        refreshWallpaperOverride();
         if (open && !busy && outputAvailable)
             refreshCurrent();
     }
@@ -464,6 +497,7 @@ Item {
         if (open) {
             refresh();
             refreshPolicy();
+            refreshWallpaperOverride();
         } else {
             view = "gallery";
             searchField.text = "";
@@ -519,6 +553,7 @@ Item {
             if (code === 0) {
                 panel.currentPath = panel.applyingPath;
                 panel.statusText = "Applied to " + panel.outputName;
+                panel.refreshWallpaperOverride();
             } else {
                 panel.lastOperationLog = panel.applyError.text;
                 panel.statusText = "Wallpaper apply failed";
@@ -539,6 +574,7 @@ Item {
             panel.lastOperationLog = code === 0 ? "" : panel.applyError.text;
             panel.statusText = code === 0 ? "Restored Stylix wallpaper" : "Wallpaper reset failed";
             panel.refreshCurrent();
+            panel.refreshWallpaperOverride();
             panel.keyboardRequested();
         }
     }
@@ -677,7 +713,7 @@ Item {
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Default wallpaper"
                     shortcut: panel.runtime.shellHint("WallpaperPanel.default")
-                    enabled: !panel.busy
+                    enabled: !panel.busy && panel.wallpaperOverridden
                     onActivated: panel.invokePolicyAction("WallpaperPanel.default")
                 }
             ]

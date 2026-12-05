@@ -92,10 +92,9 @@ Column {
         if (runtime.shellMatchesHint("WallpaperAtmosphere.resetParameter", key, modifiers)) {
             if (!autoRepeat)
                 if (audioDetailsOpen) {
-                    const parameter = audioParameters[selectedAudioParameter];
-                    appearance.setAtmosphereReactiveParameter(parameter.key, runtime.appearanceDefaults.atmosphereReactive[parameter.key]);
+                    (audioRepeater.itemAt(selectedAudioParameter) as ParameterCard)?.triggerReset();
                 } else {
-                    appearance.resetAtmosphereParameter(mode, selectedParameter === 0 ? "opacity" : "speed");
+                    (styleRepeater.itemAt(selectedParameter) as ParameterCard)?.triggerReset();
                 }
             return true;
         }
@@ -176,6 +175,7 @@ Column {
                 icon: DesktopIcons.actionGlyph("reset")
                 title: "Restore selected atmosphere defaults"
                 shortcut: panel.runtime.shellHint("WallpaperAtmosphere.reset")
+                enabled: panel.audioDetailsOpen ? panel.appearance.hasOverride("atmosphereReactive") : panel.appearance.hasOverride("atmosphereTuning") && Object.prototype.hasOwnProperty.call(panel.appearance.settings.overrides.atmosphereTuning || {}, panel.mode)
                 onActivated: {
                     if (panel.audioDetailsOpen)
                         panel.appearance.clearOverride("atmosphereReactive");
@@ -342,6 +342,7 @@ Column {
     }
 
     Repeater {
+        id: styleRepeater
         model: panel.audioDetailsOpen ? [] : [
             {
                 key: "opacity",
@@ -372,6 +373,7 @@ Column {
             adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
             resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
             selectedParameter: panel.selectedParameter === index
+            resetAvailable: panel.appearance.atmosphereParameterOverridden(panel.mode, modelData.key)
             onSelectedRequested: panel.selectedParameter = index
             onValueRequested: next => panel.appearance.setAtmosphereParameter(panel.mode, modelData.key, next / (modelData.key === "speed" ? 1 : 100))
             onResetRequested: panel.appearance.resetAtmosphereParameter(panel.mode, modelData.key)
@@ -379,6 +381,7 @@ Column {
     }
 
     Repeater {
+        id: audioRepeater
         model: panel.audioDetailsOpen ? panel.audioParameters : []
         delegate: ParameterCard {
             required property int index
@@ -396,9 +399,10 @@ Column {
             adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
             resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
             selectedParameter: panel.selectedAudioParameter === index
+            resetAvailable: panel.appearance.atmosphereReactiveParameterOverridden(modelData.key)
             onSelectedRequested: panel.selectedAudioParameter = index
             onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, modelData.timingRate ? AudioTiming.multiplier(modelData.timingRate, next) : next / (modelData.key === "smoothing" ? 100 : 1))
-            onResetRequested: panel.appearance.setAtmosphereReactiveParameter(modelData.key, panel.runtime.appearanceDefaults.atmosphereReactive[modelData.key])
+            onResetRequested: panel.appearance.resetAtmosphereReactiveParameter(modelData.key)
         }
     }
 

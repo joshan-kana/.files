@@ -148,13 +148,13 @@ Column {
             Item {
                 id: onlineResetSlot
                 anchors.verticalCenter: parent.verticalCenter
-                width: onlineReset.visible ? onlineReset.implicitWidth : 0
+                width: onlineReset.implicitWidth
                 height: onlineToggle.height
 
                 ShellUtilityAction {
                     id: onlineReset
                     anchors.centerIn: parent
-                    visible: lyricsDetail.appearance.hasOverride("lyricsOnlineEnabled")
+                    enabled: lyricsDetail.appearance.hasOverride("lyricsOnlineEnabled")
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion
@@ -197,13 +197,13 @@ Column {
             Item {
                 id: offsetResetSlot
                 anchors.verticalCenter: parent.verticalCenter
-                width: offsetReset.visible ? offsetReset.implicitWidth : 0
+                width: offsetReset.implicitWidth
                 height: timing.height
 
                 ShellUtilityAction {
                     id: offsetReset
                     anchors.centerIn: parent
-                    visible: lyricsDetail.lyrics.hasTimingOverride
+                    enabled: lyricsDetail.lyrics.hasTimingOverride
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion

@@ -690,8 +690,7 @@ Item {
                     Layout.preferredHeight: overview.theme.minActionTarget
                     ShellAction {
                         id: resetLayoutAction
-                        visible: !!overview.workspaceLayouts.overrides[String(overview.layoutWorkspace)]
-                        width: visible ? implicitWidth : 0
+                        width: implicitWidth
                         height: Math.max(overview.theme.minActionTarget, implicitHeight)
                         runtime: overview.runtime
                         theme: overview.theme
@@ -701,7 +700,7 @@ Item {
                         icon: DesktopIcons.actionGlyph("reset")
                         title: "Restore"
                         shortcut: overview.runtime.shellHint("OverviewPanel.layoutDefault")
-                        enabled: !overview.layoutBusy && !overview.movePending && !overview.actionPending
+                        enabled: !!overview.workspaceLayouts.overrides[String(overview.layoutWorkspace)] && !overview.layoutBusy && !overview.movePending && !overview.actionPending
                         onActivated: overview.updateWorkspaceLayout("default")
                     }
                 }

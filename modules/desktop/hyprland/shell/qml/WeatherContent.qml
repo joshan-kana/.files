@@ -110,6 +110,7 @@ FocusScope {
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore weather defaults"
                     shortcut: panel.runtime.shellHint("WeatherContent.reset")
+                    enabled: panel.weather.preferences.hasOverrides
                     onActivated: {
                         panel.weather.resetLocation();
                         panel.weather.resetUnits();

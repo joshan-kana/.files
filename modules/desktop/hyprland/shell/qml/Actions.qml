@@ -49,6 +49,25 @@ QtObject {
 
     // Reset is a shell operation, independent of the lifetime of Controls.
     property bool resetRunning: false
+    property bool externalResetAvailable: false
+    readonly property bool localResetAvailable: appearance.settings.hasOverrides || motion.preferences.hasOverrides || capture.capturePreferences.hasOverrides || weather.preferences.hasOverrides || systemState.sessionPreferences.hasOverrides || notificationState.preferences.hasOverrides || resources.preferences.hasOverrides || nightLightState.overrideFields.length > 0 || nightLightState.temporaryOverride.length > 0 || scenes.active
+    readonly property bool resetAvailable: localResetAvailable || externalResetAvailable
+    function refreshResetAvailability(): void {
+        if (runtime.resetAvailability.length > 0 && !availabilityProbe.running)
+            availabilityProbe.exec([runtime.resetAvailability]);
+    }
+    property Process availabilityProbe: Process {
+        stdout: StdioCollector {
+            id: availabilityOutput
+        }
+        onExited: (code, status) => {
+            try {
+                actions.externalResetAvailable = code !== 0 || JSON.parse(availabilityOutput.text).available !== false;
+            } catch (_) {
+                actions.externalResetAvailable = true;
+            }
+        }
+    }
     property string resetStatus: ""
     property var resetSteps: []
     property var resetErrors: []
@@ -115,7 +134,7 @@ QtObject {
     }
 
     function restoreDesktopDefaults(): void {
-        if (resetRunning)
+        if (resetRunning || !resetAvailable)
             return;
         resetRunning = true;
         resetStatus = "Restoring defaults…";
@@ -141,11 +160,10 @@ QtObject {
                 command: [runtime.captureLocations, "reset"]
             });
         if (runtime.wallpaperLibrary) {
-            for (const output of Quickshell.screens.map(screen => screen.name).filter(name => !!name).concat(["all"]))
-                steps.push({
-                    label: "Wallpaper (" + output + ")",
-                    command: [runtime.wallpaperLibrary, "reset", output]
-                });
+            steps.push({
+                label: "Wallpaper",
+                command: [runtime.wallpaperLibrary, "reset", "all"]
+            });
         } else {
             resetErrors.push("Wallpaper gallery unavailable");
         }

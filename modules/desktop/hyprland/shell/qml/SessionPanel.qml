@@ -285,7 +285,7 @@ Item {
                 icon: DesktopIcons.actionGlyph("reset")
                 title: "Restore session defaults"
                 shortcut: panel.runtime.shellHint("SessionPanel.defaults")
-                enabled: panel.armedAction.length === 0
+                enabled: panel.armedAction.length === 0 && panel.system.sessionPreferences.hasOverrides
                 onActivated: panel.system.resetSessionPreferences()
             }
         ]

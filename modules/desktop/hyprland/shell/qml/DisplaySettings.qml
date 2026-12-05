@@ -501,7 +501,6 @@ Column {
         wrapMode: Text.WordWrap
     }
     ShellAction {
-        visible: panel.monitors.length > 1
         width: parent.width
         height: implicitHeight
         runtime: panel.runtime
@@ -806,7 +805,7 @@ Column {
         }
     }
     ShellSection {
-        visible: !!panel.output && (panel.externalBrightness.supported || (!!panel.output.model && !!panel.output.serial))
+        visible: !!panel.output
         width: parent.width
         runtime: panel.runtime
         theme: panel.theme
@@ -824,7 +823,6 @@ Column {
         }
         Row {
             width: parent.width
-            visible: panel.externalBrightness.supported
             spacing: panel.theme.spacing2
             ShellAction {
                 id: externalBrightnessDown
@@ -837,7 +835,7 @@ Column {
                 horizontalCompact: true
                 title: "−" + panel.externalBrightnessStep + "%"
                 shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
-                enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
+                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
                 onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - panel.externalBrightnessStep))
             }
             ShellNumericInput {
@@ -852,7 +850,7 @@ Column {
                 minimum: 0
                 maximum: 100
                 editShortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessEdit")
-                enabled: !panel.externalBrightnessBusy
+                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy
                 onValueCommitted: next => panel.changeExternalBrightness(next)
                 onEditEnded: panel.keyboardRequested()
             }
@@ -867,7 +865,7 @@ Column {
                 horizontalCompact: true
                 title: "+" + panel.externalBrightnessStep + "%"
                 shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
-                enabled: !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
+                enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
                 onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + panel.externalBrightnessStep))
             }
         }

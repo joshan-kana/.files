@@ -167,7 +167,7 @@ Item {
         }
     }
     function openEncodingField(field: var): void {
-        if (!field || countingDown || exporting || (selectionMode !== "record" && (copying || annotateAfterCapture) && ["imageFormat", "jpegQuality", "preset"].includes(field.key)))
+        if (!field || field.enabled === false || countingDown || exporting || (selectionMode !== "record" && (copying || annotateAfterCapture) && ["imageFormat", "jpegQuality", "preset"].includes(field.key)))
             return;
         if (field.key === "cursor") {
             encodingSelector.cancel();
@@ -262,6 +262,7 @@ Item {
                 action: "ScreenshotPicker.resetEncoding",
                 glyph: DesktopIcons.actionGlyph("reset"),
                 title: "Restore defaults",
+                enabled: qmlCapturePreferences.hasOverrides,
                 values: []
             }
         ]);
@@ -942,7 +943,7 @@ Item {
                         inlineIconHint: iconOnly
                         active: encodingSelector.expanded && picker.encodingFieldKey === modelData.key
                         shortcut: picker.runtime.shellHint(modelData.action)
-                        enabled: !picker.countingDown && !picker.exporting && !(picker.selectionMode !== "record" && (picker.copying || picker.annotateAfterCapture) && ["imageFormat", "jpegQuality", "preset"].includes(modelData.key))
+                        enabled: modelData.enabled !== false && !picker.countingDown && !picker.exporting && !(picker.selectionMode !== "record" && (picker.copying || picker.annotateAfterCapture) && ["imageFormat", "jpegQuality", "preset"].includes(modelData.key))
                         onActivated: picker.openEncodingField(modelData)
                     }
                 }

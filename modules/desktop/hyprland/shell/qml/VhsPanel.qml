@@ -233,6 +233,7 @@ Item {
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore defaults"
                     shortcut: panel.runtime.shellHint("VhsPanel.defaults")
+                    enabled: panel.appearance.settings.hasAnyOverrides(panel.parameters.map(parameter => parameter.key))
                     onActivated: panel.appearance.resetVhs()
                 }
             ]

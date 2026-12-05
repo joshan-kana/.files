@@ -57,6 +57,7 @@ QtObject {
     readonly property string wallpaperLibrary: root.configData.tools.wallpaperLibrary
     readonly property string recordingToggle: root.configData.tools.recordingToggle
     readonly property string captureLocations: root.configData.tools.captureLocations
+    readonly property string resetAvailability: root.configData.tools.resetAvailability
     readonly property string recordingLibrary: root.configData.tools.recordingLibrary
     readonly property string frozenCapture: root.configData.tools.frozenCapture
     readonly property string colourPicker: root.configData.tools.colourPicker
