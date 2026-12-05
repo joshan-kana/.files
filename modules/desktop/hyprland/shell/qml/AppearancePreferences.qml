@@ -664,6 +664,8 @@ QtObject {
     readonly property string lyricsPosition: effective("lyricsPosition")
     readonly property string lyricsAlignment: effective("lyricsAlignment")
     readonly property real lyricsBackdropOpacity: effective("lyricsBackdropOpacity")
+    readonly property real lyricsShadowOpacity: effective("lyricsShadowOpacity")
+    readonly property real lyricsShadowBlur: effective("lyricsShadowBlur")
     readonly property bool lyricsShowTranslation: effective("lyricsShowTranslation")
     readonly property bool lyricsShowRomanization: effective("lyricsShowRomanization")
     readonly property bool lyricsShowBackgroundVocals: effective("lyricsShowBackgroundVocals")
@@ -671,7 +673,7 @@ QtObject {
     readonly property var lyricsPreferredRecords: effective("lyricsPreferredRecords")
     readonly property int lyricsTimingOffsetMs: effective("lyricsTimingOffsetMs")
     readonly property var lyricsTrackOffsets: effective("lyricsTrackOffsets")
-    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
+    readonly property var lyricsPreferenceKeys: ["wallpaperLyricsEnabled", "lyricsOnlineEnabled", "lyricsHighlightMode", "lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsPosition", "lyricsAlignment", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsShowTranslation", "lyricsShowRomanization", "lyricsShowBackgroundVocals", "lyricsDuetLayout", "lyricsPreferredRecords", "lyricsTimingOffsetMs", "lyricsTrackOffsets"]
     readonly property bool lyricsOverridden: lyricsPreferenceKeys.some(key => hasOverride(key))
     readonly property var lyricsParameters: [
         {
@@ -722,10 +724,28 @@ QtObject {
         {
             key: "lyricsBackdropOpacity",
             title: "Readability backdrop",
-            description: "Theme-derived shadow behind wallpaper lyrics",
+            description: "Translucent surface behind wallpaper lyrics",
             minimum: runtime.constraints.appearance.lyricsBackdropOpacity.min * 100,
             maximum: runtime.constraints.appearance.lyricsBackdropOpacity.max * 100,
             step: runtime.constraints.appearance.lyricsBackdropOpacity.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsShadowOpacity",
+            title: "Shadow strength",
+            description: "Text shadow intensity",
+            minimum: runtime.constraints.appearance.lyricsShadowOpacity.min * 100,
+            maximum: runtime.constraints.appearance.lyricsShadowOpacity.max * 100,
+            step: runtime.constraints.appearance.lyricsShadowOpacity.step * 100,
+            suffix: "%"
+        },
+        {
+            key: "lyricsShadowBlur",
+            title: "Shadow softness",
+            description: "Text shadow blur",
+            minimum: runtime.constraints.appearance.lyricsShadowBlur.min * 100,
+            maximum: runtime.constraints.appearance.lyricsShadowBlur.max * 100,
+            step: runtime.constraints.appearance.lyricsShadowBlur.step * 100,
             suffix: "%"
         }
     ]
@@ -1252,7 +1272,7 @@ QtObject {
     }
 
     function setLyricsParameter(key: string, value: real): void {
-        const allowed = ["lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsBackdropOpacity", "lyricsTimingOffsetMs"];
+        const allowed = ["lyricsFontScale", "lyricsLineSpacing", "lyricsContextLines", "lyricsWidth", "lyricsHeight", "lyricsBackdropOpacity", "lyricsShadowOpacity", "lyricsShadowBlur", "lyricsTimingOffsetMs"];
         if (!allowed.includes(key) || !Number.isFinite(value))
             return;
         const bounds = runtime.constraints.appearance[key];
