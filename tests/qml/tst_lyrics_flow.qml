@@ -95,6 +95,30 @@ TestCase {
         verify(!Lyrics.hasEntries([]));
     }
 
+    function test_activeVerseSurvivesGapAfterWordEnds() {
+        const rows = [
+            {
+                at: 10,
+                end: 11.5,
+                text: "First line"
+            },
+            {
+                at: 13.3,
+                end: 15,
+                text: "Second line"
+            }
+        ];
+        const inGap = Lyrics.currentIndex(rows, 12);
+        compare(inGap, 0);
+        verify(Lyrics.isCurrentLine(0, inGap, rows[0].text));
+        compare(Lyrics.lyricOpacity(0, inGap, 0, false), 1);
+        compare(Lyrics.progress(rows[0].at, rows[0].end, 12), 1);
+        const next = Lyrics.currentIndex(rows, rows[1].at);
+        compare(next, 1);
+        verify(Lyrics.isCurrentLine(1, next, rows[1].text));
+        verify(!Lyrics.isCurrentLine(0, next, rows[0].text));
+    }
+
     function test_qmlJavaScriptSupportsRecordingSelection() {
         const recording = Lyrics.recordingKey("Example", "Test artist", "", 22);
         verify(recording.length > 0);

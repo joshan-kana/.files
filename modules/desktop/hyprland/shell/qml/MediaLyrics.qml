@@ -74,7 +74,9 @@ Item {
             id: lineRow
             required property int index
             required property var modelData
-            readonly property bool current: index === root.currentLine && modelData.text && root.lyrics.position < (modelData.end ?? Number.POSITIVE_INFINITY)
+            // Word/phrase endings control their highlight, not the selected
+            // verse. Keep it visible until the next line (or a silent cue).
+            readonly property bool current: Lyrics.isCurrentLine(index, root.currentLine, modelData.text)
             readonly property bool hasWords: root.lyrics.quality === "word" && Lyrics.hasEntries(modelData.words)
             readonly property string highlight: Lyrics.highlightMode(root.untimed ? "plain" : root.lyrics.quality, root.highlightPreference, hasWords)
             readonly property string supporting: [root.showTranslation && modelData.translation ? String(modelData.translation) : "", root.showRomanization && modelData.romanization ? String(modelData.romanization) : ""].filter(Boolean).join("\n")
@@ -93,7 +95,7 @@ Item {
             height: Math.max(root.lineHeight, textRow.implicitHeight + (backgroundText.visible ? backgroundText.implicitHeight + root.theme.spacing1 : 0) + (supportingText.visible ? supportingText.implicitHeight + root.theme.spacing1 : 0) + root.theme.spacing2 * 2)
             // The viewport clips distant verses. Hiding delegates by index
             // would also break ListView's virtualization and leave it empty.
-            opacity: modelData.text && !root.vocalBreak && (root.untimed || index !== root.currentLine || current) ? Lyrics.lyricOpacity(index, root.currentLine, root.contextLines, root.untimed) : 0
+            opacity: modelData.text && !root.vocalBreak ? Lyrics.lyricOpacity(index, root.currentLine, root.contextLines, root.untimed) : 0
             scale: root.untimed || current ? 1 : 0.96
 
             Behavior on height {

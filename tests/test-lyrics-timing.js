@@ -13,11 +13,12 @@ const {
   trackOffset,
   highlightMode,
   lyricOpacity,
+  isCurrentLine,
   lyricFill,
   selectedRecord,
 } = vm.runInNewContext(
   source +
-    "\n({currentIndex,progress,recordingKey,trackOffset,highlightMode,lyricOpacity,lyricFill,selectedRecord})",
+    "\n({currentIndex,progress,recordingKey,trackOffset,highlightMode,lyricOpacity,isCurrentLine,lyricFill,selectedRecord})",
 );
 
 test("line selection follows source timestamps, not the next lyric or estimated word spacing", () => {
@@ -30,6 +31,42 @@ test("line selection follows source timestamps, not the next lyric or estimated 
   assert.equal(currentIndex(lines, 37), 2);
   assert.equal(currentIndex(lines, 50), 2);
   assert.equal(currentIndex([], 50), -1);
+});
+
+test("a verse stays visible after its final word until the next line begins", () => {
+  const lines = [
+    { at: 10, end: 11.5, text: "First verse" },
+    { at: 13.3, end: 15, text: "Next verse" },
+  ];
+  for (const seconds of [10, 11.5, 12, 13.299]) {
+    const index = currentIndex(lines, seconds);
+    assert.equal(index, 0);
+    assert.equal(isCurrentLine(index, 0, lines[0].text), true);
+    assert.equal(lyricOpacity(0, index, 0, false), 1);
+    // Word highlighting is finished, but the verse itself still stays visible.
+    if (seconds >= lines[0].end)
+      assert.equal(progress(lines[0].at, lines[0].end, seconds), 1);
+  }
+  assert.equal(currentIndex(lines, 13.3), 1);
+  assert.equal(isCurrentLine(0, 1, lines[0].text), false);
+  assert.equal(isCurrentLine(1, 1, lines[1].text), true);
+  assert.equal(isCurrentLine(1, 1, ""), false);
+});
+
+test("explicit blank vocal-break cues can still silence the active verse", () => {
+  const lines = [
+    { at: 2, text: "Verse" },
+    { at: 5, text: "", silent: true },
+    { at: 9, text: "Next verse" },
+  ];
+  assert.equal(
+    isCurrentLine(0, currentIndex(lines, 4.999), lines[0].text),
+    true,
+  );
+  assert.equal(currentIndex(lines, 5), 1);
+  assert.equal(isCurrentLine(1, currentIndex(lines, 5), lines[1].text), false);
+  assert.equal(currentIndex(lines, 9), 2);
+  assert.equal(isCurrentLine(2, 2, lines[2].text), true);
 });
 
 test("word highlight respects individual onset, end, and pause boundaries", () => {
