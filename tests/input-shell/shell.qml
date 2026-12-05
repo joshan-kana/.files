@@ -364,6 +364,8 @@ ShellRoot {
                         const surface = children.find(item => item.Accessible?.name === "Synthetic interval, 7.25×");
                         verify(down !== undefined && up !== undefined && surface !== undefined, "stepper action and value identities");
                         verify(down.Accessible.name === "Decrease synthetic interval" && up.Accessible.name === "Increase synthetic interval", "Compact text preserves full semantic names");
+                        verify(!down.inlineIconHint && !up.inlineIconHint && down.bottomHint && up.bottomHint, "Directional keyhints use the stacked placement in both display modes");
+                        verify(down.restingRadius === theme.radiusMedium && up.restingRadius === theme.radiusMedium, "Directional actions share the stepper corner treatment");
                         for (const item of [down, up, surface]) {
                             verify(item.x >= -0.01 && item.x + item.width <= specimenStepper.width + 0.01, "stepper content escapes " + width + " / " + scale + " / " + named);
                             verify(item.y >= -0.01 && item.y + item.height <= specimenStepper.height + 0.01, "stepper content height escapes " + width + " / " + scale + " / " + named);

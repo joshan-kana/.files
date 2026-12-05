@@ -77,6 +77,7 @@ function actionGlyph(action) {
       collapse: "󰅃",
       settings: "󰒓",
       save: "󰆓",
+      open: "󰏌",
       delete: "󰆴",
     }[action] || ""
   );

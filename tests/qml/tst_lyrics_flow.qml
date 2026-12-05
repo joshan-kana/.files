@@ -114,6 +114,29 @@ TestCase {
         compare(Lyrics.wordLift(0.5, 4, false), 0);
     }
 
+    function test_upcomingVerseIsVisibleBeforeItsFirstTimestamp() {
+        const verses = [
+            {
+                at: 9,
+                end: 11,
+                text: "First verse"
+            },
+            {
+                at: 13,
+                end: 15,
+                text: "Second verse"
+            }
+        ];
+        const before = Lyrics.currentIndex(verses, 0);
+        compare(before, -1);
+        verify(Lyrics.lyricOpacity(0, before, 2, false) > 0);
+        verify(Lyrics.lyricOpacity(1, before, 2, false) > 0);
+        compare(Lyrics.lyricOpacity(3, before, 2, false), 0);
+        compare(Lyrics.lyricFill("line", verses[0].at, verses[0].end, 0, false), 0);
+        compare(Lyrics.currentIndex(verses, 9), 0);
+        compare(Lyrics.lyricOpacity(0, 0, 2, false), 1);
+    }
+
     function test_activeVerseSurvivesGapAfterWordEnds() {
         const rows = [
             {

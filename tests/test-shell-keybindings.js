@@ -384,21 +384,23 @@ test("hybrid media transport keeps space and punctuation in both scopes", () => 
   );
 });
 
-test("compact and full seeking use their own scoped action assignments", () => {
+test("Controls uses only compact transport while Now Playing retains seeking", () => {
+  for (const removed of [
+    "MediaTransport.backCompact",
+    "MediaTransport.forwardCompact",
+    "ControlsMediaCard.shuffle",
+    "ControlsMediaCard.repeat",
+  ]) {
+    assert.equal(
+      hints[removed],
+      undefined,
+      removed + " has no Controls action",
+    );
+  }
   const changed = {
     ...registry,
-    overrides: { controls: { H: "A" }, media: { H: "C" } },
+    overrides: { media: { H: "C" } },
   };
-  assert.equal(
-    f.matchesHint(
-      changed,
-      "MediaTransport.backCompact",
-      65,
-      Qt.ShiftModifier,
-      Qt,
-    ),
-    true,
-  );
   assert.equal(f.matchesHint(changed, "MediaTransport.back", 67, 0, Qt), true);
   assert.equal(
     f.matchesHint(changed, "MediaTransport.backArrow", Qt.Key_Left, 0, Qt),

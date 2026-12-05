@@ -88,7 +88,9 @@ function isCurrentLine(index, current, text) {
 
 function lyricOpacity(index, current, context, plain) {
   if (plain) return 0.85;
-  if (current < 0 || index === current) return index === current ? 1 : 0;
+  if (current < 0)
+    return index <= context ? Math.max(0.3, 0.85 - index * 0.18) : 0;
+  if (index === current) return 1;
   const distance = Math.abs(index - current);
   return distance <= context ? Math.max(0.25, 0.66 - (distance - 1) * 0.16) : 0;
 }

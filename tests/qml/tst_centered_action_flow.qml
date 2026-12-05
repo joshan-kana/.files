@@ -107,6 +107,7 @@ Item {
         y: 320
         width: 360
         fillWidth: true
+        equalWidth: true
         spacing: 10
         Rectangle {
             id: shortAction
@@ -134,6 +135,17 @@ Item {
     TestCase {
         name: "CenteredActionFlow"
         when: windowShown
+
+        function test_equalWidth() {
+            for (const row of equalized.rows) {
+                const actions = row.items.map(entry => entry.item);
+                for (const action of actions) {
+                    verify(Math.abs(action.width - actions[0].width) < 0.01, "actions in one row share a width");
+                    verify(action.x >= -0.01 && action.x + action.width <= equalized.width + 0.01, "equal row stays within width");
+                }
+            }
+            verify(equalized.implicitHeight >= Math.max(shortAction.y + shortAction.height, tallAction.y + tallAction.height, mediumAction.y + mediumAction.height));
+        }
 
         function test_fillWidth(): void {
             tryCompare(fillFirst, "x", 0);
