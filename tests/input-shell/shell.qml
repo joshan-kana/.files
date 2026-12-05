@@ -1,0 +1,245 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import Quickshell
+import "qml" as Desktop
+
+ShellRoot {
+    id: testRoot
+
+    Desktop.RuntimeConfig {
+        id: runtime
+    }
+    Desktop.Theme {
+        id: theme
+        runtime: runtime
+        textScale: viewport.scaleForTest
+    }
+    Desktop.Motion {
+        id: motion
+        runtime: runtime
+    }
+
+    Window {
+        id: viewport
+        visible: true
+        width: 1400
+        height: 1850
+        color: theme.background
+        property real panelWidth: 960
+        property real scaleForTest: 1
+        property real zoomForTest: 1
+        property var zoomBoundsForTest: ({
+                min: 1,
+                max: 10
+            })
+        property var overridesForTest: ({})
+
+        Desktop.InputSettings {
+            id: panel
+            width: viewport.panelWidth
+            runtime: runtime
+            theme: theme
+            motion: motion
+            engaged: false
+            zoom: viewport.zoomForTest
+            zoomAvailable: true
+            zoomBounds: viewport.zoomBoundsForTest
+            overrides: viewport.overridesForTest
+            bounds: ({
+                    sensitivity: {
+                        min: -1,
+                        max: 1
+                    },
+                    repeat_rate: {
+                        min: 20,
+                        max: 80
+                    },
+                    repeat_delay: {
+                        min: 150,
+                        max: 1000
+                    },
+                    scroll_factor: {
+                        min: 0.1,
+                        max: 3
+                    },
+                    workspace_swipe_distance: {
+                        min: 100,
+                        max: 1000
+                    }
+                })
+            values: ({
+                    sensitivity: -0.24,
+                    accel_profile: "adaptive",
+                    repeat_rate: 47,
+                    repeat_delay: 360,
+                    natural_scroll: false,
+                    tap_to_click: false,
+                    scroll_factor: 1.15,
+                    workspace_swipe_distance: 300
+                })
+            devices: ({
+                    mice: ["Synthetic pointer"],
+                    keyboards: ["Synthetic keyboard"],
+                    touchpads: []
+                })
+        }
+
+        TestCase {
+            id: driver
+            name: "InputSettings"
+            when: false
+        }
+
+        function verify(condition, message) {
+            if (!condition) {
+                console.error("INPUT_TEST_FAIL: " + message);
+                Qt.exit(1);
+                throw new Error(message);
+            }
+        }
+        function descendants(item) {
+            const items = [];
+            for (const child of item.children || []) {
+                items.push(child);
+                items.push(...descendants(child));
+            }
+            return items;
+        }
+        function zoomCard() {
+            return panel.children.find(item => item.title === "Zoom");
+        }
+        function slider(card) {
+            return descendants(card).find(item => item.from !== undefined && item.to !== undefined && item.wheelStep !== undefined);
+        }
+        function section(name) {
+            return descendants(panel).find(item => item.title === name);
+        }
+
+        function testLayout() {
+            for (const width of [960, 670, 464]) {
+                for (const scale of [1, 1.5, 2]) {
+                    viewport.panelWidth = width;
+                    viewport.scaleForTest = scale;
+                    driver.wait(25);
+                    for (const name of ["Input preferences", "Touchpad & gestures"]) {
+                        const group = section(name);
+                        verify(group !== undefined, name + " exists");
+                        const heading = group.children[0];
+                        const title = heading.children.find(item => item.text === name);
+                        const trailing = heading.children.find(item => item !== title && item.width > 0 && item.height > 0);
+                        verify(title !== undefined && trailing !== undefined, name + " visible header and metadata");
+                        if (heading.stacked)
+                            verify(trailing.y >= title.y + title.height - 1, name + " status overlaps title at " + width + " / " + scale);
+                        verify(group.children[1].y >= heading.height - 1, name + " body overlaps header");
+                    }
+                    verify(panel.implicitHeight > 0, "panel height");
+                }
+            }
+            viewport.scaleForTest = 1;
+            viewport.panelWidth = 960;
+        }
+
+        function testPointerAndKeyboard() {
+            const zoom = zoomCard();
+            verify(zoom !== undefined, "Zoom card exists");
+            const track = slider(zoom);
+            verify(track !== undefined, "Zoom uses a real slider");
+            viewport.zoomBoundsForTest = {
+                min: 2,
+                max: 7
+            };
+            viewport.zoomForTest = 3;
+            driver.wait(25);
+            verify(zoom.minimum === 2 && zoom.maximum === 7, "Zoom limits come from live backend");
+            verify(track.from === 2 && track.to === 7, "Slider consumes the same limits");
+
+            const requests = [];
+            const record = next => requests.push(next);
+            zoom.valueCommitted.connect(record);
+            try {
+                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, false), "L shortcut recognized");
+                verify(requests.length > 0 && requests[0] === 3.25, "L adjusts immediately by 0.25×");
+                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, true), "L autorepeat handled");
+                verify(requests.length === 1, "autorepeat must not double-activate");
+                requests.length = 0;
+                driver.mousePress(track, track.width * 0.15, track.height / 2);
+                driver.mouseMove(track, track.width * 0.60, track.height / 2);
+                verify(requests.length >= 2, "Zoom emits live adjustments while dragged");
+                driver.mouseRelease(track, track.width * 0.80, track.height / 2);
+                verify(requests.every(value => value >= zoom.minimum && value <= zoom.maximum), "Zoom drag stays inside declared limits");
+
+                // A release back at the original value still has to undo a
+                // live preview sent on press, even if no move event fires.
+                requests.length = 0;
+                viewport.zoomForTest = zoom.minimum;
+                driver.wait(25);
+                driver.mousePress(track, track.width * 0.80, track.height / 2);
+                driver.mouseRelease(track, track.handleSize / 2, track.height / 2);
+                verify(requests.length >= 2, "Press and return must send both preview and final value");
+                verify(requests[requests.length - 1] === zoom.minimum, "Final zoom must match pointer release");
+            } finally {
+                zoom.valueCommitted.disconnect(record);
+            }
+            viewport.zoomBoundsForTest = {
+                min: 1,
+                max: 10
+            };
+            viewport.zoomForTest = 1;
+        }
+
+        function testExactEntry() {
+            const zoom = zoomCard();
+            const editor = descendants(zoom).find(item => item.confirmable === true && item.title === "Zoom");
+            verify(editor !== undefined, "Zoom exposes exact numeric editing");
+            const received = [];
+            const record = next => received.push(next);
+            zoom.valueCommitted.connect(record);
+            try {
+                editor.editText = "1.37";
+                editor.beginEdit();
+                driver.wait(40);
+                const set = descendants(editor).find(item => item.title === "Set zoom" && item.visible);
+                verify(set !== undefined, "Pointer Set action exists");
+                driver.mouseClick(set, set.width / 2, set.height / 2);
+                verify(received.length === 1 && received[0] === 1.37, "Clicking Set commits exact value");
+                verify(!editor.editing, "Set closes editor");
+
+                editor.editText = "17";
+                editor.beginEdit();
+                driver.wait(40);
+                driver.mouseClick(set, set.width / 2, set.height / 2);
+                verify(received.length === 1, "Invalid value is not committed");
+                verify(editor.editing && editor.errorText.length > 0, "Invalid entry stays open with an error");
+                verify(editor.cancel(), "Escape-style cancellation works");
+            } finally {
+                zoom.valueCommitted.disconnect(record);
+            }
+        }
+
+        function testDisconnectedDevices() {
+            viewport.overridesForTest = {
+                scroll_factor: 1.6
+            };
+            verify(panel.showTouchpad && !panel.hasTouchpad, "Saved touchpad controls remain available when unplugged");
+            const scroll = descendants(panel).find(item => item.title === "Scroll speed");
+            verify(scroll !== undefined && scroll.resetAvailable && !scroll.supported, "Saved touchpad value can be reset but not applied while disconnected");
+            viewport.overridesForTest = {};
+            driver.wait(25);
+            verify(!panel.showTouchpad, "Irrelevant touchpad controls no longer occupy space");
+        }
+
+        Timer {
+            interval: 450
+            running: true
+            onTriggered: {
+                viewport.testLayout();
+                viewport.testPointerAndKeyboard();
+                viewport.testExactEntry();
+                viewport.testDisconnectedDevices();
+                console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices");
+                Qt.quit();
+            }
+        }
+    }
+}

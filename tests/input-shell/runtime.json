@@ -1,0 +1,134 @@
+{
+  "accessibility": {
+    "textScale": 1
+  },
+  "adjustmentSteps": {},
+  "appearance": {
+    "barIslandHeight": 36,
+    "frameThickness": 4,
+    "glassOpacity": 0.5,
+    "interfaceSpacingPx": 4,
+    "musicReactiveIntensity": 1
+  },
+  "capture": {
+    "encoding": {},
+    "freezeEnabled": false
+  },
+  "constraints": {
+    "motion": {
+      "animationsEnabled": {
+        "values": [false, true]
+      },
+      "durationMultiplier": {
+        "max": 2,
+        "min": 0.5
+      }
+    }
+  },
+  "defaults": {
+    "editor": "editor",
+    "terminal": "terminal"
+  },
+  "keybindings": [],
+  "motion": {
+    "animationsEnabled": false,
+    "durationMultiplier": 1
+  },
+  "nightLight": {},
+  "notifications": {
+    "applications": [],
+    "historyEnabled": true,
+    "presentation": false,
+    "quietHours": [],
+    "silent": false
+  },
+  "palette": {
+    "quicklinks": [],
+    "snippets": []
+  },
+  "resourceSampling": {},
+  "session": {
+    "restoreWindowsOnExit": false
+  },
+  "shellBindings": {
+    "actions": {
+      "InputSettings.acceleration": "A",
+      "InputSettings.defaults": "SHIFT+D",
+      "InputSettings.gestureDistance": "G",
+      "InputSettings.naturalScroll": "N",
+      "InputSettings.refresh": "R",
+      "InputSettings.repeatDelay": "D",
+      "InputSettings.repeatRate": "K",
+      "InputSettings.scrollFactor": "F",
+      "InputSettings.speed": "S",
+      "InputSettings.tapToClick": "T",
+      "InputSettings.zoomEdit": "Z",
+      "InputSettings.zoomIn": "L",
+      "InputSettings.zoomOut": "H",
+      "InputSettings.zoomReset": "SHIFT+R"
+    },
+    "base": {},
+    "navigation": {},
+    "overrides": {}
+  },
+  "shortcutHints": {},
+  "shortcuts": {},
+  "tools": {
+    "agendaQuery": "",
+    "agendaSetup": "",
+    "atmosphereShader": "",
+    "bluetoothctl": "",
+    "brightnessctl": "",
+    "busctl": "",
+    "captureLocations": "",
+    "clipboardCopy": "",
+    "clipboardOperations": "",
+    "clipboardPaste": "",
+    "clipboardPreview": "",
+    "cliphist": "",
+    "colourPicker": "",
+    "copyText": "",
+    "df": "",
+    "displayControl": "",
+    "displayDdc": "",
+    "displaySettings": "",
+    "easyeffects": "",
+    "easyeffectsCli": "",
+    "emojiTest": "",
+    "findmnt": "",
+    "frozenCapture": "",
+    "hyprctl": "",
+    "inputSettings": "",
+    "lockSession": "",
+    "lyricsResolver": "",
+    "mediaPlayerWindow": "",
+    "networkConnectionEditor": "",
+    "nightLightControl": "",
+    "nmcli": "",
+    "notifySend": "",
+    "paletteSearch": "",
+    "portalPermissions": "",
+    "pwDump": "",
+    "pwMetadata": "",
+    "recordingLibrary": "",
+    "recordingToggle": "",
+    "resetAvailability": "",
+    "resourceProbe": "",
+    "resourceProcess": "",
+    "sessionCommand": "",
+    "timeout": "",
+    "urlOpen": "",
+    "vhsControl": "",
+    "wallpaperLibrary": "",
+    "wallpaperPolicy": "",
+    "weatherCurl": "",
+    "windowRules": "",
+    "workspaceLayouts": "",
+    "wpctl": ""
+  },
+  "wallpaperRotation": {},
+  "weather": {
+    "location": "",
+    "units": "metric"
+  }
+}

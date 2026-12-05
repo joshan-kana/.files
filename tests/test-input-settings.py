@@ -1,8 +1,13 @@
-"""Native compositor input preferences, validation, rollback and session zoom."""
+"""Behavioural contracts for native input preferences and session zoom.
+
+Use a synthetic compositor with its own declared defaults and readbacks.
+Nothing depends on the developer's devices or the repository's active values.
+"""
 
 import importlib.util
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,154 +20,272 @@ with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tempfile.gettempdir()}):
     spec.loader.exec_module(inputs)
 
 
+class Compositor:
+    """Separate the declared baseline, active compositor and saved overrides."""
+
+    def __init__(self, defaults):
+        """Initialize independent native state and failure-injection controls."""
+        self.defaults = defaults
+        self.builtin = {"workspace_swipe_distance": 300}
+        self.active = {}
+        self.assigned = {}
+        self.zoom = 1.0
+        self.reloads = 0
+        self.freeze_reload = False
+        self.bad_readback = None
+        self.bad_reload = False
+        self.malformed_option = None
+        self.malformed_zoom = False
+        self.reload({})
+
+    def declared(self, key):
+        """Find the field in the synthetic declared configuration."""
+        path, field = inputs.OPTIONS[key][:2]
+        state = self.defaults
+        for segment in (*path.split("."), field):
+            if not isinstance(state, dict) or segment not in state:
+                return self.builtin.get(key), False
+            state = state[segment]
+        return state, True
+
+    def reload(self, overrides):
+        """Rebuild effective state separately from persisted overrides."""
+        if self.freeze_reload:
+            return
+        for key in inputs.OPTIONS:
+            original, assigned = self.declared(key)
+            self.active[key] = overrides.get(key, original)
+            self.assigned[key] = key in overrides or assigned
+
+    def native(self, *args):
+        """Emulate typed Hyprland readbacks and explicit native commands."""
+        if args[:3] == ("hyprctl", "getoption", "-j"):
+            name = args[3]
+            if name == "cursor:zoom_factor":
+                return json.dumps({"float": None if self.malformed_zoom else self.zoom, "set": True})
+            if name == self.malformed_option:
+                return "null"
+            key = next(key for key, (path, field, *_) in inputs.OPTIONS.items() if path.replace(".", ":") + ":" + field == name)
+            kind = inputs.OPTIONS[key][2]
+            attr = {"float": "float", "int": "int", "bool": "bool", "choice": "str"}[kind]
+            value = None if self.bad_readback == key else self.active[key]
+            return json.dumps({attr: value, "set": self.assigned[key]})
+        if args == ("hyprctl", "reload", "config-only"):
+            self.reloads += 1
+            self.reload(inputs.read())
+            return "error" if self.bad_reload else "ok"
+        if args == ("hyprctl", "configerrors"):
+            return "invalid" if self.bad_reload else ""
+        if args == ("hyprctl", "-j", "devices"):
+            return json.dumps({"mice": [{"name": "A synthetic pointer"}], "keyboards": [], "touchpads": []})
+        if args[:3] == ("hyprctl", "eval", args[2]):
+            match = re.search(r"zoom_factor = ([0-9.]+)", args[2])
+            if match:
+                self.zoom = float(match.group(1))
+                return "ok"
+        raise AssertionError(f"Unexpected native command: {args}")
+
+
 class InputSettingsTests(unittest.TestCase):
-    """Never allow invalid values to run compositor Lua or mutate declared defaults."""
+    """Exercise input contracts through an independent synthetic compositor."""
 
     def setUp(self):
-        """Isolate every test from the actual runtime configuration."""
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "desktop-input.lua"
-        patch = mock.patch.object(inputs, "CONFIG", self.path)
-        patch.start()
-        self.addCleanup(patch.stop)
+        """Isolate saved state and evaluated defaults per test."""
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        home = Path(self.directory.name)
+        self.config = home / "desktop-input.lua"
+        self.baseline = home / "desktop-input-defaults.json"
+        # Deliberately unrelated to a developer host's live configuration.
+        self.defaults = {
+            "input": {
+                "sensitivity": -0.24,
+                "repeat_rate": 47,
+                "repeat_delay": 360,
+                "accel_profile": "adaptive",
+                "touchpad": {
+                    "natural_scroll": False,
+                    "tap_to_click": False,
+                    "scroll_factor": 1.15,
+                },
+            },
+            "gestures": {},
+        }
+        self.baseline.write_text(json.dumps(self.defaults))
+        self.compositor = Compositor(self.defaults)
+        for attribute, value in (
+            ("CONFIG", self.config),
+            ("DEFAULTS", self.baseline),
+            ("native", self.compositor.native),
+        ):
+            patch = mock.patch.object(inputs, attribute, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_native_structure_and_private_roundtrip(self):
-        """Render deterministic, limited Lua with private file permissions."""
-        values = {"sensitivity": 0.25, "tap_to_click": True, "natural_scroll": False, "repeat_rate": 40, "workspace_swipe_distance": 350}
-        rendered = inputs.render(values)
-        self.assertIn("touchpad = { natural_scroll = false, tap_to_click = true }", rendered)
-        self.assertIn("workspace_swipe_distance = 350", rendered)
-        inputs.write(values)
-        self.assertEqual(inputs.read(), values)
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+    def test_private_file_roundtrip_and_managed_code(self):
+        """Persist only owned Lua and protect saved file permissions."""
+        settings = {"sensitivity": 0.18, "tap_to_click": True, "repeat_rate": 63}
+        inputs.write(settings)
+        self.assertEqual(inputs.read(), settings)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertIn("touchpad = { tap_to_click = true }", inputs.render(settings))
         inputs.write({})
-        self.assertFalse(self.path.exists())
+        self.assertFalse(self.config.exists())
 
-    def test_reject_unmanaged_code_and_invalid_values(self):
-        """Reject malicious values, unowned files and symlink redirects."""
+    def test_rejects_unmanaged_code_symlinks_and_invalid_values(self):
+        """Reject arbitrary Lua, symlinks and unsupported field values."""
         for key, value in (
             ("sensitivity", 4),
             ("repeat_rate", 3.14),
-            ("natural_scroll", "true"),
-            ("accel_profile", 'adaptive"; os.execute("bad")'),
-            ("unexpected", 1),
-            ("workspace_swipe_distance", -1),
+            ("tap_to_click", "false"),
+            ("accel_profile", 'flat"; os.execute("bad")'),
+            ("unknown", 1),
+            ("scroll_factor", float("nan")),
         ):
             with self.assertRaises(ValueError):
                 inputs.render({key: value})
-        self.path.write_text("hl.config({ input = { sensitivity = 1 } })")
+        self.config.write_text("hl.config({ input = { sensitivity = 1 } })")
         with self.assertRaises(ValueError):
             inputs.read()
-        self.path.unlink()
-        self.path.symlink_to(SOURCE)
+        self.config.unlink()
+        self.config.symlink_to(SOURCE)
         with self.assertRaises(ValueError):
             inputs.read()
 
-    def test_verified_native_update_and_failed_reload_restore(self):
-        """Apply only confirmed native changes and roll back failed reloads."""
-        with (
-            mock.patch.object(inputs, "native", return_value=""),
-            mock.patch.object(inputs, "option", side_effect=[0.5, 0.45]),
-        ):
-            inputs.edit("sensitivity", "0.45")
-        self.assertEqual(inputs.read(), {"sensitivity": 0.45})
-        before = self.path.read_bytes()
-        with (
-            mock.patch.object(inputs, "native", side_effect=["ok", "Compositor error", "ok"]),
-            mock.patch.object(inputs, "option", return_value=35),
-            self.assertRaises(RuntimeError),
-        ):
-            inputs.edit("repeat_rate", "55")
-        self.assertEqual(self.path.read_bytes(), before)
-        with mock.patch.object(inputs, "native", return_value=""), mock.patch.object(inputs, "option", return_value=0.5):
-            inputs.reset()
-        self.assertFalse(self.path.exists())
+    def test_setting_inherited_value_is_a_noop(self):
+        """Do not pin already-inherited values or perform a reload."""
+        inputs.edit("sensitivity", json.dumps(self.defaults["input"]["sensitivity"]))
+        inputs.edit("accel_profile", json.dumps(self.defaults["input"]["accel_profile"]))
+        self.assertFalse(self.config.exists())
+        self.assertEqual(self.compositor.reloads, 0)
 
-    def test_scoped_restore_preserves_sibling_overrides(self):
-        """Resetting one input field must not discard unrelated user values."""
-        defaults = {"sensitivity": 0.5, "repeat_rate": 35}
-        with (
-            mock.patch.object(inputs, "native", return_value=""),
-            mock.patch.object(inputs, "option", side_effect=lambda key: inputs.read().get(key, defaults[key])),
-        ):
-            inputs.edit("sensitivity", "0.45")
-            inputs.edit("repeat_rate", "44")
+    def test_updates_confirm_native_value_and_ignore_siblings(self):
+        """Apply two independent changes and verify both native readbacks."""
+        inputs.edit("sensitivity", "0.18")
+        inputs.edit("repeat_rate", "63")
+        self.assertEqual(inputs.read(), {"sensitivity": 0.18, "repeat_rate": 63})
+        self.assertAlmostEqual(self.compositor.active["sensitivity"], 0.18)
+        self.assertEqual(self.compositor.active["repeat_rate"], 63)
+
+    def test_no_type_mismatch_can_escape_rollback(self):
+        """Unreadable native values must always restore the saved file."""
+        inputs.edit("sensitivity", "0.18")
+        before = self.config.read_bytes()
+        self.compositor.bad_readback = "repeat_rate"
+        with self.assertRaises(ValueError):
+            inputs.edit("repeat_rate", "63")
+        self.assertEqual(self.config.read_bytes(), before)
+        self.compositor.bad_readback = None
+
+    def test_reload_error_rolls_back_saved_file(self):
+        """Reject compositor reload errors without persisting a new override."""
+        inputs.edit("sensitivity", "0.18")
+        before = self.config.read_bytes()
+        self.compositor.bad_reload = True
+        with self.assertRaises(RuntimeError):
+            inputs.edit("repeat_rate", "63")
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_scoped_reset_checks_independent_declared_baseline(self):
+        """Restore a single field while preserving unrelated explicit overrides."""
+        inputs.edit("sensitivity", "0.18")
+        inputs.edit("repeat_rate", "63")
+        inputs.edit("sensitivity", "default")
+        self.assertEqual(inputs.read(), {"repeat_rate": 63})
+        self.assertAlmostEqual(self.compositor.active["sensitivity"], -0.24)
+
+    def test_stale_native_reset_rolls_back_file(self):
+        """Reject reset success when native state remains stale after reload."""
+        inputs.edit("sensitivity", "0.18")
+        previous = self.config.read_bytes()
+        self.compositor.freeze_reload = True
+        with self.assertRaises(RuntimeError):
             inputs.edit("sensitivity", "default")
-        self.assertEqual(inputs.read(), {"repeat_rate": 44})
+        self.assertEqual(self.config.read_bytes(), previous)
+        with self.assertRaises(RuntimeError):
+            inputs.reset()
+        self.assertEqual(self.config.read_bytes(), previous)
 
-    def test_native_limits_are_shared_with_the_ui(self):
-        """The compositor bounds are returned by the same backend that enforces them."""
-        with (
-            mock.patch.object(inputs, "option", return_value=0.5),
-            mock.patch.object(inputs, "native", return_value='{"float":1.0,"mice":[],"keyboards":[],"touchpads":[]}'),
-        ):
-            state = inputs.status()
-        self.assertEqual(state["bounds"]["sensitivity"], {"min": -1.0, "max": 1.0})
-        self.assertEqual(state["bounds"]["repeat_rate"], {"min": 20, "max": 80})
-        self.assertEqual(state["zoomBounds"], {"min": 1.0, "max": 10.0})
+    def test_undeclared_native_option_must_be_unset(self):
+        """Reset unconfigured fields only after Hyprland marks them unset."""
+        inputs.edit("workspace_swipe_distance", "420")
+        inputs.edit("workspace_swipe_distance", "default")
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.compositor.assigned["workspace_swipe_distance"])
+        inputs.edit("workspace_swipe_distance", "420")
+        self.compositor.freeze_reload = True
+        with self.assertRaises(RuntimeError):
+            inputs.edit("workspace_swipe_distance", "default")
 
-    def test_unmodified_effective_values_do_not_create_overrides(self):
-        """Choosing an inherited value cannot accidentally pin a Nix default."""
-        defaults = {"sensitivity": 0.5, "repeat_rate": 35, "accel_profile": "flat"}
-        with (
-            mock.patch.object(inputs, "native") as native,
-            mock.patch.object(inputs, "option", side_effect=lambda key: defaults[key]),
-        ):
-            inputs.edit("sensitivity", "0.5")
-            inputs.edit("repeat_rate", "35")
-            inputs.edit("accel_profile", '"flat"')
+    def test_no_default_baseline_fails_closed(self):
+        """Missing evaluated configuration must not silently drop overrides."""
+        inputs.edit("sensitivity", "0.18")
+        previous = self.config.read_bytes()
+        self.baseline.unlink()
+        with self.assertRaises(OSError):
+            inputs.reset()
+        self.assertEqual(self.config.read_bytes(), previous)
+
+    def test_status_returns_boundaries_and_hardware_without_guessing(self):
+        """Read current hardware and constraints without using live host state."""
+        snapshot = inputs.status()
+        self.assertEqual(snapshot["values"]["sensitivity"], -0.24)
+        self.assertEqual(snapshot["devices"]["mice"], ["A synthetic pointer"])
+        self.assertEqual(snapshot["bounds"]["scroll_factor"], {"min": 0.1, "max": 3.0})
+        self.assertEqual(snapshot["zoomBounds"], {"min": 1.0, "max": 10.0})
+        self.compositor.bad_readback = "repeat_delay"
+        self.assertIsNone(inputs.status()["values"]["repeat_delay"])
+
+    def test_compositor_malformed_payloads_fail_closed(self):
+        """Reject non-object native JSON and nonnumeric magnification readbacks."""
+        self.compositor.malformed_option = "input:sensitivity"
+        self.assertIsNone(inputs.status()["values"]["sensitivity"])
+        with self.assertRaises(ValueError):
+            inputs.edit("sensitivity", "0.18")
         self.assertEqual(inputs.read(), {})
-        native.assert_not_called()
+        self.compositor.malformed_option = None
+        self.compositor.malformed_zoom = True
+        self.assertIsNone(inputs.status()["zoom"])
+        with self.assertRaises(ValueError):
+            inputs.zoom("1.7")
 
-    def test_reset_fails_closed_when_removed_settings_cannot_be_read_back(self):
-        """Missing native state after restore rolls back the persisted overrides."""
-        inputs.write({"sensitivity": 0.45})
-        original = self.path.read_bytes()
-        with (
-            mock.patch.object(inputs, "native", return_value=""),
-            mock.patch.object(inputs, "option", side_effect=ValueError("No native readback")),
-            self.assertRaises(ValueError),
-        ):
-            inputs.reset()
-        self.assertEqual(self.path.read_bytes(), original)
-        with (
-            mock.patch.object(inputs, "native", return_value=""),
-            mock.patch.object(inputs, "option", side_effect=ValueError("No native readback")),
-            self.assertRaises(ValueError),
-        ):
-            inputs.edit("sensitivity", "default")
-        self.assertEqual(self.path.read_bytes(), original)
+    def test_reset_tracks_a_changed_declarative_baseline(self):
+        """Evaluate restore expectations against updated declarations, not fixtures."""
+        inputs.edit("sensitivity", "0.18")
+        self.defaults["input"]["sensitivity"] = 0.73
+        self.baseline.write_text(json.dumps(self.defaults))
+        inputs.edit("sensitivity", "default")
+        self.assertAlmostEqual(self.compositor.active["sensitivity"], 0.73)
 
-    def test_exact_zoom_accepts_in_range_fractional_values(self):
-        """The editable centre readback can set exact values between the step keys."""
-        with mock.patch.object(
-            inputs,
-            "native",
-            side_effect=[
-                json.dumps({"float": 1.0}),
-                "ok",
-                json.dumps({"float": 1.37}),
-            ],
-        ):
-            inputs.zoom("1.37")
-        with mock.patch.object(inputs, "native", side_effect=[json.dumps({"float": 1.0}), "ok", json.dumps({"float": 10.0})]):
-            inputs.zoom("10")
+    def test_zoom_invalid_post_apply_readback_rolls_back(self):
+        """Attempt to revert session magnification if the compositor reply is bad."""
+        responses = [
+            json.dumps({"float": 1.0}),
+            "ok",
+            json.dumps({"float": None}),
+            "ok",
+        ]
+        with mock.patch.object(inputs, "native", side_effect=responses) as send, self.assertRaises(ValueError):
+            inputs.zoom("2.3")
+        self.assertEqual(len(send.call_args_list), 4)
+        self.assertIn("zoom_factor = 1.0", send.call_args_list[-1].args[2])
 
-    def test_session_magnification_requires_hardware_readback(self):
-        """Verify live compositor zoom and reject invalid or unconfirmed edits."""
-        samples = [json.dumps({"float": 1.0}), "ok", json.dumps({"float": 2.0})]
-        with mock.patch.object(inputs, "native", side_effect=samples) as run:
-            inputs.zoom("2")
-            self.assertEqual(run.call_args_list[1].args[0:2], ("hyprctl", "eval"))
-        for invalid in ("0", "100", "nan", "inf"):
+    def test_device_inventory_rejects_malformed_native_responses(self):
+        """Reject invalid compositor device lists instead of leaking attribute errors."""
+        with mock.patch.object(inputs, "native", return_value="null"), self.assertRaises(ValueError):
+            inputs.devices()
+        with mock.patch.object(inputs, "native", return_value='{"mice":[null]}'), self.assertRaises(ValueError):
+            inputs.devices()
+
+    def test_zoom_bounds_exact_entry_and_compositor_confirmation(self):
+        """Confirm exact magnification and reject out-of-range values."""
+        inputs.zoom("1.37")
+        self.assertEqual(self.compositor.zoom, 1.37)
+        inputs.zoom("10")
+        self.assertEqual(self.compositor.zoom, 10)
+        for invalid in ("0", "11", "nan", "inf"):
             with self.assertRaises(ValueError):
                 inputs.zoom(invalid)
-        with (
-            mock.patch.object(inputs, "native", side_effect=[json.dumps({"float": 1.0}), "ok", json.dumps({"float": 1.0}), "ok"]),
-            self.assertRaises(RuntimeError),
-        ):
-            inputs.zoom("2")
 
 
 if __name__ == "__main__":

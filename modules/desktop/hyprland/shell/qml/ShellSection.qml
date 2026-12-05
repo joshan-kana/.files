@@ -25,15 +25,21 @@ Column {
         readonly property bool hasHints: !hasActions && root.hints.some(hint => hint.visible !== false)
         readonly property bool hasDetail: !hasActions && !hasHints && root.detail.length > 0
         readonly property bool hasTrailing: hasActions || hasHints || hasDetail
-        readonly property real trailingDesired: hasActions ? headerActions.implicitWidth : hasHints ? headerHints.oneLineWidth : hasDetail ? detailText.implicitWidth : 0
+        readonly property real trailingDesired: hasActions ? headerActions.implicitWidth : hasHints ? headerHints.oneLineWidth : hasDetail ? detailMeasure.advanceWidth : 0
         readonly property bool stacked: hasTrailing && titleMeasure.advanceWidth + trailingDesired + root.theme.spacing2 > width
-        readonly property real trailingHeight: Math.max(hasActions ? headerActions.implicitHeight : 0, hasHints ? headerHints.implicitHeight : 0, hasDetail ? detailText.implicitHeight : 0)
+        readonly property real trailingHeight: Math.max(hasActions ? headerActions.implicitHeight : 0, hasHints ? headerHints.implicitHeight : 0, hasDetail ? detailText.contentHeight : 0)
         height: stacked ? titleText.height + root.theme.spacing1 + rightContent.height : Math.max(titleText.height, rightContent.height)
 
         TextMetrics {
             id: titleMeasure
             font: titleText.font
             text: root.title
+        }
+
+        TextMetrics {
+            id: detailMeasure
+            font: detailText.font
+            text: root.detail
         }
 
         ShellText {
@@ -52,7 +58,7 @@ Column {
 
         Item {
             id: rightContent
-            x: heading.width - width
+            x: heading.stacked ? 0 : heading.width - width
             y: heading.stacked ? titleText.height + root.theme.spacing1 : Math.max(0, (heading.height - height) / 2)
             width: heading.stacked ? heading.width : heading.trailingDesired
             height: heading.trailingHeight
@@ -62,7 +68,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: heading.hasDetail
                 width: parent.width
-                horizontalAlignment: Text.AlignRight
+                horizontalAlignment: heading.stacked ? Text.AlignLeft : Text.AlignRight
                 wrapMode: Text.WordWrap
                 runtime: root.runtime
                 theme: root.theme

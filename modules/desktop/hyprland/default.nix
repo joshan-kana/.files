@@ -114,7 +114,12 @@ in
     };
   };
 
-  home = _: {
+  home = { config, osConfig, ... }: {
+    xdg.configFile."hypr/desktop-input-defaults.json".text = builtins.toJSON {
+      inherit (config.wayland.windowManager.hyprland.settings.config) input;
+      gestures = config.wayland.windowManager.hyprland.settings.config.gestures or { };
+    };
+
     home.packages = with pkgs; [
       localScratchpad
       wl-clipboard
@@ -153,7 +158,7 @@ in
         exec = command: "hl.dsp.exec_cmd(${lib.generators.toLua { } command})";
         keybindings = (import ./keybindings.nix).bindings {
           inherit terminal;
-          browser = config.my.defaults.browser;
+          browser = osConfig.my.defaults.browser;
         };
         globalKeybindings = lib.filter (binding: binding.submap == null) keybindings;
         launcherKeybindings = lib.filter (binding: binding.submap == "launcher") keybindings;

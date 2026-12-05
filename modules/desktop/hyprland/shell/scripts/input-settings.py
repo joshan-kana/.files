@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "hypr/desktop-input.lua"
+DEFAULTS = CONFIG.with_name("desktop-input-defaults.json")
 LOCK = Path(os.environ["XDG_RUNTIME_DIR"]) / "desktop-shell-input.lock"
 HEADER = "-- Generated desktop input preferences.\n"
 OPTIONS = {
@@ -113,24 +114,82 @@ def write(values):
             os.unlink(temporary)
 
 
-def option(key):
-    """Return live Hyprland values for a bounded known option."""
-    path, field = OPTIONS[key][:2]
+def inspect(key):
+    """Return the typed native value and whether Hyprland marks it as set."""
+    path, field, kind = OPTIONS[key][:3]
     name = path.replace(".", ":") + ":" + field
     result = json.loads(native("hyprctl", "getoption", "-j", name))
-    for attr in ("bool", "int", "float", "str"):
-        if attr in result:
-            return result[attr]
-    raise ValueError("Compositor cannot inspect " + name)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid native input readback")
+    attr = {"choice": "str", "bool": "bool", "int": "int", "float": "float"}[kind]
+    value = result.get(attr)
+    if not (
+        (kind == "bool" and type(value) is bool)
+        or (kind == "choice" and type(value) is str)
+        or (kind == "int" and type(value) is int)
+        or (kind == "float" and type(value) in (float, int) and math.isfinite(value))
+    ):
+        raise ValueError("Compositor cannot inspect " + name)
+    if type(result.get("set")) is not bool:
+        raise ValueError("Compositor cannot confirm " + name)
+    return value, result["set"]
+
+
+def option(key):
+    """Read the effective native value, independently of saved overrides."""
+    return inspect(key)[0]
+
+
+def confirms(key, actual, expected):
+    """Compare a native result with the declared value, including its type."""
+    if OPTIONS[key][2] in ("int", "float"):
+        return type(actual) in (int, float) and type(expected) in (int, float) and math.isfinite(actual) and abs(actual - expected) <= 0.01
+    return type(actual) is type(expected) and actual == expected
+
+
+def restored(key, declared):
+    """Confirm inherited Nix values or explicitly unset native options."""
+    path, field = OPTIONS[key][:2]
+    expected = declared
+    for segment in (*path.split("."), field):
+        if not isinstance(expected, dict) or segment not in expected:
+            expected = None
+            break
+        expected = expected[segment]
+    actual, assigned = inspect(key)
+    if expected is None:
+        return not assigned
+    return confirms(key, actual, expected)
+
+
+def declared_defaults():
+    """Use evaluated Home Manager defaults, never runtime copies or guesses."""
+    return json.loads(DEFAULTS.read_text())
+
+
+def zoom_value():
+    """Read a finite compositor magnification value."""
+    result = json.loads(native("hyprctl", "getoption", "-j", "cursor:zoom_factor"))
+    if not isinstance(result, dict):
+        raise ValueError("Invalid magnification readback")
+    value = result.get("float")
+    if type(value) not in (float, int) or not math.isfinite(value):
+        raise ValueError("Invalid magnification readback")
+    return value
 
 
 def devices():
     """Inventory actual device classes; never infer physical touchpads from mice."""
     snapshot = json.loads(native("hyprctl", "-j", "devices"))
-    return {
-        key: [str(row.get("name", "Device"))[:100] for row in snapshot.get(key, [])[:32]]
-        for key in ("mice", "touchpads", "keyboards", "tablets", "touch")
-    }
+    if not isinstance(snapshot, dict):
+        raise ValueError("Invalid native device inventory")
+    inventory = {}
+    for key in ("mice", "touchpads", "keyboards", "tablets", "touch"):
+        rows = snapshot.get(key, [])
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows[:32]):
+            raise ValueError("Invalid native device inventory")
+        inventory[key] = [str(row.get("name", "Device"))[:100] for row in rows[:32]]
+    return inventory
 
 
 def status():
@@ -142,7 +201,7 @@ def status():
         except (ValueError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
             actual[key] = None
     try:
-        zoom = json.loads(native("hyprctl", "getoption", "-j", "cursor:zoom_factor"))["float"]
+        zoom = zoom_value()
     except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
         zoom = None
     bounds = {key: {"min": values[3], "max": values[4]} for key, values in OPTIONS.items() if values[2] in ("int", "float")}
@@ -178,13 +237,14 @@ def edit(key, value):
             raise RuntimeError("Compositor rejected input preferences")
         for field, expected in after.items():
             actual = option(field)
-            if (type(expected) in (int, float) and type(expected) is not bool and abs(actual - expected) > 0.01) or (
-                type(expected) not in (int, float) and expected != actual
-            ):
+            if not confirms(field, actual, expected):
                 raise RuntimeError("Compositor did not confirm the input value")
-        for field in before.keys() - after.keys():
-            option(field)  # A restored field must have a readable native result.
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, json.JSONDecodeError):
+        removed = before.keys() - after.keys()
+        if removed:
+            declared = declared_defaults()
+            if any(not restored(field, declared) for field in removed):
+                raise RuntimeError("Compositor did not restore inherited input values")
+    except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError, json.JSONDecodeError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             native("hyprctl", "reload", "config-only")
@@ -201,9 +261,10 @@ def reset():
         native("hyprctl", "reload", "config-only")
         if native("hyprctl", "configerrors"):
             raise RuntimeError("Compositor rejected the reset")
-        for field in before:
-            option(field)
-    except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
+        declared = declared_defaults()
+        if any(not restored(field, declared) for field in before):
+            raise RuntimeError("Compositor did not restore inherited input values")
+    except (OSError, RuntimeError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
         write(before)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             native("hyprctl", "reload", "config-only")
@@ -215,12 +276,12 @@ def zoom(value):
     number = float(value)
     if not math.isfinite(number) or not ZOOM_MIN <= number <= ZOOM_MAX:
         raise ValueError("Magnification out of bounds")
-    before = json.loads(native("hyprctl", "getoption", "-j", "cursor:zoom_factor"))["float"]
+    before = zoom_value()
     try:
         response = native("hyprctl", "eval", "hl.config({ cursor = { zoom_factor = " + str(number) + " } })")
         if "error" in response.lower():
             raise RuntimeError("Magnification rejected")
-        after = json.loads(native("hyprctl", "getoption", "-j", "cursor:zoom_factor"))["float"]
+        after = zoom_value()
         if abs(after - number) > 0.01:
             raise RuntimeError("Magnification change not confirmed")
     except (OSError, RuntimeError, subprocess.SubprocessError, KeyError, ValueError):

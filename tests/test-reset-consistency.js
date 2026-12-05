@@ -147,40 +147,28 @@ test("unavailable native display editor never disables the safe Displays detail"
     /enabled: root\.runtime\.displaySettings\.length > 0/,
   );
 });
-
-test("Input Devices uses the shared slider cards and scoped native reset", () => {
-  const source = qml("InputSettings");
-  const card = qml("InputParameterControl");
+test("recording timing shares the parameter controls and has a scoped reset", () => {
   const detail = qml("SettingsDetail");
-  const numeric = qml("ShellNumericInput");
-  assert.match(source, /id: zoomControl/);
-  assert.match(source, /title: "Zoom"/);
+  const lyrics = qml("LyricsDetail");
+  const appearance = qml("AppearancePreferences");
   assert.match(
-    source,
-    /onValueCommitted: next => panel\.run\("zoom", \[String\(next\)\]\)/,
+    detail,
+    /key: "lyricsTrackOffsets",[\s\S]{0,200}title: "Recording timing"/,
   );
   assert.match(
-    source,
-    /onResetRequested: panel\.run\("zoom", \[String\(panel\.zoomBounds\.min\)\]\)/,
+    detail,
+    /key: "lyricsTimingOffsetMs",[\s\S]{0,200}title: "Global timing"/,
   );
-  assert.match(source, /step: 0\.25/);
   assert.match(
-    source,
-    /adjustShortcut: panel\.runtime\.shellHint\("InputSettings\.zoomOut"\)/,
+    detail,
+    /model: panel\.kind === "lyrics" \? panel\.parameters\.slice\(-2\) : \[\]/,
   );
-  assert.match(card, /fillColor: theme\.expressiveSurfaceStrong/);
-  assert.match(card, /density: ShellSlider\.Standard/);
-  assert.match(card, /enabled: card\.resetAvailable && !card\.busy/);
-  assert.match(card, /onInteractionFinished: next =>/);
-  assert.match(card, /function adjust\(delta: real\)/);
-  assert.match(numeric, /onActivated: field\.commit\(\)/);
-  assert.match(detail, /kind === "input" \? theme\.richDetailWidth/);
-  assert.match(detail, /inputDetails\.hasOverrides && !inputDetails\.busy/);
-  assert.match(detail, /onActivated: inputDetails\.refresh\(\)/);
   assert.match(
-    source,
-    /readonly property bool showTouchpad: hasTouchpad \|\| touchpadOverrides/,
+    detail,
+    /key === "lyricsTrackOffsets"[\s\S]{0,180}lyrics\.resetTimingOffset\(\)/,
   );
-  assert.match(source, /function resetField\(key: string\)/);
-  assert.doesNotMatch(source, /ShellStepper/);
-});
+  assert.doesNotMatch(
+    lyrics,
+    /ShellStepper|offsetReset|offsetDecrease|offsetIncrease/,
+  );
+  assert.doesNotMatch(appearance, /lyricsTargetOutput/);
