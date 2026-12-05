@@ -441,7 +441,6 @@ Column {
                 motion: lyricsDetail.motion
                 compact: true
                 title: "Translations"
-                subtitle: "When provided"
                 shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.translation")
                 active: lyricsDetail.appearance.lyricsShowTranslation
                 switchControl: true
@@ -456,7 +455,6 @@ Column {
                 motion: lyricsDetail.motion
                 compact: true
                 title: "Romanization"
-                subtitle: "When provided"
                 shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.romanization")
                 active: lyricsDetail.appearance.lyricsShowRomanization
                 switchControl: true
@@ -471,7 +469,6 @@ Column {
                 motion: lyricsDetail.motion
                 compact: true
                 title: "Backing vocals"
-                subtitle: "Independent timing"
                 shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.background")
                 active: lyricsDetail.appearance.lyricsShowBackgroundVocals
                 switchControl: true
@@ -486,7 +483,6 @@ Column {
                 motion: lyricsDetail.motion
                 compact: true
                 title: "Duet layout"
-                subtitle: "When supported"
                 shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.duet")
                 active: lyricsDetail.appearance.lyricsDuetLayout
                 switchControl: true

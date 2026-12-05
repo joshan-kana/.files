@@ -30,11 +30,11 @@ Item {
     property int previousLine: -1
 
     function centerCurrentLine(): void {
-        if (!active || !lyrics.hasLyrics || currentLine < 0)
+        if (!active || !lyrics.hasLyrics || lyrics.lines.length === 0)
             return;
         Qt.callLater(() => {
-            if (root.active && root.lyrics.hasLyrics && root.currentLine >= 0)
-                lyricList.positionViewAtIndex(root.currentLine, ListView.Center);
+            if (root.active && root.lyrics.hasLyrics)
+                lyricList.positionViewAtIndex(Math.max(0, root.currentLine), ListView.Center);
         });
     }
 

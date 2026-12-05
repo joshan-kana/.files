@@ -404,11 +404,22 @@ PanelWindow {
         function onCurrentDetailChanged(): void {
             contentViewport.contentY = 0;
         }
+        function onPresentedDetailChanged(): void {
+            contentViewport.contentY = 0;
+        }
         function onRevealContent(top: real, bottom: real): void {
             host.revealContent(top, bottom);
         }
         function onThemeTerminalActiveChanged(active: bool): void {
             host.themeTerminalActive = active;
+        }
+    }
+
+    Connections {
+        target: host.appearance
+        function onShowActionNamesChanged(): void {
+            contentViewport.contentY = 0;
+            geometryUpdate.restart();
         }
     }
 
@@ -1132,6 +1143,7 @@ PanelWindow {
                 // page to fit a different destination.
                 contentWidth: width
                 contentHeight: Math.max(height, host.activeLoader ? host.activeLoader.height : 0)
+                onContentHeightChanged: contentY = Math.max(0, Math.min(contentY, contentHeight - height))
                 boundsBehavior: Flickable.StopAtBounds
                 // Nested detail galleries and the Activity/Calendar pages own
                 // their own scrolling. The host Flickable must not steal their

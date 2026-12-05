@@ -62,8 +62,8 @@ FocusScope {
     readonly property string resetStatus: shellActions.resetStatus
 
     function findDashboardAction(key: int, modifiers: int): var {
-        for (const section of [controlsHeading, connectionTiles, actionTiles, visualTiles]) {
-            for (const item of section.children) {
+        for (const items of [controlsHeading.actions, connectionTiles.children, actionTiles.children, visualTiles.children]) {
+            for (const item of items) {
                 if (item.actionId && runtime.shellMatchesHint(item.actionId, key, modifiers))
                     return {
                         item: item,
@@ -651,14 +651,6 @@ FocusScope {
                         {
                             key: [root.runtime.shellHint("MediaTransport.playCompact"), root.runtime.shellHint("MediaTransport.previousCompact"), root.runtime.shellHint("MediaTransport.nextCompact")].join(" / "),
                             action: "Play / pause · previous / next track"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.shuffle_repeat_choose_player"),
-                            action: "Shuffle / repeat"
-                        },
-                        {
-                            key: [root.runtime.shellHint("MediaTransport.backCompact"), root.runtime.shellHint("MediaTransport.forwardCompact")].join(" / "),
-                            action: "Seek backward / forward " + root.media.seekSeconds + " seconds"
                         },
                         ...root.dashboardHelpBindings,
                         {
@@ -2879,10 +2871,6 @@ FocusScope {
                 } else if (root.runtime.shellMatchesHint("AudioMixerContent.open", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         audioDeck.triggerOpen();
-                } else if (root.runtime.shellMatchesHint("MediaTransport.backCompact", event.key, event.modifiers)) {
-                    mediaCard.triggerTransport("back", event.isAutoRepeat);
-                } else if (root.runtime.shellMatchesHint("MediaTransport.forwardCompact", event.key, event.modifiers)) {
-                    mediaCard.triggerTransport("forward", event.isAutoRepeat);
                 } else if (event.modifiers === Qt.NoModifier && (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers))) {
                     root.adjustSelectedAudio(-root.system.volumeStep);
                 } else if (event.modifiers === Qt.NoModifier && (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers))) {
@@ -2903,12 +2891,6 @@ FocusScope {
                 } else if (root.runtime.shellMatchesHint("AudioDeviceControl.mute", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.muteSelectedAudio();
-                } else if (root.runtime.shellMatchesHint("ControlsMediaCard.shuffle", event.key, event.modifiers)) {
-                    if (!event.isAutoRepeat)
-                        mediaCard.triggerShuffle();
-                } else if (root.runtime.shellMatchesHint("ControlsMediaCard.repeat", event.key, event.modifiers)) {
-                    if (!event.isAutoRepeat)
-                        mediaCard.triggerRepeat();
                 } else if (root.runtime.shellMatchesHint("AudioDeviceControl.muteMicrophone", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         audioDeck.triggerMicrophoneMute();
