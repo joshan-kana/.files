@@ -547,7 +547,7 @@ FocusScope {
                         theme: content.theme
                         motion: content.motion
                         compact: true
-                        horizontalCompact: true
+
                         icon: "󰎄"
                         title: "Player"
                         readback: content.media.available ? (content.media.selectedPlayerIndex + 1) + "/" + content.media.playerCount : "Unavailable"
@@ -571,6 +571,7 @@ FocusScope {
             spacing: content.theme.spacing2
             CenteredActionFlow {
                 id: mediaDisplayActions
+                minimumRowHeight: content.theme.fontSize(78)
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
@@ -584,7 +585,7 @@ FocusScope {
                     theme: content.theme
                     motion: content.motion
                     compact: true
-                    horizontalCompact: true
+
                     icon: DesktopIcons.spectrumGlyph(content.visualizerMode)
                     title: "Visualiser"
                     readback: content.visualizerMode.charAt(0).toUpperCase() + content.visualizerMode.slice(1)
@@ -601,7 +602,7 @@ FocusScope {
                     theme: content.theme
                     motion: content.motion
                     compact: true
-                    horizontalCompact: true
+
                     icon: content.lyricsVisible ? "󰨖" : "󰨕"
                     title: "Lyrics"
                     shortcut: content.runtime.shellHint("MediaContent.lyrics")
@@ -637,6 +638,7 @@ FocusScope {
             }
             CenteredActionFlow {
                 id: mediaPreferenceActions
+                minimumRowHeight: content.theme.fontSize(78)
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
@@ -649,7 +651,7 @@ FocusScope {
                     theme: content.theme
                     motion: content.motion
                     compact: true
-                    horizontalCompact: true
+
                     title: content.media.persistentPreference !== "" ? "Use auto selection" : "Prefer current app"
                     icon: content.media.persistentPreference !== "" ? "󰐄" : "󰐃"
                     shortcut: content.runtime.shellHint("MediaContent.prefer")
@@ -667,7 +669,7 @@ FocusScope {
                     theme: content.theme
                     motion: content.motion
                     compact: true
-                    horizontalCompact: true
+
                     title: "Open player"
                     icon: DesktopIcons.actionGlyph("open")
                     shortcut: content.runtime.shellHint("MediaContent.raise")
