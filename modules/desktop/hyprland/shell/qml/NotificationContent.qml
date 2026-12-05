@@ -148,6 +148,11 @@ FocusScope {
         if (engaged)
             keySink.forceActiveFocus();
     }
+    function openCustomSnooze(notification): void {
+        appSettingsOpen = true;
+        appSettings.selectApplication(notification);
+        Qt.callLater(() => appSettings.editSnooze());
+    }
 
     function navigateBack(): void {
         if (clearConfirmation.pending) {
@@ -685,6 +690,7 @@ FocusScope {
                             expanded: !!groupItem && groupItem.expanded && selected
                             policyOpen: center.policyOpen && selected
                             onPolicyRequested: center.policyOpen = !center.policyOpen
+                            onCustomSnoozeRequested: center.openCustomSnooze(member.modelData)
                             onActivated: {
                                 const sameSelection = center.selectedIndex === groupItem.modelData.groupIndex && center.selectedMemberIndex === member.index;
                                 center.selectedIndex = groupItem.modelData.groupIndex;
@@ -744,6 +750,7 @@ FocusScope {
             runtime: center.runtime
             theme: center.theme
             motion: center.motion
+            onKeyboardRequested: center.focusKeyboard()
         }
 
         FocusScope {
@@ -779,6 +786,12 @@ FocusScope {
                         appSettings.move(-1);
                     } else if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationCard.defaults", event.key, event.modifiers)) {
                         appSettings.reset();
+                    } else if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationCard.snoozeShort", event.key, event.modifiers)) {
+                        appSettings.snooze(15);
+                    } else if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationCard.snoozeHour", event.key, event.modifiers)) {
+                        appSettings.snooze(60);
+                    } else if (!event.isAutoRepeat && center.runtime.shellMatchesHint("NotificationCard.snoozeCustom", event.key, event.modifiers)) {
+                        appSettings.editSnooze();
                     } else if (!event.isAutoRepeat) {
                         const field = Policy.applicationFields().find(entry => center.runtime.shellMatchesHint(entry.action, event.key, event.modifiers));
                         if (field)
@@ -793,7 +806,10 @@ FocusScope {
                     "NotificationCard.silent": "silent",
                     "NotificationCard.criticalOnly": "criticalOnly",
                     "NotificationCard.privatePreview": "privatePreview",
-                    "NotificationCard.defaults": "defaults"
+                    "NotificationCard.defaults": "defaults",
+                    "NotificationCard.snoozeShort": "snoozeShort",
+                    "NotificationCard.snoozeHour": "snoozeHour",
+                    "NotificationCard.snoozeCustom": "snoozeCustom"
                 };
                 const appAction = Object.keys(appActions).find(action => center.runtime.shellMatchesHint(action, event.key, event.modifiers));
                 if (center.runtime.shellMatchesHint("NotificationCard.policy", event.key, event.modifiers)) {
@@ -812,6 +828,13 @@ FocusScope {
                             const prefs = center.notificationState.applicationPreferences(notification);
                             if (name === "defaults")
                                 center.notificationState.resetApplicationPreferences(notification);
+                            else if (name === "snoozeShort")
+                                center.notificationState.snoozeApplication(notification, center.notificationState.applicationSnoozeRemaining(notification) > 0 ? 0 : 15);
+                            else if (name === "snoozeHour") {
+                                if (center.notificationState.applicationSnoozeRemaining(notification) === 0)
+                                    center.notificationState.snoozeApplication(notification, 60);
+                            } else if (name === "snoozeCustom")
+                                center.openCustomSnooze(notification);
                             else
                                 center.notificationState.setApplicationPreference(notification, name, ["popups", "history"].includes(name) ? prefs[name] === false : prefs[name] !== true);
                         }

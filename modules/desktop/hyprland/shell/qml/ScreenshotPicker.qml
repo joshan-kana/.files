@@ -19,6 +19,7 @@ Item {
     property bool copying: true
     property string exportAction: "copy"
     property bool annotateAfterCapture: false
+    property bool recogniseText: false
     property string selectionMode: "image"
     readonly property var encodingPresets: selectionMode === "record" ? [
         {
@@ -303,6 +304,7 @@ Item {
         copying = copy;
         selectionMode = mode;
         annotateAfterCapture = false;
+        recogniseText = false;
         frozenCursor = Boolean(encoding("cursor"));
         remaining = 0;
         initialiseSelection = true;
@@ -442,7 +444,16 @@ Item {
 
     function toggleAnnotation(): void {
         annotateAfterCapture = !annotateAfterCapture;
+        if (annotateAfterCapture)
+            recogniseText = false;
         statusText = annotateAfterCapture ? "ANNOTATE AFTER CAPTURE · " + picker.runtime.shellHint("ScreenshotPicker.capture") + " TO CONFIRM" : "CAPTURE ONLY · " + picker.runtime.shellHint("ScreenshotPicker.capture") + " TO CONFIRM";
+    }
+
+    function toggleRecognition(): void {
+        recogniseText = !recogniseText;
+        if (recogniseText)
+            annotateAfterCapture = false;
+        statusText = recogniseText ? "COPY RECOGNISED TEXT · " + picker.runtime.shellHint("ScreenshotPicker.capture") + " TO CONFIRM" : "CAPTURE IMAGE · " + picker.runtime.shellHint("ScreenshotPicker.capture") + " TO CONFIRM";
     }
 
     function capture(action: string): void {
@@ -475,7 +486,7 @@ Item {
             recordingStart.exec([runtime.recordingToggle, "start", outputName, recordGeometry, selectedAudio, String(encoding("videoFormat")), String(encoding("codec")), String(encoding("frameRate")), String(encoding("videoQuality"))]);
             return;
         }
-        exportAction = annotateAfterCapture ? "annotate" : (copying ? "copy" : "save");
+        exportAction = recogniseText ? "ocr" : annotateAfterCapture ? "annotate" : (copying ? "copy" : "save");
         exporting = true;
         if (!frozenForCapture) {
             // The modal must disappear before grim reads the live desktop;
@@ -772,7 +783,7 @@ Item {
 
                 Flow {
                     id: actions
-                    readonly property real preferredWidth: captureAction.implicitWidth + modeAction.implicitWidth + spacing + (picker.selectionMode !== "record" ? editAction.implicitWidth + spacing : 0)
+                    readonly property real preferredWidth: captureAction.implicitWidth + modeAction.implicitWidth + spacing + (picker.selectionMode !== "record" ? editAction.implicitWidth + textAction.implicitWidth + spacing * 2 : 0)
                     width: Math.min(captureHeader.width, preferredWidth)
                     spacing: picker.theme.spacing1
                     ShellAction {
@@ -787,7 +798,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         icon: picker.selectionMode === "record" ? "󰕧" : "󰹑"
-                        title: picker.selectionMode === "record" ? "Start recording" : picker.annotateAfterCapture ? "Markup" : picker.copying ? "Copy" : "Save"
+                        title: picker.selectionMode === "record" ? "Start recording" : picker.recogniseText ? "Copy text" : picker.annotateAfterCapture ? "Markup" : picker.copying ? "Copy" : "Save"
                         shortcut: picker.runtime.shellHint("ScreenshotPicker.capture")
                         onActivated: picker.capture("")
                     }
@@ -807,6 +818,21 @@ Item {
                         activeColor: theme.toggleColor
                         shortcut: picker.runtime.shellHint("ScreenshotPicker.edit")
                         onActivated: picker.toggleAnnotation()
+                    }
+                    ShellAction {
+                        id: textAction
+                        visible: picker.selectionMode !== "record"
+                        width: visible ? Math.min(actions.width, implicitWidth) : 0
+                        height: implicitHeight
+                        runtime: picker.runtime
+                        theme: picker.theme
+                        motion: picker.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Text"
+                        active: picker.recogniseText
+                        shortcut: picker.runtime.shellHint("ScreenshotPicker.text")
+                        onActivated: picker.toggleRecognition()
                     }
                     ShellAction {
                         id: modeAction
@@ -990,6 +1016,9 @@ Item {
                     else
                         picker.toggleAnnotation();
                 }
+            } else if (picker.runtime.shellMatchesHint("ScreenshotPicker.text", event.key, event.modifiers) && picker.selectionMode !== "record") {
+                if (!event.isAutoRepeat)
+                    picker.toggleRecognition();
             } else if (picker.runtime.shellMatchesHint("ScreenshotPicker.freeze", event.key, event.modifiers) && picker.selectionMode !== "record") {
                 if (!event.isAutoRepeat)
                     picker.toggleFreeze();

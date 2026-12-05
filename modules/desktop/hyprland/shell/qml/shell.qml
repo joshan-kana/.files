@@ -82,6 +82,7 @@ ShellRoot {
     Theme {
         id: qmlTheme
         runtime: qmlRuntime
+        interfaceSpacingPercent: qmlAppearance.interfaceSpacingPercent
         musicReactiveEnabled: root.musicReactiveSurfaceVisible
         shellGlassEnabled: qmlAppearance.shellGlassEnabled
         glassOpacity: qmlAppearance.glassOpacity
@@ -99,6 +100,7 @@ ShellRoot {
 
     ScreenRouter {
         id: qmlScreens
+        runtime: qmlRuntime
     }
 
     PolkitDialog {

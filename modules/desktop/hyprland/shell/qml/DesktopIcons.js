@@ -19,6 +19,7 @@ const destinations = Object.freeze({
   spectrum: "\u{F147D}",
   lyrics: "♪",
   status: "󰋽",
+  spacing: "󰉸",
 });
 
 function glyphFor(destination) {

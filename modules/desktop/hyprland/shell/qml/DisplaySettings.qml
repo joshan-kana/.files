@@ -17,6 +17,7 @@ Column {
     property var monitors: []
     property int outputIndex: 0
     property var profiles: []
+    property bool autoEligible: false
     property int profileIndex: 0
     readonly property var profile: profiles[profileIndex] || null
     property ConfirmationState profileDeletion: ConfirmationState {
@@ -28,6 +29,12 @@ Column {
     readonly property bool profileActionsAvailable: !busy && !previewActive && !changed
     readonly property bool canSaveProfile: profileActionsAvailable && monitors.length > 0 && monitors.every(entry => entry.editable)
     readonly property var output: monitors[outputIndex] || null
+    readonly property var availableColorModes: output?.availableColorModes || []
+    readonly property var colorActions: ({
+            srgb: "DisplaySettings.colorSrgb",
+            wide: "DisplaySettings.colorWide",
+            hdr: "DisplaySettings.colorHdr"
+        })
     property string mode: ""
     property real scaleValue: 1
     property int orientation: 0
@@ -121,6 +128,7 @@ Column {
                     const previous = panel.output?.name;
                     panel.monitors = data.monitors;
                     panel.profiles = data.profiles || [];
+                    panel.autoEligible = data.autoEligible === true;
                     panel.profileIndex = Math.max(0, Math.min(panel.profileIndex, panel.profiles.length - 1));
                     const index = panel.monitors.findIndex(entry => entry.name === previous);
                     panel.outputIndex = index >= 0 ? index : 0;
@@ -340,6 +348,12 @@ Column {
             } else if (!autoRepeat && runtime.shellMatchesHint("DisplaySettings.nextProfile", key, modifiers)) {
                 profileSelector.toggle();
             }
+            return true;
+        }
+        const requestedColor = availableColorModes.find(mode => runtime.shellMatchesHint(colorActions[mode], key, modifiers));
+        if (requestedColor) {
+            if (!autoRepeat)
+                (colorChoices.itemAt(availableColorModes.indexOf(requestedColor)) as ShellAction)?.trigger();
             return true;
         }
         const actions = ["DisplaySettings.saveProfile", "DisplaySettings.nextProfile", "DisplaySettings.previewProfile", "DisplaySettings.deleteProfile", "DisplaySettings.apply", "DisplaySettings.cancel", "DisplaySettings.refresh", "DisplaySettings.native", "DisplaySettings.output", "DisplaySettings.mode", "DisplaySettings.refreshRate", "DisplaySettings.scale", "DisplaySettings.previousScale", "DisplaySettings.orientation", "DisplaySettings.moveLeft", "DisplaySettings.moveRight", "DisplaySettings.moveUp", "DisplaySettings.moveDown"];
@@ -622,6 +636,51 @@ Column {
             }
         }
     }
+    ShellSection {
+        visible: !!panel.output && panel.availableColorModes.length > 0
+        width: parent.width
+        runtime: panel.runtime
+        theme: panel.theme
+        title: "Output color mode"
+        detail: "Native compositor color management · preview with automatic rollback"
+        Row {
+            width: parent.width
+            spacing: panel.theme.spacing2
+            Repeater {
+                id: colorChoices
+                model: panel.availableColorModes
+                delegate: ShellChoice {
+                    required property int index
+                    required property string modelData
+                    width: (parent.width - (colorChoices.count - 1) * panel.theme.spacing2) / Math.max(1, colorChoices.count)
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    choices: colorChoices
+                    choiceIndex: index
+                    title: modelData === "srgb" ? "sRGB" : modelData === "hdr" ? "HDR" : "Wide gamut"
+                    shortcut: panel.runtime.shellHint(panel.colorActions[modelData])
+                    active: panel.output?.colorManagementPreset === modelData
+                    enabled: panel.canRefresh && !!panel.output?.editable
+                    onActivated: {
+                        if (!active)
+                            panel.run("preview-color", [panel.output.name, modelData]);
+                    }
+                }
+            }
+        }
+        ShellText {
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: panel.availableColorModes.length === 1 ? "Wide gamut and HDR unavailable on this output" : "Use the native editor for advanced profiles and calibration"
+            textRole: ShellText.Supporting
+            wrapMode: Text.WordWrap
+        }
+    }
     ShellText {
         width: parent.width
         runtime: panel.runtime
@@ -733,7 +792,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             runtime: panel.runtime
             theme: panel.theme
-            text: panel.previewActive ? "Confirm temporary layout" : panel.changed ? "Unapplied display changes" : "Current layout"
+            text: panel.previewActive ? "Confirm temporary display change" : panel.changed ? "Unapplied display changes" : "Current display state"
             textRole: ShellText.Supporting
             wrapMode: Text.WordWrap
         }
@@ -764,7 +823,7 @@ Column {
             compact: true
             horizontalCompact: true
             icon: DesktopIcons.actionGlyph("confirm")
-            title: panel.previewActive ? "Keep layout" : "Preview layout"
+            title: panel.previewActive ? "Keep change" : "Preview layout"
             activeColor: panel.previewActive ? panel.theme.positive : panel.theme.commandColor
             shortcut: panel.runtime.shellHint("DisplaySettings.apply")
             prominentAction: enabled
@@ -791,6 +850,16 @@ Column {
                 onActivated: panel.run("save-profile")
             }
         ]
+        ShellText {
+            visible: panel.autoEligible
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            text: "Unique hardware match · saved layout restores automatically when displays reconnect"
+            textRole: ShellText.Supporting
+            color: panel.theme.positive
+            wrapMode: Text.WordWrap
+        }
         ShellText {
             visible: panel.profiles.length === 0
             width: parent.width

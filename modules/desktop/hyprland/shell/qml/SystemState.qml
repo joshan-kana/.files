@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Bluetooth
+import Quickshell.Hyprland
 import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import Quickshell.Services.SystemTray
@@ -85,6 +86,30 @@ QtObject {
     readonly property int microphoneVolumePercent: Math.round(microphoneVolume * 100)
     readonly property bool microphoneMuted: microphoneAvailable && audioSource.audio.muted
 
+    // Hyprland reports live screencopy transitions on its existing IPC stream.
+    // There is no portable query for already-active non-portal shares, so an
+    // unobserved session is never presented as a verified inactive session.
+    property bool screenShareObserved: false
+    property int screenShareCount: 0
+    readonly property bool screenSharing: screenShareCount > 0
+    property Connections shareEvents: Connections {
+        target: Hyprland
+        function onRawEvent(event): void {
+            if (event.name !== "screencastv2")
+                return;
+            const state = String(event.data || "").split(",")[0];
+            if (state !== "0" && state !== "1")
+                return;
+            system.screenShareObserved = true;
+            // IPC sends one start/stop event per capture session, not a
+            // complete snapshot. Ending one share must not hide another.
+            system.screenShareCount = Math.max(0, system.screenShareCount + (state === "1" ? 1 : -1));
+        }
+    }
+    // Native screencopy includes screenshots and live previews, not only
+    // portal screen sharing. Describe exactly what the compositor observes.
+    readonly property string screenShareDescription: screenSharing ? "Compositor capture active" : screenShareObserved ? "No capture session observed since last transition" : "Capture activity not yet observed"
+
     readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
     // Peak monitors create internal PipeWire capture nodes. Never offer those
     // as application streams, or monitoring the mixer recursively produces
@@ -105,6 +130,10 @@ QtObject {
     }
     readonly property var audioApplicationStreams: audioStreams.filter(node => isUserAudioStream(node))
     readonly property var audioCaptureStreams: audioInputStreams.filter(node => isUserAudioStream(node))
+    // Only active native PipeWire links qualify as capture activity. A merely
+    // unmuted microphone or an allocated stream is not evidence of capture.
+    readonly property var activeCaptureStreams: audioCaptureStreams.filter(node => linkGroups.some(group => group.state === PwLinkState.Active && (group.source === node || group.target === node)))
+    readonly property string captureDescription: activeCaptureStreams.length > 0 ? activeCaptureStreams.map(node => streamDisplayName(node)).join(", ") : "No active microphone stream observed"
 
     readonly property var outputDevices: pipewireNodes.filter(node => node && !node.isStream && node.isSink && node.audio)
     readonly property var inputDevices: pipewireNodes.filter(node => node && !node.isStream && !node.isSink && node.audio)
@@ -151,7 +180,7 @@ QtObject {
     }
 
     property PwObjectTracker audioTracker: PwObjectTracker {
-        objects: [system.audioSink, system.audioSource].filter(node => node !== null).concat(system.audioStreams).concat(system.audioInputStreams)
+        objects: [system.audioSink, system.audioSource].filter(node => node !== null).concat(system.audioStreams).concat(system.audioInputStreams).concat(system.linkGroups)
     }
 
     readonly property var networkDevices: Networking.devices ? Networking.devices.values : []

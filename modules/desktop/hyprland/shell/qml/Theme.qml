@@ -61,6 +61,7 @@ QtObject {
                 bar: "workspace",
                 frame: "display",
                 motion: "motion",
+                spacing: "display",
                 displays: "display",
                 status: "resources"
             })[kind] || "display";
@@ -104,6 +105,7 @@ QtObject {
         return Qt.rgba(tinted.r, tinted.g, tinted.b, shellGlassEnabled ? glassOpacity : 1);
     }
 
+    property real interfaceSpacingPercent: runtime.appearanceDefaults.interfaceSpacingPercent
     readonly property real textScale: runtime.textScale
 
     function fontSize(size: real): int {
@@ -288,9 +290,10 @@ QtObject {
     readonly property int panelTopOffset: 82
     readonly property int panelSideOffset: 24
 
-    readonly property int spacing1: 4
-    readonly property int spacing2: 8
-    readonly property int spacing3: 12
-    readonly property int spacing4: 16
-    readonly property int spacing5: 24
+    // Spacing scales independently of typography and minimum pointer targets.
+    readonly property int spacing1: Math.max(2, Math.round(4 * interfaceSpacingPercent / 100))
+    readonly property int spacing2: Math.max(4, Math.round(8 * interfaceSpacingPercent / 100))
+    readonly property int spacing3: Math.max(6, Math.round(12 * interfaceSpacingPercent / 100))
+    readonly property int spacing4: Math.max(8, Math.round(16 * interfaceSpacingPercent / 100))
+    readonly property int spacing5: Math.max(12, Math.round(24 * interfaceSpacingPercent / 100))
 }
