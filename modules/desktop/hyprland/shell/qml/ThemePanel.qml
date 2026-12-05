@@ -42,12 +42,14 @@ Item {
             glyph: "󰓎",
             active: panel.favoritesOnly,
             title: panel.favoritesOnly ? "Favourites only" : "All themes",
+            readback: panel.favoritesOnly ? "Favourites" : "All",
             enabled: true
         },
         {
             action: "ThemePanel.polarity",
             glyph: panel.polarityFilter === 1 ? "󰖔" : panel.polarityFilter === 2 ? "󰖙" : "󰔎",
             title: ["Any polarity", "Dark", "Light"][panel.polarityFilter],
+            readback: ["Any", "Dark", "Light"][panel.polarityFilter],
             enabled: true
         },
         {

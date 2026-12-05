@@ -721,6 +721,24 @@ Item {
     }
 
     readonly property var spectrumModeActions: spectrumDetails.modeActions
+    readonly property var labelHelp: [
+        {
+            key: labelMinimal.shortcut,
+            action: labelMinimal.title,
+            state: !appearance.effective("showActionNames") ? "Saved default" : "Available"
+        },
+        {
+            key: labelNamed.shortcut,
+            action: labelNamed.title,
+            state: appearance.effective("showActionNames") ? "Saved default" : "Available"
+        },
+        {
+            key: resetLabels.shortcut,
+            action: resetLabels.title,
+            available: resetLabels.enabled
+        }
+    ]
+
     readonly property int choiceCount: kind === "spacing" ? 3 : screenTuning ? 3 : spectrumTuning ? spectrumDetails.choiceCount : kind === "nightLight" ? nightModes.count + nightDays.count + nightPauses.count : reactiveTuning ? reactivePresets.count + reactiveEmphases.count : kind === "alerts" ? alertPauses.count + quietDays.count : kind === "power" ? powerProfiles.count : kind === "stay" ? stayDurations.count : 0
 
     function activateNumber(number: int): bool {
@@ -800,6 +818,14 @@ Item {
         const card = parameterCard(selectedIndex) as ParameterCard;
         if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
             return false;
+        if (kind === "textScale") {
+            const labelAction = [["SettingsDetail.labelsMinimal", labelMinimal], ["SettingsDetail.labelsNamed", labelNamed], ["SettingsDetail.labelsReset", resetLabels]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
+            if (labelAction) {
+                if (!autoRepeat)
+                    labelAction[1].trigger();
+                return true;
+            }
+        }
         if (kind === "displays")
             return displayDetails.handleKey(key, modifiers, autoRepeat);
         if (kind === "input") {
@@ -1062,6 +1088,75 @@ Item {
                     onActivated: panel.refreshInhibitors()
                 }
             ]
+        }
+
+        // Labels are a presentation preference, not a different keybinding
+        // mode. The footer toggle changes only the current session; these
+        // choices set the durable Appearance override declared in Nix.
+        ShellSection {
+            visible: panel.kind === "textScale"
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            title: "Action labels"
+            detail: "Presentation of names on interactive actions"
+            actions: [
+                ShellUtilityAction {
+                    id: resetLabels
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("reset")
+                    title: "Restore declared action labels"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsReset")
+                    enabled: panel.appearance.hasOverride("showActionNames")
+                    onActivated: panel.appearance.resetActionNames()
+                }
+            ]
+            Row {
+                width: parent.width
+                spacing: panel.theme.spacing2
+                ShellChoice {
+                    id: labelMinimal
+                    width: Math.max(1, (parent.width - parent.spacing) / 2)
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Minimal"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsMinimal")
+                    active: !panel.appearance.effective("showActionNames")
+                    onActivated: panel.appearance.setActionNames(false)
+                }
+                ShellChoice {
+                    id: labelNamed
+                    width: Math.max(1, (parent.width - parent.spacing) / 2)
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: "Named"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsNamed")
+                    active: panel.appearance.effective("showActionNames")
+                    onActivated: panel.appearance.setActionNames(true)
+                }
+            }
+            ShellText {
+                visible: panel.appearance.labelsFlipped
+                width: parent.width
+                runtime: panel.runtime
+                theme: panel.theme
+                text: "Temporary: " + (panel.appearance.showActionNames ? "Named" : "Minimal") + " · Saved: " + (panel.appearance.effective("showActionNames") ? "Named" : "Minimal")
+                textRole: ShellText.Supporting
+                wrapMode: Text.WordWrap
+                color: panel.theme.textMuted
+            }
         }
 
         ScenePanel {

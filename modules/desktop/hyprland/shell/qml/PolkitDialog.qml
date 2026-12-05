@@ -288,6 +288,7 @@ Scope {
                         horizontalCompact: true
                         icon: "󰅖"
                         title: "Cancel"
+                        essentialLabel: true
                         quietAction: true
                         shortcut: auth.runtime.shellHint("PolkitDialog.cancel")
                         onActivated: auth.cancel()
@@ -302,6 +303,7 @@ Scope {
                         horizontalCompact: true
                         icon: "󰄬"
                         title: auth.submitting ? "Verifying" : "Authorize"
+                        essentialLabel: true
                         prominentAction: true
                         shortcut: auth.runtime.shellHint("PolkitDialog.authorize")
                         enabled: !!auth.flow && auth.flow.isResponseRequired && !auth.submitting

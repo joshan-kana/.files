@@ -26,6 +26,51 @@ FocusScope {
         id: internalClearConfirmation
     }
     readonly property bool clearConfirmPending: clearConfirmation.pending.length > 0
+    // Use the actual action labels, not a second fixed Help vocabulary.
+    readonly property var toolbarHelp: [
+        {
+            action: markAllReadAction.title,
+            key: markAllReadAction.shortcut,
+            state: notificationState.unreadCount + " unread",
+            description: "Mark saved notifications read without deleting them.",
+            available: markAllReadAction.enabled
+        },
+        {
+            action: markAllUnreadAction.title,
+            key: markAllUnreadAction.shortcut,
+            state: notificationState.count + " total",
+            description: "Mark saved notifications unread without clearing history.",
+            available: markAllUnreadAction.enabled
+        },
+        {
+            action: silentAction.title,
+            key: silentAction.shortcut,
+            state: notificationState.silent ? "Silent" : "Allowed",
+            description: "Manual silence is separate from saved history."
+        },
+        {
+            action: presentationAction.title,
+            key: presentationAction.shortcut,
+            state: notificationState.presentation ? "Enabled" : "Disabled"
+        },
+        {
+            action: applicationSettingsAction.title,
+            key: applicationSettingsAction.shortcut,
+            description: "Edit notification settings for individual applications."
+        },
+        {
+            action: historyAction.title,
+            key: historyAction.shortcut,
+            state: notificationState.historyEnabled ? "Enabled" : "Disabled",
+            description: "Saved history retention, not deletion."
+        },
+        {
+            action: clearAllAction.title,
+            key: clearAllAction.shortcut,
+            description: "Requires confirmation before clearing saved notifications.",
+            available: clearAllAction.enabled
+        }
+    ]
 
     readonly property var items: [...(notificationState.history || [])].reverse()
     // Group the single notification server's history by application and conversation.
@@ -295,7 +340,7 @@ FocusScope {
             width: parent.width
             spacing: center.theme.spacing1
 
-            Flow {
+            Column {
                 id: titleBar
                 width: parent.width
                 spacing: center.theme.spacing3
@@ -316,20 +361,10 @@ FocusScope {
                         font.pixelSize: center.theme.fontSize(10)
                     }
                 }
-                Item {
-                    visible: titleBar.width >= titleBlock.implicitWidth + actions.preferredWidth + titleBar.spacing * 2
-                    width: visible ? Math.max(0, titleBar.width - titleBlock.implicitWidth - actions.preferredWidth - titleBar.spacing * 2) : 0
-                    height: 1
-                }
-                Flow {
+                CenteredActionFlow {
                     id: actions
-                    readonly property real preferredWidth: {
-                        let total = 0;
-                        for (const item of children)
-                            total += item.width;
-                        return total + spacing * Math.max(0, children.length - 1);
-                    }
-                    width: Math.min(preferredWidth, titleBar.width)
+                    width: titleBar.width
+                    fillWidth: true
                     spacing: center.theme.spacing2
                     ShellAction {
                         id: markAllReadAction
@@ -338,9 +373,10 @@ FocusScope {
                         motion: center.motion
                         compact: true
                         enabled: center.notificationState.unreadCount > 0
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: "󰄭"
                         title: "Mark all read"
                         shortcut: center.runtime.shellHint("NotificationContent.markAllRead")
@@ -354,9 +390,10 @@ FocusScope {
                         motion: center.motion
                         compact: true
                         enabled: center.notificationState.count > center.notificationState.unreadCount
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: "󰄬"
                         title: "Mark all unread"
                         shortcut: center.runtime.shellHint("NotificationContent.markAllUnread")
@@ -371,9 +408,10 @@ FocusScope {
                         compact: true
                         active: center.notificationState.silent
                         activeColor: center.theme.warning
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: center.notificationState.silent ? "󰂛" : "󰂚"
                         title: center.notificationState.silent ? "Resume alerts" : "Pause alerts"
                         shortcut: center.runtime.shellHint("NotificationContent.silent")
@@ -388,9 +426,10 @@ FocusScope {
                         compact: true
                         active: center.notificationState.presentation
                         activeColor: center.theme.warning
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: center.notificationState.presentation ? "󰍺" : "󰍹"
                         title: center.notificationState.presentation ? "Exit presentation mode" : "Presentation mode"
                         shortcut: center.runtime.shellHint("NotificationContent.presentation")
@@ -404,11 +443,12 @@ FocusScope {
                         motion: center.motion
                         compact: true
                         iconOnly: true
+                        animateLayout: true
                         icon: "󰒓"
                         title: center.appSettingsOpen ? "Back to notifications" : "App notification settings"
                         shortcut: center.runtime.shellHint("NotificationContent.apps")
                         active: center.appSettingsOpen
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         onActivated: {
                             center.clearConfirmation.cancel();
@@ -423,9 +463,10 @@ FocusScope {
                         compact: true
                         active: center.notificationState.historyEnabled
                         activeColor: theme.toggleColor
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: center.notificationState.historyEnabled ? "󰋚" : "󰗨"
                         title: center.notificationState.historyEnabled ? "Disable saved history" : "Enable saved history"
                         shortcut: center.runtime.shellHint("NotificationContent.history")
@@ -439,9 +480,10 @@ FocusScope {
                         motion: center.motion
                         compact: true
                         enabled: center.notificationState.count > 0 && !center.clearConfirmation.pending
-                        width: Math.max(center.theme.minActionTarget, implicitWidth)
+                        width: actions.actionWidth(this)
                         height: Math.max(center.theme.minActionTarget, implicitHeight)
                         iconOnly: true
+                        animateLayout: true
                         icon: "󰆴"
                         title: "Clear all"
                         shortcut: center.runtime.shellHint("NotificationContent.clearAll")
@@ -456,6 +498,7 @@ FocusScope {
                         compact: true
                         horizontalCompact: true
                         title: "Confirm clear"
+                        essentialLabel: true
                         icon: "󰄬"
                         actionId: "NotificationContent.confirmClear"
                         onActivated: center.confirmClearAll()
@@ -468,6 +511,7 @@ FocusScope {
                         compact: true
                         horizontalCompact: true
                         title: "Cancel"
+                        essentialLabel: true
                         actionId: "NotificationContent.cancelClear"
                         onActivated: center.clearConfirmation.cancel()
                     }

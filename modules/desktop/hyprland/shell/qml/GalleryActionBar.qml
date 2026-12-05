@@ -33,8 +33,10 @@ CenteredActionFlow {
             horizontalCompact: true
             title: modelData.title
             icon: modelData.glyph || ""
-            iconOnly: !!modelData.iconOnly
-            inlineIconHint: iconOnly
+            iconOnly: !bar.theme.showActionNames
+            readback: !bar.theme.showActionNames ? modelData.readback || "" : ""
+            animateLayout: true
+            inlineIconHint: false
             active: !!modelData.active
             activeColor: active ? bar.theme.toggleColor : bar.theme.commandColor
             enabled: modelData.enabled !== false

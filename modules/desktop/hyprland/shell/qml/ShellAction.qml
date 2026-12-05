@@ -23,12 +23,16 @@ Item {
     // Text-labelled switches and ordinary actions need a distinct painted
     // control layer even inside another control surface. Only icon-only
     // switches and intentionally quiet actions omit their outer shape.
-    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || (switchControl && iconOnly) ? "transparent" : active ? theme.blend(theme.layer3, activeColor, theme.dark ? 0.18 : 0.12) : theme.layer3
+    property color actionFill: prominentAction ? theme.solidFill(activeColor) : quietAction || (switchControl && effectiveIconOnly) ? "transparent" : active ? theme.blend(theme.layer3, activeColor, theme.dark ? 0.18 : 0.12) : theme.layer3
     property color iconColor: prominentAction || active ? actionForeground : theme.readableColor(activeColor, actionFill.a > 0 ? actionFill : theme.panelBase)
     property bool compact: false
     property bool horizontalCompact: false
     property bool headerEntry: false
     property bool iconOnly: false
+    property bool essentialLabel: false
+    property string readback: ""
+    readonly property bool effectiveIconOnly: title.length === 0 ? iconOnly : !essentialLabel && !theme.showActionNames && (icon.length > 0 || iconName.length > 0 || switchControl)
+    property bool animateLayout: false
     property bool iconHint: shortcut.length > 0
     property bool switchControl: false
     property bool quietAction: false
@@ -41,12 +45,19 @@ Item {
 
     signal activated
 
+    TextMetrics {
+        id: readbackMetrics
+        text: root.readback.length > 0 ? root.readback : "0"
+        font.family: root.runtime.fontMono
+        font.pixelSize: root.theme.fontSupporting
+    }
     readonly property real inlineGlyphWidth: iconName.length > 0 ? theme.fontSize(17) : icon.length > 0 ? inlineIcon.implicitWidth : 0
     readonly property real inlineHintWidth: shortcut.length > 0 ? inlineHint.implicitWidth : 0
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
-    implicitWidth: iconOnly ? Math.max(theme.minActionTarget, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width)) + theme.spacing1 + inlineGlyphWidth + inlineHintWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0) + (inlineHintWidth > 0 ? theme.spacing2 : 0) : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
-    implicitHeight: iconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineLabel.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
+    readonly property real preferredLayoutHeight: Math.max(theme.minActionTarget, implicitHeight)
+    implicitWidth: effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, iconHint ? inlineHintWidth : 0) + theme.spacing2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width)) + theme.spacing1 + inlineGlyphWidth + inlineHintWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0) + (inlineHintWidth > 0 ? theme.spacing2 : 0) : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth)))
+    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + (iconHint ? inlineHint.implicitHeight + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineLabel.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
     TextMetrics {
         id: actionLabelMetrics
@@ -57,7 +68,7 @@ Item {
     Accessible.checkable: switchControl
     Accessible.checked: switchControl && active
     Accessible.name: title
-    Accessible.description: subtitle
+    Accessible.description: readback.length > 0 ? (subtitle.length > 0 ? subtitle + " · " + readback : readback) : subtitle
     // Assistive-technology press must use the same activation signal as
     // pointer and keyboard controls. A role/name without a press handler is
     // discoverable but cannot actually invoke sender-owned actions.
@@ -87,6 +98,34 @@ Item {
     function trigger(): void {
         if (enabled)
             interaction.trigger();
+    }
+    Behavior on x {
+        enabled: root.animateLayout
+        Anim {
+            motion: root.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on y {
+        enabled: root.animateLayout
+        Anim {
+            motion: root.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on width {
+        enabled: root.animateLayout
+        Anim {
+            motion: root.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on height {
+        enabled: root.animateLayout
+        Anim {
+            motion: root.motion
+            type: Anim.DefaultSpatial
+        }
     }
     Behavior on animatedScaleX {
         enabled: root.motion.enabled
@@ -138,13 +177,20 @@ Item {
 
         Column {
             id: content
-            visible: !root.horizontalCompact
-            width: Math.max(1, root.width - (root.iconOnly ? 0 : root.horizontalPadding * 2))
+            visible: !root.horizontalCompact && (!root.effectiveIconOnly || opacity > 0)
+            opacity: root.effectiveIconOnly ? 0 : 1
+            Behavior on opacity {
+                Anim {
+                    motion: root.motion
+                    type: Anim.FastEffects
+                }
+            }
+            width: Math.max(1, root.width - root.horizontalPadding * 2)
             anchors.centerIn: parent
             spacing: root.theme.spacing1
 
             Text {
-                visible: !root.iconOnly && root.icon.length > 0
+                visible: root.icon.length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.icon
                 rotation: root.iconRotation
@@ -155,7 +201,7 @@ Item {
 
             ShellText {
                 id: stackedLabel
-                visible: !root.iconOnly
+                visible: true
                 width: Math.max(1, root.width - root.horizontalPadding * 2)
                 horizontalAlignment: root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
                 wrapMode: Text.WordWrap
@@ -169,7 +215,7 @@ Item {
 
             ShellText {
                 id: stackedSubtitle
-                visible: !root.iconOnly && root.subtitle.length > 0
+                visible: root.subtitle.length > 0
                 width: Math.max(1, root.width - root.horizontalPadding * 2)
                 horizontalAlignment: root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
                 runtime: root.runtime
@@ -185,7 +231,14 @@ Item {
         // labels, symbols and keyboard hints instead of stacking three rows.
         Row {
             id: inlineContent
-            visible: root.horizontalCompact && !root.iconOnly
+            visible: root.horizontalCompact && (!root.effectiveIconOnly || opacity > 0)
+            opacity: root.effectiveIconOnly ? 0 : 1
+            Behavior on opacity {
+                Anim {
+                    motion: root.motion
+                    type: Anim.FastEffects
+                }
+            }
             anchors {
                 verticalCenter: parent.verticalCenter
                 left: parent.left
@@ -244,24 +297,73 @@ Item {
             }
         }
 
-        // Icon-only actions share one fixed glyph box, independent of font bearings.
-        Text {
-            visible: root.iconOnly && !root.inlineSymbol
+        // Icon-only action identity and live readback share one measured group.
+        Column {
+            id: compactContent
+            visible: !root.inlineSymbol && (root.effectiveIconOnly || opacity > 0)
+            opacity: root.effectiveIconOnly ? 1 : 0
+            Behavior on opacity {
+                Anim {
+                    motion: root.motion
+                    type: Anim.FastEffects
+                }
+            }
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: root.iconHint ? -(inlineHint.implicitHeight + root.theme.spacing1) / 2 : 0
-            width: root.width
-            height: root.symbolHeight
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: root.icon
-            rotation: root.iconRotation
-            color: root.iconColor
-            font.family: "Symbols Nerd Font"
-            font.pixelSize: root.theme.fontSize(17)
+            spacing: root.theme.spacing1
+            Item {
+                width: root.width
+                height: root.symbolHeight
+                Text {
+                    anchors.centerIn: parent
+                    visible: root.iconName.length === 0
+                    text: root.icon
+                    rotation: root.iconRotation
+                    color: root.iconColor
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: root.theme.fontSize(17)
+                }
+                Image {
+                    anchors.centerIn: parent
+                    visible: root.iconName.length > 0
+                    width: root.theme.iconRegular
+                    height: width
+                    source: visible ? Quickshell.iconPath(root.iconName) : ""
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                }
+            }
+            ShellText {
+                visible: root.readback.length > 0
+                width: root.width
+                runtime: root.runtime
+                theme: root.theme
+                text: root.readback
+                textRole: ShellText.Utility
+                color: root.theme.textMuted
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: root.theme.fontSupporting
+            }
+            KeyHint {
+                visible: root.iconHint && root.shortcut.length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                shortcut: root.shortcut
+                compact: true
+                runtime: root.runtime
+                theme: root.theme
+                emphasized: root.active
+                emphasisColor: root.activeColor
+            }
         }
 
         Row {
-            visible: root.iconOnly && root.inlineSymbol
+            visible: root.inlineSymbol && (root.effectiveIconOnly || opacity > 0)
+            opacity: root.effectiveIconOnly ? 1 : 0
+            Behavior on opacity {
+                Anim {
+                    motion: root.motion
+                    type: Anim.FastEffects
+                }
+            }
             anchors.centerIn: parent
             spacing: root.theme.spacing1
 
@@ -303,25 +405,12 @@ Item {
         }
 
         KeyHint {
-            visible: !root.iconOnly && !root.horizontalCompact && root.shortcut.length > 0
+            visible: !root.effectiveIconOnly && !root.horizontalCompact && root.shortcut.length > 0
             anchors {
                 top: parent.top
                 right: parent.right
                 margins: root.theme.spacing2
             }
-            shortcut: root.shortcut
-            compact: true
-            runtime: root.runtime
-            theme: root.theme
-            emphasized: root.active
-            emphasisColor: root.activeColor
-        }
-
-        KeyHint {
-            visible: root.iconOnly && root.iconHint && !root.inlineSymbol && root.shortcut.length > 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 2
             shortcut: root.shortcut
             compact: true
             runtime: root.runtime
@@ -337,7 +426,7 @@ Item {
         motion: root.motion
         disabled: !root.enabled
         selected: root.active
-        keyboardFocusable: !root.iconOnly || root.iconHint || root.title.length > 0
+        keyboardFocusable: !root.effectiveIconOnly || root.iconHint || root.title.length > 0
         Accessible.role: root.Accessible.role
         Accessible.checkable: root.Accessible.checkable
         Accessible.checked: root.Accessible.checked

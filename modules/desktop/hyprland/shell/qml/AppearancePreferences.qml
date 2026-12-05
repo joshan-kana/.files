@@ -96,6 +96,22 @@ QtObject {
             saved.write(next);
     }
 
+    // The Nix baseline and persistent preference use the existing Appearance
+    // store. The footer switch is deliberately session-only.
+    property bool labelsFlipped: false
+    readonly property bool showActionNames: effective("showActionNames") !== labelsFlipped
+    function toggleLabels(): void {
+        labelsFlipped = !labelsFlipped;
+    }
+    function setActionNames(value: bool): void {
+        storeOverride("showActionNames", value);
+        labelsFlipped = false;
+    }
+    function resetActionNames(): void {
+        clearOverride("showActionNames");
+        labelsFlipped = false;
+    }
+
     readonly property real textScale: effective("textScale")
     function setTextScale(value: real): void {
         const bounds = runtime.constraints.appearance.textScale;

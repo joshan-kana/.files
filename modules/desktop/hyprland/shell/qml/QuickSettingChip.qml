@@ -11,6 +11,11 @@ Item {
     required property Motion motion
     property string title: ""
     property string subtitle: ""
+    // A live readback is not an action name. It stays visible in both modes.
+    property string readback: ""
+    property bool essentialLabel: false
+    readonly property bool labelsVisible: theme.showActionNames || essentialLabel
+    readonly property string supportingText: readback.length > 0 ? readback : subtitle
     property string icon: ""
     property string actionId: ""
     property string shortcut: actionId.length > 0 ? runtime.shellHint(actionId) : ""
@@ -65,8 +70,36 @@ Item {
         press.trigger();
     }
 
-    implicitWidth: Math.max(140 * theme.textScale, labelMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
-    implicitHeight: Math.max(72, tileContent.implicitHeight + (subtitle.length > 0 ? theme.spacing2 : theme.spacing3) + 3 + theme.spacing2)
+    implicitWidth: Math.max(140 * theme.textScale, (labelsVisible ? labelMetrics.advanceWidth + theme.spacing2 * 2 : 0), supportingMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
+    // Measure the destination height, not the currently animating label's
+    // height; the parent Flow should reflow once per mode change, not per frame.
+    readonly property real namedContentHeight: chip.theme.fontSize(21) + chip.theme.spacing1 + tileLabel.implicitHeight + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
+    readonly property real minimalContentHeight: chip.theme.fontSize(21) + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
+    implicitHeight: Math.max(72, (labelsVisible ? namedContentHeight : minimalContentHeight) + theme.spacing4 * 2)
+    Behavior on x {
+        Anim {
+            motion: chip.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on y {
+        Anim {
+            motion: chip.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on width {
+        Anim {
+            motion: chip.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on height {
+        Anim {
+            motion: chip.motion
+            type: Anim.DefaultSpatial
+        }
+    }
     opacity: enabled ? 1 : 0.42
     Behavior on opacity {
         Anim {
@@ -79,8 +112,14 @@ Item {
         text: chip.title
         font: tileLabel.font
     }
+    TextMetrics {
+        id: supportingMetrics
+        text: chip.supportingText.length > 0 ? chip.supportingText : "0"
+        font: valueText.font
+    }
     Accessible.role: Accessible.Grouping
     Accessible.name: title
+    Accessible.description: supportingText
 
     ShellSurface {
         id: chipSurface
@@ -110,14 +149,9 @@ Item {
         // independently to the tile surface.
         Column {
             id: tileContent
-            anchors {
-                fill: parent
-                leftMargin: chip.theme.spacing2
-                rightMargin: chip.theme.spacing2
-                topMargin: (chip.subtitle.length > 0 ? chip.theme.spacing2 : chip.theme.spacing3) + 3
-                bottomMargin: chip.theme.spacing2
-            }
-            spacing: chip.subtitle.length > 0 ? chip.theme.spacing1 : chip.theme.spacing2
+            anchors.centerIn: parent
+            width: Math.max(1, parent.width - chip.theme.spacing2 * 2)
+            spacing: chip.theme.spacing1
 
             Item {
                 width: parent.width
@@ -131,6 +165,13 @@ Item {
                     color: chip.theme.readableColor(chip.activeColor, chipSurface.fillColor)
                     font.family: "Symbols Nerd Font"
                     font.pixelSize: chip.theme.fontSize(20)
+                    scale: chip.labelsVisible ? 1 : 1.25
+                    Behavior on scale {
+                        Anim {
+                            motion: chip.motion
+                            type: Anim.DefaultSpatial
+                        }
+                    }
                 }
             }
 
@@ -140,6 +181,21 @@ Item {
                 runtime: chip.runtime
                 theme: chip.theme
                 text: chip.title
+                visible: chip.labelsVisible || opacity > 0
+                opacity: chip.labelsVisible ? 1 : 0
+                height: chip.labelsVisible ? implicitHeight : 0
+                Behavior on opacity {
+                    Anim {
+                        motion: chip.motion
+                        type: Anim.FastEffects
+                    }
+                }
+                Behavior on height {
+                    Anim {
+                        motion: chip.motion
+                        type: Anim.DefaultSpatial
+                    }
+                }
                 color: chip.theme.textStrong
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
@@ -147,11 +203,12 @@ Item {
                 font.weight: chip.active ? Font.DemiBold : Font.Medium
             }
             ShellText {
-                visible: chip.subtitle.length > 0
+                id: valueText
+                visible: chip.supportingText.length > 0
                 width: parent.width
                 runtime: chip.runtime
                 theme: chip.theme
-                text: chip.subtitle
+                text: chip.supportingText
                 textRole: ShellText.Utility
                 color: chip.theme.textMuted
                 horizontalAlignment: Text.AlignHCenter
@@ -258,7 +315,7 @@ Item {
         manualHover: quickAction.visible && quickAction.pointerHovered
         Accessible.role: Accessible.Button
         Accessible.name: chip.hasDetails ? chip.detailName + " · " + chip.title : chip.title
-        Accessible.description: chip.subtitle
+        Accessible.description: chip.supportingText
         Accessible.onPressAction: press.trigger()
         stateColor: chip.theme.textStrong
         hoverOpacity: 0.05

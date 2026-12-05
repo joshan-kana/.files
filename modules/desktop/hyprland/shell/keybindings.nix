@@ -382,6 +382,9 @@
           "LyricsDetail.background" = "SHIFT+B";
           "LyricsDetail.duet" = "SHIFT+D";
           "SettingsDetail.toggle" = "T";
+          "SettingsDetail.labelsMinimal" = "M";
+          "SettingsDetail.labelsNamed" = "N";
+          "SettingsDetail.labelsReset" = "SHIFT+M";
           "SpectrumDetail.off" = "Q";
           "SpectrumDetail.bars" = "W";
           "SpectrumDetail.curve" = "E";
@@ -658,6 +661,7 @@
           "ShellExpansionHost.helpClose" = "Esc";
           "ShellExpansionHost.helpDown" = "NAV_KEY_DOWN_PRIMARY";
           "ShellExpansionHost.helpOpen" = "?";
+          "ShellExpansionHost.labels" = ";";
           "ShellExpansionHost.helpPage" = "U/D · PGUP/PGDN";
           "ShellExpansionHost.helpPageDown" = "D";
           "ShellExpansionHost.helpPageUp" = "U";

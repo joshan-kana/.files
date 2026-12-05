@@ -107,6 +107,7 @@ QtObject {
 
     property real interfaceSpacingPx: runtime.appearanceDefaults.interfaceSpacingPx
     property real textScale: runtime.textScale
+    property bool showActionNames: runtime.appearanceDefaults.showActionNames
 
     function fontSize(size: real): int {
         return Math.max(1, Math.round(size * textScale));

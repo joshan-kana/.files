@@ -796,6 +796,11 @@ in
   scopeOptions.appearance = lib.mkOption {
     type = lib.types.submodule {
       options = {
+        showActionNames = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Show action names alongside glyphs and keyhints across the desktop.";
+        };
         wallpaperSpectrumEnabled = lib.mkOption {
           type = lib.types.bool;
           default = true;

@@ -1014,6 +1014,7 @@ Column {
             horizontalCompact: true
             icon: DesktopIcons.actionGlyph("confirm")
             title: panel.previewActive ? "Keep change" : "Preview layout"
+            essentialLabel: true
             activeColor: panel.previewActive ? panel.theme.positive : panel.theme.commandColor
             shortcut: panel.runtime.shellHint("DisplaySettings.apply")
             prominentAction: enabled
