@@ -81,7 +81,7 @@ preview | open | edit | copy | trash | ocr | qr)
       path="$frame"
     fi
     if [ "$action" = qr ]; then
-      code="$(zbarimg --quiet --raw "$path" 2>/dev/null)" || {
+      code="$(zbarimg --quiet --raw --set disable --set qrcode.enable "$path" 2>/dev/null)" || {
         printf '%s\n' 'QR decoding failed' >&2
         exit 1
       }

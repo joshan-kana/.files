@@ -1414,6 +1414,8 @@ in
     description = "Absolute path to a video wallpaper, played by mpvpaper over the Stylix background.";
   };
 
+  hardware.i2c.enable = lib.mkDefault true;
+
   assertions = [
     {
       assertion = scopeConfig.videoWallpaper == null || lib.hasPrefix "/" scopeConfig.videoWallpaper;
@@ -1787,6 +1789,7 @@ in
           nightLightControl = lib.getExe nightLightControl;
           displaySettings = lib.getExe pkgs.nwg-displays;
           displayControl = lib.getExe displayControl;
+          displayDdc = lib.getExe displayDdc;
           notifySend = lib.getExe' pkgs.libnotify "notify-send";
         };
       };
@@ -1833,6 +1836,18 @@ in
           pkgs.systemd
         ];
         text = builtins.readFile ./scripts/lock.sh;
+      };
+
+      displayDdc = pkgs.writeShellApplication {
+        name = "desktop-shell-display-ddc";
+        runtimeInputs = [
+          pkgs.ddcutil
+          pkgs.python3
+          osConfig.programs.hyprland.package
+        ];
+        text = ''
+          exec python3 ${./scripts/display-ddc.py} "$@"
+        '';
       };
 
       displayControl = pkgs.writeShellApplication {

@@ -679,7 +679,7 @@ FocusScope {
                         compact: true
                         horizontalCompact: true
                         icon: "󰍽"
-                        title: "Open EasyEffects"
+                        title: "Configure audio effects"
                         shortcut: mixer.runtime.shellHint("AudioMixerContent.effectsOpen")
                         onActivated: effectsState.openEditor()
                     }

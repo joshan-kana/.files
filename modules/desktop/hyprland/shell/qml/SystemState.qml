@@ -90,25 +90,33 @@ QtObject {
     // There is no portable query for already-active non-portal shares, so an
     // unobserved session is never presented as a verified inactive session.
     property bool screenShareObserved: false
-    property int screenShareCount: 0
+    property var observedCaptures: ({})
+    readonly property int screenShareCount: Object.values(observedCaptures).reduce((total, count) => total + count, 0)
     readonly property bool screenSharing: screenShareCount > 0
     property Connections shareEvents: Connections {
         target: Hyprland
         function onRawEvent(event): void {
             if (event.name !== "screencastv2")
                 return;
-            const state = String(event.data || "").split(",")[0];
-            if (state !== "0" && state !== "1")
+            const fields = String(event.data || "").split(",");
+            if (fields.length < 3 || !["0", "1"].includes(fields[0]))
                 return;
             system.screenShareObserved = true;
-            // IPC sends one start/stop event per capture session, not a
-            // complete snapshot. Ending one share must not hide another.
-            system.screenShareCount = Math.max(0, system.screenShareCount + (state === "1" ? 1 : -1));
+            const key = fields[1] + ":" + fields.slice(2).join(",");
+            // Match independent start/stop events by captured target.
+            // This is not an inventory of sessions that predate shell start.
+            const next = Object.assign({}, system.observedCaptures);
+            const count = Math.max(0, (next[key] || 0) + (fields[0] === "1" ? 1 : -1));
+            if (count > 0)
+                next[key] = count;
+            else
+                delete next[key];
+            system.observedCaptures = next;
         }
     }
     // Native screencopy includes screenshots and live previews, not only
     // portal screen sharing. Describe exactly what the compositor observes.
-    readonly property string screenShareDescription: screenSharing ? "Compositor capture active" : screenShareObserved ? "No capture session observed since last transition" : "Capture activity not yet observed"
+    readonly property string screenShareDescription: screenSharing ? screenShareCount + " compositor capture" + (screenShareCount === 1 ? "" : "s") + " observed · application unknown" : screenShareObserved ? "No current capture observed by this shell" : "Capture activity not yet observed"
 
     readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
     // Peak monitors create internal PipeWire capture nodes. Never offer those
@@ -133,7 +141,7 @@ QtObject {
     // Only active native PipeWire links qualify as capture activity. A merely
     // unmuted microphone or an allocated stream is not evidence of capture.
     readonly property var activeCaptureStreams: audioCaptureStreams.filter(node => linkGroups.some(group => group.state === PwLinkState.Active && (group.source === node || group.target === node)))
-    readonly property string captureDescription: activeCaptureStreams.length > 0 ? activeCaptureStreams.map(node => streamDisplayName(node)).join(", ") : "No active microphone stream observed"
+    readonly property string captureDescription: !Pipewire.nodes ? "Input capture status unavailable" : activeCaptureStreams.length > 0 ? activeCaptureStreams.map(node => streamDisplayName(node)).join(", ") : "No active microphone stream observed"
 
     readonly property var outputDevices: pipewireNodes.filter(node => node && !node.isStream && node.isSink && node.audio)
     readonly property var inputDevices: pipewireNodes.filter(node => node && !node.isStream && !node.isSink && node.audio)
