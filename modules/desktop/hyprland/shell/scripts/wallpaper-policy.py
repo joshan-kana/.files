@@ -130,6 +130,7 @@ def status(state, progress):
     """Expose confirmed policy state and the last observed outcome."""
     return {
         "policy": resolved(state),
+        "hasOverrides": bool(state.get("overrides", {})),
         "favorites": [str(ROOT / path) for path in favorites(state)],
         "nextDue": progress.get("nextDue", 0),
         "error": progress.get("error", ""),

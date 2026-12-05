@@ -281,6 +281,7 @@ Item {
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore sampling defaults"
                     shortcut: panel.runtime.shellHint("ResourceDashboard.defaults")
+                    enabled: panel.resourceState.preferences.hasOverrides
                     onActivated: {
                         panel.cancelNested();
                         panel.resourceState.resetSampling();

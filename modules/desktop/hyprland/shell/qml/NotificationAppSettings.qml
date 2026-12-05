@@ -192,8 +192,8 @@ Item {
                                 height: fieldAction.height
                                 ShellUtilityAction {
                                     anchors.centerIn: parent
-                                    visible: panel.notificationState.applicationFieldOverridden(entry.modelData.key, fieldPair.modelData.key)
-                                    width: visible ? implicitWidth : 0
+                                    enabled: panel.notificationState.applicationFieldOverridden(entry.modelData.key, fieldPair.modelData.key)
+                                    width: implicitWidth
                                     height: visible ? implicitHeight : 0
                                     runtime: panel.runtime
                                     theme: panel.theme
@@ -221,7 +221,7 @@ Item {
                         }
                     }
                     ShellAction {
-                        visible: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) === 0
+                        enabled: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) === 0
                         width: implicitWidth
                         height: Math.max(40, implicitHeight)
                         runtime: panel.runtime
@@ -245,6 +245,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Reset"
+                        enabled: panel.notificationState.applicationCanReset(entry.modelData.key)
                         shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.defaults") : ""
                         onActivated: {
                             panel.selectedIndex = entry.index;

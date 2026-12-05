@@ -731,6 +731,28 @@ esac
         runtime.write_text('{"appearance":{}}')
         self.assertNotEqual(self.run_script(self.home / "wallpaper-library.sh", "current-resize", "all").returncode, 0)
 
+    def test_wallpaper_all_reset_clears_disconnected_output_overrides(self):
+        """Restoring all displays removes stale selections for offline monitors too."""
+        directory = self.state / "desktop-shell" / "wallpapers"
+        directory.mkdir(parents=True)
+        for output in ("all", "Virtual-1", "Disconnected-2"):
+            (directory / f"{output}.wall").write_text("fit\n/private/fixture.png\n")
+        (directory / "policy.json").write_text('{"favorites": ["image.png"]}')
+        self.executable("systemctl", 'printf "%s\n" "$*" >> "$XDG_RUNTIME_DIR/wallpaper-commands"')
+        source = self.home / "wallpaper-library.sh"
+        source.write_text(
+            "set -euo pipefail\n" + (SCRIPTS / "wallpaper-common.sh").read_text() + (SCRIPTS / "wallpaper-library.sh").read_text()
+        )
+        self.assertEqual(self.run_script(source, "has-override", "Disconnected-2").stdout.strip(), "true")
+        result = self.run_script(source, "reset", "all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(list(directory.glob("*.wall")))
+        self.assertTrue((directory / "policy.json").exists())
+        self.assertEqual(self.run_script(source, "has-override", "Disconnected-2").stdout.strip(), "false")
+        calls = (self.runtime / "wallpaper-commands").read_text()
+        self.assertIn("desktop-shell-wallpaper-video@Disconnected-2.service", calls)
+        self.assertIn("desktop-shell-wallpaper-image.service", calls)
+
     def test_recording_start_acknowledges_service_owned_state(self):
         """Successful service admission is not merely a queued systemd job."""
         self.executable(
@@ -880,6 +902,40 @@ printf 'exported-frames' > "$destination"
         failed = self.run_script(SCRIPTS / "recordings.sh", "export", name, "mp4", "libx264", "30", "0", "23", "no")
         self.assertNotEqual(failed.returncode, 0)
         self.assertEqual(sorted(directory.iterdir()), before)
+
+    def test_external_reset_availability_uses_actual_override_state(self):
+        """A global reset is available only for external state it can clear."""
+        source = SCRIPTS / "reset-availability.py"
+
+        def available():
+            return json.loads(
+                subprocess.run([sys.executable, str(source)], env=self.env, text=True, capture_output=True, check=True).stdout
+            )["available"]
+
+        self.assertFalse(available())
+        target = self.state / "desktop-shell"
+        target.mkdir()
+        capture = target / "capture-locations.json"
+        capture.write_text("{}")
+        self.assertFalse(available())
+        capture.write_text('{"screenshots": "/private/captures"}')
+        self.assertTrue(available())
+        capture.write_text("{}")
+        wallpapers = target / "wallpapers"
+        wallpapers.mkdir()
+        policy = wallpapers / "policy.json"
+        policy.write_text('{"overrides": {}, "favorites": ["a.png"]}')
+        self.assertFalse(available())
+        policy.write_text('{"overrides": {"mode": "interval"}, "favorites": []}')
+        self.assertTrue(available())
+        policy.write_text('{"overrides": {}}')
+        selection = wallpapers / "all.wall"
+        selection.write_text("crop\n/private/wallpaper.png\n")
+        self.assertTrue(available())
+        selection.unlink()
+        self.assertFalse(available())
+        policy.write_text("bad-json")
+        self.assertTrue(available())
 
     def test_screenshot_copy_failure_does_not_report_success(self):
         """Clipboard failure leaves the frozen capture retryable."""
