@@ -179,26 +179,50 @@ require("blink.cmp").setup({
 				end,
 			},
 		},
-		transform_items = function(_, items)
+		transform_items = function(ctx, items)
 			local seen, unique = {}, {}
+			local allowAssignmentSnippet
 			for _, item in ipairs(items) do
 				if item.source_id == "lsp" then
 					local name = item.filterText or item.label
 					local insertion = item.textEdit and item.textEdit.newText or item.insertText
-					-- An option-name completion should not insert the language server's
-					-- full sample assignment. Explicit snippet completions are unaffected.
+					-- Keep the option's example/default snippet for a new binding.
+					-- In an existing assignment or a selected value, only insert its name.
 					if
-						item.insertTextFormat == 2
+						vim.bo[ctx.bufnr].filetype == "nix"
+						and item.insertTextFormat == 2
 						and type(name) == "string"
 						and type(insertion) == "string"
 						and insertion:sub(1, #name + 3) == name .. " = "
 					then
-						if item.textEdit then
-							item.textEdit.newText = name
+						if allowAssignmentSnippet == nil then
+							allowAssignmentSnippet = false
+							local ok, node = pcall(vim.treesitter.get_node, {
+								bufnr = ctx.bufnr,
+								pos = { ctx.cursor[1] - 1, math.max(0, ctx.cursor[2] - 1) },
+							})
+							local inPath = false
+							while ok and node do
+								if node:type() == "select_expression" then
+									break
+								elseif node:type() == "attrpath" then
+									inPath = true
+								elseif node:type() == "binding" then
+									allowAssignmentSnippet = inPath
+										and not ctx.line:sub(ctx.cursor[2] + 1):match("^%s*=")
+									break
+								end
+								node = node:parent()
+							end
 						end
-						item.insertText = name
-						item.insertTextFormat = 1
-						item.label = name
+						if not allowAssignmentSnippet then
+							if item.textEdit then
+								item.textEdit.newText = name
+							end
+							item.insertText = name
+							item.insertTextFormat = 1
+							item.label = name
+						end
 					end
 				end
 				local replacement = item.textEdit and item.textEdit.newText or item.insertText or item.label

@@ -1,5 +1,5 @@
 diff --git a/lib/Controller/Completion.cpp b/lib/Controller/Completion.cpp
-index f802db1..f029ef8 100644
+index f802db1..637e598 100644
 --- a/lib/Controller/Completion.cpp
 +++ b/lib/Controller/Completion.cpp
 @@ -12,6 +12,8 @@
@@ -31,7 +31,7 @@ index f802db1..f029ef8 100644
    return N.kind() == Node::NK_Binds || N.kind() == Node::NK_ExprAttrs;
  }
  
-@@ -443,6 +451,170 @@ bool completeVarName(const lspserver::Range EditRange,
+@@ -443,6 +451,201 @@ bool completeVarName(const lspserver::Range EditRange,
  #undef DBGPREFIX
  }
  
@@ -56,24 +56,27 @@ index f802db1..f029ef8 100644
 +  return It == Attrs.end() ? nullptr : It->second.value();
 +}
 +
-+/// Collect names from syntactic attrsets, following aliases and merges without
-+/// forcing expressions. A recursion guard handles self-referential rec sets.
-+void collectLocalNames(const Expr &E, const VariableLookupAnalysis &VLA,
++/// Collect statically known members without evaluating arbitrary expressions.
++/// A complete static set can also establish that a member does not exist.
++bool collectLocalNames(const Expr &E, const VariableLookupAnalysis &VLA,
 +                       const ParentMapAnalysis &PM,
 +                       const std::vector<std::string> &Scope, size_t Index,
 +                       std::string_view Prefix, std::set<std::string> &Names,
 +                       std::set<const Expr *> &Visited) {
 +  if (!Visited.insert(&E).second)
-+    return;
++    return false;
 +
++  bool Known = false;
 +  switch (E.kind()) {
 +  case Node::NK_ExprVar: {
 +    if (const auto *Value =
 +            localValue(static_cast<const ExprVar &>(E), VLA, PM))
-+      collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names, Visited);
++      Known = collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names,
++                                Visited);
 +    break;
 +  }
 +  case Node::NK_ExprAttrs: {
++    Known = true;
 +    const auto &Attrs = static_cast<const ExprAttrs &>(E).sema().staticAttrs();
 +    if (Index == Scope.size()) {
 +      for (const auto &[Name, Attr] : Attrs)
@@ -81,20 +84,33 @@ index f802db1..f029ef8 100644
 +          Names.insert(Name);
 +    } else if (auto It = Attrs.find(Scope[Index]); It != Attrs.end()) {
 +      if (const Expr *Value = It->second.value())
-+        collectLocalNames(*Value, VLA, PM, Scope, Index + 1, Prefix, Names,
-+                          Visited);
++        Known = collectLocalNames(*Value, VLA, PM, Scope, Index + 1, Prefix,
++                                  Names, Visited);
 +    }
 +    break;
 +  }
 +  case Node::NK_ExprBinOp: {
 +    const auto &BinOp = static_cast<const ExprBinOp &>(E);
 +    if (BinOp.op().op() == tok::tok_op_update) {
-+      if (BinOp.lhs())
-+        collectLocalNames(*BinOp.lhs(), VLA, PM, Scope, Index, Prefix, Names,
-+                          Visited);
-+      if (BinOp.rhs())
-+        collectLocalNames(*BinOp.rhs(), VLA, PM, Scope, Index, Prefix, Names,
-+                          Visited);
++      if (BinOp.rhs() && Index < Scope.size()) {
++        std::set<std::string> RightNames;
++        std::set<const Expr *> RightVisited;
++        collectLocalNames(*BinOp.rhs(), VLA, PM, {}, 0, Scope[Index],
++                          RightNames, RightVisited);
++        // Nix's right-hand operand replaces the entire value of a key.
++        if (RightNames.contains(Scope[Index])) {
++          Known = collectLocalNames(*BinOp.rhs(), VLA, PM, Scope, Index, Prefix,
++                                    Names, Visited);
++          break;
++        }
++      }
++      const bool LeftKnown =
++          BinOp.lhs() && collectLocalNames(*BinOp.lhs(), VLA, PM, Scope, Index,
++                                           Prefix, Names, Visited);
++      const bool RightKnown =
++          BinOp.rhs() && collectLocalNames(*BinOp.rhs(), VLA, PM, Scope, Index,
++                                           Prefix, Names, Visited);
++      Known = LeftKnown && RightKnown;
 +    }
 +    break;
 +  }
@@ -104,31 +120,35 @@ index f802db1..f029ef8 100644
 +      Selector Selected =
 +          Select.path() ? idioms::mkSelector(*Select.path(), {}) : Selector{};
 +      Selected.insert(Selected.end(), Scope.begin() + Index, Scope.end());
-+      collectLocalNames(Select.expr(), VLA, PM, Selected, 0, Prefix, Names,
-+                        Visited);
++      Known = collectLocalNames(Select.expr(), VLA, PM, Selected, 0, Prefix,
++                                Names, Visited);
 +    } catch (const idioms::IdiomSelectorException &) {
 +    }
 +    break;
 +  }
 +  case Node::NK_ExprParen: {
 +    if (const Expr *Value = static_cast<const ExprParen &>(E).expr())
-+      collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names, Visited);
++      Known = collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names,
++                                Visited);
 +    break;
 +  }
 +  case Node::NK_ExprLet: {
 +    if (const Expr *Value = static_cast<const ExprLet &>(E).expr())
-+      collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names, Visited);
++      Known = collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names,
++                                Visited);
 +    break;
 +  }
 +  case Node::NK_ExprAssert: {
 +    if (const Expr *Value = static_cast<const ExprAssert &>(E).value())
-+      collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names, Visited);
++      Known = collectLocalNames(*Value, VLA, PM, Scope, Index, Prefix, Names,
++                                Visited);
 +    break;
 +  }
 +  default:
 +    break;
 +  }
 +  Visited.erase(&E);
++  return Known;
 +}
 +
 +/// Resolve module option aliases such as `let inherit (config) my; in my`.
@@ -181,7 +201,16 @@ index f802db1..f029ef8 100644
 +  auto Lookup = VLA.query(Var);
 +  if (Var.id().name() != "builtins" || !Lookup.Def || !Lookup.Def->isBuiltin())
 +    return false;
++  // Evaluator constants are exposed under `builtins` but are not primops.
++  static const std::set<std::string> Constants{
++      "currentSystem", "currentTime",  "derivation", "false",
++      "langVersion",   "nixPath",      "nixVersion", "null",
++      "storeDir",      "traceVerbose", "true",
++  };
 +  std::set<std::string> Names;
++  for (const auto &Name : Constants)
++    if (Name.starts_with(Prefix))
++      Names.insert(Name);
 +  for (const auto &[Name, Info] : PrimOpsInfo) {
 +    if (Info.Internal)
 +      continue;
@@ -192,7 +221,9 @@ index f802db1..f029ef8 100644
 +  for (const auto &Name : Names)
 +    addItem(List, CompletionItem{
 +                      .label = Name,
-+                      .kind = CompletionItemKind::Function,
++                      .kind = Constants.contains(Name) && Name != "derivation"
++                                  ? CompletionItemKind::Constant
++                                  : CompletionItemKind::Function,
 +                      .textEdit = lspserver::TextEdit{.range = EditRange,
 +                                                      .newText = Name},
 +                  });
@@ -202,7 +233,7 @@ index f802db1..f029ef8 100644
  /// \brief Complete a "select" expression.
  /// \param IsComplete Whether or not the last element of the selector is
  /// effectively incomplete.
-@@ -453,34 +625,62 @@ bool completeSelect(const lspserver::Range EditRange,
+@@ -453,34 +656,77 @@ bool completeSelect(const lspserver::Range EditRange,
                      const nixf::ExprSelect &Select, AttrSetClient &Client,
                      const nixf::VariableLookupAnalysis &VLA,
                      const nixf::ParentMapAnalysis &PM, bool IsComplete,
@@ -221,8 +252,8 @@ index f802db1..f029ef8 100644
 +    // evaluators. This works for arbitrary let/rec attrsets and `//` merges.
 +    std::set<std::string> Names;
 +    std::set<const Expr *> Visited;
-+    collectLocalNames(Select.expr(), VLA, PM, Params.Scope, 0, Params.Prefix,
-+                      Names, Visited);
++    const bool LocalKnown = collectLocalNames(
++        Select.expr(), VLA, PM, Params.Scope, 0, Params.Prefix, Names, Visited);
 +    for (const auto &Name : Names) {
 +      addItem(List, CompletionItem{
 +                        .label = Name,
@@ -231,7 +262,7 @@ index f802db1..f029ef8 100644
 +                                                        .newText = Name},
 +                    });
 +    }
-+    if (!Names.empty())
++    if (!Names.empty() || LocalKnown)
 +      return false;
  
 -  // Determine that the name is one of special names interesting
@@ -259,13 +290,30 @@ index f802db1..f029ef8 100644
 +      return false;
  
 -  try {
+-    Selector Sel =
+-        idioms::mkSelector(Select, idioms::mkVarSelector(Var, VLA, PM));
+-    return NCP.completePackages(EditRange, mkParams(Sel, IsComplete), List);
 +    // Fall back to the existing nixpkgs/lib evaluator for recognized idioms.
 +    if (Select.expr().kind() != Node::NK_ExprVar)
 +      return false;
 +    const auto &Var = static_cast<const ExprVar &>(Select.expr());
-     Selector Sel =
-         idioms::mkSelector(Select, idioms::mkVarSelector(Var, VLA, PM));
--    return NCP.completePackages(EditRange, mkParams(Sel, IsComplete), List);
++    Selector Sel;
++    if (const Expr *Alias = localValue(Var, VLA, PM)) {
++      if (Alias->kind() == Node::NK_ExprSelect) {
++        Sel = idioms::mkSelector(static_cast<const ExprSelect &>(*Alias), VLA,
++                                 PM);
++      } else if (Alias->kind() == Node::NK_ExprVar) {
++        const auto &AliasVar = static_cast<const ExprVar &>(*Alias);
++        if (VLA.query(AliasVar).Def == VLA.query(Var).Def)
++          return false;
++        Sel = idioms::mkVarSelector(AliasVar, VLA, PM);
++      } else {
++        return false;
++      }
++      Sel = idioms::mkSelector(Select, std::move(Sel));
++    } else {
++      Sel = idioms::mkSelector(Select, idioms::mkVarSelector(Var, VLA, PM));
++    }
 +    NixpkgsCompletionProvider NCP(Client);
 +    return NCP.completePackages(EditRange, mkParams(std::move(Sel), IsComplete),
 +                                List);
@@ -280,7 +328,7 @@ index f802db1..f029ef8 100644
  #undef DBGPREFIX
  }
  
-@@ -491,7 +691,8 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -491,7 +737,8 @@ void Controller::onCompletion(const CompletionParams &Params,
    using CheckTy = CompletionList;
    auto Action = [Reply = std::move(Reply), URI = Params.textDocument.uri,
                   Pos = toNixfPosition(Params.position),
@@ -290,7 +338,7 @@ index f802db1..f029ef8 100644
      const auto File = URI.file().str();
      bool KnownSelector = false;
      auto Result = [&]() -> llvm::Expected<CompletionList> {
-@@ -509,9 +710,11 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -509,9 +756,11 @@ void Controller::onCompletion(const CompletionParams &Params,
        const auto &UpExpr = *CheckDefault(PM.upExpr(N));
  
        lspserver::Range EditRange = toLSPRange(TU->src(), N.range());
@@ -305,7 +353,7 @@ index f802db1..f029ef8 100644
        }
  
        CompletionList List;
-@@ -531,9 +734,10 @@ void Controller::onCompletion(const CompletionParams &Params,
+@@ -531,9 +780,10 @@ void Controller::onCompletion(const CompletionParams &Params,
          // foo.a.bar|
          case Node::NK_ExprSelect: {
            const auto &Select = static_cast<const nixf::ExprSelect &>(UpExpr);
@@ -319,6 +367,56 @@ index f802db1..f029ef8 100644
            break;
          }
          case Node::NK_ExprAttrs: {
+diff --git a/tools/nixd/test/completion/builtins-constant.md b/tools/nixd/test/completion/builtins-constant.md
+new file mode 100644
+index 0000000..09450f8
+--- /dev/null
++++ b/tools/nixd/test/completion/builtins-constant.md
+@@ -0,0 +1,44 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++builtins.currentS
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 17
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": [
++CHECK: "label": "currentSystem"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
 diff --git a/tools/nixd/test/completion/builtins-mapattrs.md b/tools/nixd/test/completion/builtins-mapattrs.md
 new file mode 100644
 index 0000000..5e86f19
@@ -413,6 +511,56 @@ index 0000000..75df941
 +CHECK: "id": 1,
 +CHECK: "items": [
 +CHECK: "label": "readFile"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/builtins-version.md b/tools/nixd/test/completion/builtins-version.md
+new file mode 100644
+index 0000000..c92cbc3
+--- /dev/null
++++ b/tools/nixd/test/completion/builtins-version.md
+@@ -0,0 +1,44 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++builtins.nixVers
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 16
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": [
++CHECK: "label": "nixVersion"
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
@@ -756,6 +904,55 @@ index 0000000..8b4c852
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
+diff --git a/tools/nixd/test/completion/static-empty-override.md b/tools/nixd/test/completion/static-empty-override.md
+new file mode 100644
+index 0000000..5fb5c19
+--- /dev/null
++++ b/tools/nixd/test/completion/static-empty-override.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let item = { a.left=1; } // { a = {}; }; in item.a.le
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 53
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": []
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
 diff --git a/tools/nixd/test/completion/static-local-attrs.md b/tools/nixd/test/completion/static-local-attrs.md
 new file mode 100644
 index 0000000..a6022bc
@@ -854,6 +1051,156 @@ index 0000000..b7f53fc
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
+diff --git a/tools/nixd/test/completion/static-merged-precedence.md b/tools/nixd/test/completion/static-merged-precedence.md
+new file mode 100644
+index 0000000..591603e
+--- /dev/null
++++ b/tools/nixd/test/completion/static-merged-precedence.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let item = { a.left=1; } // { a.right=1; }; in item.a.le
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 56
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": []
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/static-merged-right.md b/tools/nixd/test/completion/static-merged-right.md
+new file mode 100644
+index 0000000..de20225
+--- /dev/null
++++ b/tools/nixd/test/completion/static-merged-right.md
+@@ -0,0 +1,44 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let item = { a.left=1; } // { a.right=1; }; in item.a.ri
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 56
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": [
++CHECK: "label": "right"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/static-merged-top.md b/tools/nixd/test/completion/static-merged-top.md
+new file mode 100644
+index 0000000..a9b832c
+--- /dev/null
++++ b/tools/nixd/test/completion/static-merged-top.md
+@@ -0,0 +1,45 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let item = { left=1; } // { right=1; }; in item.
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 48
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": [
++CHECK: "label": "left"
++CHECK: "label": "right"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
 diff --git a/tools/nixd/test/completion/static-nested-attrs.md b/tools/nixd/test/completion/static-nested-attrs.md
 new file mode 100644
 index 0000000..6d160b8
@@ -903,6 +1250,56 @@ index 0000000..6d160b8
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
 +```
+diff --git a/tools/nixd/test/completion/static-nixpkgs-lib-alias.md b/tools/nixd/test/completion/static-nixpkgs-lib-alias.md
+new file mode 100644
+index 0000000..8cb94c9
+--- /dev/null
++++ b/tools/nixd/test/completion/static-nixpkgs-lib-alias.md
+@@ -0,0 +1,44 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ lib.hello=1; }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let lib = pkgs.lib; in lib.he
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 29
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": [
++CHECK: "label": "hello"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
 diff --git a/tools/nixd/test/completion/static-rec-attrs.md b/tools/nixd/test/completion/static-rec-attrs.md
 new file mode 100644
 index 0000000..a6380f3
@@ -948,6 +1345,104 @@ index 0000000..a6380f3
 +CHECK: "id": 1,
 +CHECK: "items": [
 +CHECK: "label": "enabled"
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/static-shadowed-lib.md b/tools/nixd/test/completion/static-shadowed-lib.md
+new file mode 100644
+index 0000000..435fd75
+--- /dev/null
++++ b/tools/nixd/test/completion/static-shadowed-lib.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ lib.hello=1; }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let lib = {}; in lib.he
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 23
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": []
++
++```json
++{"jsonrpc":"2.0","method":"exit"}
++```
+diff --git a/tools/nixd/test/completion/static-shadowed-pkgs.md b/tools/nixd/test/completion/static-shadowed-pkgs.md
+new file mode 100644
+index 0000000..0987b39
+--- /dev/null
++++ b/tools/nixd/test/completion/static-shadowed-pkgs.md
+@@ -0,0 +1,43 @@
++# RUN: nixd --lit-test \
++# RUN: --nixpkgs-expr="{ hello=1; }" \
++# RUN: < %s | FileCheck %s
++
++<-- initialize(0)
++
++```json
++{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"","capabilities":{},"trace":"off"}}
++```
++
++<-- textDocument/didOpen
++
++```nix file:///completion.nix
++let pkgs = {}; in pkgs.he
++```
++
++```json
++{
++  "jsonrpc": "2.0",
++  "id": 1,
++  "method": "textDocument/completion",
++  "params": {
++    "textDocument": {
++      "uri": "file:///completion.nix"
++    },
++    "position": {
++      "line": 0,
++      "character": 25
++    },
++    "context": {
++      "triggerKind": 1
++    }
++  }
++}
++```
++
++CHECK: "id": 1,
++CHECK: "result": {
++CHECK: "items": []
 +
 +```json
 +{"jsonrpc":"2.0","method":"exit"}
