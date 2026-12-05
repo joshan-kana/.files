@@ -37,18 +37,24 @@ let
     programs.zsh.enableCompletion = true;
   };
 
+  nhFlake =
+    if configurationFlakeSubdirectory == null then
+      repoPath
+    else
+      "${repoPath}/${configurationFlakeSubdirectory}";
   sessionVariables = {
     CONFIG_REPO = repoPath;
     EDITOR = editor;
     VISUAL = editor;
     FLK_PROFILE = configurationOutputName;
-    NH_OS_FLAKE =
-      if configurationFlakeSubdirectory == null then
-        repoPath
-      else
-        "${repoPath}/${configurationFlakeSubdirectory}";
     OLLAMA_URL = my.services.ollama.url;
     NIXOS_REBUILD_FLAGS = my.rebuild.flags;
+  }
+  // lib.optionalAttrs isDarwin {
+    NH_DARWIN_FLAKE = nhFlake;
+  }
+  // lib.optionalAttrs isLinux {
+    NH_OS_FLAKE = nhFlake;
   };
 in
 {
