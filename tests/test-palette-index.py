@@ -39,6 +39,7 @@ class PaletteIndexTests(unittest.TestCase):
         spec.loader.exec_module(self.palette)
         self.palette.BASE = self.base / "cache"
         self.palette.DB = self.palette.BASE / "search.sqlite3"
+        self.palette.UNICODE_DB = self.palette.BASE / "unicode.sqlite3"
 
     def restore_env(self):
         """Restore process environment after each test."""
@@ -90,6 +91,43 @@ class PaletteIndexTests(unittest.TestCase):
                 self.assertEqual(json.loads(reply)["id"], 7)
             finally:
                 reader.close()
+                server.shutdown()
+                server.server_close()
+                server_thread.join(timeout=1)
+                endpoint.unlink(missing_ok=True)
+
+    def test_unicode_query_uses_local_character_data_and_bounded_fts(self):
+        """Search is private, bounded and supports direct codepoint lookup."""
+        direct = self.palette.unicode_search("U+2192")
+        self.assertEqual([item["result"] for item in direct], ["→"])
+        self.assertEqual(self.palette.unicode_search("U+110000"), [])
+        self.assertEqual(self.palette.unicode_search("U+D800"), [])
+        alpha = self.palette.unicode_search("greek small letter alpha")
+        self.assertEqual(alpha[0]["result"], "\u03b1")
+        self.assertLessEqual(len(self.palette.unicode_search("rightwards arrow")), 48)
+        self.assertEqual(self.palette.unicode_search("' AND 1=1 --"), [])
+        self.assertEqual(self.palette.unicode_search("a" * 101), [])
+        self.assertEqual(self.palette.UNICODE_DB.stat().st_mode & 0o777, 0o600)
+
+    def test_unicode_socket_keeps_results_local(self):
+        """The existing private socket serves symbols without a new service."""
+        with (
+            tempfile.TemporaryDirectory(prefix="palette-symbol-sock-") as runtime,
+            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}),
+        ):
+            with mock.patch("threading.Thread"):
+                server, endpoint = self.palette.start_search_socket()
+            server_thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            server_thread.start()
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    client.settimeout(1.5)
+                    client.connect(str(endpoint))
+                    client.sendall(b'{"id":4,"symbols":"U+03B1"}\n')
+                    reply = json.loads(client.recv(4096))
+                self.assertEqual(reply["id"], 4)
+                self.assertEqual(reply["symbols"][0]["result"], "\u03b1")
+            finally:
                 server.shutdown()
                 server.server_close()
                 server_thread.join(timeout=1)

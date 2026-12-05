@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../modules/desktop/hyprland/shell");
 const script = path.join(root, "scripts/vhs.sh");
-const names = ["crt", "glitch", "monochrome", "vhs"];
+const names = ["crt", "glitch", "monochrome", "comfort", "vhs"];
 const keys = [
   "intensity",
   "shape",
@@ -171,6 +171,8 @@ compositorTest(
   () => {
     compositor(({ run, state }) => {
       assert.equal(run("apply", payload(["monochrome"])).status, 0);
+      assert.deepEqual(state().slice(0, 2), ["2", "true"]);
+      assert.equal(run("apply", payload(["comfort"])).status, 0);
       assert.deepEqual(state().slice(0, 2), ["2", "true"]);
       assert.equal(
         run("apply", payload(["crt"], { crt: { intensity: 0 } })).status,

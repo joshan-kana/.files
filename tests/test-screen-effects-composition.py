@@ -46,7 +46,7 @@ def main():
             enabled = dict(zip(compositor.ORDER, flags, strict=True))
             content, animation, count = compositor.generate({"enabled": enabled, "tuning": {}}, SOURCES, DEFAULTS, BOUNDS)
             assert count == sum(flags)
-            assert animation == any(value and key != "monochrome" for key, value in enabled.items())
+            assert animation == any(value and key not in ("monochrome", "comfort") for key, value in enabled.items())
             for effect in compositor.ORDER:
                 assert (f"stage_{effect}(v_texcoord, colour);" in content) == enabled[effect]
             shader_file.write_text(content)

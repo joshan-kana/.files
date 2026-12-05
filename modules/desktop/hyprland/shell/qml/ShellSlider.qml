@@ -46,6 +46,10 @@ Item {
         }
     }
 
+    // Wheel input follows the same unit and bounds as pointer/keyboard edits.
+    // Set wheelStep when the owner has a physical unit; otherwise use 5%.
+    property real wheelStep: 0
+
     signal valueRequested(real value)
     signal interactionStarted(real value)
     signal interactionUpdated(real value)
@@ -171,6 +175,21 @@ Item {
         hoverEnabled: true
         cursorShape: enabled ? (pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor) : Qt.ArrowCursor
 
+        onWheel: event => {
+            const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y;
+            if (delta === 0 || root.to <= root.from) {
+                event.accepted = false;
+                return;
+            }
+            const step = root.wheelStep > 0 ? root.wheelStep : (root.to - root.from) * 0.05;
+            const next = Math.max(root.from, Math.min(root.to, root.value + Math.sign(delta) * step));
+            if (next !== root.value) {
+                root.interactionStarted(next);
+                root.valueRequested(next);
+                root.interactionFinished(next);
+            }
+            event.accepted = true;
+        }
         onPressed: event => {
             const next = root.valueForX(event.x);
             root.interactionStarted(next);

@@ -1,5 +1,6 @@
 """Clipboard pin lifecycle with isolated cliphist and Wayland mocks."""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -43,8 +44,11 @@ class ClipboardOperationsTests(unittest.TestCase):
         )
         cliphist.chmod(0o755)
         copy = self.bin / "wl-copy"
-        copy.write_text('#!/bin/sh\ncat > "$XDG_STATE_HOME/copied"\n')
+        copy.write_text('#!/bin/sh\nprintf "%s\n" "$*" > "$XDG_STATE_HOME/copy-arguments"\ncat > "$XDG_STATE_HOME/copied"\n')
         copy.chmod(0o755)
+        systemd = self.bin / "systemd-run"
+        systemd.write_text('#!/bin/sh\nprintf "%s\n" "$*" > "$XDG_STATE_HOME/scheduled"\n')
+        systemd.chmod(0o755)
 
     def execute(self, *args):
         """Invoke the command with sandboxed system utilities."""
@@ -75,6 +79,31 @@ class ClipboardOperationsTests(unittest.TestCase):
         self.assertEqual(self.execute("unpin", identity).returncode, 0)
         self.assertTrue(self.execute("list").stdout.decode().startswith("42\t"))
         self.assertEqual(list(folder.iterdir()), [])
+
+    def test_private_paste_and_conditional_expiry(self):
+        """Copy-once never pins, and timers never delete a replaced history entry."""
+        self.assertEqual(self.execute("private-copy", "42", "TEXT").returncode, 0)
+        self.assertEqual((self.state / "copied").read_bytes(), b"Example pinned text")
+        self.assertIn("--sensitive", (self.state / "copy-arguments").read_text())
+        self.assertIn("--paste-once", (self.state / "copy-arguments").read_text())
+        self.assertEqual((self.state / "deleted").read_text(), "42\n")
+        (self.state / "deleted").unlink()
+        self.assertEqual(self.execute("expire", "42", "300").returncode, 0)
+        self.assertIn("--on-active=300s", (self.state / "scheduled").read_text())
+        self.assertFalse((self.state / "deleted").exists())
+        digest = hashlib.sha256(b"Example pinned text").hexdigest()
+        self.assertEqual(self.execute("expire-now", "42", "0" * 64).returncode, 0)
+        self.assertFalse((self.state / "deleted").exists())
+        self.assertEqual(self.execute("expire-now", "42", digest).returncode, 0)
+        self.assertEqual((self.state / "deleted").read_text(), "42\n")
+        for args in (
+            ("private-copy", "42", "BINARY"),
+            ("private-copy", "wrong", "TEXT"),
+            ("expire", "42", "123"),
+            ("expire-now", "42", "invalid"),
+        ):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.execute(*args).returncode, 0)
 
     def test_delete_history_and_bad_identifiers_fail_closed(self):
         """Reject invalid identities and delete only selected history rows."""

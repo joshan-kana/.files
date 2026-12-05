@@ -110,7 +110,9 @@ Item {
         usageHistory.recent = JSON.stringify([key, ...recentKeys.filter(current => current !== key)].slice(0, 30));
     }
     property var localResults: []
+    property var symbolResults: []
     property string queuedFileQuery: ""
+    property string queuedSymbolQuery: ""
     readonly property var indexedQuicklinks: quicklinks.map(link => indexSearchEntry(Object.assign({}, link)))
     readonly property var indexedWindows: Hyprland.toplevels.values.filter(win => win && win.workspace && win.workspace.id > 0 && (win.lastIpcObject || {}).address).map(win => indexSearchEntry({
             kind: "window",
@@ -142,6 +144,7 @@ Item {
         actionMode = false;
         parameterTarget = null;
         queueFileSearch();
+        queueSymbolSearch();
         results.currentIndex = resultModel.values.length > 0 ? 0 : -1;
         search.forceActiveFocus();
     }
@@ -224,6 +227,7 @@ Item {
 
     property int fileRequestId: 0
     property int pendingFileRequestId: 0
+    property int pendingSymbolRequestId: 0
     property int pendingPreviewRequestId: 0
     property bool pendingFileOpenWith: false
     property var pendingClipboardLink: null
@@ -246,13 +250,17 @@ Item {
         }
 
         onConnectionStateChanged: {
-            if (connected && palette.open && palette.queuedFileQuery)
-                palette.runFileSearch();
+            if (connected && palette.open) {
+                if (palette.queuedFileQuery)
+                    palette.runFileSearch();
+                if (palette.queuedSymbolQuery)
+                    palette.runSymbolSearch();
+            }
         }
 
         onError: error => {
             connected = false;
-            if (palette.open && palette.queuedFileQuery)
+            if (palette.open && (palette.queuedFileQuery || palette.queuedSymbolQuery))
                 fileSocketReconnect.restart();
         }
     }
@@ -261,7 +269,7 @@ Item {
         id: fileSocketReconnect
         interval: 750
         onTriggered: {
-            if (palette.open && palette.queuedFileQuery)
+            if (palette.open && (palette.queuedFileQuery || palette.queuedSymbolQuery))
                 indexSocket.connected = true;
         }
     }
@@ -271,6 +279,11 @@ Item {
         interval: 50
         onTriggered: palette.runFileSearch()
     }
+    Timer {
+        id: symbolSearchDebounce
+        interval: 80
+        onTriggered: palette.runSymbolSearch()
+    }
 
     function onFileSocketMessage(message: string): void {
         try {
@@ -278,6 +291,10 @@ Item {
             if (response.event === "updated") {
                 if (open && queuedFileQuery)
                     fileSearchDebounce.restart();
+                return;
+            }
+            if (open && !actionMode && response.id === pendingSymbolRequestId && queuedSymbolQuery === search.text.trim() && ["unified", "emoji"].includes(searchScope) && !parameterTarget) {
+                symbolResults = Array.isArray(response.symbols) ? response.symbols.slice(0, 48) : [];
                 return;
             }
             if (open && actionMode && response.id === pendingPreviewRequestId) {
@@ -392,6 +409,33 @@ Item {
             indexSocket.connected = true;
         else
             fileSearchDebounce.restart();
+    }
+
+    function queueSymbolSearch(): void {
+        symbolResults = [];
+        queuedSymbolQuery = open && ["unified", "emoji"].includes(searchScope) && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
+        if (!queuedSymbolQuery) {
+            symbolSearchDebounce.stop();
+            return;
+        }
+        if (!indexSocket.connected)
+            indexSocket.connected = true;
+        else
+            symbolSearchDebounce.restart();
+    }
+
+    function runSymbolSearch(): void {
+        if (!open || !queuedSymbolQuery)
+            return;
+        if (!indexSocket.connected) {
+            indexSocket.connected = true;
+            return;
+        }
+        pendingSymbolRequestId = ++fileRequestId;
+        indexSocket.write(JSON.stringify({
+            id: pendingSymbolRequestId,
+            symbols: queuedSymbolQuery
+        }) + "\n");
     }
 
     function runFileSearch(): void {
@@ -625,6 +669,12 @@ Item {
         return Math.min(100 + subsequencePenalty(name, query), 180 + subsequencePenalty(generic, query));
     }
 
+    function matchingSymbols(query: string): var {
+        const local = SymbolLibrary.search(query, unicodeEntries);
+        const known = new Set(local.map(entry => entry.glyph));
+        return local.concat(symbolResults.filter(entry => entry && entry.kind === "symbol" && !known.has(entry.glyph))).slice(0, 64);
+    }
+
     function filteredItems(): var {
         const rawQuery = search.text.trim();
         const query = rawQuery.toLowerCase();
@@ -669,7 +719,7 @@ Item {
         }
 
         if (searchScope === "emoji")
-            return SymbolLibrary.search(query, unicodeEntries);
+            return matchingSymbols(query);
 
         if (searchScope === "unified") {
             const direct = rawQuery.match(/^(volume|brightness)\s+(\d{1,3})\s*%?$/i);
@@ -776,7 +826,7 @@ Item {
             return matches;
         // Emoji names are directly discoverable from unified searches while
         // clipboard history remains private to its dedicated panel.
-        return matches.concat(SymbolLibrary.search(query, unicodeEntries));
+        return matches.concat(matchingSymbols(query));
     }
 
     function setLauncherSubmap(enabled: bool): void {
@@ -799,6 +849,7 @@ Item {
         actionMode = false;
         parameterTarget = null;
         queueFileSearch();
+        queueSymbolSearch();
         if (resultModel.values.length === 0) {
             results.currentIndex = -1;
             results.positionViewAtBeginning();
@@ -822,6 +873,8 @@ Item {
         parameterTarget = null;
         fileSocketReconnect.stop();
         fileSearchDebounce.stop();
+        symbolSearchDebounce.stop();
+        symbolResults = [];
         indexSocket.connected = false;
         setLauncherSubmap(false);
         if (closing)
@@ -1495,7 +1548,7 @@ Item {
                     Text {
                         anchors.fill: parent
                         visible: search.text.length === 0
-                        text: palette.actionMode ? "Search available actions…" : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "openWith" ? "Find an application…" : palette.parameterTarget.parameterMode === "confirmClipboard" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " to confirm clipboard sharing" : palette.parameterTarget.parameterMode === "confirm" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " again to confirm" : palette.parameterTarget.parameterMode === "move" ? "Workspace number (1–10)…" : palette.parameterTarget.parameterMode === "percent" ? "Percentage (0–100)…" : "Website search terms…") : palette.searchScope === "emoji" ? "Search emoji names…" : palette.searchScope === "apps" ? "Search applications…" : palette.searchScope === "actions" ? "Search desktop actions…" : "Apps, commands, windows, Quicklinks, 15 km to miles…"
+                        text: palette.actionMode ? "Search available actions…" : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "openWith" ? "Find an application…" : palette.parameterTarget.parameterMode === "confirmClipboard" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " to confirm clipboard sharing" : palette.parameterTarget.parameterMode === "confirm" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " again to confirm" : palette.parameterTarget.parameterMode === "move" ? "Workspace number (1–10)…" : palette.parameterTarget.parameterMode === "percent" ? "Percentage (0–100)…" : "Website search terms…") : palette.searchScope === "emoji" ? "Search emoji, Unicode names or U+2192…" : palette.searchScope === "apps" ? "Search applications…" : palette.searchScope === "actions" ? "Search desktop actions…" : "Apps, commands, windows, Quicklinks, 15 km to miles…"
                         color: theme.textMuted
                         font: search.font
                         verticalAlignment: Text.AlignVCenter
@@ -1509,6 +1562,7 @@ Item {
                         } else {
                             palette.selectionIdentity = "";
                             palette.queueFileSearch();
+                            palette.queueSymbolSearch();
                             results.currentIndex = displayedModel.values.length > 0 ? 0 : -1;
                         }
                     }
