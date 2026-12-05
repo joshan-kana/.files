@@ -677,18 +677,13 @@ in
       chromium = lib.optionalAttrs isLinux {
         programs.chromium.initialPrefs.extensions.theme.system_theme = 2; # Qt
       };
-      vscode = {
-        home =
-          _:
-          {
-            stylix.targets.vscode.enable = false;
-          }
-          // lib.optionalAttrs isLinux {
-            programs.vscode.profiles.default.userSettings = {
-              "window.titleBarStyle" = "custom";
-              "window.controlsStyle" = "hidden";
-            };
+      vscode = lib.optionalAttrs isLinux {
+        home = _: {
+          programs.vscode.profiles.default.userSettings = {
+            "window.titleBarStyle" = "custom";
+            "window.controlsStyle" = "hidden";
           };
+        };
       };
       zen = {
         home =
