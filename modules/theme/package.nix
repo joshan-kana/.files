@@ -6,6 +6,7 @@
   repoPath,
   expectedUser ? "",
   allowedHosts ? [ ],
+  nixPackage ? null,
 }:
 let
   registry = import ./registry.nix { inherit lib pkgs; };
@@ -62,6 +63,7 @@ pkgs.writeShellApplication {
       jq
       nh
     ]
+    ++ lib.optional (nixPackage != null) nixPackage
     ++ (platformConfig.runtimeInputs or [ ]);
   text = ''
     configuredTheme=${lib.escapeShellArg configuredTheme}

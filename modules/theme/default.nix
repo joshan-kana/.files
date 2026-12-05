@@ -390,6 +390,7 @@ in
         (import ./package.nix {
           inherit lib pkgs configurationName;
           inherit (osConfig.my.paths) repoPath;
+          nixPackage = osConfig.nix.package;
           configuredTheme = scopeConfig.name;
           expectedUser = osConfig.my.users.primary.name;
         })

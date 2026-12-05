@@ -28,6 +28,16 @@ class ThemeSetTests(unittest.TestCase):
         self.runtime.mkdir()
         self.state = self.home / "state"
         self.state.mkdir()
+        # Each test gets a private registry, independent of installed themes.
+        self.themes = [
+            {
+                "name": f"{self._testMethodName}-{index}",
+                "label": f"Variant {index}",
+                "polarity": polarity,
+            }
+            for index, polarity in enumerate(("dark", "light"), start=1)
+        ]
+        self.current_theme, self.next_theme = (theme["name"] for theme in self.themes)
         self.env = os.environ.copy()
         self.env.update(
             {
@@ -56,17 +66,14 @@ class ThemeSetTests(unittest.TestCase):
         manifest.write_text(
             json.dumps(
                 {
-                    "default": "fixture-dark",
-                    "themes": [
-                        {"name": "fixture-dark", "label": "Fixture Dark", "polarity": "dark"},
-                        {"name": "fixture-light", "label": "Fixture Light", "polarity": "light"},
-                    ],
+                    "default": self.current_theme,
+                    "themes": self.themes,
                 }
             )
         )
         source.write_text(
             "set -euo pipefail\n"
-            "configuredTheme=fixture-dark\nrepoPath=/tmp/theme\n"
+            f"configuredTheme={self.current_theme}\nrepoPath=/tmp/theme\n"
             f"themeFlakeRef=path:/tmp/theme\nmanifest={manifest}\n"
             f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}\n"
             "configurationName=fixture\nallowedHosts=()\n"
@@ -100,7 +107,7 @@ class ThemeSetTests(unittest.TestCase):
         self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
         self.env["NH_MARKER"] = str(marker)
         source = self.theme_runner(operation)
-        result = self.run_script(source, "switch", "fixture-dark", "--worker")
+        result = self.run_script(source, "switch", self.current_theme, "--worker")
         self.assertEqual(result.returncode, 130, result.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
@@ -110,7 +117,7 @@ class ThemeSetTests(unittest.TestCase):
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("fixture-dark\n")
+        (operation / "target").write_text(self.current_theme + "\n")
         (operation / "output.log").touch()
         marker = self.home / "nh-called"
         self.executable(
@@ -124,7 +131,7 @@ fi
         )
         self.env.update({"NH_MARKER": str(marker), "THEME_OPERATION_DIR": str(operation)})
         source = self.theme_runner(operation)
-        result = self.run_script(source, "switch", "fixture-dark", "--worker")
+        result = self.run_script(source, "switch", self.current_theme, "--worker")
         self.assertEqual(result.returncode, 130, result.stderr)
         calls = marker.read_text()
         self.assertIn("os build", calls)
@@ -140,7 +147,7 @@ fi
         self.executable("systemd-run", 'printf "%s\\n" "$@" > "$SYSTEMD_RUN_ARGUMENTS"\n')
         source = self.theme_runner(operation)
 
-        result = self.run_script(source, "switch", "fixture-dark", "--detach")
+        result = self.run_script(source, "switch", self.current_theme, "--detach")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "preparing")
         invocation = arguments.read_text().splitlines()
@@ -149,7 +156,7 @@ fi
         self.assertIn("--collect", invocation)
         self.assertIn("--unit=theme-set-apply", invocation)
         self.assertNotIn("--scope", invocation)
-        self.assertEqual(invocation[-3:], ["switch", "fixture-dark", "--worker"])
+        self.assertEqual(invocation[-3:], ["switch", self.current_theme, "--worker"])
 
     def test_theme_pending_launch_serializes_and_expires(self):
         """An accepted launch remains exclusive until its worker starts or its startup grace expires."""
@@ -170,12 +177,12 @@ fi
 esac
 """,
                 )
-                first = self.run_script(source, "switch", "fixture-dark", "--detach")
+                first = self.run_script(source, "switch", self.current_theme, "--detach")
                 self.assertEqual(first.returncode, 0, first.stderr)
-                second = self.run_script(source, "switch", "fixture-light", "--detach")
+                second = self.run_script(source, "switch", self.next_theme, "--detach")
                 self.assertNotEqual(second.returncode, 0, second.stderr)
                 self.assertEqual(marker.read_text().splitlines(), ["launch"])
-                self.assertEqual((operation / "target").read_text().strip(), "fixture-dark")
+                self.assertEqual((operation / "target").read_text().strip(), self.current_theme)
                 state = json.loads(self.run_script(source, "status", "--json").stdout)
                 self.assertTrue(state["running"])
                 self.assertEqual(state["phase"], "preparing")
@@ -185,7 +192,7 @@ esac
                 state = json.loads(self.run_script(source, "status", "--json").stdout)
                 self.assertFalse(state["running"])
                 self.assertEqual(state["phase"], "failed")
-                retry = self.run_script(source, "switch", "fixture-light", "--detach")
+                retry = self.run_script(source, "switch", self.next_theme, "--detach")
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
@@ -196,7 +203,7 @@ esac
         self.executable("systemctl", "exit 1\n")
         self.executable("systemd-run", "exit 0\n")
         with subprocess.Popen(
-            ["bash", str(source), "switch", "fixture-dark"],
+            ["bash", str(source), "switch", self.current_theme],
             env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -220,10 +227,10 @@ esac
         marker = self.home / "launch-count"
         self.env["THEME_LAUNCH_LOG"] = str(marker)
         self.executable("systemd-run", 'printf "launch\n" >> "$THEME_LAUNCH_LOG"\n')
-        failed = self.run_script(source, "switch", "fixture-dark")
+        failed = self.run_script(source, "switch", self.current_theme)
         self.assertEqual(failed.returncode, 1, failed.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
-        retry = self.run_script(source, "switch", "fixture-light", "--detach")
+        retry = self.run_script(source, "switch", self.next_theme, "--detach")
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertEqual(marker.read_text().splitlines(), ["launch", "launch"])
 
@@ -235,11 +242,11 @@ esac
         self.executable("nh", 'touch "$NH_MARKER"\n')
         marker = self.home / "unwanted-activation"
         self.env["NH_MARKER"] = str(marker)
-        (operation / "target").write_text("fixture-dark\n")
+        (operation / "target").write_text(self.current_theme + "\n")
         for phase in ("completed", "failed", "cancelled"):
             with self.subTest(phase=phase):
                 (operation / "phase").write_text(phase + "\n")
-                result = self.run_script(source, "switch", "fixture-dark", "--worker")
+                result = self.run_script(source, "switch", self.current_theme, "--worker")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(marker.exists())
                 self.assertEqual((operation / "phase").read_text().strip(), phase)
@@ -261,18 +268,62 @@ esac
         self.assertEqual((operation / "phase").read_text().strip(), "cancelled")
         self.assertEqual((self.runtime / "stopped-unit").read_text().strip(), "--user stop theme-set-apply.service")
 
+    def test_theme_activation_survives_transient_service_disappearance(self):
+        """A service-manager reload must not overwrite a live worker's outcome."""
+        self.executable("systemctl", "exit 1\n")
+        self.executable("launchctl", "exit 0\n")
+        self.executable(
+            "nh",
+            'if [ "$2" = switch ]; then\n'
+            '  touch "$THEME_SWITCH_STARTED"\n'
+            '  while [ ! -e "$THEME_SWITCH_RELEASE" ]; do sleep 0.02; done\n'
+            "fi\n",
+        )
+        for platform in ("os", "darwin"):
+            with self.subTest(platform=platform):
+                operation = self.state / platform
+                operation.mkdir()
+                (operation / "phase").write_text("preparing\n")
+                (operation / "target").write_text(self.next_theme + "\n")
+                started = self.home / f"{platform}-started"
+                release = self.home / f"{platform}-release"
+                self.env.update({"THEME_SWITCH_STARTED": str(started), "THEME_SWITCH_RELEASE": str(release)})
+                source = self.theme_runner(operation, platform)
+                with subprocess.Popen(
+                    ["bash", str(source), "switch", self.next_theme, "--worker"],
+                    env=self.env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                ) as worker:
+                    try:
+                        deadline = time.monotonic() + 3
+                        while not started.exists() and time.monotonic() < deadline:
+                            time.sleep(0.02)
+                        self.assertTrue(started.exists(), "worker did not reach activation")
+                        state = json.loads(self.run_script(source, "status", "--json").stdout)
+                        self.assertTrue(state["running"])
+                        self.assertEqual(state["phase"], "activating")
+                        self.assertEqual((operation / "phase").read_text().strip(), "activating")
+                    finally:
+                        release.touch()
+                    stdout, stderr = worker.communicate(timeout=5)
+                    self.assertEqual(worker.returncode, 0, (stdout, stderr))
+                state = json.loads(self.run_script(source, "status", "--json").stdout)
+                self.assertFalse(state["running"])
+                self.assertEqual(state["phase"], "completed")
+
     def test_theme_failed_build_does_not_attempt_activation(self):
         """A real build failure remains an error and never switches systems."""
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("fixture-dark\n")
+        (operation / "target").write_text(self.current_theme + "\n")
         (operation / "output.log").touch()
         self.executable("nh", 'if [ "$2" = build ]; then exit 42; fi\ntouch "$NH_MARKER"\n')
         self.env["NH_MARKER"] = str(self.home / "activated")
         source = self.theme_runner(operation)
 
-        result = self.run_script(source, "switch", "fixture-dark", "--worker")
+        result = self.run_script(source, "switch", self.current_theme, "--worker")
         self.assertEqual(result.returncode, 42)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse((self.home / "activated").exists())
@@ -282,11 +333,11 @@ esac
         source = self.theme_runner(self.state / "theme-set")
         self.assertEqual(self.run_script(source, "--help").returncode, 0)
         result = self.run_script(source, "list")
-        self.assertEqual(result.stdout.splitlines(), ["fixture-dark", "fixture-light"])
+        self.assertEqual(result.stdout.splitlines(), [self.current_theme, self.next_theme])
         data = json.loads(self.run_script(source, "list", "--json").stdout)
-        self.assertEqual(data["default"], "fixture-dark")
-        self.assertEqual(self.run_script(source, "current").stdout.strip(), "fixture-dark")
-        self.assertIn("Fixture Light", self.run_script(source, "preview", "fixture-light").stdout)
+        self.assertEqual(data["default"], self.current_theme)
+        self.assertEqual(self.run_script(source, "current").stdout.strip(), self.current_theme)
+        self.assertIn(self.themes[1]["label"], self.run_script(source, "preview", self.next_theme).stdout)
         self.assertEqual(self.run_script(source).returncode, 2)
         self.assertNotEqual(self.run_script(source, "list", "--unknown").returncode, 0)
         self.assertNotEqual(self.run_script(source, "switch", "unknown-theme").returncode, 0)
@@ -296,10 +347,11 @@ esac
         source = self.theme_runner(self.state / "theme-set")
         script = source.read_text().replace(f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}", "expectedUser=")
         source.write_text(script)
-        self.executable("theme-set", 'test "$1" = current && printf "fixture-light\n"\n')
+        self.env["THEME_INSTALLED_ACTIVE"] = self.next_theme
+        self.executable("theme-set", 'test "$1" = current && printf "%s\n" "$THEME_INSTALLED_ACTIVE"\n')
         result = self.run_script(source, "current")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "fixture-light")
+        self.assertEqual(result.stdout.strip(), self.next_theme)
 
     def test_read_only_commands_work_on_unsupported_host(self):
         """Host validation protects activation, not CLI discovery."""
@@ -309,7 +361,7 @@ esac
             with self.subTest(args=args):
                 result = self.run_script(source, *args)
                 self.assertEqual(result.returncode, 0, result.stderr)
-        rejected = self.run_script(source, "switch", "fixture-light", "--detach")
+        rejected = self.run_script(source, "switch", self.next_theme, "--detach")
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("no theme configuration", rejected.stderr)
 
@@ -318,7 +370,7 @@ esac
         source = self.theme_runner(self.state / "theme-set")
         source.write_text(
             source.read_text()
-            .replace("configuredTheme=fixture-dark", "configuredTheme=")
+            .replace(f"configuredTheme={self.current_theme}", "configuredTheme=")
             .replace(f"expectedUser={pwd.getpwuid(os.getuid()).pw_name}", "expectedUser=")
         )
         result = self.run_script(source, "current")
@@ -332,14 +384,14 @@ esac
         operation = self.state / "theme-set"
         operation.mkdir()
         (operation / "phase").write_text("completed\n")
-        (operation / "target").write_text("fixture-light\n")
+        (operation / "target").write_text(self.next_theme + "\n")
         source = self.theme_runner(operation)
         result = self.run_script(source, "status")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "completed: fixture-light")
+        self.assertEqual(result.stdout.strip(), f"completed: {self.next_theme}")
         state = self.run_script(source, "status", "--json")
         self.assertEqual(json.loads(state.stdout)["phase"], "completed")
-        self.assertEqual(json.loads(state.stdout)["target"], "fixture-light")
+        self.assertEqual(json.loads(state.stdout)["target"], self.next_theme)
         self.assertNotEqual(self.run_script(source, "status", "--bad").returncode, 0)
 
     def test_complete_logs_do_not_truncate(self):
@@ -358,13 +410,20 @@ esac
         operation = self.state / "theme-set"
         source = self.theme_runner(operation)
         marker = self.home / "fzf-args"
-        self.env["FZF_MARKER"] = str(marker)
+        self.env.update(
+            {
+                "FZF_MARKER": str(marker),
+                "PICKED_THEME": self.next_theme,
+                "PICKED_LABEL": self.themes[1]["label"],
+                "PICKED_POLARITY": self.themes[1]["polarity"],
+            }
+        )
         self.executable(
             "fzf",
             """
 printf '%s\n' "$@" > "$FZF_MARKER"
 cat >/dev/null
-printf 'fixture-light\tFixture Light\tlight\n'
+printf '%s\t%s\t%s\n' "$PICKED_THEME" "$PICKED_LABEL" "$PICKED_POLARITY"
 """,
         )
         self.executable("systemctl", "exit 1\n")
@@ -398,25 +457,25 @@ printf 'fixture-light\tFixture Light\tlight\n'
             "--preview-window=right:50%:wrap,border-left",
         ):
             self.assertIn(option, args)
-        self.assertIn("fixture-light", (operation / "target").read_text())
+        self.assertIn(self.next_theme, (operation / "target").read_text())
 
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("fixture-light\n")
+        (operation / "target").write_text(self.next_theme + "\n")
         source = self.theme_runner(operation, "darwin")
         calls = self.home / "nh-calls"
         self.env["NH_MARKER"] = str(calls)
         self.executable("nh", 'printf "%s\\n" "$*" >> "$NH_MARKER"\n')
-        result = self.run_script(source, "switch", "fixture-light", "--worker")
+        result = self.run_script(source, "switch", self.next_theme, "--worker")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             calls.read_text().splitlines(),
             [
-                "darwin build path:/tmp/theme --hostname fixture-fixture-light --diff never",
-                "darwin switch path:/tmp/theme --hostname fixture-fixture-light --diff never",
+                f"darwin build path:/tmp/theme --hostname fixture-{self.next_theme} --diff never",
+                f"darwin switch path:/tmp/theme --hostname fixture-{self.next_theme} --diff never",
             ],
         )
         self.assertEqual((operation / "phase").read_text().strip(), "completed")
@@ -426,12 +485,12 @@ printf 'fixture-light\tFixture Light\tlight\n'
         operation = self.state / "theme-set"
         operation.mkdir(parents=True)
         (operation / "phase").write_text("preparing\n")
-        (operation / "target").write_text("fixture-dark\n")
+        (operation / "target").write_text(self.current_theme + "\n")
         source = self.theme_runner(operation, "darwin")
         marker = self.home / "activated"
         self.env["NH_MARKER"] = str(marker)
         self.executable("nh", 'if [ "$2" = build ]; then exit 41; fi\ntouch "$NH_MARKER"\n')
-        result = self.run_script(source, "switch", "fixture-dark", "--worker")
+        result = self.run_script(source, "switch", self.current_theme, "--worker")
         self.assertEqual(result.returncode, 41)
         self.assertEqual((operation / "phase").read_text().strip(), "failed")
         self.assertFalse(marker.exists())
@@ -456,16 +515,15 @@ case "$1" in
 esac
 """,
         )
-        result = self.run_script(source, "switch", "fixture-light", "--detach")
+        result = self.run_script(source, "switch", self.next_theme, "--detach")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((operation / "phase").read_text().strip(), "preparing")
-        self.assertEqual(
-            marker.read_text().splitlines()[-3:],
-            ["switch", "fixture-light", "--worker"],
-        )
+        arguments = marker.read_text().splitlines()
+        self.assertEqual(arguments[-5:], [f"PATH={self.env['PATH']}", str(source), "switch", self.next_theme, "--worker"])
+        self.assertTrue(arguments[-6].endswith("/env"))
         self.assertIn("-l\ntheme-set-apply", marker.read_text())
         status = json.loads(self.run_script(source, "status", "--json").stdout)
-        self.assertEqual(status["target"], "fixture-light")
+        self.assertEqual(status["target"], self.next_theme)
         self.assertTrue(status["running"])
         result = self.run_script(source, "cancel")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -481,41 +539,44 @@ esac
             "systemd-run",
             f"printf 'completed\n' > '{operation}/phase'\n",
         )
-        result = self.run_script(source, "switch", "fixture-dark")
+        result = self.run_script(source, "switch", self.current_theme)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Activated fixture-dark", result.stdout)
+        self.assertIn(f"Activated {self.current_theme}", result.stdout)
         self.executable(
             "systemd-run",
             f"printf 'failed\n' > '{operation}/phase'\n",
         )
-        result = self.run_script(source, "switch", "fixture-dark")
+        result = self.run_script(source, "switch", self.current_theme)
         self.assertEqual(result.returncode, 1)
         self.assertIn("failed", result.stderr)
 
     def test_theme_dead_worker_recovers_during_status_and_allows_retry(self):
-        """Orphaned active phases are recoverable without a blocking wait."""
+        """An unlocked stale worker file does not prevent recovery on either platform."""
         self.executable("systemctl", "exit 1\n")
         self.executable("systemd-run", "exit 0\n")
-        for phase in ("preparing", "building", "authorizing", "activating"):
-            with self.subTest(phase=phase):
-                operation = self.state / "theme-set"
-                operation.mkdir(exist_ok=True)
-                (operation / "phase").write_text(phase + "\n")
-                source = self.theme_runner(operation)
-                state = json.loads(self.run_script(source, "status", "--json").stdout)
-                self.assertFalse(state["running"])
-                self.assertEqual(state["phase"], "failed")
-                self.assertEqual((operation / "phase").read_text().strip(), "failed")
-                retry = self.run_script(source, "switch", "fixture-light", "--detach")
-                self.assertEqual(retry.returncode, 0, retry.stderr)
-                self.assertEqual((operation / "phase").read_text().strip(), "preparing")
+        self.executable("launchctl", "exit 0\n")
+        for platform in ("os", "darwin"):
+            for phase in ("preparing", "building", "authorizing", "activating"):
+                with self.subTest(platform=platform, phase=phase):
+                    operation = self.state / f"{platform}-{phase}"
+                    operation.mkdir()
+                    (operation / "phase").write_text(phase + "\n")
+                    (operation / "worker.lock").touch()
+                    source = self.theme_runner(operation, platform)
+                    state = json.loads(self.run_script(source, "status", "--json").stdout)
+                    self.assertFalse(state["running"])
+                    self.assertEqual(state["phase"], "failed")
+                    self.assertEqual((operation / "phase").read_text().strip(), "failed")
+                    retry = self.run_script(source, "switch", self.next_theme, "--detach")
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual((operation / "phase").read_text().strip(), "preparing")
 
     def test_theme_running_worker_prevents_overlapping_switch(self):
         """An active theme worker must serialize concurrent requests."""
         self.executable("systemctl", 'test "$3" = is-active\n')
         source = self.theme_runner(self.state / "theme-set")
         self.executable("systemd-run", "exit 0\n")
-        first = self.run_script(source, "switch", "fixture-dark", "--detach")
+        first = self.run_script(source, "switch", self.current_theme, "--detach")
         self.assertNotEqual(first.returncode, 0)
         self.assertFalse((self.state / "theme-set/target").exists())
 
