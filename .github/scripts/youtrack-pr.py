@@ -13,7 +13,7 @@ import urllib.request
 BASE = "https://infrastructure.youtrack.cloud"
 ISSUE_URL = BASE + "/issue/"
 LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.IGNORECASE)
-TITLE = re.compile(r"^(infra-[1-9][0-9]*): ", re.IGNORECASE)
+TITLE = re.compile(r"\b(infra-[1-9][0-9]*)\b", re.IGNORECASE)
 
 
 def github(*args):
@@ -150,8 +150,8 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     pr = github("title,body,isDraft,url")
     source = pr["url"]
     body = pr.get("body") or ""
-    linked = LINK.fullmatch(body.strip())
-    titled = TITLE.match(pr["title"])
+    linked = LINK.search(body)
+    titled = TITLE.search(pr["title"])
     issue_id = (linked.group(1) if linked else None) or (titled.group(1) if titled else None) or existing_issue(source)
 
     if not issue_id:
