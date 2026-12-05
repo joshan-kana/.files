@@ -106,6 +106,42 @@ ShellRoot {
             readback: "62%"
             animateLayout: true
         }
+        Desktop.ShellAction {
+            id: specimenSwitch
+            x: 1070
+            y: 470
+            width: implicitWidth
+            height: implicitHeight
+            runtime: runtime
+            theme: theme
+            motion: motion
+            compact: true
+            horizontalCompact: true
+            iconOnly: true
+            switchControl: true
+            title: "Synthetic capability toggle"
+            readback: "Enabled"
+            active: true
+            shortcut: "SHIFT+P"
+        }
+
+        Desktop.ShellAction {
+            id: descriptiveSwitch
+            x: 1060
+            y: 575
+            width: 270
+            height: implicitHeight
+            runtime: runtime
+            theme: theme
+            motion: motion
+            compact: true
+            switchControl: true
+            title: "Synthetic signal handling"
+            subtitle: "Behaviour explained independently of the switch"
+            active: true
+            shortcut: "SHIFT+H"
+        }
+
         Desktop.QuickSettingChip {
             id: specimenTile
             x: 1070
@@ -282,21 +318,35 @@ ShellRoot {
             verify(!specimenTile.labelsVisible, "Minimal capability omits decorative name");
             verify(specimenTile.supportingText === "87%", "Minimal mode preserves live numeric state");
             verify(specimenAction.readback === "62%", "Compact action keeps its independent value");
+            verify(specimenSwitch.switchControl && specimenSwitch.active, "Minimal retains the control as a checked switch");
+            verify(!descriptiveSwitch.effectiveIconOnly, "Minimal retains the identity of a descriptive settings switch");
+            verify(descriptiveSwitch.subtitle.length > 0 && descriptiveSwitch.active, "Minimal retains descriptive switch context and state");
+            verify(descendants(descriptiveSwitch).some(item => item.text === descriptiveSwitch.subtitle && item.visible), "Minimal paints a settings switch description");
             verify(specimenAction.shortcut === runtime.shellHint("Fixture.action"), "Canonical action hint follows the fixture registry");
             verify(specimenTile.shortcut === runtime.shellHint("Fixture.toggle"), "Tile hint follows its independent canonical action");
             viewport.namesForTest = true;
             driver.wait(20);
             verify(specimenTile.labelsVisible && !specimenAction.effectiveIconOnly, "Reversal restores Named mode");
+            verify(specimenSwitch.switchControl && !specimenSwitch.effectiveIconOnly, "Named retains switch anatomy while displaying its title");
+            verify(specimenSwitch.inlineGlyphWidth >= theme.fontSize(40), "Named switch reserves its entire track beside the title");
+            verify(specimenSwitch.Accessible.name === "Synthetic capability toggle", "Switch accessible semantics never depend on display density");
+            verify(!descriptiveSwitch.effectiveIconOnly && descriptiveSwitch.Accessible.name === "Synthetic signal handling", "Named retains the identity of a descriptive switch");
             for (const scale of [1, 1.25, 1.5, 2]) {
                 viewport.scaleForTest = scale;
                 viewport.namesForTest = false;
                 driver.wait(20);
                 verify(specimenAction.effectiveIconOnly, "Minimal action at text scale " + scale);
-                verify(specimenAction.readback === "62%" && specimenTile.supportingText === "87%", "Live values at scale " + scale);
+                verify(specimenAction.readback === "62%" && specimenTile.supportingText === "87%" && specimenSwitch.readback === "Enabled", "Live values at scale " + scale);
+                verify(specimenSwitch.switchControl && specimenSwitch.active, "Compact switch anatomy at text scale " + scale);
+                verify(!descriptiveSwitch.effectiveIconOnly && descriptiveSwitch.subtitle.length > 0, "Descriptive settings switch survives Minimal at text scale " + scale);
+                const description = descendants(descriptiveSwitch).find(item => item.text === descriptiveSwitch.subtitle && item.visible);
+                verify(description !== undefined && !description.truncated, "Settings description wraps without eliding at text scale " + scale);
                 verify(specimenAction.implicitWidth >= theme.minActionTarget, "Minimum action target at scale " + scale);
                 viewport.namesForTest = true;
                 driver.wait(20);
                 verify(!specimenAction.effectiveIconOnly && specimenTile.labelsVisible, "Named action at scale " + scale);
+                verify(specimenSwitch.switchControl && specimenSwitch.inlineGlyphWidth >= theme.fontSize(40), "Named switch anatomy at text scale " + scale);
+                verify(!descriptiveSwitch.effectiveIconOnly && descriptiveSwitch.active, "Descriptive switch remains a switch in Named at text scale " + scale);
                 verify(specimenAction.Accessible.name === "Synthetic action", "Accessible name at scale " + scale);
             }
             // The same reusable stepper must not lose a live value or clip
@@ -309,10 +359,11 @@ ShellRoot {
                         specimenStepper.width = width;
                         driver.wait(25);
                         const children = specimenStepper.children;
-                        const down = children.find(item => item.title === "Decrease synthetic interval");
-                        const up = children.find(item => item.title === "Increase synthetic interval");
+                        const down = children.find(item => item.title === "Decrease");
+                        const up = children.find(item => item.title === "Increase");
                         const surface = children.find(item => item.Accessible?.name === "Synthetic interval, 7.25×");
                         verify(down !== undefined && up !== undefined && surface !== undefined, "stepper action and value identities");
+                        verify(down.Accessible.name === "Decrease synthetic interval" && up.Accessible.name === "Increase synthetic interval", "Compact text preserves full semantic names");
                         for (const item of [down, up, surface]) {
                             verify(item.x >= -0.01 && item.x + item.width <= specimenStepper.width + 0.01, "stepper content escapes " + width + " / " + scale + " / " + named);
                             verify(item.y >= -0.01 && item.y + item.height <= specimenStepper.height + 0.01, "stepper content height escapes " + width + " / " + scale + " / " + named);

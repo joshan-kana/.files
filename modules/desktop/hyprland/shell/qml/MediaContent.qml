@@ -84,7 +84,7 @@ FocusScope {
     // Keep every action reachable without paging away from its controls on
     // 768p/compact screens; larger viewports retain the immersive spectrum.
     readonly property bool compactHeight: height < 760
-    implicitHeight: !media.available ? 720 : visualizerMode === "off" && !lyricsVisible ? header.y + header.implicitHeight + spectrumSlot.anchors.topMargin + transport.anchors.topMargin + transport.implicitHeight + mediaActions.anchors.topMargin + mediaActions.implicitHeight + theme.spacing4 : compactHeight ? 640 : 720
+    implicitHeight: Math.max(header.y + header.height, mediaActions.y + mediaActions.implicitHeight) + theme.spacing4
     focus: engaged
 
     onEngagedChanged: {
@@ -322,7 +322,7 @@ FocusScope {
                 // Let the spectrum use the area between artwork and the
                 // controls. The mode buttons now follow playback directly,
                 // so unused bottom padding becomes visualiser height.
-                height: Math.max(115, content.height - header.y - header.height - spectrumSlot.anchors.topMargin - transport.anchors.topMargin - transport.implicitHeight - mediaActions.anchors.topMargin - mediaActions.implicitHeight - content.theme.spacing3)
+                height: Math.max(115, content.theme.fontSize(170))
                 clip: true
 
                 SpectrumVisualizer {
@@ -497,14 +497,15 @@ FocusScope {
                     media: content.media
                 }
 
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                CenteredActionFlow {
+                    id: mediaModes
+                    width: parent.width
                     spacing: content.theme.spacing2
+                    fillWidth: true
                     ShellAction {
                         id: shuffleAction
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(58, implicitWidth)
-                        height: Math.max(46, implicitHeight)
+                        width: mediaModes.actionWidth(shuffleAction)
+                        height: Math.max(46, mediaModes.rowHeight(shuffleAction))
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
@@ -512,7 +513,8 @@ FocusScope {
                         iconOnly: true
                         iconHint: true
                         icon: "󰒝"
-                        title: content.media.shuffled ? "Shuffle on" : "Shuffle off"
+                        title: "Shuffle"
+                        readback: content.media.shuffled ? "On" : "Off"
                         shortcut: content.runtime.shellHint("MediaContent.shuffle")
                         active: content.media.shuffled
                         activeColor: theme.toggleColor
@@ -522,9 +524,8 @@ FocusScope {
 
                     ShellAction {
                         id: repeatAction
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(58, implicitWidth)
-                        height: Math.max(46, implicitHeight)
+                        width: mediaModes.actionWidth(repeatAction)
+                        height: Math.max(46, mediaModes.rowHeight(repeatAction))
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
@@ -532,7 +533,8 @@ FocusScope {
                         iconOnly: true
                         iconHint: true
                         icon: content.media.repeatState === 1 ? "󰑘" : "󰑖"
-                        title: "Repeat " + content.media.repeatLabel
+                        title: "Repeat"
+                        readback: content.media.repeatLabel
                         shortcut: content.runtime.shellHint("MediaContent.repeat")
                         active: content.media.repeatState !== 0
                         activeColor: theme.toggleColor
@@ -542,16 +544,16 @@ FocusScope {
 
                     ShellAction {
                         id: playerAction
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: implicitWidth
-                        height: Math.max(46, implicitHeight)
+                        width: mediaModes.actionWidth(playerAction)
+                        height: Math.max(46, mediaModes.rowHeight(playerAction))
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
                         compact: true
                         horizontalCompact: true
                         icon: "󰎄"
-                        title: content.media.available ? "Player " + (content.media.selectedPlayerIndex + 1) + "/" + content.media.playerCount : "No player"
+                        title: "Player"
+                        readback: content.media.available ? (content.media.selectedPlayerIndex + 1) + "/" + content.media.playerCount : "Unavailable"
                         shortcut: content.runtime.shellHint("MediaContent.player")
                         active: content.media.playerCount > 1
                         enabled: content.media.playerCount > 1
@@ -571,21 +573,24 @@ FocusScope {
             }
             spacing: content.theme.spacing2
             CenteredActionFlow {
+                id: mediaDisplayActions
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
+                fillWidth: true
 
                 ShellAction {
                     id: visualizerAction
-                    width: implicitWidth
-                    height: Math.max(42, implicitHeight)
+                    width: mediaDisplayActions.actionWidth(visualizerAction)
+                    height: Math.max(42, mediaDisplayActions.rowHeight(visualizerAction))
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
                     horizontalCompact: true
                     icon: DesktopIcons.spectrumGlyph(content.visualizerMode)
-                    title: content.visualizerMode.charAt(0).toUpperCase() + content.visualizerMode.slice(1)
+                    title: "Visualiser"
+                    readback: content.visualizerMode.charAt(0).toUpperCase() + content.visualizerMode.slice(1)
                     shortcut: content.runtime.shellHint("MediaContent.visualizer")
                     active: true
                     onActivated: content.toggleVisualizer()
@@ -593,8 +598,8 @@ FocusScope {
 
                 ShellAction {
                     id: lyricsAction
-                    width: implicitWidth
-                    height: Math.max(42, implicitHeight)
+                    width: mediaDisplayActions.actionWidth(lyricsAction)
+                    height: Math.max(42, mediaDisplayActions.rowHeight(lyricsAction))
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
@@ -610,7 +615,9 @@ FocusScope {
 
                 ShellStepper {
                     id: seekStepper
-                    width: Math.min(implicitWidth, parent.width)
+                    width: mediaDisplayActions.actionWidth(seekStepper)
+                    height: mediaDisplayActions.rowHeight(seekStepper)
+                    fillAvailableWidth: true
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
@@ -632,20 +639,22 @@ FocusScope {
                 }
             }
             CenteredActionFlow {
+                id: mediaPreferenceActions
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
+                fillWidth: true
                 ShellAction {
                     id: preferredAction
-                    width: implicitWidth
-                    height: Math.max(40, implicitHeight)
+                    width: mediaPreferenceActions.actionWidth(preferredAction)
+                    height: Math.max(40, mediaPreferenceActions.rowHeight(preferredAction))
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
                     horizontalCompact: true
                     title: content.media.persistentPreference !== "" ? "Use auto selection" : "Prefer current app"
-                    icon: DesktopIcons.actionGlyph(content.media.persistentPreference !== "" ? "reset" : "save")
+                    icon: content.media.persistentPreference !== "" ? "󰐄" : "󰐃"
                     shortcut: content.runtime.shellHint("MediaContent.prefer")
                     active: content.media.persistentPreference !== ""
                     activeColor: theme.toggleColor
@@ -655,21 +664,23 @@ FocusScope {
                 ShellAction {
                     id: raiseAction
                     enabled: content.media.canRaise && !playerWindowLookup.running
-                    width: implicitWidth
-                    height: Math.max(40, implicitHeight)
+                    width: mediaPreferenceActions.actionWidth(raiseAction)
+                    height: Math.max(40, mediaPreferenceActions.rowHeight(raiseAction))
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
                     horizontalCompact: true
                     title: "Open player"
-                    icon: "󰈹"
+                    iconName: "window-new"
                     shortcut: content.runtime.shellHint("MediaContent.raise")
                     onActivated: content.openPlayer()
                 }
                 ShellStepper {
                     id: speedStepper
-                    width: Math.min(implicitWidth, parent.width)
+                    width: mediaPreferenceActions.actionWidth(speedStepper)
+                    height: mediaPreferenceActions.rowHeight(speedStepper)
+                    fillAvailableWidth: true
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion

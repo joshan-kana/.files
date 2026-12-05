@@ -97,8 +97,10 @@ Item {
         runPolicy("set", [key, JSON.stringify(value)]);
     }
     function cycleCollection(): void {
+        selectionPath = "";
         collectionFilter = collections[(collections.indexOf(collectionFilter) + 1) % collections.length];
         selectedIndex = 0;
+        selectionPath = selectedPath();
     }
     function timeLabel(minutes: int): string {
         return ClockFormatting.minutesLabel(minutes);
@@ -142,28 +144,28 @@ Item {
             action: "WallpaperPanel.favorites",
             glyph: "󰓎",
             active: favoritesOnly,
-            title: favoritesOnly ? "Favourites only" : "All wallpapers",
+            title: "Wallpaper filter",
             readback: favoritesOnly ? "Favourites" : "All",
             enabled: true
         },
         {
             action: "WallpaperPanel.collection",
             glyph: "󰉋",
-            title: collectionFilter || "All folders",
+            title: "Folder",
             readback: collectionFilter || "All folders",
             enabled: collections.length > 1
         },
         {
             action: "WallpaperPanel.display",
             glyph: panel.outputName === "all" ? "󰍺" : "󰍹",
-            title: panel.outputLabel,
+            title: "Display",
             readback: panel.outputLabel,
             enabled: !panel.busy && (panel.outputChoices.length > 1 || !panel.outputAvailable)
         },
         {
             action: "WallpaperPanel.fit",
             glyph: panel.resizeMode === "fit" ? "󰩨" : "󰊓",
-            title: panel.resizeMode === "fit" ? "Fit" : "Fill",
+            title: "Image sizing",
             readback: panel.resizeMode === "fit" ? "Fit" : "Fill",
             enabled: !panel.busy
         },
@@ -171,7 +173,7 @@ Item {
             action: "WallpaperPanel.rotation",
             glyph: "󰥔",
             active: policy.mode !== "off",
-            title: "Schedule · " + (policy.mode === "dayNight" ? "Day/night" : policy.mode === "interval" ? "Interval" : "Off"),
+            title: "Schedule",
             readback: policy.mode === "dayNight" ? "Day/night" : policy.mode === "interval" ? "Interval" : "Off",
             enabled: !!runtime.wallpaperPolicy
         },
@@ -293,11 +295,14 @@ Item {
                 toggleFit();
             else if (action === "WallpaperPanel.default")
                 resetWallpaper();
-            else if (action === "WallpaperPanel.favorite" && policyKnown && selectedPath() !== "")
-                runPolicy("favorite", [selectedPath()]);
-            else if (action === "WallpaperPanel.favorites") {
+            else if (action === "WallpaperPanel.favorite" && policyKnown && selectedPath() !== "") {
+                selectionPath = selectedPath();
+                runPolicy("favorite", [selectionPath]);
+            } else if (action === "WallpaperPanel.favorites") {
+                selectionPath = "";
                 favoritesOnly = !favoritesOnly;
                 selectedIndex = 0;
+                selectionPath = selectedPath();
             } else if (action === "WallpaperPanel.collection")
                 cycleCollection();
             return;
@@ -445,6 +450,9 @@ Item {
     readonly property string resizeMode: appearance.wallpaperResizeMode
     property string statusText: ""
     property int selectedIndex: 0
+    // A selected path survives asynchronous policy and library refreshes.
+    // An empty path selects the active wallpaper when the gallery opens.
+    property string selectionPath: ""
     property bool loading: false
     property bool transitionPending: false
     Timer {
@@ -478,6 +486,7 @@ Item {
     readonly property bool outputAvailable: outputName === "all" || outputChoices.includes(outputName)
     readonly property string outputLabel: outputName === "all" ? "All displays" : outputName + (outputAvailable ? "" : " (disconnected)")
     onOutputNameChanged: {
+        selectionPath = "";
         currentPath = "";
         refreshWallpaperOverride();
         if (open && !busy && outputAvailable)
@@ -500,6 +509,8 @@ Item {
 
     onOpenChanged: {
         if (open) {
+            selectionPath = "";
+            currentPath = "";
             refresh();
             refreshPolicy();
             refreshWallpaperOverride();
@@ -509,7 +520,10 @@ Item {
             statusText = "";
         }
     }
-    onFilteredEntriesChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, Math.max(0, filteredEntries.length - 1)))
+    onFilteredEntriesChanged: {
+        const position = filteredEntries.indexOf(selectionPath);
+        selectedIndex = position >= 0 ? position : Math.max(0, Math.min(selectedIndex, Math.max(0, filteredEntries.length - 1)));
+    }
 
     property StdioCollector listOutput: StdioCollector {}
     property StdioCollector listError: StdioCollector {}
@@ -528,8 +542,11 @@ Item {
             }
             try {
                 panel.entries = JSON.parse(panel.listOutput.text);
-                const position = panel.entries.indexOf(panel.currentPath);
-                panel.selectedIndex = position >= 0 ? position : 0;
+                const position = panel.filteredEntries.indexOf(panel.selectionPath || panel.currentPath);
+                if (position >= 0) {
+                    panel.selectedIndex = position;
+                    panel.selectionPath = panel.filteredEntries[position];
+                }
             } catch (error) {
                 panel.statusText = "Invalid Wallpaper gallery response";
             }
@@ -541,9 +558,13 @@ Item {
         onExited: (code, status) => {
             if (code === 0 && panel.currentRequestOutput === panel.outputName) {
                 panel.currentPath = panel.currentOutput.text.trim();
-                const position = panel.filteredEntries.indexOf(panel.currentPath);
-                if (position >= 0)
-                    panel.selectedIndex = position;
+                if (panel.selectionPath.length === 0) {
+                    const position = panel.filteredEntries.indexOf(panel.currentPath);
+                    if (position >= 0) {
+                        panel.selectedIndex = position;
+                        panel.selectionPath = panel.currentPath;
+                    }
+                }
             }
             if (panel.currentRefreshPending) {
                 panel.currentRefreshPending = false;
@@ -640,6 +661,7 @@ Item {
         if (filteredEntries.length === 0)
             return;
         selectedIndex = Math.max(0, Math.min(filteredEntries.length - 1, selectedIndex + delta));
+        selectionPath = selectedPath();
     }
 
     function moveGrid(x: int, y: int): void {
@@ -653,6 +675,7 @@ Item {
 
     function activateThumbnail(index: int): void {
         selectedIndex = index;
+        selectionPath = selectedPath();
         applySelected();
         keyboardRequested();
     }

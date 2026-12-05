@@ -32,6 +32,7 @@ Item {
     readonly property bool stacked: width + 1 < implicitWidth
     readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
     implicitHeight: stacked ? readbackSurface.height + spacing + buttonHeight : Math.max(readbackSurface.height, buttonHeight)
+    readonly property real preferredLayoutHeight: implicitHeight
     height: implicitHeight
     opacity: enabled ? 1 : 0.42
     Behavior on opacity {
@@ -71,14 +72,15 @@ Item {
         restingRadius: height / 2
         neighborPressed: up.visualPressed
         icon: DesktopIcons.actionGlyph("decrease")
-        title: "Decrease " + stepper.title.toLowerCase()
+        title: "Decrease"
+        Accessible.name: "Decrease " + stepper.title.toLowerCase()
         shortcut: stepper.decreaseShortcut
         enabled: stepper.canDecrease
         onActivated: stepper.decreased()
     }
     ShellSurface {
         id: readbackSurface
-        implicitWidth: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.implicitWidth + stepper.theme.spacing2 * 2)
+        implicitWidth: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.visible ? titleText.implicitWidth + stepper.theme.spacing2 * 2 : 0)
         width: Math.max(1, Math.min(stepper.width, stepper.stacked ? stepper.width : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)))
         height: Math.max(stepper.theme.minActionTarget, labels.implicitHeight + stepper.theme.spacing2 * 2, stepper.stacked ? 0 : stepper.buttonHeight)
         x: stepper.stacked ? (stepper.width - width) / 2 : down.width + stepper.spacing
@@ -109,6 +111,7 @@ Item {
             spacing: 0
             ShellText {
                 id: titleText
+                visible: stepper.theme.showActionNames
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 runtime: stepper.runtime
@@ -168,7 +171,8 @@ Item {
         restingRadius: height / 2
         neighborPressed: down.visualPressed
         icon: DesktopIcons.actionGlyph("increase")
-        title: "Increase " + stepper.title.toLowerCase()
+        title: "Increase"
+        Accessible.name: "Increase " + stepper.title.toLowerCase()
         shortcut: stepper.increaseShortcut
         enabled: stepper.canIncrease
         onActivated: stepper.increased()

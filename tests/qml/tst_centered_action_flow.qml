@@ -151,6 +151,37 @@ Item {
             tryVerify(() => Math.abs(fillThird.x + fillThird.width - filled.width) < 0.01);
         }
 
+        function test_reflowRowsContainEveryPaintedControl(): void {
+            const members = [one, two, three, four, five, six];
+            try {
+                for (const named of [true, false]) {
+                    toolbar.named = named;
+                    for (const width of [240, 300, 380, 530, 680, 920]) {
+                        toolbar.width = width;
+                        for (const row of toolbar.rows) {
+                            const items = row.items.map(entry => entry.item);
+                            const first = items[0];
+                            for (const item of items) {
+                                verify(Math.abs(item.y - first.y) < 0.01, "one painted top per row");
+                                verify(item.y + item.height <= toolbar.implicitHeight + 0.01, "button escapes its own surface");
+                                verify(item.x >= -0.01 && item.x + item.width <= width + 0.01, "button escapes measured width");
+                            }
+                        }
+                        for (let i = 1; i < toolbar.rows.length; i++) {
+                            const previous = toolbar.rows[i - 1].items.map(entry => entry.item);
+                            const following = toolbar.rows[i].items.map(entry => entry.item);
+                            const previousBottom = Math.max(...previous.map(item => item.y + item.height));
+                            const nextTop = Math.min(...following.map(item => item.y));
+                            verify(previousBottom + toolbar.spacing <= nextTop + 0.01, "adjacent rows collide");
+                        }
+                    }
+                }
+            } finally {
+                toolbar.named = true;
+                toolbar.width = 530;
+            }
+        }
+
         function test_filledRowsReflowWithoutDeadGutters(): void {
             toolbar.width = 530;
             toolbar.named = true;
@@ -212,17 +243,15 @@ Item {
         function test_rowHeightHonorsTallestContent(): void {
             for (const width of [270, 360, 470, 600]) {
                 equalized.width = width;
-                const rows = new Map();
-                for (const tile of [shortAction, tallAction, mediumAction]) {
-                    const y = Math.round(tile.y);
-                    if (!rows.has(y))
-                        rows.set(y, []);
-                    rows.get(y).push(tile);
-                }
-                for (const row of rows.values()) {
-                    const expected = Math.max(...row.map(item => item.implicitHeight));
-                    for (const tile of row)
+                // Inspect the layout's *logical* rows. Grouping by observed
+                // y positions would silently hide the vertical-alignment bug.
+                for (const row of equalized.rows) {
+                    const members = row.items.map(entry => entry.item);
+                    const expected = Math.max(...members.map(item => item.implicitHeight));
+                    for (const tile of members) {
                         tryCompare(tile, "height", expected);
+                        tryCompare(tile, "y", members[0].y);
+                    }
                 }
             }
         }

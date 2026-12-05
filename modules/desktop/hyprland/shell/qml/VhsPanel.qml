@@ -221,7 +221,8 @@ Item {
                     switchControl: true
                     icon: DesktopIcons.toggleGlyph(active)
                     active: panel.appearance.vhsEnabled
-                    title: active ? "Disable VHS effect" : "Enable VHS effect"
+                    title: "VHS effect"
+                    Accessible.name: active ? "Disable VHS effect" : "Enable VHS effect"
                     shortcut: panel.runtime.shellHint("VhsPanel.toggle")
                     onActivated: panel.appearance.toggleVhs()
                 },
