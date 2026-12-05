@@ -1575,7 +1575,12 @@ Item {
                 required property int index
                 required property var modelData
                 readonly property int parameterIndex: panel.parameters.findIndex(entry => entry.key === modelData.key)
-                width: modelData.key === "temperature" || parameterIndex === panel.parameters.length - 1 && panel.parameters.length % parameterFlow.columns === 1 ? parameterFlow.width : Math.floor((parameterFlow.width - (parameterFlow.columns - 1) * parameterFlow.spacing) / parameterFlow.columns)
+                readonly property bool timingParameter: modelData.key === "lyricsTrackOffsets" || modelData.key === "lyricsTimingOffsetMs"
+                readonly property int columns: timingParameter ? timingFlow.columns : parameterFlow.columns
+                readonly property real flowWidth: timingParameter ? timingFlow.width : parameterFlow.width
+                readonly property real flowSpacing: timingParameter ? timingFlow.spacing : parameterFlow.spacing
+                readonly property int groupLength: panel.kind === "lyrics" && !timingParameter ? panel.appearance.lyricsParameters.length : panel.parameters.length
+                width: modelData.key === "temperature" || !timingParameter && parameterIndex === groupLength - 1 && groupLength % columns === 1 ? flowWidth : Math.floor((flowWidth - (columns - 1) * flowSpacing) / columns)
                 height: implicitHeight
                 runtime: panel.runtime
                 theme: panel.theme
@@ -1613,7 +1618,7 @@ Item {
         Flow {
             id: parameterFlow
             width: parent.width
-            readonly property int columns: (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight" || panel.kind === "lyrics") && width >= panel.theme.fontSize(750) ? 2 : 1
+            readonly property int columns: panel.kind === "lyrics" ? Math.max(1, Math.min(3, Math.floor((width + spacing) / (panel.theme.fontSize(285) + spacing)))) : (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight") && width >= panel.theme.fontSize(750) ? 2 : 1
             spacing: panel.theme.spacing3
             Repeater {
                 id: parameterRepeater
@@ -1631,7 +1636,7 @@ Item {
             Flow {
                 id: timingFlow
                 width: parent.width
-                readonly property int columns: parameterFlow.columns
+                readonly property int columns: Math.min(2, parameterFlow.columns)
                 spacing: parameterFlow.spacing
                 Repeater {
                     id: timingParameterRepeater
