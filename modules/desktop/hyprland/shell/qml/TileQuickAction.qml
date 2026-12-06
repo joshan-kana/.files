@@ -19,6 +19,20 @@ Item {
     property color emphasisColor: theme.toggleColor
     signal activated
 
+    // The two corners share one hint-fit rule and one fallback descriptor.
+    // Geometry and visual arrangement remain owned by each tile.
+    function hintsFit(tileWidth: real, primaryWidth: real, detailWidth: real): bool {
+        return tileWidth >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), primaryWidth) + detailWidth + theme.spacing3;
+    }
+
+    function hiddenHints(primary: var, detail: var): var {
+        return [primary, detail].filter(entry => entry.shortcut.length > 0 && !entry.fits).map(entry => ({
+                    shortcut: entry.shortcut,
+                    label: entry.name,
+                    available: entry.available
+                }));
+    }
+
     function trigger(): void {
         if (!available || !visible)
             return;
