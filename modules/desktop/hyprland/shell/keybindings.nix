@@ -237,7 +237,7 @@
           "NetworkPanel.advanced" = "A";
           "NetworkPanel.shareWifi" = "SHIFT+Q";
           "NetworkPanel.hotspot" = "SHIFT+H";
-          "NetworkPanel.confirmHotspot" = "SHIFT+Y";
+          "NetworkPanel.confirmHotspot" = "ENTER";
           "NetworkPanel.cancelHotspot" = "ESC";
           "NetworkPanel.checkConnectivity" = "C";
           "NetworkPanel.connect" = "ENTER";

@@ -18,32 +18,67 @@ Item {
 
     // The active Network detail owns its actions and local key navigation.
     // The hub still owns navigation between views and text focus precedence.
-    readonly property var helpBindings: [
+    readonly property var helpBindings: hotspotConfirmation.length > 0 ? [
         {
-            key: runtime.shellHint("SystemContent.legend.select_network"),
-            action: "Select network"
+            key: runtime.shellHint("NetworkPanel.confirmHotspot"),
+            action: "Confirm hotspot"
         },
         {
-            key: runtime.shellHint("SystemContent.legend.join_disconnect"),
-            action: "Join / disconnect"
+            key: runtime.shellHint("NetworkPanel.cancelHotspot"),
+            action: "Cancel hotspot"
+        }
+    ] : [
+        {
+            key: runtime.shellHint("NetworkPanel.select"),
+            action: "Select network",
+            visible: selectedItemsAvailable
         },
         {
-            key: runtime.shellHint("SystemContent.legend.toggle_wi_fi_saved_connections"),
-            action: "Toggle Wi-Fi / saved connections"
+            key: runtime.shellHint("NetworkPanel.connect"),
+            action: "Join / disconnect",
+            visible: selectedItemsAvailable
         },
         {
-            key: runtime.shellHint("SystemContent.legend.details_refresh_current_view"),
-            action: "Details / refresh current view"
+            key: runtime.shellHint("NetworkPanel.toggleWifi"),
+            action: "Toggle Wi-Fi",
+            visible: system.wifiAvailable && !savedView
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.saved"),
+            action: "Toggle saved connections"
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.detail"),
+            action: "Show connection details",
+            visible: !detailView
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.refresh"),
+            action: "Refresh current view",
+            visible: detailView || savedView
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.shareWifi"),
+            action: "Share Wi-Fi QR",
+            visible: shareAvailable
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.hotspot"),
+            action: "Start hotspot",
+            visible: hotspotAvailable
         },
         {
             key: runtime.shellHint("NetworkPanel.checkConnectivity"),
-            action: "Run configured NetworkManager connectivity check"
+            action: "Check connectivity policy",
+            visible: canCheckConnectivity
         },
         {
-            key: runtime.shellHint("SystemContent.legend.advanced_network_editor"),
-            action: "Advanced network editor"
+            key: runtime.shellHint("NetworkPanel.advanced"),
+            action: "Advanced network editor",
+            visible: runtime.networkConnectionEditor.length > 0
         }
-    ]
+    ].filter(entry => entry.visible !== false)
+    readonly property bool selectedItemsAvailable: savedView ? savedProfiles.length > 0 : system.wifiAvailable && system.wifiEnabled && networks.length > 0
 
     property bool open: false
     property int selectedIndex: 0
@@ -56,9 +91,16 @@ Item {
 
     // Credentials stay in memory only during an explicitly opened QR view.
     property string shareText: ""
+    // A previous request can still emit after close/reopen. Only the view
+    // session which explicitly requested credentials may receive its output.
+    property bool shareRequested: false
     property bool apSupported: false
     property bool apKnown: false
-    property string hotspotConfirmation: ""
+    property alias hotspotConfirmation: hotspotGuard.pending
+    property ConfirmationState hotspotGuard: ConfirmationState {
+        id: hotspotGuard
+        onExpired: panel.statusText = "Hotspot confirmation expired"
+    }
     readonly property string wifiDeviceName: system.wifiDevice?.name || ""
     readonly property bool shareAvailable: system.wifiConnected && wifiDeviceName.length > 0
     readonly property bool hotspotAvailable: system.wifiAvailable && apKnown && apSupported && !hotspotOperation.running
@@ -81,12 +123,14 @@ Item {
         // closes: stream into the explicitly cleared, session-only view.
         stdout: SplitParser {
             onRead: line => {
-                if (panel.open && panel.shareAvailable && panel.shareText.length < 12288)
+                if (panel.open && panel.shareRequested && panel.shareAvailable && panel.shareText.length < 12288)
                     panel.shareText += line + "\n";
             }
         }
         onExited: (code, status) => {
-            if (!panel.open || !panel.shareAvailable)
+            const requested = panel.shareRequested;
+            panel.shareRequested = false;
+            if (!requested || !panel.open || !panel.shareAvailable)
                 return;
             const available = code === 0 && /[\u2580-\u259F]/.test(panel.shareText);
             if (!available)
@@ -104,13 +148,14 @@ Item {
             panel.statusError = code !== 0;
             panel.statusText = code === 0 ? "HOTSPOT REQUEST ACCEPTED · VERIFY IN NETWORKMANAGER" : "Hotspot failed: " + hotspotError.text.trim().slice(0, 120);
             panel.unseenOperationResult = !panel.open;
-            panel.hotspotConfirmation = "";
+            panel.hotspotGuard.cancel();
             panel.refreshSaved();
             panel.refreshDetails();
         }
     }
     function revealWifi(): void {
         if (shareText.length > 0) {
+            shareRequested = false;
             shareText = "";
             keyboardRequested();
             return;
@@ -119,28 +164,28 @@ Item {
             return;
         statusError = false;
         statusText = "READING NETWORKMANAGER WI-FI SHARE";
+        shareRequested = true;
         wifiShare.exec([runtime.nmcli, "--colors", "no", "device", "wifi", "show-password", "ifname", wifiDeviceName]);
     }
     function requestHotspot(): void {
-        if (!hotspotAvailable || profileEditing || passwordPrompt || detailView)
+        if (!hotspotAvailable || profileEditing || passwordPrompt || detailView || hotspotConfirmation.length > 0)
             return;
-        if (!hotspotConfirmation) {
-            hotspotConfirmation = wifiDeviceName;
-            statusText = "CONFIRM · activating hotspot may interrupt this Wi-Fi connection";
-            keyboardRequested();
+        hotspotGuard.request(wifiDeviceName);
+        statusText = "CONFIRM · activating hotspot may interrupt this Wi-Fi connection";
+        keyboardRequested();
+    }
+    function confirmHotspot(): void {
+        if (!hotspotAvailable || !hotspotGuard.confirm(wifiDeviceName))
             return;
-        }
-        if (hotspotConfirmation !== wifiDeviceName)
-            return;
-        hotspotConfirmation = "";
+        shareRequested = false;
         shareText = "";
         statusError = false;
         statusText = "STARTING NETWORKMANAGER HOTSPOT";
-        // Let NetworkManager generate the credential; secrets never appear in argv.
+        // Let NetworkManager generate credentials without exposing them in argv.
         hotspotOperation.exec([runtime.nmcli, "--wait", "20", "device", "wifi", "hotspot", "ifname", wifiDeviceName]);
     }
     function cancelHotspot(): void {
-        hotspotConfirmation = "";
+        hotspotGuard.cancel();
         statusText = "";
         keyboardRequested();
     }
@@ -691,7 +736,8 @@ Item {
     function openView(): void {
         open = true;
         shareText = "";
-        hotspotConfirmation = "";
+        shareRequested = false;
+        hotspotGuard.cancel();
         apSupported = false;
         apKnown = false;
         if (wifiDeviceName && !wifiCapability.running)
@@ -721,7 +767,8 @@ Item {
         pendingNetwork = null;
         password = "";
         shareText = "";
-        hotspotConfirmation = "";
+        shareRequested = false;
+        hotspotGuard.cancel();
         if (!hotspotOperation.running && !profileAction.running && !editApply.running) {
             statusText = "";
             statusError = false;
@@ -772,7 +819,7 @@ Item {
         // A confirmation reserves the whole detail's input scope.
         if (hotspotConfirmation.length > 0) {
             if (matches("NetworkPanel.confirmHotspot") && !autoRepeat)
-                hotspotAction.trigger();
+                hotspotConfirmAction.trigger();
             else if (matches("NetworkPanel.cancelHotspot") && !autoRepeat)
                 hotspotCancelAction.trigger();
             return true;
@@ -975,6 +1022,7 @@ Item {
             ShellUtilityAction {
                 id: refreshHeader
                 visible: !panel.profileEditing && (panel.savedView || panel.detailView)
+                enabled: panel.hotspotConfirmation.length === 0
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -1004,6 +1052,7 @@ Item {
 
     Item {
         id: body
+        enabled: panel.hotspotConfirmation.length === 0
 
         anchors {
             top: statusBanner.bottom
@@ -1601,7 +1650,7 @@ Item {
                 icon: "󰒖"
                 actionId: "NetworkPanel.shareWifi"
                 active: panel.shareText.length > 0
-                enabled: panel.shareText.length > 0 || panel.shareAvailable && !wifiShare.running
+                enabled: panel.hotspotConfirmation.length === 0 && (panel.shareText.length > 0 || panel.shareAvailable && !wifiShare.running)
                 onActivated: panel.revealWifi()
             }
             ShellAction {
@@ -1613,12 +1662,25 @@ Item {
                 motion: panel.motion
                 compact: true
                 horizontalCompact: true
-                title: panel.hotspotConfirmation ? "Confirm hotspot" : hotspotOperation.running ? "Starting hotspot…" : "Start hotspot"
-                actionId: panel.hotspotConfirmation ? "NetworkPanel.confirmHotspot" : "NetworkPanel.hotspot"
-                active: panel.hotspotConfirmation.length > 0
-                enabled: panel.hotspotConfirmation.length > 0 || panel.hotspotAvailable
+                title: hotspotOperation.running ? "Starting hotspot…" : "Start hotspot"
+                actionId: "NetworkPanel.hotspot"
+                enabled: panel.hotspotAvailable && panel.hotspotConfirmation.length === 0
                 onActivated: panel.requestHotspot()
             }
+        }
+        ShellAction {
+            id: hotspotConfirmAction
+            visible: panel.hotspotConfirmation.length > 0
+            width: parent.width
+            height: Math.max(40, implicitHeight)
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            compact: true
+            horizontalCompact: true
+            title: "Confirm hotspot"
+            actionId: "NetworkPanel.confirmHotspot"
+            onActivated: panel.confirmHotspot()
         }
         ShellAction {
             id: hotspotCancelAction
@@ -1649,7 +1711,7 @@ Item {
             title: "Check connectivity"
             icon: DesktopIcons.actionGlyph("refresh")
             actionId: "NetworkPanel.checkConnectivity"
-            enabled: panel.canCheckConnectivity
+            enabled: panel.canCheckConnectivity && panel.hotspotConfirmation.length === 0
             onActivated: panel.checkConnectivity()
         }
 
@@ -1668,7 +1730,7 @@ Item {
                 icon: DesktopIcons.actionGlyph(panel.profileEditing ? "confirm" : "edit")
                 title: panel.profileEditing ? "Save changes" : "Edit saved profile"
                 shortcut: panel.runtime.shellHint(panel.profileEditing ? "NetworkPanel.saveProfile" : "NetworkPanel.editProfile")
-                enabled: !panel.profileBusy && (!panel.profileEditing || panel.profileReady && !panel.profileTextEditing)
+                enabled: panel.hotspotConfirmation.length === 0 && !panel.profileBusy && (!panel.profileEditing || panel.profileReady && !panel.profileTextEditing)
                 onActivated: panel.profileEditing ? panel.saveProfile() : panel.openProfileEditor()
             }
             ShellAction {
@@ -1684,6 +1746,7 @@ Item {
                 title: "Back · discard unsaved"
                 icon: DesktopIcons.actionGlyph("revert")
                 shortcut: panel.runtime.shellHint("NetworkPanel.passwordCancel")
+                enabled: panel.hotspotConfirmation.length === 0
                 onActivated: panel.closeProfileEditor()
             }
         }
@@ -1691,7 +1754,7 @@ Item {
         Row {
             width: parent.width
             spacing: panel.theme.spacing2
-            visible: !panel.profileEditing
+            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0
             KeyHintStrip {
                 width: Math.max(1, parent.width - detailsButton.width - parent.spacing)
                 runtime: panel.runtime

@@ -27,6 +27,8 @@ Item {
     signal helpRequested
     signal labelsRequested
     property bool labelsEnabled: true
+    property bool helpEnabled: true
+    property bool tabsEnabled: true
     signal backRequested
     property bool helpOpen: false
     property string backLabel: "Back"
@@ -126,7 +128,7 @@ Item {
                         stateColor: root.theme.textStrong
                         hoverOpacity: 0.13
                         pressOpacity: 0.20
-                        disabled: root.helpOpen
+                        disabled: root.helpOpen || !root.tabsEnabled
                         Accessible.role: Accessible.Button
                         Accessible.name: tab.modelData.label
                         onActivated: root.tabRequested(tab.modelData.destination)
@@ -269,6 +271,7 @@ Item {
         motion: root.motion
         cornerRadius: root.theme.radiusLarge
         selected: root.helpOpen
+        disabled: !root.helpEnabled
         onActivated: root.helpRequested()
     }
 }

@@ -116,7 +116,7 @@ PanelWindow {
     }
     readonly property bool textEditorFocused: keyboardOwner.textEditorFocused
     readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && !(systemContent && systemContent.audioChooserOpen)
-    readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending)) || (!!activityContent && activityContent.clearConfirmPending)
+    readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.networkHotspotPending || systemContent.statusRevokePending)) || (!!activityContent && activityContent.clearConfirmPending)
     readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : systemContent && systemContent.dashboardFocusActive ? "Exit focus" : helpVisible || detailVisible || (systemContent && systemContent.audioChooserOpen) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
@@ -249,6 +249,8 @@ PanelWindow {
         ...(systemContent ? systemContent.helpBindings : mediaContent ? mediaContent.helpBindings : otherHelpKeys)]
 
     function toggleHelp(): void {
+        if (confirmationPending)
+            return;
         if (systemContent)
             systemContent.helpOpen = !systemContent.helpOpen;
         else if (mediaContent)
@@ -505,6 +507,8 @@ PanelWindow {
     mask: surfaceLifecycle.inputRegion
 
     function navigate(destination: string): void {
+        if (confirmationPending)
+            return;
         const next = destination === "home" ? "calendar" : destination === "activity" ? "activity" : "system";
         if (next === expansionState.currentName) {
             if (next === "system" && detailVisible) {
@@ -984,6 +988,8 @@ PanelWindow {
                 onTabRequested: destination => host.navigate(destination)
                 onBackRequested: host.navigateBack()
                 onHelpRequested: host.toggleHelp()
+                tabsEnabled: !host.confirmationPending
+                helpEnabled: !host.confirmationPending
                 labelsEnabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
                 onLabelsRequested: host.appearance.toggleLabels()
             }
