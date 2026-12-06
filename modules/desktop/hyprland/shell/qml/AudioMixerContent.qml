@@ -115,6 +115,29 @@ FocusScope {
     readonly property var selectedTarget: targets[Math.max(0, Math.min(selectedIndex, targets.length - 1))] || null
 
     readonly property bool hardwareOpen: hardwareView.open
+    readonly property var helpBindings: hardwareOpen ? hardwareView.helpBindings : [
+        {
+            key: runtime.shellHint("AudioMixerContent.hardware"),
+            action: "Device profiles and ports"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.select_output_input_or_stream_half_page"),
+            action: "Select output, input or stream / half page"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.adjust_selected_level"),
+            action: "Adjust selected level"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.mute_selected_output_input_or_stream"),
+            action: "Mute selected output, input or stream"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.choose_audio_device_mute_microphone"),
+            action: "Choose audio device / mute microphone"
+        }
+    ]
+
     readonly property bool foregroundBusy: hardwareView.busy || routeProcess.running || pendingRoute !== "" || effectsState.awaitingConfirmation || effectsState.requestedPreset !== null
     property bool presetOpen: false
     property int presetIndex: 0
