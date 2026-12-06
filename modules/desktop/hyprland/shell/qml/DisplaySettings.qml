@@ -611,7 +611,7 @@ Column {
             ShellSurface {
                 id: resolutionCell
                 width: displayParameters.fieldWidth
-                height: resolutionCellContent.implicitHeight + panel.theme.spacing3 * 2
+                height: Math.max(resolutionCellContent.implicitHeight, refreshCellContent.implicitHeight) + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
                 surfaceLayer: ShellSurface.Group
@@ -652,7 +652,7 @@ Column {
             ShellSurface {
                 id: refreshCell
                 width: displayParameters.fieldWidth
-                height: refreshCellContent.implicitHeight + panel.theme.spacing3 * 2
+                height: Math.max(resolutionCellContent.implicitHeight, refreshCellContent.implicitHeight) + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
                 surfaceLayer: ShellSurface.Group

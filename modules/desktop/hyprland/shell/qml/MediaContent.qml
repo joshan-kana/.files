@@ -256,7 +256,7 @@ FocusScope {
                     spacing: content.theme.spacing2
 
                     MarqueeText {
-                        width: Math.max(1, parent.width - (trackIdentity.y < resetPreferredAction.height ? resetPreferredAction.width + content.theme.spacing2 : 0))
+                        width: Math.max(1, parent.width - (trackIdentity.y < resetPreferredAction.height ? resetPreferredSlot.width + content.theme.spacing2 : 0))
                         text: content.media.available ? content.media.title : "Nothing playing"
                         color: content.theme.textStrong
                         font.family: content.runtime.fontSans
@@ -284,20 +284,27 @@ FocusScope {
                     }
                 }
 
-                ShellUtilityAction {
-                    id: resetPreferredAction
-                    anchors {
-                        right: parent.right
-                        top: parent.top
+                // Reserve the named action's footprint, but let its painted
+                // button expand from its own center as Labels changes.
+                Item {
+                    id: resetPreferredSlot
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    width: resetPreferredAction.namedLayoutWidth
+                    height: resetPreferredAction.height
+                    ShellUtilityAction {
+                        id: resetPreferredAction
+                        anchors.centerIn: parent
+                        runtime: content.runtime
+                        theme: content.theme
+                        motion: content.motion
+                        animateLayout: true
+                        title: "Restore default player"
+                        icon: DesktopIcons.actionGlyph("reset")
+                        shortcut: content.runtime.shellHint("MediaContent.preferReset")
+                        enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
+                        onActivated: content.media.resetPreferredPlayer()
                     }
-                    runtime: content.runtime
-                    theme: content.theme
-                    motion: content.motion
-                    title: "Restore default player"
-                    icon: DesktopIcons.actionGlyph("reset")
-                    shortcut: content.runtime.shellHint("MediaContent.preferReset")
-                    enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
-                    onActivated: content.media.resetPreferredPlayer()
                 }
             }
         }

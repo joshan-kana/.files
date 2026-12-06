@@ -698,15 +698,6 @@ Item {
             }
         }
 
-        ShellText {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            text: "Pressure (10s) · CPU " + (panel.resourceState.cpuPressure >= 0 ? panel.resourceState.cpuPressure.toFixed(2) + "%" : "N/A") + " · Memory " + (panel.resourceState.memoryPressure >= 0 ? panel.resourceState.memoryPressure.toFixed(2) + "%" : "N/A") + " · I/O " + (panel.resourceState.ioPressure >= 0 ? panel.resourceState.ioPressure.toFixed(2) + "%" : "N/A") + " · Fan " + (panel.resourceState.fanRpm >= 0 ? panel.resourceState.fanRpm + " RPM" : "N/A")
-            color: panel.theme.textMuted
-            wrapMode: Text.WordWrap
-        }
-
         ShellSurface {
             visible: panel.showCores || panel.showProcesses
             width: parent.width
