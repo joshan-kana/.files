@@ -117,7 +117,7 @@ Item {
             action: "Restore selected parameter",
             visible: (parameters.length || 0) > 1
         },
-        ...(kind === "textScale" ? labelHelp : []), ...(kind === "scenes" ? [
+        ...(kind === "input" ? inputDetails.helpBindings : []), ...(kind === "textScale" ? labelHelp : []), ...(kind === "scenes" ? [
                 {
                     key: runtime.shellHint("ScenePanel.select"),
                     action: "Select saved scene"
@@ -1274,6 +1274,7 @@ Item {
             theme: panel.theme
             motion: panel.motion
             onKeyboardRequested: panel.keyboardRequested()
+            onRevealSelection: (top, bottom) => panel.revealSelection(inputDetails.y + top, inputDetails.y + bottom)
         }
 
         DisplaySettings {
