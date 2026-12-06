@@ -362,27 +362,35 @@ ShellRoot {
             const zoom = zoomCard();
             const editor = descendants(zoom).find(item => item.confirmable === true && item.title === "Zoom");
             verify(editor !== undefined, "Zoom exposes exact numeric editing");
+            const namesBefore = viewport.namesForTest;
             const received = [];
             const record = next => received.push(next);
             zoom.valueCommitted.connect(record);
             try {
+                // Exact-value confirmation is a small control inside the field,
+                // independent of whether ordinary action labels are visible.
+                viewport.namesForTest = true;
                 editor.editText = "1.37";
                 editor.beginEdit();
                 driver.wait(40);
-                const set = descendants(editor).find(item => item.title === "Set zoom" && item.visible);
-                verify(set !== undefined, "Pointer Set action exists");
+                const set = descendants(editor).find(item => item.Accessible?.name === "Set zoom" && item.visible && item.trigger !== undefined);
+                verify(set !== undefined, "Accessible pointer confirmation exists");
+                verify(set.effectiveIconOnly && set.width <= set.height + theme.spacing2, "Named mode keeps inline Set compact");
                 driver.mouseClick(set, set.width / 2, set.height / 2);
                 verify(received.length === 1 && received[0] === 1.37, "Clicking Set commits exact value");
                 verify(!editor.editing, "Set closes editor");
 
+                viewport.namesForTest = false;
                 editor.editText = "17";
                 editor.beginEdit();
                 driver.wait(40);
+                verify(set.visible && set.effectiveIconOnly && set.width <= set.height + theme.spacing2, "Minimal mode uses the same compact confirmation (visible=" + set.visible + ", iconOnly=" + set.effectiveIconOnly + ", width=" + set.width + ", height=" + set.height + ", spacing=" + theme.spacing2 + ")");
                 driver.mouseClick(set, set.width / 2, set.height / 2);
                 verify(received.length === 1, "Invalid value is not committed");
                 verify(editor.editing && editor.errorText.length > 0, "Invalid entry stays open with an error");
                 verify(editor.cancel(), "Escape-style cancellation works");
             } finally {
+                viewport.namesForTest = namesBefore;
                 zoom.valueCommitted.disconnect(record);
             }
         }
