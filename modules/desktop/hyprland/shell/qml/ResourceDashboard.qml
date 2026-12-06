@@ -623,15 +623,28 @@ Item {
             width: parent.width
             spacing: panel.theme.spacing2
             readonly property var unavailable: [panel.resourceState.gpuPercent < 0 ? "GPU load" : "", panel.resourceState.cpuTemperature < 0 ? "CPU temperature" : "", panel.resourceState.gpuTemperature < 0 ? "GPU temperature" : ""].filter(Boolean)
-            ShellText {
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(1, parent.width - modeActions.width - parent.spacing)
-                runtime: panel.runtime
-                theme: panel.theme
-                text: parent.unavailable.length > 0 ? "Unavailable: " + parent.unavailable.join(" · ") : ""
-                textRole: ShellText.Supporting
-                wrapMode: Text.WordWrap
+                spacing: panel.theme.spacing1
+                ShellText {
+                    visible: parent.parent.unavailable.length > 0
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Unavailable: " + parent.parent.unavailable.join(" · ")
+                    textRole: ShellText.Supporting
+                    wrapMode: Text.WordWrap
+                }
+                ShellText {
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Pressure (10s) · CPU " + (panel.resourceState.cpuPressure >= 0 ? panel.resourceState.cpuPressure.toFixed(2) + "%" : "N/A") + " · Memory " + (panel.resourceState.memoryPressure >= 0 ? panel.resourceState.memoryPressure.toFixed(2) + "%" : "N/A") + " · I/O " + (panel.resourceState.ioPressure >= 0 ? panel.resourceState.ioPressure.toFixed(2) + "%" : "N/A") + " · Fan " + (panel.resourceState.fanRpm >= 0 ? panel.resourceState.fanRpm + " RPM" : "N/A")
+                    color: panel.theme.textMuted
+                    wrapMode: Text.WordWrap
+                }
             }
-
             CenteredActionFlow {
                 id: modeActions
                 width: Math.min(parent.width * 0.55, naturalWidth)
@@ -893,59 +906,103 @@ Item {
         Row {
             width: parent.width
             spacing: panel.theme.spacing2
-            ShellValueSelector {
-                id: intervalSelector
-                inlineTitle: true
+            ShellSurface {
                 width: Math.max(1, (parent.width - parent.spacing) / 2)
-                runtime: panel.runtime
+                height: samplingGroup.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
-                title: "Sampling interval"
-                shortcut: panel.runtime.shellHint("ResourceDashboard.interval")
-                confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
-                readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.intervalSeconds.values, panel.resourceState.intervalSeconds])].sort((a, b) => a - b)
-                options: values.map(value => value + "s")
-                selectedIndex: values.indexOf(panel.resourceState.intervalSeconds)
-                exactEditable: true
-                editShortcut: panel.runtime.shellHint("ResourceDashboard.editInterval")
-                exactText: panel.resourceState.intervalSeconds + "s"
-                editText: String(panel.resourceState.intervalSeconds)
-                validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.intervalSeconds.min, panel.runtime.constraints.resourceSampling.intervalSeconds.max, true)
-                onExactCommitted: value => panel.resourceState.setInterval(Number(value))
-                onEditEnded: panel.keyboardRequested()
-                onOpened: {
-                    historySelector.cancel();
-                    diskSelector.cancel();
-                    panel.revealSelector(intervalSelector);
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: samplingGroup
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing2
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "Sampling interval"
+                        textRole: ShellText.Supporting
+                    }
+                    ShellValueSelector {
+                        id: intervalSelector
+                        showTitle: false
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Sampling interval"
+                        shortcut: panel.runtime.shellHint("ResourceDashboard.interval")
+                        confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
+                        readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.intervalSeconds.values, panel.resourceState.intervalSeconds])].sort((a, b) => a - b)
+                        options: values.map(value => value + "s")
+                        selectedIndex: values.indexOf(panel.resourceState.intervalSeconds)
+                        exactEditable: true
+                        editShortcut: panel.runtime.shellHint("ResourceDashboard.editInterval")
+                        exactText: panel.resourceState.intervalSeconds + "s"
+                        editText: String(panel.resourceState.intervalSeconds)
+                        validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.intervalSeconds.min, panel.runtime.constraints.resourceSampling.intervalSeconds.max, true)
+                        onExactCommitted: value => panel.resourceState.setInterval(Number(value))
+                        onEditEnded: panel.keyboardRequested()
+                        onOpened: {
+                            historySelector.cancel();
+                            diskSelector.cancel();
+                            panel.revealSelector(intervalSelector);
+                        }
+                        onChosen: index => panel.resourceState.setInterval(values[index])
+                    }
                 }
-                onChosen: index => panel.resourceState.setInterval(values[index])
             }
-            ShellValueSelector {
-                id: historySelector
-                inlineTitle: true
-                width: intervalSelector.width
-                runtime: panel.runtime
+            ShellSurface {
+                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                height: historyGroup.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
-                title: "History length"
-                shortcut: panel.runtime.shellHint("ResourceDashboard.history")
-                confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
-                readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.historyLength.values, panel.resourceState.historyLength])].sort((a, b) => a - b)
-                options: values.map(value => value + " samples")
-                selectedIndex: values.indexOf(panel.resourceState.historyLength)
-                exactEditable: true
-                editShortcut: panel.runtime.shellHint("ResourceDashboard.editHistory")
-                exactText: panel.resourceState.historyLength + " samples"
-                editText: String(panel.resourceState.historyLength)
-                validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.historyLength.min, panel.runtime.constraints.resourceSampling.historyLength.max, true)
-                onExactCommitted: value => panel.resourceState.setHistory(Number(value))
-                onEditEnded: panel.keyboardRequested()
-                onOpened: {
-                    intervalSelector.cancel();
-                    diskSelector.cancel();
-                    panel.revealSelector(historySelector);
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: historyGroup
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing2
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "History length"
+                        textRole: ShellText.Supporting
+                    }
+                    ShellValueSelector {
+                        id: historySelector
+                        showTitle: false
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "History length"
+                        shortcut: panel.runtime.shellHint("ResourceDashboard.history")
+                        confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
+                        readonly property var values: [...new Set([...panel.runtime.constraints.resourceSampling.historyLength.values, panel.resourceState.historyLength])].sort((a, b) => a - b)
+                        options: values.map(value => value + " samples")
+                        selectedIndex: values.indexOf(panel.resourceState.historyLength)
+                        exactEditable: true
+                        editShortcut: panel.runtime.shellHint("ResourceDashboard.editHistory")
+                        exactText: panel.resourceState.historyLength + " samples"
+                        editText: String(panel.resourceState.historyLength)
+                        validateExact: text => NumericValue.parse(text, panel.runtime.constraints.resourceSampling.historyLength.min, panel.runtime.constraints.resourceSampling.historyLength.max, true)
+                        onExactCommitted: value => panel.resourceState.setHistory(Number(value))
+                        onEditEnded: panel.keyboardRequested()
+                        onOpened: {
+                            intervalSelector.cancel();
+                            diskSelector.cancel();
+                            panel.revealSelector(historySelector);
+                        }
+                        onChosen: index => panel.resourceState.setHistory(values[index])
+                    }
                 }
-                onChosen: index => panel.resourceState.setHistory(values[index])
             }
         }
     }
