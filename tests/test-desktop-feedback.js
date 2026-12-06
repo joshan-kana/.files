@@ -1,0 +1,86 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const qmlDir = path.join(__dirname, "../modules/desktop/hyprland/shell/qml");
+const read = (name) => fs.readFileSync(path.join(qmlDir, name), "utf8");
+const keyboard = vm.runInNewContext(
+  read("KeyboardSemantics.js") + "\n({snapshot,lockState})",
+);
+const feedback = vm.runInNewContext(
+  read("FeedbackSemantics.js") + "\n({symbol,stateLabel})",
+);
+
+test("a non-keyboard main device never replaces real keyboard state", () => {
+  const data = {
+    keyboards: [
+      { name: "power-button", main: true, capsLock: false, numLock: false },
+      {
+        name: "keyboard",
+        main: false,
+        capsLock: true,
+        numLock: false,
+        active_keymap: "Layout",
+      },
+    ],
+  };
+  const state = keyboard.snapshot(data);
+  assert.equal(state.deviceCount, 1);
+  assert.equal(state.deviceName, "keyboard");
+  assert.equal(state.capsState, "on");
+  assert.equal(state.numState, "off");
+  assert.equal(state.layoutName, "Layout");
+});
+
+test("device counts agree with input inventory when compositor reports power controls", () => {
+  const state = keyboard.snapshot({
+    keyboards: [
+      { name: "power-button", main: true, capsLock: false, numLock: false },
+      { name: "Keyboard Alpha", capsLock: false, numLock: true },
+      { name: "Keyboard Beta", numLock: false },
+      { name: "Unknown button" },
+    ],
+  });
+  assert.equal(state.deviceCount, 2);
+});
+
+test("multiple keyboards do not silently collapse conflicting state to off", () => {
+  const state = keyboard.snapshot({
+    keyboards: [
+      { name: "one", capsLock: true, numLock: false, layout: "Alpha" },
+      { name: "two", capsLock: false, numLock: false, layout: "Beta" },
+    ],
+  });
+  assert.equal(state.capsState, "mixed");
+  assert.equal(state.numState, "off");
+  assert.equal(state.layoutName, "Mixed layouts");
+  assert.equal(state.deviceCount, 2);
+  assert.equal(
+    keyboard.snapshot({ keyboards: [{ name: "power-button", main: true }] }),
+    null,
+  );
+  assert.equal(keyboard.snapshot({ keyboards: null }), null);
+});
+
+test("all keyboard states and icons have distinct semantic outcomes", () => {
+  assert.deepEqual(["on", "off", "mixed", "unknown"].map(feedback.stateLabel), [
+    "ON",
+    "OFF",
+    "MIXED",
+    "UNKNOWN",
+  ]);
+  assert.notEqual(
+    feedback.symbol("keyboard", false, 0, "on"),
+    feedback.symbol("keyboard", false, 0, "off"),
+  );
+  assert.notEqual(
+    feedback.symbol("microphone", true, 50),
+    feedback.symbol("microphone", false, 50),
+  );
+  assert.notEqual(
+    feedback.symbol("volume", true, 50),
+    feedback.symbol("volume", false, 50),
+  );
+});

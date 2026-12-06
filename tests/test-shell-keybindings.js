@@ -1,0 +1,473 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const dir = path.join(__dirname, "../modules/desktop/hyprland/shell");
+const qmlDir = path.join(dir, "qml");
+const { execFileSync } = require("node:child_process");
+const registry = JSON.parse(
+  execFileSync(
+    "nix",
+    [
+      "eval",
+      "--impure",
+      "--json",
+      "--expr",
+      "import ./modules/desktop/hyprland/shell/keybindings.nix",
+    ],
+    { cwd: path.join(__dirname, ".."), encoding: "utf8" },
+  ),
+);
+const { base, navigation, hints, actions: actionAssignments } = registry;
+const Qt = {};
+for (const [
+  i,
+  name,
+] of "Escape Return Enter Tab Backtab Backspace Space Delete Up Down Left Right PageUp PageDown Shift Alt Control Meta AltGr Slash Question Minus Underscore Plus Equal BracketLeft BracketRight Comma Period"
+  .split(" ")
+  .entries())
+  Qt[`Key_${name}`] = 0x110000 + i;
+Object.assign(Qt, {
+  ShiftModifier: 1,
+  AltModifier: 2,
+  ControlModifier: 4,
+  MetaModifier: 8,
+});
+const f = vm.runInNewContext(
+  fs.readFileSync(path.join(qmlDir, "ShellKeybindings.js"), "utf8") +
+    "\n({assigned,keyCode,navigates,navigationHint,modifier,hint,sequence,matchesHint,matchesChord,numberIndex,numberHint,widgetChoiceIndex,widgetChoiceHint})",
+);
+
+test("remapping an assigned key updates only that scope's dispatch and hint", () => {
+  const original = f.hint(registry, "SystemContent.themes");
+  const originalSlot = registry.hints["SystemContent.themes"].template;
+  const replacement = original === "Z" ? "X" : "Z";
+  const changed = {
+    ...registry,
+    overrides: { controls: { [originalSlot]: replacement } },
+  };
+  assert.notEqual(original, f.hint(changed, "SystemContent.themes"));
+  assert.equal(f.hint(changed, "SystemContent.themes"), replacement);
+  assert.equal(
+    f.matchesHint(
+      changed,
+      "SystemContent.themes",
+      replacement.charCodeAt(0),
+      0,
+      Qt,
+    ),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(
+      changed,
+      "SystemContent.themes",
+      original.charCodeAt(0),
+      0,
+      Qt,
+    ),
+    false,
+  );
+  assert.equal(
+    f.hint(changed, "CalendarContent.today"),
+    f.hint(registry, "CalendarContent.today"),
+  );
+});
+
+test("main and keypad Enter invoke the same explicit confirmation action", () => {
+  for (const action of [
+    "SessionPanel.confirm",
+    "SystemContent.resetConfirm",
+    "NotificationContent.confirmClear",
+    "BluetoothPanel.confirmForget",
+    "RecordingLibrary.confirmDelete",
+  ]) {
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Return, 0, Qt),
+      true,
+      action,
+    );
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Enter, 0, Qt),
+      true,
+      action,
+    );
+    assert.equal(
+      f.matchesHint(registry, action, Qt.Key_Enter, Qt.ShiftModifier, Qt),
+      false,
+      action,
+    );
+  }
+});
+
+test("modifier changes, alternatives and special keys remain consistent", () => {
+  const changed = {
+    ...registry,
+    overrides: {
+      controls: { Shift: "ALT", D: "M", X: "Z", T: "B" },
+      palette: { Alt: "CTRL" },
+      capture: { Slash: "Y" },
+    },
+  };
+  assert.equal(
+    f.modifier(changed, "controls", "Shift", Qt.AltModifier, Qt),
+    true,
+  );
+  assert.equal(
+    f.modifier(changed, "controls", "Shift", Qt.ShiftModifier, Qt),
+    false,
+  );
+  assert.equal(f.hint(changed, "BluetoothPanel.scan"), "ALT+M");
+  assert.equal(
+    f.matchesHint(changed, "BluetoothPanel.scan", 77, Qt.AltModifier, Qt),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(changed, "BluetoothPanel.scan", 77, Qt.ShiftModifier, Qt),
+    false,
+  );
+  assert.equal(
+    f.matchesHint(changed, "BluetoothPanel.scan", 68, Qt.AltModifier, Qt),
+    false,
+  );
+  assert.equal(f.hint(changed, "ThemePanel.cancel"), "Z");
+});
+
+test("direction bindings drive both navigation and action-owned hints", () => {
+  const directions = Object.keys(navigation);
+  assert.equal(directions.length, 4);
+  const changed = {
+    ...registry,
+    navigation: Object.fromEntries(
+      directions.map((direction, index) => [
+        direction,
+        ["VWXY"[index], "1234"[index]],
+      ]),
+    ),
+  };
+
+  for (const direction of directions) {
+    const [primary, alternative] = changed.navigation[direction];
+    const primaryKey = f.keyCode(changed, "controls", primary, Qt);
+    const alternateKey = f.keyCode(changed, "controls", alternative, Qt);
+    assert.equal(
+      f.navigates(changed, "controls", direction, primaryKey, Qt),
+      true,
+    );
+    assert.equal(
+      f.navigates(changed, "controls", direction, alternateKey, Qt),
+      true,
+    );
+    assert.equal(
+      f.navigates(changed, "controls", direction, primaryKey, Qt, "arrows"),
+      false,
+    );
+    assert.equal(
+      f.navigates(changed, "controls", direction, alternateKey, Qt, "primary"),
+      false,
+    );
+  }
+
+  const directionalHints = Object.entries(hints).filter(([, entry]) =>
+    /NAV_(?:HORIZONTAL|VERTICAL|ALL)/.test(entry.template),
+  );
+  assert.ok(directionalHints.length > 0);
+  for (const [action, { scope, template }] of directionalHints) {
+    const original = f.hint(registry, action);
+    const changedHint = f.hint(changed, action);
+    assert.notEqual(changedHint, original, action);
+    for (const [, token] of [
+      ...template.matchAll(
+        /(NAV_(?:HORIZONTAL|VERTICAL|ALL)(?:_PRIMARY)?(?:_ARROWS)?(?:_SHIFT)?)/g,
+      ),
+    ])
+      assert.ok(
+        changedHint.includes(f.navigationHint(changed, scope, token)),
+        action,
+      );
+  }
+});
+
+test("numbered actions use the assigned key for each index, not a contiguous keycode range", () => {
+  assert.equal(f.numberIndex(registry, "activity", 49, 9, Qt), 0);
+  assert.equal(f.numberIndex(registry, "activity", 57, 9, Qt), 8);
+  const remapped = { ...registry, overrides: { activity: { 1: "9", 9: "1" } } };
+  assert.equal(f.numberIndex(remapped, "activity", 49, 9, Qt), 8);
+  assert.equal(f.numberIndex(remapped, "activity", 57, 9, Qt), 0);
+  assert.equal(f.numberHint(remapped, "activity", 0), "9");
+  assert.equal(f.numberHint(remapped, "activity", 8), "1");
+});
+
+test("semantic action bindings change their handler and hint without changing a shared slot", () => {
+  assert.ok(Object.keys(actionAssignments).length >= 4);
+  const custom = {
+    ...registry,
+    actions: { ...registry.actions, "SystemContent.frame": "ALT+Z" },
+  };
+  assert.equal(f.hint(custom, "SystemContent.frame"), "ALT+Z");
+  assert.equal(
+    f.hint(custom, "SystemContent.idleInhibited"),
+    f.hint(registry, "SystemContent.idleInhibited"),
+  );
+  assert.equal(f.keyCode(custom, "controls", "S", Qt), 83);
+  assert.equal(
+    f.matchesHint(custom, "SystemContent.frame", 90, Qt.AltModifier, Qt),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(custom, "SystemContent.frame", 83, Qt.ShiftModifier, Qt),
+    false,
+  );
+  assert.equal(
+    f.matchesHint(custom, "SystemContent.frame", 90, Qt.ShiftModifier, Qt),
+    false,
+  );
+});
+
+test("compact detail open actions follow remapped keys in labels and dispatch", () => {
+  for (const action of ["AudioMixerContent.open", "ControlsMediaCard.open"]) {
+    assert.ok(f.hint(registry, action), `${action} must be assigned`);
+    const rebound = {
+      ...registry,
+      actions: { ...actionAssignments, [action]: "ALT+Y" },
+    };
+    assert.equal(f.hint(rebound, action), "ALT+Y");
+    assert.equal(f.matchesHint(rebound, action, 89, Qt.AltModifier, Qt), true);
+    assert.equal(f.matchesHint(rebound, action, 89, 0, Qt), false);
+  }
+});
+
+test("named-key and directional action hints dispatch the same assigned key", () => {
+  assert.equal(
+    f.matchesHint(registry, "DisplaySettings.apply", Qt.Key_Return, 0, Qt),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "DisplaySettings.apply",
+      Qt.Key_Return,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    false,
+  );
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "AudioMixerContent.balanceLeft",
+      72,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+  assert.equal(
+    f.matchesHint(registry, "AudioMixerContent.balanceLeft", 72, 0, Qt),
+    false,
+  );
+  const changed = { ...registry, overrides: { controls: { Return: "Z" } } };
+  assert.equal(f.hint(changed, "DisplaySettings.apply"), "Z");
+  assert.equal(
+    f.matchesHint(changed, "DisplaySettings.apply", 90, 0, Qt),
+    true,
+  );
+});
+
+test("media shortcuts follow legal punctuation remaps in both scopes", () => {
+  const changed = {
+    ...registry,
+    overrides: { controls: { Comma: "G" }, media: { Period: "T" } },
+  };
+  assert.equal(f.hint(changed, "MediaTransport.previousCompact"), "G");
+  assert.equal(
+    f.matchesHint(changed, "MediaTransport.previousCompact", 71, 0, Qt),
+    true,
+  );
+  assert.equal(f.hint(changed, "MediaTransport.next"), "T");
+  assert.equal(f.matchesHint(changed, "MediaTransport.next", 84, 0, Qt), true);
+  // A legal reassignment must change both the keyhint and dispatch.
+  for (const [template, code, modifiers] of [
+    ["=", Qt.Key_Equal, 0],
+    ["+", Qt.Key_Plus, Qt.ShiftModifier],
+    ["/", Qt.Key_Slash, 0],
+    ["[", Qt.Key_BracketLeft, 0],
+    ["SHIFT+G", 71, Qt.ShiftModifier],
+  ]) {
+    const action = "MediaContent.longer";
+    const reassigned = {
+      ...registry,
+      hints: { ...hints, [action]: { ...hints[action], template } },
+    };
+    assert.equal(f.hint(reassigned, action), template);
+    assert.equal(f.matchesHint(reassigned, action, code, modifiers, Qt), true);
+    assert.equal(
+      f.matchesHint(reassigned, action, code, modifiers | Qt.AltModifier, Qt),
+      false,
+    );
+    if (template === "+")
+      assert.equal(
+        f.matchesHint(reassigned, action, Qt.Key_Equal, Qt.ShiftModifier, Qt),
+        true,
+      );
+    const explicit = {
+      ...registry,
+      actions: { ...actionAssignments, [action]: template },
+    };
+    assert.equal(f.matchesHint(explicit, action, code, modifiers, Qt), true);
+  }
+
+  assert.equal(
+    f.matchesHint(registry, "MediaContent.shorter", Qt.Key_Minus, 0, Qt),
+    true,
+  );
+});
+
+test("single chord resolution handles shifted symbols and Qt Backtab without interpreting display legends", () => {
+  const action = "MediaContent.longer";
+  const binding = (template, overrides = {}) => ({
+    ...registry,
+    overrides: { media: overrides },
+    hints: { ...hints, [action]: { scope: "media", template } },
+  });
+  const shift = Qt.ShiftModifier;
+  for (const [template, key, modifiers, expected] of [
+    ["SHIFT+TAB", Qt.Key_Backtab, shift, true],
+    ["SHIFT+TAB", Qt.Key_Backtab, 0, true],
+    ["SHIFT+TAB", Qt.Key_Tab, 0, false],
+    ["?", Qt.Key_Question, shift, true],
+    ["?", Qt.Key_Slash, shift, true],
+    ["?", Qt.Key_Slash, 0, false],
+    ["SHIFT++", Qt.Key_Plus, 0, false],
+    ["SHIFT++", Qt.Key_Plus, shift, true],
+    ["SHIFT++", Qt.Key_Equal, shift, true],
+    ["_", Qt.Key_Minus, shift, true],
+    ["=", Qt.Key_Equal, shift, false],
+    ["A / B", 65, 0, false],
+  ]) {
+    assert.equal(
+      f.matchesHint(binding(template), action, key, modifiers, Qt),
+      expected,
+      template,
+    );
+  }
+  const remapped = binding("SHIFT+/", { Slash: "G", Shift: "ALT" });
+  assert.equal(f.hint(remapped, action), "ALT+G");
+  assert.equal(f.matchesHint(remapped, action, 71, Qt.AltModifier, Qt), true);
+  assert.equal(f.matchesHint(remapped, action, Qt.Key_Slash, shift, Qt), false);
+});
+
+test("US printable keys and shifted glyph events use exact physical modifiers", () => {
+  for (const [binding, base, shifted] of [
+    ["SHIFT+1", 49, 33],
+    ["SHIFT+;", 59, 58],
+    ["SHIFT+'", 39, 34],
+    ["SHIFT+[", Qt.Key_BracketLeft, 123],
+    ["SHIFT+/", Qt.Key_Slash, Qt.Key_Question],
+  ]) {
+    assert.equal(
+      f.matchesChord(binding, base, Qt.ShiftModifier, Qt),
+      true,
+      binding + " base",
+    );
+    assert.equal(
+      f.matchesChord(binding, shifted, Qt.ShiftModifier, Qt),
+      true,
+      binding + " glyph",
+    );
+    assert.equal(
+      f.matchesChord(binding, base, 0, Qt),
+      false,
+      binding + " unshifted",
+    );
+    assert.equal(
+      f.matchesChord(binding, base, Qt.ShiftModifier | Qt.AltModifier, Qt),
+      false,
+      binding + " extra modifier",
+    );
+  }
+  assert.equal(f.numberIndex(registry, "overview", 49, 9, Qt, 0), 0);
+  assert.equal(
+    f.numberIndex(registry, "overview", 49, 9, Qt, Qt.ShiftModifier),
+    -1,
+  );
+  assert.equal(
+    f.navigates(registry, "controls", "left", 72, Qt, "all", Qt.ShiftModifier),
+    false,
+  );
+  assert.equal(
+    f.navigates(
+      registry,
+      "controls",
+      "left",
+      72,
+      Qt,
+      "all",
+      Qt.ControlModifier,
+    ),
+    false,
+  );
+  assert.equal(
+    f.navigates(
+      registry,
+      "resize",
+      "left",
+      72,
+      Qt,
+      "all",
+      Qt.ShiftModifier,
+      true,
+    ),
+    true,
+  );
+});
+
+test("action-based help follows remaps without becoming an executable shortcut", () => {
+  const legend = "SystemContent.legend.fit_fill_reset";
+  const action = "WallpaperPanel.fit";
+  const changed = {
+    ...registry,
+    actions: { ...actionAssignments, [action]: "SHIFT+X" },
+  };
+  assert.equal(f.hint(changed, action), "SHIFT+X");
+  assert.match(f.hint(changed, legend), /^SHIFT\+X \/ /);
+  assert.equal(f.matchesHint(changed, legend, 88, Qt.ShiftModifier, Qt), false);
+  for (const [name, entry] of Object.entries(hints)) {
+    if (!entry.actions) continue;
+    for (const reference of entry.actions) {
+      assert.ok(
+        hints[reference] || actionAssignments[reference],
+        name + ": " + reference,
+      );
+      assert.ok(!hints[reference]?.actions, "avoid recursive legends");
+    }
+  }
+  assert.equal(
+    f.matchesHint(
+      registry,
+      "ResizeOverlay.reverse",
+      Qt.Key_Shift,
+      Qt.ShiftModifier,
+      Qt,
+    ),
+    true,
+  );
+});
+
+test("configured discrete widget shortcuts and explicit action assignments are executable", () => {
+  const parser = vm.runInNewContext(
+    fs.readFileSync(path.join(qmlDir, "ShellKeybindings.js"), "utf8") +
+      "\n({chord})",
+  );
+  for (const [action, binding] of Object.entries(actionAssignments))
+    assert.ok(parser.chord(binding, Qt), action + " = " + binding);
+  const choices = registry.widgetChoices.map((binding) =>
+    parser.chord(binding, Qt),
+  );
+  assert.ok(choices.every(Boolean));
+  assert.equal(
+    new Set(choices.map((choice) => choice.key + ":" + choice.modifiers)).size,
+    choices.length,
+  );
+});

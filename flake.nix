@@ -186,6 +186,7 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
+            qmlformat.enable = true;
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -237,6 +238,46 @@
                 ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
+              };
+              prettier.priority = 1;
+              qmlformat.priority = 1;
+              biome.priority = 2;
+              quick-lint-js = {
+                command = lib.getExe pkgs.quick-lint-js;
+                includes = [
+                  "*.cjs"
+                  "*.js"
+                  "*.jsx"
+                  "*.mjs"
+                  "*.ts"
+                  "*.tsx"
+                ];
+                options = [ "--exit-fail-on=all" ];
+                priority = 2;
+              };
+
+              qml-lint = {
+                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                includes = [ "*.qml" ];
+                # Quickshell's embedded QML modules resolve only inside the
+                # isolated copied configuration used by the runtime UI test.
+                excludes = [ "tests/input-shell/**" ];
+                options =
+                  lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "--max-warnings"
+                    "0"
+                  ]
+                  ++ [
+                    "-I"
+                    "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  ]
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "-I"
+                    "${pkgs.quickshell}/lib/qt-6/qml"
+                    "-I"
+                    "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
+                  ];
+                priority = 2;
               };
 
               ruff-check.options = [
@@ -307,6 +348,7 @@
                   "*.hxx"
                 ];
                 options = [
+                  "--library=qt"
                   "--enable=warning,style,performance,portability"
                   "--check-level=exhaustive"
                   "--inconclusive"
@@ -792,6 +834,58 @@
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
+                touch "$out"
+              '';
+          desktop-regressions =
+            pkgs.runCommand "desktop-regression-tests"
+              {
+                nativeBuildInputs =
+                  with pkgs;
+                  [
+                    nodejs
+                    (python3.withPackages (ps: [
+                      ps.pyyaml
+                      ps.dbus-next
+                    ]))
+                    glslang
+                    bash
+                    nix
+                    jq
+                    vdirsyncer
+                  ]
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    pkgs.procps
+                    pkgs.quickshell
+                    pkgs.kdePackages.qtdeclarative
+                  ];
+              }
+              ''
+                export HOME="$TMPDIR"
+                export NIX_CONFIG='experimental-features = nix-command flakes'
+                cd ${self.outPath}
+                node --test --test-concurrency=1 tests/test-*.js
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                  QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml -import ${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml -platform offscreen
+                  mkdir -p "$TMPDIR/input-ui"
+                  cp -r modules/desktop/hyprland/shell/qml "$TMPDIR/input-ui/qml"
+                  cp tests/input-shell/shell.qml "$TMPDIR/input-ui/shell.qml"
+                  mkdir -m 700 "$TMPDIR/input-runtime"
+                  XDG_RUNTIME_DIR="$TMPDIR/input-runtime" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+                    QML_IMPORT_PATH="${pkgs.desktop-shell-visuals}/lib/qt-6/qml" \
+                    DESKTOP_SHELL_RUNTIME="$PWD/tests/input-shell/runtime.json" \
+                    DESKTOP_SHELL_THEME="$PWD/tests/input-shell/theme.json" \
+                    timeout 45s ${lib.getExe pkgs.quickshell} --path "$TMPDIR/input-ui" --no-duplicate
+                ''}
+                python3 tests/test-screen-effects-composition.py glslangValidator
+                python3 tests/test-desktop-scripts.py
+                python3 tests/test-clipboard-operations.py
+                python3 tests/test-palette-index.py
+                python3 tests/test-resource-process.py
+                python3 tests/test-window-rules.py
+                python3 tests/test-input-settings.py
+                python3 tests/test-portal-permissions.py
+                python3 tests/test-calendar-sync.py
+                python3 tests/test-lyrics-resolver.py
                 touch "$out"
               '';
           git-attributes =

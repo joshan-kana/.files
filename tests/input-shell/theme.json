@@ -1,0 +1,45 @@
+{
+  "fonts": {
+    "mono": "monospace",
+    "sans": "sans-serif",
+    "serif": "serif"
+  },
+  "roles": {
+    "adjustment": "#a6bdf7",
+    "choice": "#a6bdf7",
+    "command": "#a6bdf7",
+    "display": "#a6bdf7",
+    "focus": "#a6bdf7",
+    "progress": "#a6bdf7",
+    "readback": "#a6bdf7",
+    "search": "#a6bdf7",
+    "toggle": "#a6bdf7",
+    "utility": "#a6bdf7",
+    "warning": "#a6bdf7"
+  },
+  "theme": {
+    "accent": "#80afff",
+    "accentEnergy": "#e9b36c",
+    "accentNature": "#8acfa3",
+    "accentSecondary": "#9aa7fd",
+    "accentTertiary": "#ae91e9",
+    "accentUtility": "#9bb0c5",
+    "accentWarm": "#f5ab79",
+    "accentWorkspace": "#88b4d5",
+    "background": "#111115",
+    "critical": "#ed6969",
+    "outline": "#464650",
+    "positive": "#70d78a",
+    "surface": "#232329",
+    "surfaceRaised": "#303038",
+    "text": "#eeeeee",
+    "textBright": "#ffffff",
+    "textMuted": "#a4a4b3",
+    "textStrong": "#ffffff",
+    "warning": "#f5a36c"
+  },
+  "tools": {
+    "themeSet": ""
+  },
+  "wallpaper": ""
+}
