@@ -33,6 +33,38 @@ Column {
     readonly property bool editing: zoomControl.editing || numericControls().some(control => control?.editing)
     readonly property real groupMinimumWidth: theme.fontSize(365)
     readonly property bool dualColumn: width >= groupMinimumWidth * 2 + theme.spacing3
+    property string selectedAction: "InputSettings.zoomEdit"
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SettingsDetail.select"),
+            action: "Select input slider",
+            visible: selectableControls().length > 1
+        },
+        {
+            key: runtime.shellHint("SettingsDetail.adjust"),
+            action: "Adjust selected slider",
+            visible: selectableControls().length > 0
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.activate_confirm"),
+            action: "Edit selected value",
+            visible: selectableControls().length > 0
+        },
+        {
+            key: runtime.shellHint("InputSettings.zoomReset"),
+            action: "Restore 1× zoom",
+            visible: zoomAvailable
+        },
+        {
+            key: runtime.shellHint("InputSettings.defaults"),
+            action: "Restore input defaults",
+            visible: hasOverrides
+        },
+        {
+            key: runtime.shellHint("InputSettings.refresh"),
+            action: "Refresh input devices"
+        }
+    ].filter(entry => entry.visible !== false)
     readonly property var numericEntries: [
         {
             key: "sensitivity",
@@ -79,6 +111,7 @@ Column {
         }
     ]
     signal keyboardRequested
+    signal revealSelection(real top, real bottom)
 
     width: parent.width
     spacing: theme.spacing3
@@ -157,6 +190,26 @@ Column {
         }
         return controls;
     }
+    function selectableControls(): var {
+        return [zoomControl, ...numericControls()].filter(control => control && control.visible && control.supported && control.valueAvailable);
+    }
+    function selectedControl(): var {
+        const controls = selectableControls();
+        return controls.find(control => control.action === selectedAction) || controls[0] || null;
+    }
+    function selectControl(delta: int): void {
+        const controls = selectableControls();
+        if (controls.length === 0)
+            return;
+        const current = controls.findIndex(control => control.action === selectedAction);
+        // Navigation wraps just like the shared Settings parameter editor.
+        const index = (current < 0 ? 0 : current + delta + controls.length) % controls.length;
+        const control = controls[index];
+        selectedAction = control.action;
+        keyboardRequested();
+        const top = control.mapToItem(panel, 0, 0).y;
+        revealSelection(top, top + control.height);
+    }
     function cancelNested(): bool {
         if (zoomControl.cancel())
             return true;
@@ -170,24 +223,41 @@ Column {
         if (editing)
             return false;
 
+        // Vertical motion selects the active slider; horizontal motion
+        // adjusts its value immediately, including while keys repeat.
+        if (runtime.shellNavigates("controls", "up", key, "all", modifiers) || runtime.shellNavigates("controls", "down", key, "all", modifiers)) {
+            if (!autoRepeat)
+                selectControl(runtime.shellNavigates("controls", "up", key, "all", modifiers) ? -1 : 1);
+            return true;
+        }
+        if (runtime.shellNavigates("controls", "left", key, "all", modifiers) || runtime.shellNavigates("controls", "right", key, "all", modifiers)) {
+            const control = selectedControl();
+            if (control)
+                control.adjust(runtime.shellNavigates("controls", "left", key, "all", modifiers) ? -control.step : control.step);
+            return true;
+        }
+        if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
+            if (!autoRepeat)
+                selectedControl()?.beginEdit();
+            return true;
+        }
+
         if (runtime.shellMatchesHint("InputSettings.zoomEdit", key, modifiers)) {
             if (!autoRepeat)
                 zoomControl.beginEdit();
             return true;
         }
-        if (runtime.shellMatchesHint("InputSettings.zoomIn", key, modifiers) || runtime.shellMatchesHint("InputSettings.zoomOut", key, modifiers) || runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers)) {
-            if (!autoRepeat) {
-                if (runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers))
-                    zoomControl.reset();
-                else
-                    zoomControl.adjust(runtime.shellMatchesHint("InputSettings.zoomIn", key, modifiers) ? 0.25 : -0.25);
-            }
+        if (runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers)) {
+            if (!autoRepeat)
+                zoomControl.reset();
             return true;
         }
         for (const control of numericControls()) {
             if (runtime.shellMatchesHint(control.action, key, modifiers)) {
-                if (!autoRepeat)
+                if (!autoRepeat) {
+                    selectedAction = control.action;
                     control.beginEdit();
+                }
                 return true;
             }
         }
@@ -233,6 +303,8 @@ Column {
             valueAvailable: panel.valueAvailable(modelData.key) && !!panel.bounds[modelData.key]
             supported: modelData.group !== "touchpad" || panel.hasTouchpad
             resetAvailable: panel.overridden(modelData.key)
+            selectedParameter: panel.selectedAction === modelData.action
+            onSelectedRequested: panel.selectedAction = modelData.action
             busy: panel.busy
             onValueCommitted: next => panel.set(modelData.key, next)
             onResetRequested: panel.resetField(modelData.key)
@@ -306,6 +378,8 @@ Column {
 
     InputParameterControl {
         id: zoomControl
+        selectedParameter: panel.selectedAction === action
+        onSelectedRequested: panel.selectedAction = action
         width: parent.width
         runtime: panel.runtime
         theme: panel.theme
@@ -313,7 +387,7 @@ Column {
         title: "Zoom"
         description: "Session-only · screen magnification"
         action: "InputSettings.zoomEdit"
-        adjustShortcut: panel.runtime.shellHint("InputSettings.zoomOut") + "/" + panel.runtime.shellHint("InputSettings.zoomIn")
+        adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
         resetShortcut: panel.runtime.shellHint("InputSettings.zoomReset")
         resetTitle: "Restore 1× magnification"
         unit: "×"

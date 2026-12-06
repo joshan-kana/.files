@@ -452,25 +452,10 @@ PanelWindow {
     readonly property real controlsPreferredWidth: screen ? Math.max(theme.controlsDetailWidth, Math.min(1340, screen.width * 0.54)) : theme.controlsDetailWidth
     readonly property real viewportWidth: screen ? Math.max(1, Math.min(screen.width - theme.spacing4 * 2, controlsPreferredWidth + theme.spacing4 * 2)) : 1
     readonly property real viewportHeight: screen ? Math.max(1, screen.height - topOffset - theme.spacing4) : 1
-    // Match the bar's measured source when it lies inside our compositor-safe
-    // viewport. Off-viewport islands start at the nearest visible edge, rather
-    // than forcing a new full-width Wayland surface or compositor relayout.
-    readonly property real originHalfWidth: Math.min(viewportWidth / 2, Math.max(1, expansionState.originWidth / 2))
-    readonly property real localOriginCenter: screen ? expansionState.originCenter - (screen.width - viewportWidth) / 2 : viewportWidth / 2
-    readonly property real boundedOriginCenter: Math.max(originHalfWidth, Math.min(viewportWidth - originHalfWidth, localOriginCenter))
-    // Floating modes have no clickable source island to drift toward. The
-    // center also remains fixed during close, so the width/height easing does
-    // not compete with horizontal translation.
-    property real animatedSurfaceCenter: contentExpanded || closing || !barVisible ? viewportWidth / 2 : boundedOriginCenter
-
-    Behavior on animatedSurfaceCenter {
-        enabled: host.contentExpanded || host.closing
-        NumberAnimation {
-            duration: host.motion.morph
-            easing.type: host.motion.morphType
-            easing.bezierCurve: host.motion.morphCurve
-        }
-    }
+    // Every hub page expands and contracts around the same center. Moving
+    // horizontally toward an individual tile makes unrelated views appear to
+    // slide from different edges instead of sharing one motion origin.
+    readonly property real animatedSurfaceCenter: viewportWidth / 2
 
     screen: expansionState.screen || Quickshell.screens[0]
     visible: true

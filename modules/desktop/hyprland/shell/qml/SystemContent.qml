@@ -1122,7 +1122,6 @@ FocusScope {
                             motion: root.motion
                             icon: DesktopIcons.actionGlyph("reset")
                             title: root.resetRunning ? "Restoring…" : "Restore defaults"
-                            essentialLabel: true
                             readback: root.resetRunning ? "Restoring…" : ""
                             actionId: "SystemContent.reset"
                             foregroundBusy: root.dashboardExposed && root.resetRunning
