@@ -191,6 +191,14 @@ def devices():
         rows = snapshot.get(key, [])
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows[:32]):
             raise ValueError("Invalid native device inventory")
+        # Hyprland also lists power buttons among keyboards. Match the
+        # keyboard-state view, which counts devices with actual lock state.
+        if key == "keyboards":
+            rows = [
+                row
+                for row in rows[:32]
+                if row.get("name") != "power-button" and (type(row.get("capsLock")) is bool or type(row.get("numLock")) is bool)
+            ]
         inventory[key] = [str(row.get("name", "Device"))[:100] for row in rows[:32]]
     return inventory
 

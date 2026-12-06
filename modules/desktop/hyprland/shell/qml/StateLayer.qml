@@ -168,11 +168,15 @@ MouseArea {
         }
     }
 
-    onClicked: event => activated(event)
+    // Pointer and keyboard activate on press. Release only clears feedback;
+    // the removed click handler must not fire the action a second time.
     // A quick physical click can finish between two rendered frames. Preserve
     // the shared press state for one short effects interval so both detached
     // controls and connected frame contours actually display feedback.
-    onPressed: event => playPressFeedback(event.x, event.y)
+    onPressed: event => {
+        playPressFeedback(event.x, event.y);
+        activated(event);
+    }
     onDisabledChanged: {
         if (disabled)
             resetPressFeedback();

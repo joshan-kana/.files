@@ -32,6 +32,8 @@ Column {
     readonly property var availableColorModes: output?.availableColorModes || []
     readonly property var vrrModes: ["Off", "Always", "Fullscreen", "Video / game fullscreen"]
     readonly property int configuredVrrMode: output?.configuredVrrMode ?? -1
+    readonly property var previewVrrMode: output?.previewVrrMode ?? null
+    readonly property int displayedVrrMode: previewVrrMode ?? configuredVrrMode
     readonly property bool vrrSupported: output?.vrrSupported === true
     function cycleVrr(): void {
         if (!vrrSupported || !canRefresh || !output?.editable)
@@ -780,7 +782,7 @@ Column {
             theme: panel.theme
             motion: panel.motion
             icon: "󰍹"
-            title: panel.vrrSupported ? "VRR · " + (panel.configuredVrrMode >= 0 ? panel.vrrModes[panel.configuredVrrMode] : "Follow global setting") : "VRR unavailable on this output"
+            title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
             shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
             enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
             onActivated: panel.cycleVrr()
@@ -789,7 +791,7 @@ Column {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            text: panel.vrrSupported ? (panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; mode may engage in fullscreen") : "The connected output does not advertise adaptive sync"
+            text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
             textRole: ShellText.Supporting
             color: panel.theme.textMuted
             wrapMode: Text.WordWrap
@@ -810,7 +812,7 @@ Column {
         runtime: panel.runtime
         theme: panel.theme
         title: "External monitor brightness"
-        detail: "DDC/CI hardware control · confirmed by monitor readback"
+        detail: "DDC/CI hardware brightness · available when the monitor can be identified"
         ShellText {
             visible: !panel.externalBrightness.supported || panel.externalBrightnessError.length > 0
             width: parent.width
