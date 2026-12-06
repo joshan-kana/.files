@@ -172,7 +172,7 @@ in
           description = "Application mixer";
         }
         {
-          key = "P";
+          key = "comma";
           mods = [ "meh" ];
           action = exec "[float] systemd-run --user --quiet --collect -- easyeffects";
           section = "AUDIO & MEDIA";

@@ -100,8 +100,7 @@
     "SystemContent.vhsTune" = "SHIFT+8";
     "SystemContent.vhsToggle" = "8";
 
-    # Fullscreen effects follow their left-to-right tile order. Shift opens
-    # the corresponding detail without introducing another navigation bank.
+    # Visual modes follow the physical number row; Shift opens the paired detail.
     "SystemContent.crtToggle" = "1";
     "SystemContent.crtDetails" = "SHIFT+1";
     "SystemContent.glitchToggle" = "2";
@@ -156,18 +155,18 @@
           "NotificationCard.criticalOnly" = "SHIFT+U";
           "NotificationCard.privatePreview" = "SHIFT+V";
           "NotificationCard.defaults" = "SHIFT+R";
-          "NotificationContent.apps" = "SHIFT+A";
-          "NotificationContent.clearAll" = "C";
+          "NotificationContent.apps" = "5";
+          "NotificationContent.clearAll" = "7";
           "NotificationContent.confirmClear" = "ENTER";
           "NotificationContent.cancelClear" = "ESC";
           "NotificationContent.expand" = "E";
           "NotificationContent.groups" = "NAV_HORIZONTAL";
-          "NotificationContent.history" = "SHIFT+H";
-          "NotificationContent.markAllRead" = "SHIFT+M";
-          "NotificationContent.markAllUnread" = "SHIFT+N";
+          "NotificationContent.history" = "6";
+          "NotificationContent.markAllRead" = "1";
+          "NotificationContent.markAllUnread" = "2";
           "NotificationContent.navigate" = "NAV_VERTICAL";
-          "NotificationContent.presentation" = "P";
-          "NotificationContent.silent" = "S";
+          "NotificationContent.presentation" = "4";
+          "NotificationContent.silent" = "3";
         };
         calendar = {
           "CalendarContent.calendars" = "C";
@@ -213,8 +212,8 @@
           "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
         };
         controls = {
-          "SystemContent.lyricsToggle" = "N";
-          "SystemContent.lyricsDetails" = "SHIFT+N";
+          "SystemContent.lyricsToggle" = "Z";
+          "SystemContent.lyricsDetails" = "SHIFT+Z";
           "AudioDeviceControl.chooser" = "P";
           "AudioDeviceControl.mute" = "M";
           "AudioDeviceControl.muteMicrophone" = "X";
@@ -363,7 +362,7 @@
           "SessionPanel.logout" = "E";
           "SessionPanel.move" = "NAV_ALL";
           "SessionPanel.reboot" = "A";
-          "SessionPanel.restoreWindows" = "SHIFT+D";
+          "SessionPanel.restoreWindows" = "D";
           "SessionPanel.shutdown" = "S";
           "SessionPanel.suspend" = "W";
           "LyricsDetail.online" = "P";
@@ -560,7 +559,7 @@
           "SystemContent.motion" = "-";
           "SystemContent.network" = "F";
           "SystemContent.powerProfile" = "V";
-          "SystemContent.reset" = "SHIFT+C";
+          "SystemContent.reset" = "SHIFT+P";
           "SystemContent.resetCancel" = "ESC";
           "SystemContent.resetConfirm" = "ENTER";
           "SystemContent.resources" = "R";
