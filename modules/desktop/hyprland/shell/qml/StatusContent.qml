@@ -22,9 +22,9 @@ Item {
     property var grants: []
     property bool canRevoke: false
     property int selectedGrantIndex: 0
-    property alias pendingRevoke: revokeConfirmation.pending
+    property alias pendingRevoke: internalRevokeConfirmation.pending
     property ConfirmationState revokeConfirmation: ConfirmationState {
-        id: revokeConfirmation
+        id: internalRevokeConfirmation
         onExpired: content.permissionStatus = "Permission revocation confirmation expired"
     }
     property string permissionStatus: ""
