@@ -72,6 +72,16 @@ ShellRoot {
         id: qmlRuntime
     }
 
+    Connections {
+        target: qmlAppearance
+        function onLabelLayoutChanging(): void {
+            qmlMotion.prepareLabelMorph();
+        }
+        function onLabelLayoutChanged(): void {
+            qmlMotion.commitLabelMorph();
+        }
+    }
+
     SceneState {
         id: qmlScenes
         appearance: qmlAppearance

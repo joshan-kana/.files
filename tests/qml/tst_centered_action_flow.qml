@@ -198,6 +198,27 @@ Item {
             tryVerify(() => Math.abs(fillThird.x + fillThird.width - filled.width) < 0.01);
         }
 
+        function test_fillWidthSharesFreeSpaceWithoutLabelBias() {
+            const initialWidth = toolbar.width;
+            const originalNamed = toolbar.named;
+            try {
+                toolbar.width = 920;
+                for (const named of [true, false]) {
+                    toolbar.named = named;
+                    tryVerify(() => !toolbar.moving);
+                    compare(toolbar.rows.length, 1);
+                    const items = toolbar.rows[0].items.map(entry => entry.item);
+                    const spare = (toolbar.width - items.reduce((sum, item) => sum + item.implicitWidth, 0) - toolbar.spacing * (items.length - 1)) / items.length;
+                    for (const item of items) {
+                        verify(Math.abs(item.width - item.implicitWidth - spare) < 0.1, "free width is shared evenly, not in proportion to the current label length");
+                    }
+                }
+            } finally {
+                toolbar.named = originalNamed;
+                toolbar.width = initialWidth;
+            }
+        }
+
         function test_reflowRowsContainEveryPaintedControl(): void {
             const members = [one, two, three, four, five, six];
             try {

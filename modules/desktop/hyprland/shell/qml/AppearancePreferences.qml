@@ -102,16 +102,24 @@ QtObject {
     // store. The footer switch is deliberately session-only.
     property bool labelsFlipped: false
     readonly property bool showActionNames: effective("showActionNames") !== labelsFlipped
+    signal labelLayoutChanging
+    signal labelLayoutChanged
     function toggleLabels(): void {
+        labelLayoutChanging();
         labelsFlipped = !labelsFlipped;
+        labelLayoutChanged();
     }
     function setActionNames(value: bool): void {
+        labelLayoutChanging();
         storeOverride("showActionNames", value);
         labelsFlipped = false;
+        labelLayoutChanged();
     }
     function resetActionNames(): void {
+        labelLayoutChanging();
         clearOverride("showActionNames");
         labelsFlipped = false;
+        labelLayoutChanged();
     }
 
     readonly property real textScale: effective("textScale")

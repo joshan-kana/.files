@@ -442,6 +442,48 @@ ShellRoot {
             motion.sceneEnabled = originalMotion;
         }
 
+        function testSharedLabelMorphClock() {
+            const originalNames = viewport.namesForTest;
+            const originalMotion = motion.sceneEnabled;
+            const originalWidth = presentationFlow.width;
+            try {
+                motion.sceneEnabled = true;
+                viewport.namesForTest = true;
+                presentationFlow.width = 930;
+                driver.wait(350);
+                motion.prepareLabelMorph();
+                viewport.namesForTest = false;
+                motion.commitLabelMorph();
+                driver.wait(35);
+                verify(presentationFlow.sharedLabelMorph, "action flow joins the shared label transaction");
+                verify(Math.abs(presentationFlow.paintedProgress - motion.labelMorphProgress) < 0.001, "buttons use the shared painted phase");
+                const beforeReverse = presentationActions.itemAt(4);
+                // Retarget an in-flight label morph due to a real viewport
+                // width change. Re-measurement must not reset its painted x.
+                const beforeResize = beforeReverse.x;
+                presentationFlow.width -= 24;
+                verify(Math.abs(beforeReverse.x - beforeResize) < 1, "late destination geometry keeps the painted position");
+                const oldX = beforeReverse.x;
+                motion.prepareLabelMorph();
+                viewport.namesForTest = true;
+                motion.commitLabelMorph();
+                verify(Math.abs(beforeReverse.x - oldX) < 1, "rapid reversal starts from the currently painted location");
+                driver.wait(350);
+                verify(!motion.labelMorphInProgress && !presentationFlow.moving, "the shared phase settles without a second animation");
+                motion.sceneEnabled = false;
+                motion.prepareLabelMorph();
+                viewport.namesForTest = false;
+                motion.commitLabelMorph();
+                driver.wait(25);
+                verify(!motion.labelMorphInProgress && !presentationFlow.moving, "reduced motion does not leave a pending layout");
+            } finally {
+                viewport.namesForTest = originalNames;
+                viewport.panelWidth = 960;
+                presentationFlow.width = originalWidth;
+                motion.sceneEnabled = originalMotion;
+            }
+        }
+
         function testExactEntry() {
             const zoom = zoomCard();
             const editor = descendants(zoom).find(item => item.confirmable === true && item.title === "Zoom");
@@ -637,6 +679,7 @@ ShellRoot {
                 viewport.testExactEntry();
                 viewport.testInputPointerSelection();
                 viewport.testAnimatedLayoutRetarget();
+                viewport.testSharedLabelMorphClock();
                 viewport.testDisconnectedDevices();
                 viewport.testPreferenceStore();
                 viewport.testSharedLabelPresentation();

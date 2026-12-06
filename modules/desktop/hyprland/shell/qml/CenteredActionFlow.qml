@@ -23,8 +23,11 @@ Item {
             height: 0
         })
     property real progress: 1
-    readonly property bool moving: ready && progress < 1
-    readonly property real paintedHeight: departure.height + (destination.height - departure.height) * progress
+    property bool sharedLabelMorph: false
+    property int preparedLabelRevision: -1
+    readonly property real paintedProgress: sharedLabelMorph && motion ? motion.labelMorphProgress : progress
+    readonly property bool moving: ready && paintedProgress < 1
+    readonly property real paintedHeight: departure.height + (destination.height - departure.height) * paintedProgress
     implicitHeight: destination.height
     height: implicitHeight
 
@@ -97,8 +100,16 @@ Item {
         const positions = [];
         let y = 0;
         for (const row of flow.rows) {
-            const preferredTotal = row.width - (row.items.length - 1) * flow.spacing;
-            const widths = row.items.map(entry => !flow.fillWidth ? entry.preferredWidth : flow.equalWidth ? Math.max(1, (flow.width - (row.items.length - 1) * flow.spacing) / row.items.length) : entry.preferredWidth + Math.max(0, flow.width - row.width) * entry.preferredWidth / Math.max(1, preferredTotal));
+            const remaining = Math.max(0, flow.width - row.width);
+            const widths = row.items.map(entry => {
+                if (!flow.fillWidth)
+                    return entry.preferredWidth;
+                if (flow.equalWidth)
+                    return Math.max(1, (flow.width - (row.items.length - 1) * flow.spacing) / row.items.length);
+                // Labels may alter intrinsic widths, but unused row space
+                // belongs to the group equally rather than to longer labels.
+                return entry.preferredWidth + remaining / row.items.length;
+            });
             // Resolve the destination size first. Never read a child's painted
             // width to decide its own target height during a morph.
             const heights = row.items.map((entry, index) => Math.max(flow.minimumRowHeight, typeof entry.item.layoutHeightForWidth === "function" ? entry.item.layoutHeightForWidth(widths[index]) : entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight > 0 ? entry.item.implicitHeight : entry.item.height));
@@ -141,7 +152,7 @@ Item {
             };
         }
         const start = departure.positions.find(entry => entry.item === item) || goal;
-        const blend = (a, b) => a + (b - a) * progress;
+        const blend = (a, b) => a + (b - a) * paintedProgress;
         return {
             x: blend(start.x, goal.x),
             y: blend(start.y, goal.y),
@@ -164,25 +175,30 @@ Item {
             progress = 1;
             return;
         }
+        const useShared = motion && motion.labelMorphInProgress && motion.labelMorphProgress < 1 && preparedLabelRevision === motion.labelMorphRevision;
+        const sourceFor = (painted, goal) => useShared ? motion.labelSourceFor(painted, goal) : painted;
         const bounds = next.positions.map(entry => {
             const old = previous.some(candidate => candidate.item === entry.item) ? current(entry.item) : entry;
             return {
                 item: entry.item,
-                x: old.x,
-                y: old.y,
-                width: old.width,
-                height: old.height
+                x: sourceFor(old.x, entry.x),
+                y: sourceFor(old.y, entry.y),
+                width: sourceFor(old.width, entry.width),
+                height: sourceFor(old.height, entry.height)
             };
         });
-        const fromHeight = paintedHeight;
+        const fromHeight = sourceFor(paintedHeight, next.height);
         reshape.stop();
+        sharedLabelMorph = false;
         departure = {
             positions: bounds,
             height: fromHeight
         };
         destination = next;
-        progress = 0;
-        reshape.start();
+        progress = useShared ? 1 : 0;
+        sharedLabelMorph = useShared;
+        if (!useShared)
+            reshape.start();
     }
 
     onLayoutChanged: retarget(layout)
@@ -199,9 +215,34 @@ Item {
     }
     Connections {
         target: flow.motion
+        function onLabelMorphStarting(): void {
+            // Freeze what is actually painted, even when reversing an earlier
+            // morph. Retargeting later cannot read a partially updated label.
+            const bounds = flow.destination.positions.map(entry => {
+                const painted = flow.current(entry.item);
+                return {
+                    item: entry.item,
+                    x: painted.x,
+                    y: painted.y,
+                    width: painted.width,
+                    height: painted.height
+                };
+            });
+            const height = flow.paintedHeight;
+            reshape.stop();
+            flow.sharedLabelMorph = false;
+            flow.departure = {
+                positions: bounds,
+                height
+            };
+            flow.destination = flow.departure;
+            flow.progress = 1;
+            flow.preparedLabelRevision = flow.motion.labelMorphRevision + 1;
+        }
         function onEnabledChanged(): void {
             if (!flow.motion.enabled) {
                 reshape.stop();
+                flow.sharedLabelMorph = false;
                 flow.departure = flow.destination;
                 flow.progress = 1;
             }
