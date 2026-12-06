@@ -22,14 +22,10 @@ Column {
         id: heading
         width: parent.width
         readonly property bool hasActions: headerActions.implicitWidth > 0
-        readonly property real namedActionWidth: {
-            const items = headerActions.children.filter(item => item.visible && item.implicitWidth > 0);
-            return items.reduce((sum, item) => sum + Math.max(item.namedLayoutWidth === undefined ? item.implicitWidth : item.namedLayoutWidth, item.implicitWidth), 0) + Math.max(0, items.length - 1) * root.theme.spacing1;
-        }
         readonly property bool hasHints: !hasActions && root.hints.some(hint => hint.visible !== false)
         readonly property bool hasDetail: !hasActions && !hasHints && root.detail.length > 0
         readonly property bool hasTrailing: hasActions || hasHints || hasDetail
-        readonly property real trailingDesired: hasActions ? namedActionWidth : hasHints ? headerHints.oneLineWidth : hasDetail ? detailMeasure.advanceWidth : 0
+        readonly property real trailingDesired: hasActions ? headerActions.implicitWidth : hasHints ? headerHints.oneLineWidth : hasDetail ? detailMeasure.advanceWidth : 0
         readonly property bool stacked: hasTrailing && titleMeasure.advanceWidth + trailingDesired + root.theme.spacing2 > width
         readonly property real trailingHeight: Math.max(hasActions ? headerActions.implicitHeight : 0, hasHints ? headerHints.implicitHeight : 0, hasDetail ? detailText.contentHeight : 0)
         height: stacked ? titleText.height + root.theme.spacing1 + rightContent.height : Math.max(titleText.height, rightContent.height)
@@ -92,16 +88,11 @@ Column {
                 trailing: true
             }
 
-            Item {
+            Row {
+                id: headerActions
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: heading.hasActions ? heading.namedActionWidth : 0
-                height: headerActions.implicitHeight
-                Row {
-                    id: headerActions
-                    anchors.centerIn: parent
-                    spacing: root.theme.spacing1
-                }
+                spacing: root.theme.spacing1
             }
         }
     }

@@ -123,7 +123,7 @@ PanelWindow {
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
     // Hub paging is only advertised when it can actually move the viewport.
-    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height && (!systemContent || !systemContent.mixerOpen)
+    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height + 1 && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
     // Nested collections own their paging. All owners yield to focused text
     // input, while non-text modes keep their own explicit constraints.
@@ -1082,6 +1082,7 @@ PanelWindow {
                     KeyHint {
                         visible: host.footerScrollLettersAvailable
                         shortcut: host.runtime.shellHint("ShellExpansionHost.scroll")
+                        label: "Scroll"
                         runtime: host.runtime
                         theme: host.theme
                         compact: true
@@ -1137,7 +1138,7 @@ PanelWindow {
                 // contour clips the crossfade; never miniaturise the outgoing
                 // page to fit a different destination.
                 contentWidth: width
-                contentHeight: Math.max(height, host.activeLoader ? host.activeLoader.height : 0)
+                contentHeight: Math.max(height, host.activeLoader ? Math.max(host.activeLoader.height, host.activeLoader.contentItem?.implicitHeight || 0) : 0)
                 onContentHeightChanged: contentY = Math.max(0, Math.min(contentY, contentHeight - height))
                 boundsBehavior: Flickable.StopAtBounds
                 // Nested detail galleries and the Activity/Calendar pages own

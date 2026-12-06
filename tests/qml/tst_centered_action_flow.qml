@@ -53,7 +53,12 @@ Item {
             id: fillThird
             implicitWidth: 90
             width: filled.actionWidth(fillThird)
-            height: width >= 100 ? 30 : 60
+            // A width-sensitive child exposes its target geometry before any
+            // painted rectangle changes; wrapping never feeds on motion.
+            function layoutHeightForWidth(proposedWidth: real): real {
+                return proposedWidth < 100 ? 60 : 30;
+            }
+            height: filled.rowHeight(fillThird)
         }
     }
 
@@ -132,9 +137,24 @@ Item {
         }
     }
 
+    Rectangle {
+        id: unplaced
+        implicitWidth: 77
+        implicitHeight: 39
+        width: flow.actionWidth(unplaced)
+        height: flow.rowHeight(unplaced)
+    }
+
     TestCase {
         name: "CenteredActionFlow"
         when: windowShown
+
+        function test_unplacedActionStartsFromNaturalGeometry() {
+            compare(flow.actionWidth(unplaced), unplaced.implicitWidth);
+            compare(flow.rowHeight(unplaced), unplaced.implicitHeight);
+            compare(unplaced.width, unplaced.implicitWidth);
+            compare(unplaced.height, unplaced.implicitHeight);
+        }
 
         function test_rowHeightRespectsAnIndependentMinimum() {
             const original = equalized.minimumRowHeight;
@@ -207,6 +227,20 @@ Item {
                 toolbar.named = true;
                 toolbar.width = 530;
             }
+        }
+
+        function test_labelModeUsesItsOwnNaturalFootprint(): void {
+            toolbar.width = 530;
+            toolbar.named = true;
+            tryCompare(toolbar, "height", 90);
+            compare(toolbar.rows.length, 2);
+            toolbar.named = false;
+            tryCompare(toolbar, "height", 40);
+            compare(toolbar.rows.length, 1);
+            verify(one.width > one.implicitWidth, "Minimal actions fill the complete row");
+            verify(Math.abs(six.x + six.width - toolbar.width) < 0.01);
+            toolbar.named = true;
+            tryCompare(toolbar, "height", 90);
         }
 
         function test_filledRowsReflowWithoutDeadGutters(): void {

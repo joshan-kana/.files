@@ -210,6 +210,39 @@ ShellRoot {
             increaseShortcut: "SHIFT+W"
         }
 
+        // Animated presentation specimen uses real action primitives and the
+        // same shared Motion object, without coupling to a current dashboard.
+        Desktop.CenteredActionFlow {
+            id: presentationFlow
+            x: 880
+            y: 800
+            width: 480
+            fillWidth: true
+            spacing: theme.spacing2
+            motion: motion
+            Repeater {
+                id: presentationActions
+                model: ["First control", "Second option", "Third action", "Fourth setting", "Fifth toggle", "Sixth choice"]
+                delegate: Desktop.ShellAction {
+                    id: specimen
+                    required property string modelData
+                    required property int index
+                    runtime: runtime
+                    theme: theme
+                    motion: motion
+                    compact: true
+                    horizontalCompact: true
+                    iconOnly: true
+                    iconHint: true
+                    icon: "☆"
+                    title: modelData
+                    shortcut: "SHIFT+Q"
+                    width: presentationFlow.actionWidth(specimen)
+                    height: presentationFlow.rowHeight(specimen)
+                }
+            }
+        }
+
         TestCase {
             id: driver
             name: "InputSettings"
@@ -273,8 +306,9 @@ ShellRoot {
                         const children = descendants(card);
                         const name = children.find(item => item.text === card.title && item.visible);
                         const editor = children.find(item => item.inlineReadback === true && item.title === card.title);
-                        const reset = children.find(item => item.title === card.resetTitle && item.trigger !== undefined);
-                        verify(name && editor && reset, "numeric input identity, editor and reset remain available");
+                        const reset = children.find(item => item.title === "Reset" && item.trigger !== undefined);
+                        verify(name && editor && reset, "numeric input identity, editor and compact reset remain available");
+                        verify(reset.Accessible.name === card.resetTitle, "compact reset retains an explicit accessible name");
                         verify(reset.visible, card.title + " keeps its reset available in the layout");
                         verify(reset.enabled === card.resetAvailable, card.title + " reset activation follows the real override state");
                         for (const item of [name, editor, reset]) {
@@ -356,6 +390,56 @@ ShellRoot {
                 max: 10
             };
             viewport.zoomForTest = 1;
+        }
+
+        function testInputPointerSelection() {
+            const zoom = zoomCard();
+            const speed = descendants(panel).find(item => item.action === "InputSettings.speed");
+            verify(zoom && speed, "two independent parameters are present");
+            panel.selectedAction = zoom.action;
+            driver.wait(20);
+            driver.mouseClick(speed, speed.width * 0.25, theme.spacing3 + 5);
+            verify(panel.selectedAction === speed.action && speed.selectedParameter, "clicking the parameter body selects it without moving the slider");
+            panel.selectedAction = zoom.action;
+        }
+
+        function testAnimatedLayoutRetarget() {
+            const originalNames = viewport.namesForTest;
+            const originalMotion = motion.sceneEnabled;
+            motion.sceneEnabled = true;
+            viewport.namesForTest = false;
+            driver.wait(30);
+            const compactWidth = presentationFlow.naturalWidth;
+            viewport.namesForTest = true;
+            driver.wait(30);
+            const namedWidth = presentationFlow.naturalWidth;
+            verify(namedWidth > compactWidth, "complete names require more width than their minimal counterparts");
+            presentationFlow.width = (compactWidth + namedWidth) / 2;
+            driver.wait(350);
+            verify(presentationFlow.rows.length > 1, "Named layout uses the measured space instead of assuming a font or a panel width");
+            viewport.namesForTest = false;
+            driver.wait(35);
+            verify(presentationFlow.moving, "changing action names animates the actual geometry");
+            verify(presentationFlow.rows.length === 1, "Minimal uses its currently measured compact destination");
+            for (let i = 0; i < presentationActions.count; i++) {
+                const action = presentationActions.itemAt(i);
+                verify(action && action.width > 0 && action.height > 0, "no action blanks during a transition");
+                verify(Number.isFinite(action.x) && Number.isFinite(action.y), "animated geometry stays finite");
+            }
+            const beforeReverse = presentationActions.itemAt(5).y;
+            viewport.namesForTest = true;
+            driver.wait(35);
+            verify(presentationFlow.moving, "a reverse transition retargets the painted state");
+            verify(Math.abs(presentationActions.itemAt(5).y - beforeReverse) < presentationFlow.height, "reversal does not teleport an action");
+            driver.wait(350);
+            verify(!presentationFlow.moving && presentationFlow.rows.length > 1, "interrupted motion settles at the latest target");
+            viewport.namesForTest = false;
+            motion.sceneEnabled = false;
+            driver.wait(30);
+            verify(!presentationFlow.moving && presentationFlow.rows.length === 1, "reduced motion settles without a ghost transition");
+            viewport.namesForTest = originalNames;
+            presentationFlow.width = 480;
+            motion.sceneEnabled = originalMotion;
         }
 
         function testExactEntry() {
@@ -551,6 +635,8 @@ ShellRoot {
                 viewport.testLayout();
                 viewport.testPointerAndKeyboard();
                 viewport.testExactEntry();
+                viewport.testInputPointerSelection();
+                viewport.testAnimatedLayoutRetarget();
                 viewport.testDisconnectedDevices();
                 viewport.testPreferenceStore();
                 viewport.testSharedLabelPresentation();
