@@ -631,11 +631,13 @@ PanelWindow {
         onActivated: host.systemContent.navigateBack()
     }
 
+    // Controls owns its own key-down dispatch; do not let Qt's application-wide
+    // shortcut intercept a different direct action during a detail transition.
     Shortcut {
         sequence: host.runtime.shellSequence("ShellExpansionHost.closeAll")
         autoRepeat: false
-        context: Qt.ApplicationShortcut
-        enabled: host.expansionState.hasCurrent && !host.confirmationPending
+        context: Qt.WindowShortcut
+        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent
         onActivated: host.expansionState.close()
     }
 
