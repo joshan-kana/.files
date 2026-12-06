@@ -1366,6 +1366,20 @@ FocusScope {
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
+                            icon: DesktopIcons.glyphFor("captures")
+                            title: "Captures"
+                            detailActionId: "SystemContent.captures"
+                            foregroundBusy: root.dashboardExposed && recordingsPanel.foregroundBusy
+                            activeColor: root.theme.roleColor("capture")
+                            onDetailsRequested: root.openRecordings()
+                        }
+
+                        QuickSettingChip {
+                            width: actionTiles.cellWidth(this)
+                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
                             icon: DesktopIcons.capabilityGlyph("power", {
                                 batteryAvailable: root.system.batteryAvailable,
                                 batteryLevelIcon: root.system.batteryLevelIcon
@@ -1395,20 +1409,6 @@ FocusScope {
                             detailActionId: "SystemContent.resources"
                             activeColor: root.theme.roleColor("resources")
                             onDetailsRequested: root.openResources()
-                        }
-
-                        QuickSettingChip {
-                            width: actionTiles.cellWidth(this)
-                            height: actionTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            icon: DesktopIcons.glyphFor("captures")
-                            title: "Captures"
-                            detailActionId: "SystemContent.captures"
-                            foregroundBusy: root.dashboardExposed && recordingsPanel.foregroundBusy
-                            activeColor: root.theme.roleColor("capture")
-                            onDetailsRequested: root.openRecordings()
                         }
 
                         QuickSettingChip {
@@ -1543,38 +1543,37 @@ FocusScope {
                         spacing: root.theme.spacing2
                         textScale: root.theme.textScale
 
-                        QuickSettingChip {
+                        ScreenEffectTile {
+                            mode: "crt"
                             width: visualTiles.cellWidth(this)
                             height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
-                            icon: DesktopIcons.glyphFor("spectrum")
-                            title: "Spectrum"
-                            detailActionId: "SystemContent.spectrumDetails"
-                            detailName: "Spectrum"
-                            onDetailsRequested: root.openSetting("spectrum")
-                            activeColor: root.theme.roleColor("spectrum")
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
                         }
 
-                        QuickSettingChip {
+                        ScreenEffectTile {
+                            mode: "glitch"
                             width: visualTiles.cellWidth(this)
                             height: visualTiles.cellHeight(this, root.dashboardTileHeight)
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
-                            icon: DesktopIcons.glyphFor("lyrics")
-                            title: "Lyrics"
-                            readback: root.appearance.wallpaperLyricsEnabled ? "On" : "Off"
-                            actionId: "SystemContent.lyricsToggle"
-                            primaryName: "Toggle wallpaper lyrics"
-                            switchControl: true
-                            detailActionId: "SystemContent.lyricsDetails"
-                            detailName: "Lyrics settings"
-                            active: root.appearance.wallpaperLyricsEnabled
-                            activeColor: root.theme.roleColor("spectrum")
-                            onActivated: root.appearance.toggleWallpaperLyrics()
-                            onDetailsRequested: root.openSetting("lyrics")
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
+                        }
+
+                        ScreenEffectTile {
+                            mode: "monochrome"
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
                         }
 
                         QuickSettingChip {
@@ -1595,6 +1594,17 @@ FocusScope {
                             active: root.musicReactiveEnabled
                             activeColor: root.theme.roleColor("reactive")
                             onActivated: root.musicReactiveToggleRequested()
+                        }
+
+                        ScreenEffectTile {
+                            mode: "comfort"
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
                         }
 
                         QuickSettingChip {
@@ -1656,50 +1666,6 @@ FocusScope {
                             activeColor: root.theme.roleColor("reactive")
                             onActivated: root.appearance.toggleVhs()
                             onDetailsRequested: root.openVhs()
-                        }
-
-                        ScreenEffectTile {
-                            mode: "crt"
-                            width: visualTiles.cellWidth(this)
-                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
-                        }
-
-                        ScreenEffectTile {
-                            mode: "glitch"
-                            width: visualTiles.cellWidth(this)
-                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
-                        }
-
-                        ScreenEffectTile {
-                            mode: "comfort"
-                            width: visualTiles.cellWidth(this)
-                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
-                        }
-
-                        ScreenEffectTile {
-                            mode: "monochrome"
-                            width: visualTiles.cellWidth(this)
-                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            appearance: root.appearance
-                            onDetailsRequested: root.openSetting("screen." + mode)
                         }
 
                         QuickSettingChip {
@@ -1771,6 +1737,55 @@ FocusScope {
                             runtime: root.runtime
                             theme: root.theme
                             motion: root.motion
+                            icon: DesktopIcons.glyphFor("scenes")
+                            title: "Scenes"
+                            readback: root.scenes.active ? "Active" : "Inactive"
+                            detailActionId: "SystemContent.scenes"
+                            detailName: "Desktop scenes"
+                            active: root.scenes.active
+                            activeColor: root.theme.roleColor("display")
+                            onDetailsRequested: root.openSetting("scenes")
+                        }
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            icon: DesktopIcons.glyphFor("spectrum")
+                            title: "Spectrum"
+                            detailActionId: "SystemContent.spectrumDetails"
+                            detailName: "Spectrum"
+                            onDetailsRequested: root.openSetting("spectrum")
+                            activeColor: root.theme.roleColor("spectrum")
+                        }
+
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            icon: DesktopIcons.glyphFor("lyrics")
+                            title: "Lyrics"
+                            readback: root.appearance.wallpaperLyricsEnabled ? "On" : "Off"
+                            actionId: "SystemContent.lyricsToggle"
+                            primaryName: "Toggle wallpaper lyrics"
+                            switchControl: true
+                            detailActionId: "SystemContent.lyricsDetails"
+                            detailName: "Lyrics settings"
+                            active: root.appearance.wallpaperLyricsEnabled
+                            activeColor: root.theme.roleColor("spectrum")
+                            onActivated: root.appearance.toggleWallpaperLyrics()
+                            onDetailsRequested: root.openSetting("lyrics")
+                        }
+
+                        QuickSettingChip {
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
                             icon: DesktopIcons.glyphFor("spacing")
                             title: "Spacing"
                             readback: Number(root.appearance.interfaceSpacingPx.toFixed(2)) + " px"
@@ -1819,21 +1834,6 @@ FocusScope {
                             onActivated: if (root.nightLight.supported && !root.nightLight.busy)
                                 root.nightLight.toggle()
                             onDetailsRequested: root.openSetting("nightLight")
-                        }
-                        QuickSettingChip {
-                            width: visualTiles.cellWidth(this)
-                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
-                            runtime: root.runtime
-                            theme: root.theme
-                            motion: root.motion
-                            icon: DesktopIcons.glyphFor("scenes")
-                            title: "Scenes"
-                            readback: root.scenes.active ? "Active" : "Inactive"
-                            detailActionId: "SystemContent.scenes"
-                            detailName: "Desktop scenes"
-                            active: root.scenes.active
-                            activeColor: root.theme.roleColor("display")
-                            onDetailsRequested: root.openSetting("scenes")
                         }
                     }
                 }
