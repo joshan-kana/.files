@@ -103,12 +103,12 @@ Item {
 
     readonly property string actionShortcutLegend: entries.slice(0, 3).map(entry => entry.shortcut).join("/") + " · " + entries.slice(3).map(entry => entry.shortcut).join("/")
 
-    readonly property var helpBindings: [
-        {
-            key: runtime.shellHint("SystemContent.legend.navigate_actions"),
-            action: "Navigate actions"
-        },
-        ...(armedAction.length === 0 ? [
+    readonly property var helpBindings: [...(armedAction.length === 0 ? [
+                {
+                    key: runtime.shellHint("SystemContent.legend.navigate_actions"),
+                    action: "Navigate actions"
+                }
+            ] : []), ...(armedAction.length === 0 ? [
                 {
                     key: actionShortcutLegend,
                     action: "Select or arm a session action"
