@@ -311,10 +311,27 @@ ShellRoot {
             const record = next => requests.push(next);
             zoom.valueCommitted.connect(record);
             try {
-                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, false), "L shortcut recognized");
-                verify(requests.length > 0 && requests[0] === 3.25, "L adjusts immediately by 0.25×");
-                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, true), "L autorepeat handled");
-                verify(requests.length === 1, "autorepeat must not double-activate");
+                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, false), "right navigation adjusts selected control");
+                verify(requests.length === 1 && requests[0] === 3.25, "right adjusts immediately by the selected slider step");
+                verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, true), "held right navigation remains active");
+                verify(requests.length === 2 && requests[1] === 3.5, "autorepeat advances the pending value, not the stale backend readback");
+                zoom.keyboardTarget = NaN;
+                const speed = descendants(panel).find(item => item.action === "InputSettings.speed");
+                verify(speed !== undefined, "another numeric slider is available");
+                verify(panel.handleKey(Qt.Key_J, Qt.NoModifier, false), "down selects next slider");
+                verify(panel.selectedAction === speed.action && speed.selectedParameter, "selection follows vertical navigation");
+                const speedRequests = [];
+                const recordSpeed = next => speedRequests.push(next);
+                speed.valueCommitted.connect(recordSpeed);
+                try {
+                    verify(panel.handleKey(Qt.Key_L, Qt.NoModifier, false), "right adjusts selected slider");
+                    verify(speedRequests.length === 1 && speedRequests[0] > speed.value, "right changes the selected slider rather than Zoom");
+                    verify(panel.handleKey(Qt.Key_K, Qt.NoModifier, false), "up returns to previous slider");
+                    verify(panel.selectedAction === zoom.action && zoom.selectedParameter, "up restores Zoom selection");
+                } finally {
+                    speed.valueCommitted.disconnect(recordSpeed);
+                    speed.keyboardTarget = NaN;
+                }
                 requests.length = 0;
                 driver.mousePress(track, track.width * 0.15, track.height / 2);
                 driver.mouseMove(track, track.width * 0.60, track.height / 2);

@@ -23,9 +23,14 @@ ShellSurface {
     property bool dragging: false
     property bool liveUpdates: false
     property bool selectedParameter: false
+    property bool queueKeyboardUpdates: false
+    property real keyboardTarget: NaN
+    readonly property real displayValue: Number.isFinite(keyboardTarget) ? keyboardTarget : value
+    onValueChanged: if (Number.isFinite(keyboardTarget) && value === keyboardTarget)
+        keyboardTarget = NaN
     property real stagedValue: 0
     readonly property bool editing: exactValue.editing
-    readonly property string formattedValue: valueAvailable ? Number(value.toFixed(2)) + (unit ? (unit === "×" ? unit : " " + unit) : "") : "Unavailable"
+    readonly property string formattedValue: valueAvailable ? Number(displayValue.toFixed(2)) + (unit ? (unit === "×" ? unit : " " + unit) : "") : "Unavailable"
     signal valueCommitted(real next)
     signal resetRequested
     signal editEnded
@@ -48,12 +53,16 @@ ShellSurface {
         exactValue.beginEdit();
     }
     function adjust(delta: real): void {
-        if (!valueAvailable || !supported || busy)
+        if (!valueAvailable || !supported || busy && !queueKeyboardUpdates)
             return;
-        const next = Number(Math.max(minimum, Math.min(maximum, value + delta)).toFixed(2));
+        const current = queueKeyboardUpdates && Number.isFinite(keyboardTarget) ? keyboardTarget : value;
+        const next = quantize(current + delta);
+        if (next === current)
+            return;
         parameterSlider.beginKeyboardAdjustment();
-        if (next !== value)
-            valueCommitted(next);
+        if (queueKeyboardUpdates)
+            keyboardTarget = next;
+        valueCommitted(next);
     }
     function reset(): void {
         resetAction.trigger();
@@ -174,8 +183,8 @@ ShellSurface {
             motion: card.motion
             from: card.minimum
             to: card.maximum
-            value: card.dragging ? card.stagedValue : card.value
-            enabled: card.valueAvailable && card.supported && !card.busy
+            value: card.dragging ? card.stagedValue : card.displayValue
+            enabled: card.valueAvailable && card.supported && (!card.busy || card.queueKeyboardUpdates)
             density: ShellSlider.Standard
             wheelStep: card.step
             Accessible.role: Accessible.Slider
@@ -183,6 +192,7 @@ ShellSurface {
             Accessible.description: card.description
             onInteractionStarted: next => {
                 card.selectedRequested();
+                card.keyboardTarget = NaN;
                 card.dragging = true;
                 card.stagedValue = card.quantize(next);
                 if (card.liveUpdates && card.stagedValue !== card.value)
