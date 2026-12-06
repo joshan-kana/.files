@@ -13,36 +13,60 @@ Item {
     required property Motion motion
     signal keyboardRequested
 
-    readonly property var helpBindings: [
+    readonly property var helpBindings: deletePending.length > 0 ? [
         {
-            key: runtime.shellHint("SystemContent.legend.select_clip_half_page"),
-            action: "Select clip / half-page"
-        },
-        {
-            key: runtime.shellHint("SystemContent.legend.open_selected_capture"),
-            action: "Open selected capture"
-        },
-        {
-            key: runtime.shellHint("SystemContent.legend.edit_or_copy_selected_image"),
-            action: "Edit or copy selected image"
-        },
-        {
-            key: runtime.shellHint("RecordingLibrary.ocr"),
-            action: "Select text or code in this capture"
-        },
-        {
-            key: runtime.shellHint("SystemContent.legend.confirm_move_to_trash"),
+            key: runtime.shellHint("RecordingLibrary.confirmDelete"),
             action: "Confirm move to Trash"
         },
         {
-            key: runtime.shellHint("SystemContent.legend.refresh_captures"),
+            key: runtime.shellHint("RecordingLibrary.cancelDelete"),
+            action: "Cancel deletion"
+        }
+    ] : [
+        {
+            key: runtime.shellHint("SystemContent.legend.select_clip_half_page"),
+            action: "Select clip / half-page",
+            visible: entries.length > 0
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.open"),
+            action: "Open selected capture",
+            visible: !!selectedEntry && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.edit"),
+            action: selectedEntry?.isImage ? "Markup image" : "Trim video",
+            visible: !!selectedEntry && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.copy"),
+            action: "Copy selected image",
+            visible: !!selectedEntry?.isImage && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.exportOpen"),
+            action: "Export selected video",
+            visible: !!selectedEntry && !selectedEntry.isImage && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.ocr"),
+            action: "Select text or code in this capture",
+            visible: !!selectedEntry && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.delete"),
+            action: "Move selected capture to Trash",
+            visible: !!selectedEntry && !isBusy
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.refresh"),
             action: "Refresh captures"
         },
         {
-            key: runtime.shellHint("SystemContent.legend.cancel_deletion_back_to_controls"),
-            action: "Cancel deletion / back to Controls"
+            key: runtime.shellHint("SystemContent.legend.esc"),
+            action: "Back to Controls"
         }
-    ]
+    ].filter(entry => entry.visible !== false)
 
     property bool open: false
     property bool exportOptionsOpen: false
@@ -138,6 +162,82 @@ Item {
             return false;
         if (!repeat && !isBusy && !ocrVisible)
             locationAction(actions[action] ? "choose" : "reset", actions[action]);
+        return true;
+    }
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        const matches = action => runtime.shellMatchesHint(action, key, modifiers);
+        const back = key === runtime.shellKeyCode("controls", "Backspace");
+        const enter = key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter");
+        if (deletePending.length > 0) {
+            if (!autoRepeat && matches("RecordingLibrary.confirmDelete"))
+                confirmDelete();
+            else if (!autoRepeat && (matches("RecordingLibrary.cancelDelete") || back))
+                cancelDelete();
+            return true;
+        }
+        if (exportOptionsOpen)
+            return handleExportKey(key, modifiers, autoRepeat);
+        if (handleLocationKey(key, modifiers, autoRepeat))
+            return true;
+        if (ocrVisible) {
+            const shifted = !!runtime.shellModifier("controls", "Shift", modifiers);
+            const control = !!runtime.shellModifier("controls", "Control", modifiers);
+            if (back || matches("RecordingLibrary.ocr")) {
+                closeText();
+                keyboardRequested();
+            } else if (matches("RecordingLibrary.ocrSelectAll")) {
+                selectAllWords();
+            } else if (matches("RecordingLibrary.ocrCopy") || matches("RecordingLibrary.copy")) {
+                copyHighlightedText();
+            } else if (!control && runtime.shellNavigates("controls", "left", key, "all", modifiers)) {
+                moveWordSelection(-1, shifted);
+            } else if (!control && runtime.shellNavigates("controls", "right", key, "all", modifiers)) {
+                moveWordSelection(1, shifted);
+            } else {
+                return false;
+            }
+            return true;
+        }
+        if (back)
+            return false;
+        if (runtime.shellNavigates("controls", "down", key, "all", modifiers))
+            moveSelection(1);
+        else if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
+            moveSelection(-1);
+        else if (matches("RecordingLibrary.pageUp") || key === runtime.shellKeyCode("controls", "PageUp"))
+            moveSelection(-4);
+        else if (matches("RecordingLibrary.pageDown") || key === runtime.shellKeyCode("controls", "PageDown"))
+            moveSelection(4);
+        else if (matches("RecordingLibrary.delete")) {
+            if (!autoRepeat)
+                requestDelete();
+        } else if (matches("RecordingLibrary.reveal")) {
+            if (!autoRepeat)
+                revealSelected();
+        } else if (matches("RecordingLibrary.exportOpen")) {
+            if (!autoRepeat)
+                openExport();
+        } else if (matches("RecordingLibrary.edit")) {
+            if (!autoRepeat)
+                editSelected();
+        } else if (matches("RecordingLibrary.copy")) {
+            if (!autoRepeat)
+                copySelected();
+        } else if (matches("RecordingLibrary.ocr")) {
+            if (!autoRepeat)
+                showText();
+        } else if (matches("RecordingLibrary.qr")) {
+            if (!autoRepeat)
+                showQr();
+        } else if (enter) {
+            if (!autoRepeat)
+                activateSelected();
+        } else if (matches("RecordingLibrary.refresh")) {
+            if (!autoRepeat)
+                triggerRefresh();
+        } else {
+            return false;
+        }
         return true;
     }
     readonly property var selectedEntry: entries.length > 0 ? entries[Math.max(0, Math.min(selectedIndex, entries.length - 1))] : null

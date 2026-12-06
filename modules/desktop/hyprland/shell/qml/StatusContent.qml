@@ -22,8 +22,15 @@ Item {
     property var grants: []
     property bool canRevoke: false
     property int selectedGrantIndex: 0
-    property string pendingRevoke: ""
+    property alias pendingRevoke: revokeConfirmation.pending
+    property ConfirmationState revokeConfirmation: ConfirmationState {
+        id: revokeConfirmation
+        onExpired: content.permissionStatus = "Permission revocation confirmation expired"
+    }
     property string permissionStatus: ""
+    // Native permission writes outlive the view, and their result must survive
+    // a return to the panel without being overwritten by a passive refresh.
+    property string operationStatus: ""
     readonly property var selectedGrant: selectedGrantIndex >= 0 && selectedGrantIndex < grants.length ? grants[selectedGrantIndex] : null
     readonly property string grantIdentity: selectedGrant ? [selectedGrant.table, selectedGrant.resource, selectedGrant.app].join(":") : ""
     property StdioCollector permissionOutput: StdioCollector {}
@@ -48,11 +55,10 @@ Item {
     property Process revokeProcess: Process {
         stderr: content.permissionError
         onExited: (code, status) => {
-            if (!content.permissionsOpen)
-                return;
-            content.permissionStatus = code === 0 ? "Grant revoked · refreshing" : "Revocation failed · grant may still exist";
-            content.pendingRevoke = "";
-            content.refreshPermissions();
+            content.operationStatus = code === 0 ? "Grant revoked" : "Revocation failed · grant may still exist";
+            content.revokeConfirmation.cancel();
+            if (content.permissionsOpen)
+                content.refreshPermissions();
         }
     }
     function refreshPermissions(): void {
@@ -61,7 +67,7 @@ Item {
     }
     function togglePermissions(): void {
         permissionsOpen = !permissionsOpen;
-        pendingRevoke = "";
+        revokeConfirmation.cancel();
         if (permissionsOpen)
             refreshPermissions();
         else {
@@ -74,22 +80,88 @@ Item {
         if (!permissionsOpen || !grants.length)
             return;
         selectedGrantIndex = Math.max(0, Math.min(grants.length - 1, selectedGrantIndex + delta));
-        pendingRevoke = "";
+        revokeConfirmation.cancel();
     }
     function requestRevoke(): void {
-        if (!permissionsOpen || !selectedGrant || !canRevoke || revokeProcess.running)
+        if (!permissionsOpen || !selectedGrant || !canRevoke || revokeProcess.running || pendingRevoke.length > 0)
             return;
-        if (pendingRevoke !== grantIdentity) {
-            pendingRevoke = grantIdentity;
-            permissionStatus = "Confirm revocation for " + selectedGrant.app + " · " + selectedGrant.table;
+        operationStatus = "";
+        revokeConfirmation.request(grantIdentity);
+        permissionStatus = "Confirm revocation for " + selectedGrant.app + " · " + selectedGrant.table;
+    }
+    function confirmRevoke(): void {
+        if (!permissionsOpen || !selectedGrant || !canRevoke || revokeProcess.running || !revokeConfirmation.confirm(grantIdentity))
             return;
-        }
-        pendingRevoke = "";
         revokeProcess.exec([runtime.portalPermissions, "revoke", selectedGrant.table, selectedGrant.resource, selectedGrant.app]);
+        permissionStatus = "Revoking permission…";
     }
     function cancelRevoke(): void {
-        pendingRevoke = "";
+        revokeConfirmation.cancel();
         permissionStatus = grants.length + " stored portal grants";
+    }
+    readonly property var helpBindings: pendingRevoke.length > 0 ? [
+        {
+            key: runtime.shellHint("StatusContent.confirmRevoke"),
+            action: "Confirm permission revocation"
+        },
+        {
+            key: runtime.shellHint("StatusContent.cancelRevoke"),
+            action: "Cancel revocation"
+        }
+    ] : [
+        {
+            key: runtime.shellHint("StatusContent.permissions"),
+            action: "Toggle permission details"
+        },
+        {
+            key: runtime.shellHint("StatusContent.revoke"),
+            action: "Revoke selected permission",
+            visible: permissionsOpen && canRevoke && selectedGrant !== null && !revokeProcess.running
+        },
+        {
+            key: runtime.shellHint("StatusContent.refresh"),
+            action: "Refresh system status"
+        },
+        {
+            key: runtime.shellHint("StatusContent.copy"),
+            action: "Copy system status"
+        }
+    ].filter(entry => entry.visible !== false)
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        const matches = action => runtime.shellMatchesHint(action, key, modifiers);
+        const back = key === runtime.shellKeyCode("controls", "Backspace");
+        if (pendingRevoke.length > 0) {
+            if (!autoRepeat && matches("StatusContent.confirmRevoke"))
+                confirmRevoke();
+            else if (!autoRepeat && (matches("StatusContent.cancelRevoke") || back))
+                cancelRevoke();
+            return true;
+        }
+        if (matches("StatusContent.permissions")) {
+            if (!autoRepeat)
+                togglePermissions();
+        } else if (permissionsOpen && matches("StatusContent.revoke")) {
+            if (!autoRepeat)
+                requestRevoke();
+        } else if (permissionsOpen && runtime.shellNavigates("controls", "down", key, "all", modifiers)) {
+            if (!autoRepeat)
+                moveGrant(1);
+        } else if (permissionsOpen && runtime.shellNavigates("controls", "up", key, "all", modifiers)) {
+            if (!autoRepeat)
+                moveGrant(-1);
+        } else if (back && permissionsOpen) {
+            if (!autoRepeat)
+                togglePermissions();
+        } else if (matches("StatusContent.copy")) {
+            if (!autoRepeat)
+                triggerCopy();
+        } else if (matches("StatusContent.refresh")) {
+            if (!autoRepeat)
+                triggerRefresh();
+        } else {
+            return false;
+        }
+        return true;
     }
 
     readonly property var statusEntries: [
@@ -213,7 +285,7 @@ Item {
                     shortcut: content.runtime.shellHint("StatusContent.copy")
                     icon: content.copied ? "󰄬" : "󰆏"
                     title: content.copied ? "Copied" : "Copy status"
-                    enabled: !!content.runtime.copyText
+                    enabled: content.pendingRevoke.length === 0 && !!content.runtime.copyText
                     onActivated: content.copyStatus()
                 },
                 ShellUtilityAction {
@@ -223,6 +295,7 @@ Item {
                     shortcut: content.runtime.shellHint("StatusContent.permissions")
                     icon: "󰒃"
                     title: content.permissionsOpen ? "Status" : "Portal permissions"
+                    enabled: content.pendingRevoke.length === 0
                     onActivated: content.togglePermissions()
                 },
                 ShellUtilityAction {
@@ -233,6 +306,7 @@ Item {
                     shortcut: content.runtime.shellHint("StatusContent.refresh")
                     icon: DesktopIcons.actionGlyph("refresh")
                     title: "Refresh current status"
+                    enabled: content.pendingRevoke.length === 0
                     onActivated: content.refreshRequested()
                 }
             ]
@@ -329,7 +403,7 @@ Item {
                 runtime: content.runtime
                 theme: content.theme
                 width: parent.width
-                text: content.permissionQuery.running ? "Reading the session Permission Store…" : content.permissionStatus
+                text: content.operationStatus.length > 0 ? content.operationStatus : content.permissionQuery.running ? "Reading the session Permission Store…" : content.permissionStatus
                 textRole: ShellText.Supporting
                 wrapMode: Text.WordWrap
             }
@@ -347,14 +421,15 @@ Item {
                     horizontalCompact: true
                     title: modelData.app + " · " + modelData.table + "/" + modelData.resource + " · " + modelData.grants.join(", ")
                     active: index === content.selectedGrantIndex
+                    enabled: content.pendingRevoke.length === 0 && !content.revokeProcess.running
                     onActivated: {
                         content.selectedGrantIndex = index;
-                        content.pendingRevoke = "";
+                        content.revokeConfirmation.cancel();
                     }
                 }
             }
             ShellAction {
-                enabled: content.canRevoke && content.selectedGrant !== null && !content.revokeProcess.running
+                enabled: content.pendingRevoke.length === 0 && content.canRevoke && content.selectedGrant !== null && !content.revokeProcess.running
                 runtime: content.runtime
                 theme: content.theme
                 motion: content.motion
@@ -362,9 +437,35 @@ Item {
                 height: Math.max(42, implicitHeight)
                 compact: true
                 horizontalCompact: true
-                title: content.pendingRevoke ? "Confirm revoke for " + (content.selectedGrant?.app || "selected application") : "Revoke selected stored permission"
-                shortcut: content.runtime.shellHint(content.pendingRevoke ? "StatusContent.confirmRevoke" : "StatusContent.revoke")
+                title: "Revoke selected stored permission"
+                actionId: "StatusContent.revoke"
                 onActivated: content.requestRevoke()
+            }
+            ShellAction {
+                visible: content.pendingRevoke.length > 0
+                runtime: content.runtime
+                theme: content.theme
+                motion: content.motion
+                width: parent.width
+                height: Math.max(42, implicitHeight)
+                compact: true
+                horizontalCompact: true
+                title: "Confirm permission revocation"
+                actionId: "StatusContent.confirmRevoke"
+                onActivated: content.confirmRevoke()
+            }
+            ShellAction {
+                visible: content.pendingRevoke.length > 0
+                runtime: content.runtime
+                theme: content.theme
+                motion: content.motion
+                width: parent.width
+                height: Math.max(42, implicitHeight)
+                compact: true
+                horizontalCompact: true
+                title: "Cancel revocation"
+                actionId: "StatusContent.cancelRevoke"
+                onActivated: content.cancelRevoke()
             }
         }
     }

@@ -151,6 +151,9 @@ FocusScope {
     readonly property int trayMenuItemCount: trayMenu.itemCount
     readonly property bool networkOpen: networkPanel.open
     readonly property bool networkPasswordPending: networkPanel.open && networkPanel.passwordPrompt
+    readonly property bool networkHotspotPending: networkPanel.open && !!networkPanel.panel && networkPanel.panel.hotspotConfirmation.length > 0
+    readonly property bool statusRevokePending: statusOpen && statusContent.pendingRevoke.length > 0
+    readonly property bool modalConfirmationPending: resetConfirmPending || sessionConfirmationPending || networkPasswordPending || networkHotspotPending || statusRevokePending || recordingDeletePending || bluetoothForgetPending
     readonly property bool recordingDeletePending: recordingsPanel.open && recordingsPanel.deletePending.length > 0
     readonly property bool bluetoothForgetPending: bluetoothPanel.open && !!bluetoothPanel.panel && bluetoothPanel.panel.forgetAddress.length > 0
     readonly property bool detailSearchFocused: (themePanel.open && themePanel.panel && themePanel.panel.searching) || (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.searching)
@@ -218,7 +221,7 @@ FocusScope {
             key: root.runtime.shellHint("SystemContent.legend.back"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : statusOpen ? [
+    ] : statusOpen ? [...statusContent.helpBindings,
         {
             key: root.runtime.shellHint("StatusContent.close"),
             action: root.returnToControls ? "Back to Controls" : "Close"
@@ -393,6 +396,10 @@ FocusScope {
             networkPanel.invoke("closeProfileEditor");
         } else if (networkPanel.open && networkPanel.passwordPrompt) {
             networkPanel.invoke("cancelPassword");
+        } else if (networkHotspotPending) {
+            networkPanel.invoke("cancelHotspot");
+        } else if (statusRevokePending) {
+            statusContent.cancelRevoke();
         } else if (recordingsPanel.open && recordingsPanel.panel && recordingsPanel.panel.exportOptionsOpen) {
             if (!recordingsPanel.invoke("cancelExportNested"))
                 recordingsPanel.invoke("closeExport");
@@ -1966,7 +1973,7 @@ FocusScope {
                 // presentation action here, before local widget shortcuts,
                 // while the host handles other tabs through its Shortcut.
                 // Modal confirmations and editors retain higher priority.
-                if (!root.helpOpen && !root.resetConfirmPending && !root.sessionConfirmationPending && !root.networkPasswordPending && !root.recordingDeletePending && !root.bluetoothForgetPending && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
+                if (!root.helpOpen && !root.modalConfirmationPending && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.appearance.toggleLabels();
                     event.accepted = true;
@@ -1975,7 +1982,7 @@ FocusScope {
                 root.motion.noteKeyDown(event.key);
                 // Match the actual pressed chord, not Qt's unrelated global
                 // Shortcut activation. Details share this same input owner.
-                if (!root.resetConfirmPending && !root.sessionConfirmationPending && !root.networkPasswordPending && !root.recordingDeletePending && !root.bluetoothForgetPending && root.runtime.shellMatchesHint("ShellExpansionHost.closeAll", event.key, event.modifiers)) {
+                if (!root.modalConfirmationPending && root.runtime.shellMatchesHint("ShellExpansionHost.closeAll", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.closeRequested();
                     event.accepted = true;
@@ -1996,6 +2003,12 @@ FocusScope {
                     return;
                 }
                 const helpKey = event.key === root.runtime.shellKeyCode("controls", "Question") || (event.key === root.runtime.shellKeyCode("controls", "Slash") && (root.runtime.shellModifier("controls", "Shift", event.modifiers)));
+                // A guarded confirmation owns the foreground key scope. Help
+                // cannot cover its controls or turn the next Enter ambiguous.
+                if (root.modalConfirmationPending && helpKey) {
+                    event.accepted = true;
+                    return;
+                }
 
                 if (root.helpOpen) {
                     if (helpKey || event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
@@ -2049,43 +2062,10 @@ FocusScope {
                 }
 
                 if (root.statusOpen) {
-                    if (statusContent.pendingRevoke) {
-                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("StatusContent.confirmRevoke", event.key, event.modifiers))
-                            statusContent.requestRevoke();
-                        else if (!event.isAutoRepeat && root.runtime.shellMatchesHint("StatusContent.cancelRevoke", event.key, event.modifiers))
-                            statusContent.cancelRevoke();
-                        event.accepted = true;
-                        return;
-                    }
-                    if (root.runtime.shellMatchesHint("StatusContent.permissions", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.togglePermissions();
-                        event.accepted = true;
-                    } else if (statusContent.permissionsOpen && root.runtime.shellMatchesHint("StatusContent.revoke", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.requestRevoke();
-                        event.accepted = true;
-                    } else if (statusContent.permissionsOpen && root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.moveGrant(1);
-                        event.accepted = true;
-                    } else if (statusContent.permissionsOpen && root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.moveGrant(-1);
+                    if (statusContent.handleKey(event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        if (statusContent.permissionsOpen)
-                            statusContent.togglePermissions();
-                        else
-                            root.backFromDetail();
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("StatusContent.copy", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.triggerCopy();
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("StatusContent.refresh", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            statusContent.triggerRefresh();
+                        root.backFromDetail();
                         event.accepted = true;
                     }
                     return;
@@ -2115,87 +2095,12 @@ FocusScope {
                 }
 
                 if (recordingsPanel.open) {
-                    if (recordingsPanel.deletePending.length > 0) {
-                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("RecordingLibrary.confirmDelete", event.key, event.modifiers))
-                            recordingsPanel.invoke("confirmDelete");
-                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("RecordingLibrary.cancelDelete", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
-                            recordingsPanel.invoke("cancelDelete");
+                    if (recordingsPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
-                        return;
-                    }
-                    if (recordingsPanel.panel && recordingsPanel.panel.exportOptionsOpen) {
-                        if (recordingsPanel.invoke("handleExportKey", event.key, event.modifiers, event.isAutoRepeat))
-                            event.accepted = true;
-                        return;
-                    }
-                    if (recordingsPanel.panel && recordingsPanel.panel.handleLocationKey(event.key, event.modifiers, event.isAutoRepeat)) {
+                    } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
+                        root.navigateBack();
                         event.accepted = true;
-                        return;
                     }
-                    if (recordingsPanel.panel && recordingsPanel.panel.ocrVisible) {
-                        const shifted = !!root.runtime.shellModifier("controls", "Shift", event.modifiers);
-                        const control = !!root.runtime.shellModifier("controls", "Control", event.modifiers);
-                        if (event.key === root.runtime.shellKeyCode("controls", "Backspace") || root.runtime.shellMatchesHint("RecordingLibrary.ocr", event.key, event.modifiers)) {
-                            recordingsPanel.invoke("closeText");
-                            keyboardFocus.forceActiveFocus();
-                        } else if (root.runtime.shellMatchesHint("RecordingLibrary.ocrSelectAll", event.key, event.modifiers)) {
-                            recordingsPanel.invoke("selectAllWords");
-                        } else if (root.runtime.shellMatchesHint("RecordingLibrary.ocrCopy", event.key, event.modifiers) || root.runtime.shellMatchesHint("RecordingLibrary.copy", event.key, event.modifiers)) {
-                            recordingsPanel.invoke("copyHighlightedText");
-                        } else if (!control && (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers))) {
-                            recordingsPanel.invoke("moveWordSelection", -1, shifted);
-                        } else if (!control && (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers))) {
-                            recordingsPanel.invoke("moveWordSelection", 1, shifted);
-                        } else {
-                            return;
-                        }
-                        event.accepted = true;
-                        return;
-                    }
-                    if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        if (recordingsPanel.deletePending.length > 0)
-                            recordingsPanel.invoke("cancelDelete");
-                        else
-                            root.backFromDetail();
-                    } else if (root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
-                        recordingsPanel.invoke("moveSelection", 1);
-                    } else if (root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
-                        recordingsPanel.invoke("moveSelection", -1);
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.pageUp", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "PageUp")) {
-                        recordingsPanel.invoke("moveSelection", -4);
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "PageDown") || root.runtime.shellMatchesHint("RecordingLibrary.pageDown", event.key, event.modifiers)) {
-                        recordingsPanel.invoke("moveSelection", 4);
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.delete", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("requestDelete");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.reveal", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("revealSelected");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.exportOpen", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("openExport");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.edit", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("editSelected");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.copy", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("copySelected");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.ocr", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("showText");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.qr", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("showQr");
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("activateSelected");
-                    } else if (root.runtime.shellMatchesHint("RecordingLibrary.refresh", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            recordingsPanel.invoke("triggerRefresh");
-                    } else {
-                        return;
-                    }
-                    event.accepted = true;
                     return;
                 }
 
