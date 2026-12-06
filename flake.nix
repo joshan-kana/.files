@@ -231,6 +231,10 @@
               nixfmt.priority = 2;
               clang-format = {
                 priority = 1;
+                includes = lib.mkAfter [
+                  "*.cxx"
+                  "*.hxx"
+                ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
               };
