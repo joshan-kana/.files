@@ -180,8 +180,8 @@ Column {
             }
             Item {
                 id: hintSlot
-                visible: field.editShortcut.length > 0 || field.confirmable
-                width: visible ? Math.max(editHint.implicitWidth, field.confirmable ? confirmAction.implicitWidth : 0) : 0
+                visible: editHint.visible || confirmAction.visible
+                width: visible ? Math.max(editHint.visible ? editHint.implicitWidth : 0, confirmAction.visible ? confirmAction.width : 0) : 0
                 height: parent.height
                 KeyHint {
                     id: editHint
@@ -201,7 +201,10 @@ Column {
                     theme: field.theme
                     motion: field.motion
                     icon: DesktopIcons.actionGlyph("confirm")
-                    title: "Set " + field.title.toLowerCase()
+                    // The inline confirmation belongs inside the value field.
+                    // Keep it a compact icon action in either Labels mode.
+                    title: ""
+                    Accessible.name: "Set " + field.title.toLowerCase()
                     onActivated: field.commit()
                 }
             }
