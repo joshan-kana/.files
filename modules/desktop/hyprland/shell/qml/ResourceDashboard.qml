@@ -619,14 +619,70 @@ Item {
                 }
             }
         }
-        ShellText {
+        Row {
             width: parent.width
-            visible: panel.resourceState.gpuPercent < 0 || panel.resourceState.cpuTemperature < 0 || panel.resourceState.gpuTemperature < 0
-            runtime: panel.runtime
-            theme: panel.theme
-            text: "Unavailable: " + [panel.resourceState.gpuPercent < 0 ? "GPU load" : "", panel.resourceState.cpuTemperature < 0 ? "CPU temperature" : "", panel.resourceState.gpuTemperature < 0 ? "GPU temperature" : ""].filter(Boolean).join(" · ")
-            textRole: ShellText.Supporting
-            wrapMode: Text.WordWrap
+            spacing: panel.theme.spacing2
+            readonly property var unavailable: [panel.resourceState.gpuPercent < 0 ? "GPU load" : "", panel.resourceState.cpuTemperature < 0 ? "CPU temperature" : "", panel.resourceState.gpuTemperature < 0 ? "GPU temperature" : ""].filter(Boolean)
+            ShellText {
+                width: Math.max(1, parent.width - modeActions.width - parent.spacing)
+                runtime: panel.runtime
+                theme: panel.theme
+                text: parent.unavailable.length > 0 ? "Unavailable: " + parent.unavailable.join(" · ") : ""
+                textRole: ShellText.Supporting
+                wrapMode: Text.WordWrap
+            }
+
+            CenteredActionFlow {
+                id: modeActions
+                width: Math.min(parent.width * 0.55, naturalWidth)
+                spacing: panel.theme.spacing2
+                ShellAction {
+                    id: coresAction
+                    width: Math.min(parent.width, implicitWidth)
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    icon: "󰍛"
+                    title: "Logical cores"
+                    active: panel.showCores
+                    shortcut: panel.runtime.shellHint("ResourceDashboard.toggleCores")
+                    onActivated: panel.toggleCoreView()
+                }
+                ShellAction {
+                    id: processesAction
+                    width: Math.min(parent.width, implicitWidth)
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    icon: "󰓅"
+                    title: "Processes"
+                    active: panel.showProcesses
+                    shortcut: panel.runtime.shellHint("ResourceDashboard.processes")
+                    onActivated: panel.activateAction("ResourceDashboard.processes")
+                }
+                ShellAction {
+                    id: sortAction
+                    visible: panel.showProcesses
+                    width: Math.min(parent.width, implicitWidth)
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: panel.resourceState.sortByMemory ? "Sort: memory" : "Sort: CPU"
+                    icon: "󰒺"
+                    essentialLabel: true
+                    shortcut: panel.runtime.shellHint("ResourceDashboard.sort")
+                    onActivated: panel.activateAction("ResourceDashboard.sort")
+                }
+            }
         }
 
         ShellText {
@@ -636,57 +692,6 @@ Item {
             text: "Pressure (10s) · CPU " + (panel.resourceState.cpuPressure >= 0 ? panel.resourceState.cpuPressure.toFixed(2) + "%" : "N/A") + " · Memory " + (panel.resourceState.memoryPressure >= 0 ? panel.resourceState.memoryPressure.toFixed(2) + "%" : "N/A") + " · I/O " + (panel.resourceState.ioPressure >= 0 ? panel.resourceState.ioPressure.toFixed(2) + "%" : "N/A") + " · Fan " + (panel.resourceState.fanRpm >= 0 ? panel.resourceState.fanRpm + " RPM" : "N/A")
             color: panel.theme.textMuted
             wrapMode: Text.WordWrap
-        }
-
-        CenteredActionFlow {
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellAction {
-                id: coresAction
-                width: Math.min(parent.width, implicitWidth)
-                height: implicitHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                icon: "󰍛"
-                title: "Logical cores"
-                active: panel.showCores
-                shortcut: panel.runtime.shellHint("ResourceDashboard.toggleCores")
-                onActivated: panel.toggleCoreView()
-            }
-            ShellAction {
-                id: processesAction
-                width: Math.min(parent.width, implicitWidth)
-                height: implicitHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                icon: "󰓅"
-                title: "Processes"
-                active: panel.showProcesses
-                shortcut: panel.runtime.shellHint("ResourceDashboard.processes")
-                onActivated: panel.activateAction("ResourceDashboard.processes")
-            }
-            ShellAction {
-                id: sortAction
-                visible: panel.showProcesses
-                width: Math.min(parent.width, implicitWidth)
-                height: implicitHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                title: panel.resourceState.sortByMemory ? "Sort: memory" : "Sort: CPU"
-                icon: "󰒺"
-                essentialLabel: true
-                shortcut: panel.runtime.shellHint("ResourceDashboard.sort")
-                onActivated: panel.activateAction("ResourceDashboard.sort")
-            }
         }
 
         ShellSurface {
@@ -890,6 +895,7 @@ Item {
             spacing: panel.theme.spacing2
             ShellValueSelector {
                 id: intervalSelector
+                inlineTitle: true
                 width: Math.max(1, (parent.width - parent.spacing) / 2)
                 runtime: panel.runtime
                 theme: panel.theme
@@ -916,6 +922,7 @@ Item {
             }
             ShellValueSelector {
                 id: historySelector
+                inlineTitle: true
                 width: intervalSelector.width
                 runtime: panel.runtime
                 theme: panel.theme

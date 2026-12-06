@@ -314,13 +314,11 @@
           "DisplaySettings.colorHdr" = "SHIFT+Y";
           "DisplaySettings.vrrMode" = "SHIFT+R";
           "InputSettings.refresh" = "R";
-          "InputSettings.zoomIn" = "L";
-          "InputSettings.zoomOut" = "H";
           "InputSettings.zoomReset" = "SHIFT+R";
           "InputSettings.zoomEdit" = "Z";
           "InputSettings.speed" = "S";
           "InputSettings.acceleration" = "A";
-          "InputSettings.repeatRate" = "K";
+          "InputSettings.repeatRate" = "SHIFT+K";
           "InputSettings.repeatDelay" = "D";
           "InputSettings.naturalScroll" = "N";
           "InputSettings.tapToClick" = "T";

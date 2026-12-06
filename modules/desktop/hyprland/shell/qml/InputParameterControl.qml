@@ -22,16 +22,23 @@ ShellSurface {
     property bool busy: false
     property bool dragging: false
     property bool liveUpdates: false
+    property bool selectedParameter: false
     property real stagedValue: 0
     readonly property bool editing: exactValue.editing
     readonly property string formattedValue: valueAvailable ? Number(value.toFixed(2)) + (unit ? (unit === "×" ? unit : " " + unit) : "") : "Unavailable"
     signal valueCommitted(real next)
     signal resetRequested
     signal editEnded
+    signal selectedRequested
+    onEditingChanged: if (editing)
+        selectedRequested()
 
     implicitHeight: content.implicitHeight + theme.spacing3 * 2
     surfaceLayer: ShellSurface.Control
     cornerRadius: theme.radiusMedium
+    outlined: selectedParameter
+    borderWidth: outlined ? theme.borderFocus : 0
+    borderColor: outlined ? theme.focusColor : "transparent"
     fillColor: theme.expressiveSurfaceStrong
 
     function quantize(next: real): real {
@@ -175,6 +182,7 @@ ShellSurface {
             Accessible.name: card.title + ", " + card.formattedValue
             Accessible.description: card.description
             onInteractionStarted: next => {
+                card.selectedRequested();
                 card.dragging = true;
                 card.stagedValue = card.quantize(next);
                 if (card.liveUpdates && card.stagedValue !== card.value)

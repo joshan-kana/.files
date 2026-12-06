@@ -17,6 +17,8 @@ Column {
     property bool highlighted: false
     property bool showField: true
     property bool showTitle: true
+    property bool inlineTitle: false
+    readonly property bool titleInline: inlineTitle && width >= theme.fontSize(265)
     property bool exactEditable: false
     property string editShortcut: ""
     property string exactText: options[selectedIndex] || ""
@@ -87,7 +89,7 @@ Column {
     }
 
     ShellText {
-        visible: selector.showTitle
+        visible: selector.showTitle && !selector.titleInline
         width: parent.width
         runtime: selector.runtime
         theme: selector.theme
@@ -152,61 +154,78 @@ Column {
     }
     // Exact entry and preset selection share one field without duplicating
     // text parsing, focus ownership or keyboard lifecycle.
-    CenteredActionFlow {
-        id: exactRow
-        visible: selector.showField && selector.exactEditable
+    Row {
         width: parent.width
-        height: visible ? implicitHeight : 0
-        spacing: selector.theme.spacing1
-
-        ShellNumericInput {
-            id: exactField
-            width: Math.max(1, Math.min(preferredWidth, exactRow.width))
-            height: Math.max(selector.theme.minActionTarget, implicitHeight)
+        visible: selector.showField && selector.exactEditable
+        height: visible ? Math.max(inlineTitleLabel.implicitHeight * (inlineTitleLabel.visible ? 1 : 0), exactRow.height) : 0
+        spacing: selector.theme.spacing2
+        ShellText {
+            id: inlineTitleLabel
+            visible: selector.showTitle && selector.titleInline
+            width: visible ? Math.min(implicitWidth, parent.width * 0.45) : 0
+            anchors.verticalCenter: parent.verticalCenter
             runtime: selector.runtime
             theme: selector.theme
-            motion: selector.motion
-            title: selector.title
-            inlineReadback: true
-            inlineFilled: true
-            inlineAlignment: Text.AlignHCenter
-            inlineMinimumHeight: Math.max(selector.theme.minActionTarget, presetAction.implicitHeight)
-            readbackText: selector.exactText
-            editText: selector.editText
-            editShortcut: selector.editShortcut
-            enabled: selector.enabled
-            validateText: selector.validateExact || (text => {
-                    const value = String(text).trim();
-                    return {
-                        valid: value.length > 0,
-                        value,
-                        reason: "Enter a value"
-                    };
-                })
-            onTextCommitted: value => selector.exactCommitted(value)
-            onEditEnded: selector.editEnded()
+            text: selector.title
+            textRole: ShellText.Supporting
+            wrapMode: Text.WordWrap
         }
-        ShellAction {
-            id: presetAction
-            visible: selector.canChoose
-            width: visible ? Math.min(implicitWidth, exactRow.width) : 0
-            height: Math.max(selector.theme.minActionTarget, implicitHeight)
-            runtime: selector.runtime
-            theme: selector.theme
-            motion: selector.motion
-            compact: true
-            iconOnly: true
-            inlineIconHint: true
-            icon: DesktopIcons.actionGlyph(selector.expanded ? "collapse" : "expand")
-            title: "Choose " + selector.title.toLowerCase() + " preset"
-            shortcut: selector.shortcut
-            enabled: selector.canChoose && !selector.editing
-            active: selector.expanded
-            onActivated: {
-                selector.expanded = !selector.expanded;
-                if (selector.expanded) {
-                    selector.opened();
-                    selector.highlightedIndex = Math.max(0, selector.selectedIndex >= 0 ? selector.selectedIndex : selector.options.findIndex((_, index) => !selector.disabledIndices.includes(index)));
+        CenteredActionFlow {
+            id: exactRow
+            visible: selector.showField && selector.exactEditable
+            width: Math.max(1, parent.width - inlineTitleLabel.width - (inlineTitleLabel.visible ? parent.spacing : 0))
+            height: visible ? implicitHeight : 0
+            spacing: selector.theme.spacing1
+
+            ShellNumericInput {
+                id: exactField
+                width: Math.max(1, Math.min(preferredWidth, exactRow.width))
+                height: Math.max(selector.theme.minActionTarget, implicitHeight)
+                runtime: selector.runtime
+                theme: selector.theme
+                motion: selector.motion
+                title: selector.title
+                inlineReadback: true
+                inlineFilled: true
+                inlineAlignment: Text.AlignHCenter
+                inlineMinimumHeight: Math.max(selector.theme.minActionTarget, presetAction.implicitHeight)
+                readbackText: selector.exactText
+                editText: selector.editText
+                editShortcut: selector.editShortcut
+                enabled: selector.enabled
+                validateText: selector.validateExact || (text => {
+                        const value = String(text).trim();
+                        return {
+                            valid: value.length > 0,
+                            value,
+                            reason: "Enter a value"
+                        };
+                    })
+                onTextCommitted: value => selector.exactCommitted(value)
+                onEditEnded: selector.editEnded()
+            }
+            ShellAction {
+                id: presetAction
+                visible: selector.canChoose
+                width: visible ? Math.min(implicitWidth, exactRow.width) : 0
+                height: Math.max(selector.theme.minActionTarget, implicitHeight)
+                runtime: selector.runtime
+                theme: selector.theme
+                motion: selector.motion
+                compact: true
+                iconOnly: true
+                inlineIconHint: true
+                icon: DesktopIcons.actionGlyph(selector.expanded ? "collapse" : "expand")
+                title: "Choose " + selector.title.toLowerCase() + " preset"
+                shortcut: selector.shortcut
+                enabled: selector.canChoose && !selector.editing
+                active: selector.expanded
+                onActivated: {
+                    selector.expanded = !selector.expanded;
+                    if (selector.expanded) {
+                        selector.opened();
+                        selector.highlightedIndex = Math.max(0, selector.selectedIndex >= 0 ? selector.selectedIndex : selector.options.findIndex((_, index) => !selector.disabledIndices.includes(index)));
+                    }
                 }
             }
         }
