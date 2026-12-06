@@ -14,6 +14,8 @@ QtObject {
         musicReactiveEnabled: musicReactiveEnabled,
         seekSeconds: mediaState.seekSeconds,
         nightLightStep: runtime.constraints.nightLight.temperature.shortcutStep,
+        volumeStepPercent: runtime.adjustmentSteps.volumePercent,
+        brightnessStepPercent: runtime.adjustmentSteps.brightnessPercent,
         rememberRecents: launcher.rememberRecents,
         terminal: runtime.terminal,
         audioAvailable: systemState.audioAvailable,

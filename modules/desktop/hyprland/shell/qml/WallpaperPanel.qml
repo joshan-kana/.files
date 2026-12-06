@@ -15,6 +15,65 @@ Item {
     required property AppearancePreferences appearance
     required property MusicReactiveState reactive
 
+    // Contextual Help derives from the actual gallery and schedule actions.
+    readonly property var helpBindings: [...(view === "gallery" ? [
+                {
+                    key: runtime.shellHint("SystemContent.legend.choose_thumbnail"),
+                    action: "Choose thumbnail"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.page_selection"),
+                    action: "Page selection"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.search_wallpapers"),
+                    action: "Search wallpapers"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.apply_to_selected_output"),
+                    action: "Apply to selected output"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.choose_monitor_all_outputs"),
+                    action: "Choose monitor / all outputs"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.fit_fill_reset"),
+                    action: "Fit/fill / reset"
+                }
+            ] : []), ...(view === "atmosphere" ? [
+                {
+                    action: "WallpaperAtmosphere.toggle",
+                    title: "Enable or disable atmosphere"
+                },
+                {
+                    action: "WallpaperAtmosphere.audio",
+                    title: "Toggle audio response"
+                },
+                {
+                    action: "WallpaperAtmosphere.backdrop",
+                    title: "Switch backdrop"
+                },
+                {
+                    action: "WallpaperAtmosphere.reset",
+                    title: "Restore mode defaults"
+                },
+                {
+                    action: "WallpaperAtmosphere.select",
+                    title: "Select parameter"
+                },
+                {
+                    action: "WallpaperAtmosphere.adjust",
+                    title: "Adjust parameter"
+                }
+            ] : policyView ? scheduleActions : galleryPolicyActions).map(entry => ({
+                    key: runtime.shellHint(entry.action),
+                    action: entry.title
+                })), ...(view === "atmosphere" ? runtime.constraints.appearance.atmosphereMode.values.map((mode, index) => ({
+                        key: runtime.shellChoiceHint(index),
+                        action: "Preview " + (mode === "flow" ? "Flow field" : mode)
+                    })) : [])]
+
     property bool open: false
     property var entries: []
     property var favoritePaths: []
@@ -662,6 +721,34 @@ Item {
             return;
         selectedIndex = Math.max(0, Math.min(filteredEntries.length - 1, selectedIndex + delta));
         selectionPath = selectedPath();
+    }
+
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (handlePolicyKey(key, modifiers, autoRepeat))
+            return true;
+        if (key === runtime.shellKeyCode("controls", "Backspace"))
+            return false;
+        // Atmosphere and schedule have their own scoped key handling.
+        if (view !== "gallery")
+            return true;
+        if (key === runtime.shellKeyCode("controls", "Slash"))
+            enterSearch();
+        else if (runtime.shellNavigates("controls", "left", key, "all", modifiers))
+            moveSelection(-1);
+        else if (runtime.shellNavigates("controls", "right", key, "all", modifiers))
+            moveSelection(1);
+        else if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
+            moveGrid(0, -1);
+        else if (runtime.shellNavigates("controls", "down", key, "all", modifiers))
+            moveGrid(0, 1);
+        else if (key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") || key === runtime.shellKeyCode("controls", "D") || key === runtime.shellKeyCode("controls", "PageDown"))
+            moveHalfPage(key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") ? -1 : 1);
+        else if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
+            if (!autoRepeat)
+                applySelected();
+        } else
+            return false;
+        return true;
     }
 
     function moveGrid(x: int, y: int): void {

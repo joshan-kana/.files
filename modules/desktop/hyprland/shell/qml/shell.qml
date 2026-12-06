@@ -393,6 +393,7 @@ ShellRoot {
         id: desktopFrame
         theme: root.themeRef
         motion: root.motionRef
+        system: root.systemRef
         enabled: qmlAppearance.frameVisible
         barVisible: qmlAppearance.barVisible
         islands: qmlAmbientBar.frameIslands

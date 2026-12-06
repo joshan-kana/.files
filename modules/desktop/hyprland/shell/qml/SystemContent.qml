@@ -366,63 +366,7 @@ FocusScope {
             key: root.runtime.shellHint("SystemContent.legend.cancel_deletion_back_to_controls"),
             action: "Cancel deletion / back to Controls"
         }
-    ] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.view === "gallery" ? [
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.choose_thumbnail"),
-                    action: "Choose thumbnail"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.page_selection"),
-                    action: "Page selection"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.search_wallpapers"),
-                    action: "Search wallpapers"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.apply_to_selected_output"),
-                    action: "Apply to selected output"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.choose_monitor_all_outputs"),
-                    action: "Choose monitor / all outputs"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.fit_fill_reset"),
-                    action: "Fit/fill / reset"
-                }
-            ] : []), ...(wallpaperPanel.panel?.view === "atmosphere" ? [
-                {
-                    action: "WallpaperAtmosphere.toggle",
-                    title: "Enable or disable atmosphere"
-                },
-                {
-                    action: "WallpaperAtmosphere.audio",
-                    title: "Toggle audio response"
-                },
-                {
-                    action: "WallpaperAtmosphere.backdrop",
-                    title: "Switch backdrop"
-                },
-                {
-                    action: "WallpaperAtmosphere.reset",
-                    title: "Restore mode defaults"
-                },
-                {
-                    action: "WallpaperAtmosphere.select",
-                    title: "Select parameter"
-                },
-                {
-                    action: "WallpaperAtmosphere.adjust",
-                    title: "Adjust parameter"
-                }
-            ] : wallpaperPanel.panel?.policyView ? wallpaperPanel.panel.scheduleActions : wallpaperPanel.panel?.galleryPolicyActions || []).map(entry => ({
-                    key: root.runtime.shellHint(entry.action),
-                    action: entry.title
-                })), ...(wallpaperPanel.panel?.view === "atmosphere" ? root.runtime.constraints.appearance.atmosphereMode.values.map((mode, index) => ({
-                        key: root.runtime.shellChoiceHint(index),
-                        action: "Preview " + (mode === "flow" ? "Flow field" : mode)
-                    })) : []),
+    ] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
@@ -494,110 +438,22 @@ FocusScope {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : bluetoothPanel.open ? [
-        {
-            key: root.runtime.shellHint("SystemContent.legend.select_device"),
-            action: "Select device"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.connect_disconnect"),
-            action: "Connect / disconnect"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.bluetooth_radio_discovery"),
-            action: "Bluetooth radio / discovery"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.pair_trust_forget"),
-            action: "Pair / trust / forget"
-        },
+    ] : bluetoothPanel.open ? [...(bluetoothPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : (networkPanel.open ? [
-            {
-                key: root.runtime.shellHint("SystemContent.legend.select_network"),
-                action: "Select network"
-            },
-            {
-                key: root.runtime.shellHint("SystemContent.legend.join_disconnect"),
-                action: "Join / disconnect"
-            },
-            {
-                key: root.runtime.shellHint("SystemContent.legend.toggle_wi_fi_saved_connections"),
-                action: "Toggle Wi-Fi / saved connections"
-            },
-            {
-                key: root.runtime.shellHint("SystemContent.legend.details_refresh_current_view"),
-                action: "Details / refresh current view"
-            },
-            {
-                key: root.runtime.shellHint("NetworkPanel.checkConnectivity"),
-                action: "Run configured NetworkManager connectivity check"
-            },
-            {
-                key: root.runtime.shellHint("SystemContent.legend.advanced_network_editor"),
-                action: "Advanced network editor"
-            },
+    ] : (networkPanel.open ? [...(networkPanel.panel?.helpBindings || []),
             {
                 key: root.runtime.shellHint("SystemContent.legend.esc"),
                 action: root.returnToControls ? "Back to Controls" : "Close"
             }
-        ] : (themePanel.open ? [
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.choose_theme_in_the_grid"),
-                    action: "Choose theme in the grid"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.move_half_a_page"),
-                    action: "Move half a page"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.search_themes"),
-                    action: "Search themes"
-                },
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.apply_selected_theme_cancel_applying"),
-                    action: "Apply selected theme / cancel applying"
-                },
-                ...(themePanel.panel?.operationLog?.length > 0 ? [
-                        {
-                            key: root.runtime.shellHint("ThemePanel.logs"),
-                            action: "Expand / collapse operation log"
-                        }
-                    ] : []), ...(themePanel.panel?.galleryActions || []).map(entry => ({
-                            key: root.runtime.shellHint(entry.action),
-                            action: entry.title
-                        })),
+        ] : (themePanel.open ? [...(themePanel.panel?.helpBindings || []),
                 {
                     key: root.runtime.shellHint("SystemContent.legend.esc"),
                     action: root.returnToControls ? "Back to Controls" : "Close"
                 }
-            ] : (sessionPanel.open ? [
-                    {
-                        key: root.runtime.shellHint("SystemContent.legend.navigate_actions"),
-                        action: "Navigate actions"
-                    },
-                    ...(sessionPanel.armedAction.length === 0 ? [
-                            {
-                                key: sessionPanel.actionShortcutLegend,
-                                action: "Select or arm a session action"
-                            },
-                            {
-                                key: root.runtime.shellHint("SystemContent.legend.activate_confirm"),
-                                action: "Activate the selected action"
-                            },
-                            {
-                                key: root.runtime.shellHint("SessionPanel.defaults"),
-                                action: "Restore session defaults"
-                            }
-                        ] : [
-                            {
-                                key: root.runtime.shellHint("SessionPanel.confirm"),
-                                action: "Confirm the armed action"
-                            }
-                        ]),
+            ] : (sessionPanel.open ? [...(sessionPanel.panel?.helpBindings || []),
                     {
                         key: root.runtime.shellHint("SystemContent.legend.esc"),
                         action: sessionPanel.armedAction.length > 0 ? "Cancel confirmation" : root.returnToControls ? "Back to Controls" : "Close"
@@ -2441,34 +2297,10 @@ FocusScope {
                 }
 
                 if (wallpaperPanel.open) {
-                    if (wallpaperPanel.panel && wallpaperPanel.panel.handlePolicyKey(event.key, event.modifiers, event.isAutoRepeat)) {
+                    if (wallpaperPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
                         root.navigateBack();
-                        event.accepted = true;
-                    } else if (wallpaperPanel.panel && wallpaperPanel.panel.view !== "gallery") {
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Slash")) {
-                        wallpaperPanel.invoke("enterSearch");
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers)) {
-                        wallpaperPanel.invoke("moveSelection", -1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers)) {
-                        wallpaperPanel.invoke("moveSelection", 1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
-                        wallpaperPanel.invoke("moveGrid", 0, -1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
-                        wallpaperPanel.invoke("moveGrid", 0, 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp") || event.key === root.runtime.shellKeyCode("controls", "D") || event.key === root.runtime.shellKeyCode("controls", "PageDown")) {
-                        wallpaperPanel.invoke("moveHalfPage", (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp")) ? -1 : 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            wallpaperPanel.invoke("applySelected");
                         event.accepted = true;
                     }
                     return;
@@ -2570,113 +2402,24 @@ FocusScope {
                 }
 
                 if (bluetoothPanel.open) {
-                    if (bluetoothPanel.panel && bluetoothPanel.panel.forgetAddress.length > 0) {
-                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("BluetoothPanel.confirmForget", event.key, event.modifiers))
-                            bluetoothPanel.invoke("confirmForget");
-                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("BluetoothPanel.cancelForget", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
-                            bluetoothPanel.invoke("cancelForget");
+                    if (bluetoothPanel.panel?.renaming)
+                        return;
+                    if (bluetoothPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
-                        return;
-                    }
-                    if (bluetoothPanel.panel && bluetoothPanel.panel.renaming)
-                        return;
-                    if (root.runtime.shellMatchesHint("BluetoothPanel.detail", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("toggleDeviceDetail");
-                        event.accepted = true;
-                        return;
-                    }
-                    if (bluetoothPanel.panel && bluetoothPanel.panel.deviceDetail) {
-                        if (root.runtime.shellMatchesHint("BluetoothPanel.rename", event.key, event.modifiers)) {
-                            if (!event.isAutoRepeat)
-                                bluetoothPanel.invoke("renameDevice");
-                        } else if (root.runtime.shellMatchesHint("BluetoothPanel.wake", event.key, event.modifiers)) {
-                            if (!event.isAutoRepeat)
-                                bluetoothPanel.invoke("toggleWake");
-                        } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                            bluetoothPanel.invoke("toggleDeviceDetail");
-                        } else {
-                            return;
-                        }
-                        event.accepted = true;
-                        return;
-                    }
-                    if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
+                    } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
                         root.navigateBack();
                         event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers))) {
-                        bluetoothPanel.invoke("moveSelection", -1);
-                        event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers))) {
-                        bluetoothPanel.invoke("moveSelection", 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp") || event.key === root.runtime.shellKeyCode("controls", "PageDown") || (event.key === root.runtime.shellKeyCode("controls", "D") && !(root.runtime.shellModifier("controls", "Shift", event.modifiers)))) {
-                        bluetoothPanel.invoke("moveHalfPage", (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp")) ? -1 : 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("activateSelected");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("BluetoothPanel.radio", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("toggleBluetooth");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("BluetoothPanel.scan", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("toggleDiscovery");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("BluetoothPanel.pair", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("pairSelected");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("BluetoothPanel.trust", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("toggleTrust");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("BluetoothPanel.forget", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            bluetoothPanel.invoke("forgetSelected");
-                        event.accepted = true;
                     }
-
                     return;
                 }
 
                 if (sessionPanel.open) {
-                    if (sessionPanel.armedAction.length > 0) {
-                        if (!event.isAutoRepeat && root.runtime.shellMatchesHint("SessionPanel.confirm", event.key, event.modifiers))
-                            sessionPanel.invoke("confirmSelected");
-                        else if (!event.isAutoRepeat && (root.runtime.shellMatchesHint("SessionPanel.cancel", event.key, event.modifiers) || event.key === root.runtime.shellKeyCode("controls", "Backspace")))
-                            sessionPanel.invoke("cancelConfirmation");
-                        event.accepted = true;
-                        return;
-                    }
-                    if (sessionPanel.invoke("activateShortcut", event.key, event.modifiers, event.isAutoRepeat) === true) {
+                    if (sessionPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
                     } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        if (sessionPanel.armedAction.length > 0)
-                            sessionPanel.invoke("cancelConfirmation");
-                        else
-                            root.backFromDetail();
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
-                        sessionPanel.invoke("moveGrid", 0, -1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
-                        sessionPanel.invoke("moveGrid", 0, 1);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers)) {
-                        sessionPanel.invoke("moveGrid", -1, 0);
-                        event.accepted = true;
-                    } else if (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers)) {
-                        sessionPanel.invoke("moveGrid", 1, 0);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            sessionPanel.invoke("triggerSelected");
+                        root.backFromDetail();
                         event.accepted = true;
                     }
-
                     return;
                 }
 
@@ -2691,108 +2434,14 @@ FocusScope {
                 }
 
                 if (networkPanel.open) {
-                    if (networkPanel.passwordPrompt || (networkPanel.panel && networkPanel.panel.profileTextEditing))
+                    if (networkPanel.passwordPrompt || networkPanel.panel?.profileTextEditing)
                         return;
-                    if (networkPanel.panel && networkPanel.panel.profileEditing) {
-                        if (root.runtime.shellMatchesHint("NetworkPanel.saveProfile", event.key, event.modifiers)) {
-                            if (!event.isAutoRepeat)
-                                networkPanel.invoke("saveProfile");
-                        } else if (root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers)) {
-                            networkPanel.invoke("moveSelection", -1);
-                        } else if (root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers)) {
-                            networkPanel.invoke("moveSelection", 1);
-                        } else if (root.runtime.shellNavigates("controls", "left", event.key, "all", event.modifiers)) {
-                            networkPanel.invoke("adjustProfileField", -1);
-                        } else if (root.runtime.shellNavigates("controls", "right", event.key, "all", event.modifiers)) {
-                            networkPanel.invoke("adjustProfileField", 1);
-                        } else if ((event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter"))) {
-                            if (!event.isAutoRepeat)
-                                networkPanel.invoke("editProfileField");
-                        } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                            networkPanel.invoke("closeProfileEditor");
-                        } else {
-                            return;
-                        }
+                    if (networkPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;
-                        return;
-                    }
-                    if (networkPanel.panel?.hotspotConfirmation) {
-                        if (root.runtime.shellMatchesHint("NetworkPanel.confirmHotspot", event.key, event.modifiers)) {
-                            if (!event.isAutoRepeat)
-                                networkPanel.invoke("requestHotspot");
-                        } else if (root.runtime.shellMatchesHint("NetworkPanel.cancelHotspot", event.key, event.modifiers)) {
-                            if (!event.isAutoRepeat)
-                                networkPanel.invoke("cancelHotspot");
-                        }
-                        event.accepted = true;
-                        return;
-                    }
-                    if (root.runtime.shellMatchesHint("NetworkPanel.shareWifi", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("revealWifi");
-                        event.accepted = true;
-                        return;
-                    }
-                    if (root.runtime.shellMatchesHint("NetworkPanel.hotspot", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("requestHotspot");
-                        event.accepted = true;
-                        return;
-                    }
-                    if (root.runtime.shellMatchesHint("NetworkPanel.checkConnectivity", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("triggerConnectivityCheck");
-                        event.accepted = true;
-                        return;
-                    }
-                    if (root.runtime.shellMatchesHint("NetworkPanel.editProfile", event.key, event.modifiers) && networkPanel.detailView) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("openProfileEditor");
-                        event.accepted = true;
-                        return;
-                    }
-
-                    if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
+                    } else if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
                         root.navigateBack();
                         event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers))) {
-                        networkPanel.invoke("moveSelection", -1);
-                        event.accepted = true;
-                    } else if ((root.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers))) {
-                        networkPanel.invoke("moveSelection", 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp") || event.key === root.runtime.shellKeyCode("controls", "PageDown") || (event.key === root.runtime.shellKeyCode("controls", "D") && !(root.runtime.shellModifier("controls", "Shift", event.modifiers)))) {
-                        networkPanel.invoke("moveHalfPage", (event.key === root.runtime.shellKeyCode("controls", "U") || event.key === root.runtime.shellKeyCode("controls", "PageUp")) ? -1 : 1);
-                        event.accepted = true;
-                    } else if (event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("activateSelected");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.detail", event.key, event.modifiers)) {
-                        networkPanel.invoke("toggleDetailView");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.refresh", event.key, event.modifiers) && networkPanel.detailView) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("triggerRefresh");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.saved", event.key, event.modifiers) && !networkPanel.detailView) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("toggleSavedView");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.refresh", event.key, event.modifiers) && networkPanel.savedView && !networkPanel.detailView) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("triggerRefresh");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.toggleWifi", event.key, event.modifiers) && !networkPanel.savedView) {
-                        if (!event.isAutoRepeat)
-                            networkPanel.invoke("toggleWifi");
-                        event.accepted = true;
-                    } else if (root.runtime.shellMatchesHint("NetworkPanel.advanced", event.key, event.modifiers)) {
-                        if (!event.isAutoRepeat)
-                            Quickshell.execDetached([root.runtime.networkConnectionEditor]);
-                        event.accepted = true;
                     }
-
                     return;
                 }
 

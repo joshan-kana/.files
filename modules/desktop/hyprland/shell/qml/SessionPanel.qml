@@ -103,6 +103,31 @@ Item {
 
     readonly property string actionShortcutLegend: entries.slice(0, 3).map(entry => entry.shortcut).join("/") + " · " + entries.slice(3).map(entry => entry.shortcut).join("/")
 
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SystemContent.legend.navigate_actions"),
+            action: "Navigate actions"
+        },
+        ...(armedAction.length === 0 ? [
+                {
+                    key: actionShortcutLegend,
+                    action: "Select or arm a session action"
+                },
+                {
+                    key: runtime.shellHint("SystemContent.legend.activate_confirm"),
+                    action: "Activate the selected action"
+                },
+                {
+                    key: runtime.shellHint("SessionPanel.defaults"),
+                    action: "Restore session defaults"
+                }
+            ] : [
+                {
+                    key: runtime.shellHint("SessionPanel.confirm"),
+                    action: "Confirm the armed action"
+                }
+            ])]
+
     visible: open
 
     function selectedEntry(): var {
@@ -201,6 +226,37 @@ Item {
 
         Quickshell.execDetached([runtime.sessionCommand, entry.id, restoreWindowsOnExit ? "restore" : "fresh"]);
         closeView();
+    }
+
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        const back = key === runtime.shellKeyCode("controls", "Backspace");
+        if (armedAction.length > 0) {
+            if (runtime.shellMatchesHint("SessionPanel.confirm", key, modifiers)) {
+                if (!autoRepeat)
+                    confirmSelected();
+            } else if ((runtime.shellMatchesHint("SessionPanel.cancel", key, modifiers) || back) && !autoRepeat) {
+                cancelConfirmation();
+            }
+            return true;
+        }
+        if (activateShortcut(key, modifiers, autoRepeat))
+            return true;
+        if (back)
+            return false;
+        if (runtime.shellNavigates("controls", "up", key, "all", modifiers))
+            moveGrid(0, -1);
+        else if (runtime.shellNavigates("controls", "down", key, "all", modifiers))
+            moveGrid(0, 1);
+        else if (runtime.shellNavigates("controls", "left", key, "all", modifiers))
+            moveGrid(-1, 0);
+        else if (runtime.shellNavigates("controls", "right", key, "all", modifiers))
+            moveGrid(1, 0);
+        else if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
+            if (!autoRepeat)
+                triggerSelected();
+        } else
+            return false;
+        return true;
     }
 
     function activateShortcut(key: int, modifiers: int, autoRepeat: bool): bool {

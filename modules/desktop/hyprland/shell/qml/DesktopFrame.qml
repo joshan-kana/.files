@@ -16,6 +16,7 @@ Variants {
 
     required property Theme theme
     required property Motion motion
+    required property SystemState system
     property bool enabled: true
     property bool barVisible: true
     // Only blur the shared frame while at least one screen exposes it.
@@ -98,6 +99,12 @@ Variants {
             WlrLayershell.namespace: "desktop-shell-frame"
             WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            // The frame's stable, mapped surface owns session idle inhibition.
+            // Bar visibility and desktop frame presentation never cancel it.
+            IdleInhibitor {
+                window: drawing
+                enabled: frame.system.idleInhibited
+            }
             mask: Region {
                 item: Item {
                     width: 0
