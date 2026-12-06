@@ -22,7 +22,31 @@ Variants {
 
     // ScreenRouter refreshes fullscreen IPC state on compositor events.
     readonly property bool lyricsVisible: appearance.wallpaperLyricsEnabled && lyrics.hasLyrics
-    readonly property var eligibleScreens: !locked ? Quickshell.screens.filter(screen => (appearance.atmosphereEnabled || enabled || lyricsVisible) && !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
+    readonly property bool effectWanted: appearance.atmosphereEnabled || enabled || lyricsVisible
+    readonly property string surfaceKind: appearance.atmosphereEnabled || lyricsVisible ? "full" : appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial" ? "radial" : "linear"
+    property string lastSurfaceKind: ""
+    property string exitingSurface: ""
+    property bool exiting: false
+    onSurfaceKindChanged: if (effectWanted)
+        lastSurfaceKind = surfaceKind
+    onEffectWantedChanged: {
+        if (effectWanted) {
+            lastSurfaceKind = surfaceKind;
+            exiting = false;
+            exitTimer.stop();
+        } else if (motion.enabled) {
+            exitingSurface = lastSurfaceKind;
+            exiting = true;
+            exitTimer.restart();
+        } else {
+            exiting = false;
+        }
+    }
+    property Timer exitTimer: Timer {
+        interval: visuals.motion.contentFade
+        onTriggered: visuals.exiting = false
+    }
+    readonly property var eligibleScreens: !locked ? Quickshell.screens.filter(screen => (effectWanted || exiting) && !(Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)) : []
     // The silent wallpaper needs audio to discover the first beat, but not
     // while every output is locked or unavailable behind exclusive fullscreen.
     readonly property bool demandEligible: enabled && eligibleScreens.length > 0
@@ -37,7 +61,7 @@ Variants {
         // margins change in the same commit. Map a fresh surface with fixed
         // geometry when switching between the two compositions.
         LazyLoader {
-            active: visuals.appearance.atmosphereEnabled || visuals.lyricsVisible
+            active: visuals.appearance.atmosphereEnabled || visuals.lyricsVisible || (visuals.exiting && visuals.exitingSurface === "full")
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: visuals.appearance.atmosphereEnabled
@@ -47,14 +71,14 @@ Variants {
         // Radial and linear modes use distinct window geometry. Remapping
         // a layer's anchors and margins together can retain stale offsets.
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial"
+            active: (!visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") !== "radial") || (visuals.exiting && visuals.exitingSurface === "linear")
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
             }
         }
         LazyLoader {
-            active: !visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
+            active: (!visuals.appearance.atmosphereEnabled && !visuals.lyricsVisible && visuals.enabled && visuals.spectrum.hasEnergy && visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial") || (visuals.exiting && visuals.exitingSurface === "radial")
             component: EffectWindow {
                 screen: output.modelData
                 atmosphereActive: false
@@ -68,6 +92,29 @@ Variants {
         required property bool atmosphereActive
         property bool fullCanvas: false
         readonly property bool spectrumActive: visuals.enabled && visuals.spectrum.hasEnergy
+        // Renderers and layer-shell surfaces remain mapped only long enough to
+        // paint their exit; requests stop immediately, presentation does not.
+        property real visualOpacity: visuals.effectWanted ? 1 : 0
+        property real spectrumOpacity: spectrumActive ? 1 : 0
+        property real lyricsOpacity: visuals.lyricsVisible ? 1 : 0
+        Behavior on visualOpacity {
+            Anim {
+                motion: visuals.motion
+                type: Anim.DefaultEffects
+            }
+        }
+        Behavior on spectrumOpacity {
+            Anim {
+                motion: visuals.motion
+                type: Anim.DefaultEffects
+            }
+        }
+        Behavior on lyricsOpacity {
+            Anim {
+                motion: visuals.motion
+                type: Anim.DefaultEffects
+            }
+        }
         readonly property bool radialMode: visuals.appearance.spectrumPresentation("wallpaperVisualizerMode") === "radial"
         readonly property int spectrumWidth: Math.max(1, screen ? radialMode ? Math.min(screen.width * 0.92, screen.height * 0.92) : screen.width * 0.88 : 1)
         readonly property int spectrumHeight: Math.max(1, screen ? radialMode ? spectrumWidth : Math.min(screen.height * 0.38, 560) : 1)
@@ -75,7 +122,13 @@ Variants {
         visible: true
         focusable: false
         exclusionMode: ExclusionMode.Ignore
-        color: atmosphereActive && visuals.appearance.atmosphereBackdrop ? visuals.theme.background : "transparent"
+        color: "transparent"
+        Rectangle {
+            anchors.fill: parent
+            visible: wallpaperLayer.fullCanvas && visuals.appearance.atmosphereBackdrop && (wallpaperLayer.atmosphereActive || visuals.exiting)
+            opacity: wallpaperLayer.visualOpacity
+            color: visuals.theme.background
+        }
         implicitWidth: fullCanvas && screen ? screen.width : spectrumWidth
         implicitHeight: fullCanvas && screen ? screen.height : spectrumHeight
 
@@ -103,7 +156,8 @@ Variants {
 
         Loader {
             anchors.fill: parent
-            active: wallpaperLayer.atmosphereActive && wallpaperLayer.visible
+            opacity: wallpaperLayer.visualOpacity
+            active: (wallpaperLayer.atmosphereActive || visuals.exiting && visuals.exitingSurface === "full") && wallpaperLayer.visible
             sourceComponent: AtmosphereEffect {
                 runtime: visuals.runtime
                 theme: visuals.theme
@@ -124,7 +178,8 @@ Variants {
             y: visuals.appearance.lyricsPosition === "top" ? safeInset : visuals.appearance.lyricsPosition === "bottom" ? parent.height - height - safeInset : (parent.height - height) / 2
             width: Math.max(1, parent.width * visuals.appearance.lyricsWidth)
             height: Math.max(1, Math.min(parent.height * visuals.appearance.lyricsHeight, parent.height - safeInset * 2))
-            visible: wallpaperLayer.fullCanvas && wallpaperLayer.visible && visuals.lyricsVisible
+            visible: wallpaperLayer.fullCanvas && wallpaperLayer.visible && (visuals.lyricsVisible || wallpaperLayer.lyricsOpacity > 0.01)
+            opacity: wallpaperLayer.lyricsOpacity * wallpaperLayer.visualOpacity
             Behavior on width {
                 Anim {
                     motion: visuals.motion
@@ -173,13 +228,14 @@ Variants {
             anchors.bottomMargin: wallpaperLayer.fullCanvas && !wallpaperLayer.radialMode ? wallpaperLayer.spectrumBottom : 0
             width: wallpaperLayer.spectrumWidth
             height: wallpaperLayer.spectrumHeight
-            visible: wallpaperLayer.spectrumActive
+            visible: wallpaperLayer.spectrumActive || wallpaperLayer.spectrumOpacity > 0.01
+            opacity: wallpaperLayer.spectrumOpacity * wallpaperLayer.visualOpacity
             spectrum: visuals.spectrum
             theme: visuals.theme
             motion: visuals.motion
             surfaceKey: "wallpaperVisualizerMode"
             drivesDemand: false
-            enabled: wallpaperLayer.visible && wallpaperLayer.spectrumActive
+            enabled: wallpaperLayer.visible && (wallpaperLayer.spectrumActive || wallpaperLayer.spectrumOpacity > 0.01)
         }
     }
 }

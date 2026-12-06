@@ -20,6 +20,8 @@ FocusScope {
     property bool helpOpen: false
     readonly property string visualizerMode: appearance.spectrumPresentation("mediaVisualizerMode")
     readonly property bool lyricsVisible: appearance.mediaLyricsVisible
+    // One painted action density for all four rows in both label modes.
+    readonly property real actionRowHeight: Math.max(theme.minActionTarget, theme.fontSize(70))
     property bool scrubbing: false
     property real scrubFraction: 0
     readonly property var helpBindings: [
@@ -302,8 +304,22 @@ FocusScope {
 
         Column {
             id: spectrumSlot
-            visible: content.visualizerMode !== "off" || content.lyricsVisible
+            readonly property bool desired: content.visualizerMode !== "off" || content.lyricsVisible
+            visible: desired || opacity > 0.01
+            opacity: desired ? 1 : 0
+            Behavior on opacity {
+                Anim {
+                    motion: content.motion
+                    type: Anim.DefaultEffects
+                }
+            }
             height: visible ? implicitHeight : 0
+            Behavior on height {
+                Anim {
+                    motion: content.motion
+                    type: Anim.DefaultSpatial
+                }
+            }
             anchors {
                 top: header.bottom
                 left: parent.left
@@ -348,7 +364,8 @@ FocusScope {
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
-                    active: content.engaged && content.lyricsVisible && content.media.available
+                    // Retain the lyric model until its exit opacity reaches zero.
+                    active: content.engaged && (content.lyricsVisible || opacity > 0.01) && content.media.available
                     visible: content.lyricsVisible && content.media.available || opacity > 0.01
                     opacity: content.lyricsVisible && content.media.available ? 1 : 0
                     Behavior on opacity {
@@ -492,10 +509,12 @@ FocusScope {
                     theme: content.theme
                     motion: content.motion
                     media: content.media
+                    minimumRowHeight: content.actionRowHeight
                 }
 
                 CenteredActionFlow {
                     id: mediaModes
+                    minimumRowHeight: content.actionRowHeight
                     width: parent.width
                     spacing: content.theme.spacing2
                     fillWidth: true
@@ -571,7 +590,7 @@ FocusScope {
             spacing: content.theme.spacing2
             CenteredActionFlow {
                 id: mediaDisplayActions
-                minimumRowHeight: content.theme.fontSize(78)
+                minimumRowHeight: content.actionRowHeight
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
@@ -638,7 +657,7 @@ FocusScope {
             }
             CenteredActionFlow {
                 id: mediaPreferenceActions
-                minimumRowHeight: content.theme.fontSize(78)
+                minimumRowHeight: content.actionRowHeight
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: content.theme.spacing2
