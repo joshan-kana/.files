@@ -14,6 +14,29 @@ Item {
     signal parameterAdjustmentRequested(int index)
     signal revealSelection(real top, real bottom)
 
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("VhsPanel.select"),
+            action: "Select VHS parameter"
+        },
+        {
+            key: runtime.shellHint("VhsPanel.adjust"),
+            action: "Adjust selected parameter"
+        },
+        {
+            key: runtime.shellHint("VhsPanel.toggle"),
+            action: "Toggle VHS"
+        },
+        {
+            key: runtime.shellHint("VhsPanel.defaults"),
+            action: "Restore VHS defaults"
+        },
+        {
+            key: runtime.shellHint("VhsPanel.reset"),
+            action: "Restore selected parameter"
+        }
+    ]
+
     property bool open: false
     property int selectedIndex: 0
     visible: open

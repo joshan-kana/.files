@@ -208,126 +208,12 @@ FocusScope {
         return entries;
     }
     readonly property string helpTitle: settingsPanel.open ? "Settings" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
-    readonly property var helpBindings: settingsPanel.open ? [
-        {
-            key: root.runtime.shellHint("SettingsDetail.toggle"),
-            action: "Enable / disable",
-            visible: !!settingsPanel.panel?.hasMaster
-        },
-        {
-            key: root.runtime.shellHint("SettingsDetail.adjust"),
-            action: "Adjust selected parameter",
-            visible: (settingsPanel.panel?.parameters.length || 0) > 0
-        },
-        {
-            key: root.runtime.shellHint("SettingsDetail.select"),
-            action: "Select parameter",
-            visible: (settingsPanel.panel?.parameters.length || 0) > 1
-        },
-        {
-            key: root.runtime.shellHint("SettingsDetail.reset"),
-            action: "Restore defaults",
-            visible: !!settingsPanel.panel?.hasReset
-        },
-        {
-            key: root.runtime.shellHint("SettingsDetail.resetParameter"),
-            action: "Restore selected parameter",
-            visible: (settingsPanel.panel?.parameters.length || 0) > 1
-        },
+    readonly property var helpBindings: settingsPanel.open ? [...(settingsPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.back"),
             action: "Back to Controls"
-        },
-        ...(settingsPanel.panel?.kind === "textScale" ? settingsPanel.panel.labelHelp : []), ...(settingsPanel.panel?.kind === "scenes" ? [
-                {
-                    key: root.runtime.shellHint("ScenePanel.select"),
-                    action: "Select saved scene"
-                },
-                {
-                    key: root.runtime.shellHint("ScenePanel.apply"),
-                    action: "Activate scene"
-                },
-                {
-                    key: root.runtime.shellHint("ScenePanel.save"),
-                    action: "Save current switches"
-                },
-                {
-                    key: root.runtime.shellHint("ScenePanel.stop"),
-                    action: "Restore underlying preferences"
-                },
-                {
-                    key: root.runtime.shellHint("ScenePanel.remove"),
-                    action: "Remove selected inactive scene"
-                }
-            ] : []), ...(settingsPanel.panel?.kind === "displays" ? [
-                {
-                    key: root.runtime.shellHint("DisplaySettings.mode"),
-                    action: "Choose resolution"
-                },
-                {
-                    key: root.runtime.shellHint("DisplaySettings.refreshRate"),
-                    action: "Choose refresh rate"
-                },
-                {
-                    key: root.runtime.shellHint("DisplaySettings.saveProfile"),
-                    action: "Save current display layout"
-                },
-                {
-                    key: root.runtime.shellHint("DisplaySettings.nextProfile"),
-                    action: "Choose saved layout"
-                },
-                {
-                    key: root.runtime.shellHint("DisplaySettings.previewProfile"),
-                    action: "Preview selected layout"
-                },
-                {
-                    key: root.runtime.shellHint("DisplaySettings.deleteProfile"),
-                    action: "Remove selected layout"
-                }
-            ] : []), ...(settingsPanel.panel?.kind === "stay" ? [
-                {
-                    key: root.runtime.shellHint("SettingsDetail.inhibitorsRefresh"),
-                    action: "Refresh system inhibitor locks"
-                }
-            ] : []), ...(settingsPanel.panel?.kind === "power" ? root.powerProfile.profiles.map((profile, index) => ({
-                        key: root.runtime.shellChoiceHint(index),
-                        action: root.powerProfile.label(profile)
-                    })) : []), ...(settingsPanel.panel?.kind === "spectrum" ? root.appearance.spectrumSurfaces.map((surface, index) => ({
-                        key: root.runtime.shellChoiceHint(index),
-                        action: "Preview " + surface.title.toLowerCase()
-                    })).concat(settingsPanel.panel.spectrumModeActions.map(mode => ({
-                        key: root.runtime.shellHint(mode.action),
-                        action: "Set visualiser to " + mode.title
-                    }))) : []), ...(settingsPanel.panel?.screenTuning ? [
-                {
-                    key: root.runtime.shellHint("SettingsDetail.toggle"),
-                    action: "Enable or disable " + settingsPanel.panel.titleText
-                },
-                {
-                    key: root.runtime.shellHint("SettingsDetail.adjust"),
-                    action: "Adjust screen effect parameter"
-                }
-            ] : [])].filter(entry => entry.visible !== false) : vhsPanel.open ? [
-        {
-            key: root.runtime.shellHint("VhsPanel.select"),
-            action: "Select VHS parameter"
-        },
-        {
-            key: root.runtime.shellHint("VhsPanel.adjust"),
-            action: "Adjust selected parameter"
-        },
-        {
-            key: root.runtime.shellHint("VhsPanel.toggle"),
-            action: "Toggle VHS"
-        },
-        {
-            key: root.runtime.shellHint("VhsPanel.defaults"),
-            action: "Restore VHS defaults"
-        },
-        {
-            key: root.runtime.shellHint("VhsPanel.reset"),
-            action: "Restore selected parameter"
-        },
+        }
+    ] : vhsPanel.open ? [...(vhsPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.back"),
             action: root.returnToControls ? "Back to Controls" : "Close"
@@ -337,103 +223,17 @@ FocusScope {
             key: root.runtime.shellHint("StatusContent.close"),
             action: root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : recordingsPanel.open ? [
-        {
-            key: root.runtime.shellHint("SystemContent.legend.select_clip_half_page"),
-            action: "Select clip / half-page"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.open_selected_capture"),
-            action: "Open selected capture"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.edit_or_copy_selected_image"),
-            action: "Edit or copy selected image"
-        },
-        {
-            key: root.runtime.shellHint("RecordingLibrary.ocr"),
-            action: "Select text or code in this capture"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.confirm_move_to_trash"),
-            action: "Confirm move to Trash"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.refresh_captures"),
-            action: "Refresh captures"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.cancel_deletion_back_to_controls"),
-            action: "Cancel deletion / back to Controls"
-        }
-    ] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
+    ] : recordingsPanel.open ? [...(recordingsPanel.panel?.helpBindings || [])] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : mixerOpen && mixerView.panel?.hardwareOpen ? [
-        {
-            key: root.runtime.shellHint("AudioHardwareSettings.device"),
-            action: "Previous / next audio device"
-        },
-        {
-            key: root.runtime.shellHint("AudioHardwareSettings.devicePicker"),
-            action: "Choose audio device"
-        },
-        {
-            key: root.runtime.shellHint("AudioHardwareSettings.select"),
-            action: "Select profile or physical port field"
-        },
-        {
-            key: root.runtime.shellHint("AudioHardwareSettings.apply"),
-            action: "Select / apply"
-        },
-        {
-            key: root.runtime.shellHint("AudioHardwareSettings.refresh"),
-            action: "Refresh devices"
-        },
+    ] : mixerOpen ? [...(mixerView.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: "Back to mixer"
+            action: mixerView.panel?.hardwareOpen ? "Back to mixer" : root.returnToControls ? "Back to Controls" : "Close"
         }
-    ] : mixerOpen ? [
-        {
-            key: root.runtime.shellHint("AudioMixerContent.hardware"),
-            action: "Device profiles and ports"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.select_output_input_or_stream_half_page"),
-            action: "Select output, input or stream / half page"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.adjust_selected_level"),
-            action: "Adjust selected level"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.mute_selected_output_input_or_stream"),
-            action: "Mute selected output, input or stream"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.choose_audio_device_mute_microphone"),
-            action: "Choose audio device / mute microphone"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : resourcesPanel.open ? [
-        {
-            key: root.runtime.shellHint("ResourceDashboard.disk"),
-            action: "Choose storage filesystem"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.switch_between_sampled_resource_history_and_per_core_cpu_activity"),
-            action: "Switch between sampled resource history and per-core CPU activity"
-        },
-        {
-            key: root.runtime.shellHint("SystemContent.legend.refresh_now"),
-            action: "Refresh now"
-        },
+    ] : resourcesPanel.open ? [...(resourcesPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: root.returnToControls ? "Back to Controls" : "Close"

@@ -10,6 +10,29 @@ Column {
     required property RuntimeConfig runtime
     required property Theme theme
     required property Motion motion
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("AudioHardwareSettings.device"),
+            action: "Previous / next audio device"
+        },
+        {
+            key: runtime.shellHint("AudioHardwareSettings.devicePicker"),
+            action: "Choose audio device"
+        },
+        {
+            key: runtime.shellHint("AudioHardwareSettings.select"),
+            action: "Select profile or physical port field"
+        },
+        {
+            key: runtime.shellHint("AudioHardwareSettings.apply"),
+            action: "Select / apply"
+        },
+        {
+            key: runtime.shellHint("AudioHardwareSettings.refresh"),
+            action: "Refresh devices"
+        }
+    ]
+
     property bool open: false
     property var devices: []
     property string deviceName: ""
