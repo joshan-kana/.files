@@ -318,6 +318,7 @@ Column {
             resetAvailable: panel.overridden(modelData.key)
             queueKeyboardUpdates: true
             selectedParameter: panel.selectedAction === modelData.action
+            adjustShortcut: selectedParameter ? panel.runtime.shellHint("SettingsDetail.adjust") : ""
             onSelectedRequested: panel.selectedAction = modelData.action
             busy: panel.busy
             onValueCommitted: next => panel.set(modelData.key, next)
@@ -412,7 +413,7 @@ Column {
         title: "Zoom"
         description: "Session-only · screen magnification"
         action: "InputSettings.zoomEdit"
-        adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
+        adjustShortcut: panel.selectedAction === zoomControl.action ? panel.runtime.shellHint("SettingsDetail.adjust") : ""
         resetShortcut: panel.runtime.shellHint("InputSettings.zoomReset")
         resetTitle: "Restore 1× magnification"
         unit: "×"
@@ -653,5 +654,21 @@ Column {
                 wrapMode: Text.WordWrap
             }
         }
+    }
+    KeyHintStrip {
+        visible: panel.selectableControls().length > 0
+        width: parent.width
+        runtime: panel.runtime
+        theme: panel.theme
+        hints: [
+            {
+                shortcut: panel.runtime.shellHint("SettingsDetail.select"),
+                label: "Select slider"
+            },
+            {
+                shortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm"),
+                label: "Edit value"
+            }
+        ]
     }
 }

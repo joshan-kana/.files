@@ -503,6 +503,7 @@ Column {
         wrapMode: Text.WordWrap
     }
     ShellAction {
+        visible: panel.monitors.length > 1
         width: parent.width
         height: implicitHeight
         runtime: panel.runtime
@@ -515,9 +516,18 @@ Column {
         enabled: panel.canRefresh && panel.monitors.length > 1
         onActivated: panel.cycleOutput()
     }
-    ShellSurface {
+    ShellText {
+        visible: panel.monitors.length === 1 && !!panel.output
         width: parent.width
-        height: panel.theme.fontSize(panel.logicalOutputs.length > 1 ? 150 : 116)
+        runtime: panel.runtime
+        theme: panel.theme
+        text: panel.output ? panel.output.name + " · connected output" : ""
+        textRole: ShellText.Supporting
+    }
+    ShellSurface {
+        visible: panel.monitors.length > 1
+        width: parent.width
+        height: visible ? panel.theme.fontSize(150) : 0
         theme: panel.theme
         motion: panel.motion
         surfaceLayer: ShellSurface.Group
@@ -585,143 +595,361 @@ Column {
         color: panel.theme.textMuted
         wrapMode: Text.WordWrap
     }
-    ShellSurface {
+    ShellSection {
+        visible: !!panel.output
         width: parent.width
-        height: displayParameters.implicitHeight + panel.theme.spacing3 * 2
+        runtime: panel.runtime
         theme: panel.theme
-        motion: panel.motion
-        surfaceLayer: ShellSurface.Group
-        cornerRadius: panel.theme.radiusLarge
+        title: "Display mode"
+        detail: "Resolution · refresh rate · adaptive sync"
         Flow {
             id: displayParameters
-            anchors.centerIn: parent
-            width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+            width: parent.width
             spacing: panel.theme.spacing2
             readonly property int columns: width >= panel.theme.fontSize(560) ? 2 : 1
             readonly property real fieldWidth: Math.floor((width - spacing * (columns - 1)) / columns)
-            ShellValueSelector {
-                id: resolutionSelector
+            ShellSurface {
+                id: resolutionCell
                 width: displayParameters.fieldWidth
-                runtime: panel.runtime
+                height: resolutionCellContent.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
-                title: "Resolution"
-                shortcut: panel.runtime.shellHint("DisplaySettings.mode")
-                confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
-                options: panel.resolutions.map(value => value.replace("x", " × "))
-                selectedIndex: panel.resolutions.indexOf(panel.mode.split("@")[0])
-                exactEditable: true
-                editShortcut: panel.runtime.shellHint("DisplaySettings.editResolution")
-                exactText: panel.mode.split("@")[0].replace("x", " × ")
-                editText: panel.mode.split("@")[0]
-                validateExact: text => panel.parseResolution(text)
-                enabled: panel.editable
-                onExactCommitted: resolution => panel.stageMode(Number(resolution.split("x")[0]), Number(resolution.split("x")[1]), Number(panel.mode.split("@")[1]))
-                onEditEnded: panel.keyboardRequested()
-                onOpened: {
-                    refreshSelector.cancel();
-                    profileSelector.cancel();
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: resolutionCellContent
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing1
+                    ShellValueSelector {
+                        id: resolutionSelector
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Resolution"
+                        shortcut: panel.runtime.shellHint("DisplaySettings.mode")
+                        confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
+                        options: panel.resolutions.map(value => value.replace("x", " × "))
+                        selectedIndex: panel.resolutions.indexOf(panel.mode.split("@")[0])
+                        exactEditable: true
+                        editShortcut: panel.runtime.shellHint("DisplaySettings.editResolution")
+                        exactText: panel.mode.split("@")[0].replace("x", " × ")
+                        editText: panel.mode.split("@")[0]
+                        validateExact: text => panel.parseResolution(text)
+                        enabled: panel.editable
+                        onExactCommitted: resolution => panel.stageMode(Number(resolution.split("x")[0]), Number(resolution.split("x")[1]), Number(panel.mode.split("@")[1]))
+                        onEditEnded: panel.keyboardRequested()
+                        onOpened: {
+                            refreshSelector.cancel();
+                            profileSelector.cancel();
+                        }
+                        onChosen: index => panel.selectResolution(index)
+                    }
                 }
-                onChosen: index => panel.selectResolution(index)
             }
-            ShellValueSelector {
-                id: refreshSelector
+            ShellSurface {
+                id: refreshCell
                 width: displayParameters.fieldWidth
-                runtime: panel.runtime
+                height: refreshCellContent.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
-                title: "Refresh rate"
-                shortcut: panel.runtime.shellHint("DisplaySettings.refreshRate")
-                confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
-                options: panel.refreshModes.map(value => panel.formatRate(value))
-                selectedIndex: panel.refreshModes.indexOf(panel.mode)
-                exactEditable: true
-                editShortcut: panel.runtime.shellHint("DisplaySettings.editRefresh")
-                exactText: panel.formatRate(panel.mode)
-                editText: panel.mode.split("@")[1] || ""
-                validateExact: text => panel.parseRefresh(text)
-                enabled: panel.editable
-                onExactCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), Number(rate))
-                onEditEnded: panel.keyboardRequested()
-                onOpened: {
-                    resolutionSelector.cancel();
-                    profileSelector.cancel();
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: refreshCellContent
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing1
+                    ShellValueSelector {
+                        id: refreshSelector
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Refresh rate"
+                        shortcut: panel.runtime.shellHint("DisplaySettings.refreshRate")
+                        confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
+                        options: panel.refreshModes.map(value => panel.formatRate(value))
+                        selectedIndex: panel.refreshModes.indexOf(panel.mode)
+                        exactEditable: true
+                        editShortcut: panel.runtime.shellHint("DisplaySettings.editRefresh")
+                        exactText: panel.formatRate(panel.mode)
+                        editText: panel.mode.split("@")[1] || ""
+                        validateExact: text => panel.parseRefresh(text)
+                        enabled: panel.editable
+                        onExactCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), Number(rate))
+                        onEditEnded: panel.keyboardRequested()
+                        onOpened: {
+                            resolutionSelector.cancel();
+                            profileSelector.cancel();
+                        }
+                        onChosen: index => panel.selectMode(panel.refreshModes[index])
+                    }
                 }
-                onChosen: index => panel.selectMode(panel.refreshModes[index])
             }
-            ShellStepper {
-                id: scaleStepper
-                width: displayParameters.fieldWidth
-                fillAvailableWidth: true
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: "Scale"
-                readback: Math.round(panel.scaleValue * 100) + "%"
-                decreaseShortcut: panel.runtime.shellHint("DisplaySettings.previousScale")
-                increaseShortcut: panel.runtime.shellHint("DisplaySettings.scale")
-                canDecrease: panel.editable && panel.scales.some(value => value < panel.scaleValue)
-                canIncrease: panel.editable && panel.scales.some(value => value > panel.scaleValue)
-                onDecreased: panel.cycleScale(-1)
-                onIncreased: panel.cycleScale(1)
-                editable: panel.editable
-                editShortcut: panel.runtime.shellHint("DisplaySettings.editScale")
-                numericValue: panel.scaleValue * 100
-                minimum: 75
-                maximum: 300
-                wholeNumber: false
-                onValueCommitted: percent => panel.stageScale(percent / 100)
-                onEditEnded: panel.keyboardRequested()
-            }
+        }
+        ShellSurface {
+            width: parent.width
+            height: vrrContent.implicitHeight + panel.theme.spacing3 * 2
+            theme: panel.theme
+            motion: panel.motion
+            surfaceLayer: ShellSurface.Group
+            fillColor: panel.theme.expressiveSurfaceStrong
+            cornerRadius: panel.theme.radiusMedium
             Column {
-                width: displayParameters.fieldWidth
+                id: vrrContent
+                anchors.centerIn: parent
+                width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
                 spacing: panel.theme.spacing1
-                Row {
+                ShellText {
                     width: parent.width
-                    spacing: panel.theme.spacing2
-                    ShellText {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Variable refresh rate"
+                    textRole: ShellText.Supporting
+                }
+                ShellAction {
+                    id: vrrCycleAction
+                    width: parent.width
+                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: "󰍹"
+                    title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
+                    shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
+                    enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
+                    onActivated: panel.cycleVrr()
+                }
+                ShellText {
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
+                    textRole: ShellText.Supporting
+                    color: panel.theme.textMuted
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+    }
+    ShellSection {
+        visible: !!panel.output
+        width: parent.width
+        runtime: panel.runtime
+        theme: panel.theme
+        title: "Layout and orientation"
+        detail: "Logical scaling and output rotation"
+        Flow {
+            id: layoutParameters
+            width: parent.width
+            spacing: panel.theme.spacing2
+            readonly property int columns: width >= panel.theme.fontSize(560) ? 2 : 1
+            readonly property real fieldWidth: Math.floor((width - spacing * (columns - 1)) / columns)
+            ShellSurface {
+                id: scaleCell
+                width: layoutParameters.fieldWidth
+                height: scaleCellContent.implicitHeight + panel.theme.spacing3 * 2
+                theme: panel.theme
+                motion: panel.motion
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: scaleCellContent
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing1
+                    ShellStepper {
+                        id: scaleStepper
+                        width: parent.width
+                        fillAvailableWidth: true
                         runtime: panel.runtime
                         theme: panel.theme
-                        text: "Orientation"
-                        textRole: ShellText.Supporting
-                    }
-                    KeyHint {
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        shortcut: panel.runtime.shellHint("DisplaySettings.orientation")
-                        label: "Next"
-                        compact: true
+                        motion: panel.motion
+                        title: "Scale"
+                        readback: Math.round(panel.scaleValue * 100) + "%"
+                        decreaseShortcut: panel.runtime.shellHint("DisplaySettings.previousScale")
+                        increaseShortcut: panel.runtime.shellHint("DisplaySettings.scale")
+                        canDecrease: panel.editable && panel.scales.some(value => value < panel.scaleValue)
+                        canIncrease: panel.editable && panel.scales.some(value => value > panel.scaleValue)
+                        onDecreased: panel.cycleScale(-1)
+                        onIncreased: panel.cycleScale(1)
+                        editable: panel.editable
+                        editShortcut: panel.runtime.shellHint("DisplaySettings.editScale")
+                        numericValue: panel.scaleValue * 100
+                        minimum: 75
+                        maximum: 300
+                        wholeNumber: false
+                        onValueCommitted: percent => panel.stageScale(percent / 100)
+                        onEditEnded: panel.keyboardRequested()
                     }
                 }
-                Row {
-                    width: parent.width
-                    spacing: Math.max(2, panel.theme.spacing1 / 2)
-                    Repeater {
-                        id: orientationChoices
-                        model: ["0°", "90°", "180°", "270°"]
-                        delegate: ShellChoice {
-                            required property int index
-                            required property string modelData
-                            width: (displayParameters.fieldWidth - 3 * Math.max(2, panel.theme.spacing1 / 2)) / 4
-                            height: Math.max(panel.theme.fontSize(62), implicitHeight)
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            title: modelData
-                            icon: DesktopIcons.glyphFor("displays")
-                            iconRotation: index * 90
-                            choices: orientationChoices
-                            choiceIndex: index
-                            active: panel.orientation === index
-                            enabled: panel.editable
-                            onActivated: panel.orientation = index
+            }
+            ShellSurface {
+                id: orientationCell
+                width: layoutParameters.fieldWidth
+                height: orientationCellContent.implicitHeight + panel.theme.spacing3 * 2
+                theme: panel.theme
+                motion: panel.motion
+                surfaceLayer: ShellSurface.Group
+                fillColor: panel.theme.expressiveSurfaceStrong
+                cornerRadius: panel.theme.radiusMedium
+                Column {
+                    id: orientationCellContent
+                    anchors.centerIn: parent
+                    width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
+                    spacing: panel.theme.spacing1
+                    Column {
+                        width: parent.width
+                        spacing: panel.theme.spacing1
+                        Row {
+                            width: parent.width
+                            spacing: panel.theme.spacing2
+                            ShellText {
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: "Orientation"
+                                textRole: ShellText.Supporting
+                            }
+                            KeyHint {
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                shortcut: panel.runtime.shellHint("DisplaySettings.orientation")
+                                label: "Next"
+                                compact: true
+                            }
+                        }
+                        Row {
+                            id: orientationRow
+                            width: parent.width
+                            spacing: Math.max(2, panel.theme.spacing1 / 2)
+                            Repeater {
+                                id: orientationChoices
+                                model: ["0°", "90°", "180°", "270°"]
+                                delegate: ShellChoice {
+                                    required property int index
+                                    required property string modelData
+                                    width: (orientationRow.width - 3 * Math.max(2, panel.theme.spacing1 / 2)) / 4
+                                    height: Math.max(panel.theme.fontSize(62), implicitHeight)
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    motion: panel.motion
+                                    compact: true
+                                    title: modelData
+                                    icon: DesktopIcons.glyphFor("displays")
+                                    iconRotation: index * 90
+                                    choices: orientationChoices
+                                    choiceIndex: index
+                                    active: panel.orientation === index
+                                    enabled: panel.editable
+                                    onActivated: panel.orientation = index
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+        Row {
+            visible: panel.monitors.length > 1
+            width: parent.width
+            height: visible ? 40 : 0
+            spacing: panel.theme.spacing2
+            Repeater {
+                model: [
+                    {
+                        key: "moveLeft",
+                        action: "DisplaySettings.moveLeft",
+                        title: "← 100"
+                    },
+                    {
+                        key: "moveDown",
+                        action: "DisplaySettings.moveDown",
+                        title: "↓ 100"
+                    },
+                    {
+                        key: "moveUp",
+                        action: "DisplaySettings.moveUp",
+                        title: "↑ 100"
+                    },
+                    {
+                        key: "moveRight",
+                        action: "DisplaySettings.moveRight",
+                        title: "→ 100"
+                    }
+                ]
+                delegate: ShellAction {
+                    id: moveAction
+                    required property var modelData
+                    width: (panel.width - 3 * panel.theme.spacing2) / 4
+                    height: 40
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    title: moveAction.modelData.title
+                    shortcut: panel.runtime.shellHint(moveAction.modelData.action)
+                    enabled: panel.editable && panel.monitors.length > 1
+                    onActivated: {
+                        if (moveAction.modelData.key === "moveLeft")
+                            panel.positionX = Math.max(-32768, panel.positionX - 100);
+                        else if (moveAction.modelData.key === "moveRight")
+                            panel.positionX = Math.min(32768, panel.positionX + 100);
+                        else if (moveAction.modelData.key === "moveUp")
+                            panel.positionY = Math.max(-32768, panel.positionY - 100);
+                        else
+                            panel.positionY = Math.min(32768, panel.positionY + 100);
+                    }
+                }
+            }
+        }
+        Row {
+            visible: panel.monitors.length > 1
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            spacing: panel.theme.spacing2
+            ShellNumericInput {
+                id: positionXInput
+                width: (parent.width - parent.spacing) / 2
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact horizontal position"
+                editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionX")
+                showEditHint: true
+                unit: "px"
+                value: panel.positionX
+                minimum: -32768
+                maximum: 32768
+                enabled: panel.editable
+                onValueCommitted: value => panel.positionX = value
+                onEditEnded: panel.keyboardRequested()
+            }
+            ShellNumericInput {
+                id: positionYInput
+                width: (parent.width - parent.spacing) / 2
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: "Exact vertical position"
+                editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionY")
+                showEditHint: true
+                unit: "px"
+                value: panel.positionY
+                minimum: -32768
+                maximum: 32768
+                enabled: panel.editable
+                onValueCommitted: value => panel.positionY = value
+                onEditEnded: panel.keyboardRequested()
+            }
+        }
     }
+
     ShellSection {
         visible: !!panel.output && panel.availableColorModes.length > 0
         width: parent.width
@@ -766,36 +994,6 @@ Column {
             textRole: ShellText.Supporting
             wrapMode: Text.WordWrap
         }
-    }
-    ShellSection {
-        visible: !!panel.output
-        width: parent.width
-        runtime: panel.runtime
-        theme: panel.theme
-        title: "Variable refresh rate"
-        detail: "Per-output native mode · verified preview with rollback"
-        ShellAction {
-            id: vrrCycleAction
-            width: parent.width
-            height: Math.max(panel.theme.minActionTarget, implicitHeight)
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            icon: "󰍹"
-            title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
-            shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
-            enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
-            onActivated: panel.cycleVrr()
-        }
-        ShellText {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
-            textRole: ShellText.Supporting
-            color: panel.theme.textMuted
-            wrapMode: Text.WordWrap
-        }
         ShellText {
             visible: !!panel.output?.iccProfile
             width: parent.width
@@ -806,6 +1004,7 @@ Column {
             wrapMode: Text.WrapAnywhere
         }
     }
+
     ShellSection {
         visible: !!panel.output
         width: parent.width
@@ -824,6 +1023,7 @@ Column {
             wrapMode: Text.WordWrap
         }
         Column {
+            visible: panel.externalBrightness.supported
             width: parent.width
             spacing: panel.theme.spacing1
             ShellText {
@@ -891,158 +1091,6 @@ Column {
         }
     }
 
-    ShellText {
-        width: parent.width
-        runtime: panel.runtime
-        theme: panel.theme
-        text: (panel.monitors.length > 1 ? "Position · " + panel.positionX + ", " + panel.positionY + " logical px · " : "") + "VRR " + (panel.output?.vrr ? "active" : "inactive") + " · " + (panel.output?.colorManagementPreset || "Colour mode unavailable")
-        color: panel.theme.textMuted
-    }
-    Row {
-        visible: panel.monitors.length > 1
-        width: parent.width
-        height: visible ? 40 : 0
-        spacing: panel.theme.spacing2
-        Repeater {
-            model: [
-                {
-                    key: "moveLeft",
-                    action: "DisplaySettings.moveLeft",
-                    title: "← 100"
-                },
-                {
-                    key: "moveDown",
-                    action: "DisplaySettings.moveDown",
-                    title: "↓ 100"
-                },
-                {
-                    key: "moveUp",
-                    action: "DisplaySettings.moveUp",
-                    title: "↑ 100"
-                },
-                {
-                    key: "moveRight",
-                    action: "DisplaySettings.moveRight",
-                    title: "→ 100"
-                }
-            ]
-            delegate: ShellAction {
-                id: moveAction
-                required property var modelData
-                width: (panel.width - 3 * panel.theme.spacing2) / 4
-                height: 40
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                title: moveAction.modelData.title
-                shortcut: panel.runtime.shellHint(moveAction.modelData.action)
-                enabled: panel.editable && panel.monitors.length > 1
-                onActivated: {
-                    if (moveAction.modelData.key === "moveLeft")
-                        panel.positionX = Math.max(-32768, panel.positionX - 100);
-                    else if (moveAction.modelData.key === "moveRight")
-                        panel.positionX = Math.min(32768, panel.positionX + 100);
-                    else if (moveAction.modelData.key === "moveUp")
-                        panel.positionY = Math.max(-32768, panel.positionY - 100);
-                    else
-                        panel.positionY = Math.min(32768, panel.positionY + 100);
-                }
-            }
-        }
-    }
-    Row {
-        visible: panel.monitors.length > 1
-        width: parent.width
-        height: visible ? implicitHeight : 0
-        spacing: panel.theme.spacing2
-        ShellNumericInput {
-            id: positionXInput
-            width: (parent.width - parent.spacing) / 2
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            title: "Exact horizontal position"
-            editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionX")
-            showEditHint: true
-            unit: "px"
-            value: panel.positionX
-            minimum: -32768
-            maximum: 32768
-            enabled: panel.editable
-            onValueCommitted: value => panel.positionX = value
-            onEditEnded: panel.keyboardRequested()
-        }
-        ShellNumericInput {
-            id: positionYInput
-            width: (parent.width - parent.spacing) / 2
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            title: "Exact vertical position"
-            editShortcut: panel.runtime.shellHint("DisplaySettings.editPositionY")
-            showEditHint: true
-            unit: "px"
-            value: panel.positionY
-            minimum: -32768
-            maximum: 32768
-            enabled: panel.editable
-            onValueCommitted: value => panel.positionY = value
-            onEditEnded: panel.keyboardRequested()
-        }
-    }
-    Row {
-        width: parent.width
-        height: Math.max(transactionStatus.implicitHeight, previewAction.implicitHeight, discardAction.implicitHeight)
-        spacing: panel.theme.spacing2
-        ShellText {
-            id: transactionStatus
-            width: Math.max(1, parent.width - previewAction.width - discardAction.width - parent.spacing * 2)
-            anchors.verticalCenter: parent.verticalCenter
-            runtime: panel.runtime
-            theme: panel.theme
-            text: panel.previewActive ? "Confirm temporary display change" : panel.changed ? "Unapplied display changes" : "Current display state"
-            textRole: ShellText.Supporting
-            wrapMode: Text.WordWrap
-        }
-        ShellAction {
-            id: discardAction
-            width: implicitWidth
-            height: implicitHeight
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            compact: true
-            horizontalCompact: true
-            quietAction: true
-            icon: DesktopIcons.actionGlyph("cancel")
-            title: panel.previewActive ? "Revert" : "Discard"
-            activeColor: panel.theme.warning
-            shortcut: panel.runtime.shellHint("DisplaySettings.cancel")
-            enabled: !panel.busy && (panel.previewActive || panel.changed)
-            onActivated: panel.cancelNested()
-        }
-        ShellAction {
-            id: previewAction
-            width: implicitWidth
-            height: implicitHeight
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            compact: true
-            horizontalCompact: true
-            icon: DesktopIcons.actionGlyph("confirm")
-            title: panel.previewActive ? "Keep change" : "Preview layout"
-            essentialLabel: true
-            activeColor: panel.previewActive ? panel.theme.positive : panel.theme.commandColor
-            shortcut: panel.runtime.shellHint("DisplaySettings.apply")
-            prominentAction: enabled
-            restingRadius: height / 2
-            enabled: !panel.busy && (panel.previewActive || panel.editable && panel.changed)
-            onActivated: panel.previewOrKeep()
-        }
-    }
     ShellSection {
         width: parent.width
         runtime: panel.runtime
@@ -1170,6 +1218,57 @@ Column {
                 actionId: "DisplaySettings.cancelDelete"
                 onActivated: panel.profileDeletion.cancel()
             }
+        }
+    }
+    Row {
+        width: parent.width
+        height: Math.max(transactionStatus.implicitHeight, previewAction.implicitHeight, discardAction.implicitHeight)
+        spacing: panel.theme.spacing2
+        ShellText {
+            id: transactionStatus
+            width: Math.max(1, parent.width - previewAction.width - discardAction.width - parent.spacing * 2)
+            anchors.verticalCenter: parent.verticalCenter
+            runtime: panel.runtime
+            theme: panel.theme
+            text: panel.previewActive ? "Confirm temporary display change" : panel.changed ? "Unapplied display changes" : "Current display state"
+            textRole: ShellText.Supporting
+            wrapMode: Text.WordWrap
+        }
+        ShellAction {
+            id: discardAction
+            width: implicitWidth
+            height: implicitHeight
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            compact: true
+            horizontalCompact: true
+            quietAction: true
+            icon: DesktopIcons.actionGlyph("cancel")
+            title: panel.previewActive ? "Revert" : "Discard"
+            activeColor: panel.theme.warning
+            shortcut: panel.runtime.shellHint("DisplaySettings.cancel")
+            enabled: !panel.busy && (panel.previewActive || panel.changed)
+            onActivated: panel.cancelNested()
+        }
+        ShellAction {
+            id: previewAction
+            width: implicitWidth
+            height: implicitHeight
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            compact: true
+            horizontalCompact: true
+            icon: DesktopIcons.actionGlyph("confirm")
+            title: panel.previewActive ? "Keep change" : "Preview layout"
+            essentialLabel: true
+            activeColor: panel.previewActive ? panel.theme.positive : panel.theme.commandColor
+            shortcut: panel.runtime.shellHint("DisplaySettings.apply")
+            prominentAction: enabled
+            restingRadius: height / 2
+            enabled: !panel.busy && (panel.previewActive || panel.editable && panel.changed)
+            onActivated: panel.previewOrKeep()
         }
     }
 }
