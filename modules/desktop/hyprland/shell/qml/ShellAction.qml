@@ -63,6 +63,9 @@ Item {
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
     readonly property real preferredLayoutHeight: Math.max(theme.minActionTarget, implicitHeight)
+    // Stable maximum footprint for row packing. Labels change how much of
+    // that row each action paints, never which row owns its action.
+    readonly property real namedLayoutWidth: Math.max(cornerHintWidth, 96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(namedLabelWidth, subtitleMetrics.advanceWidth, readbackMetrics.advanceWidth)))
     implicitWidth: Math.max(cornerHintWidth, effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, readbackMetrics.advanceWidth) + (horizontalCompact ? inlineHintReserve : 0) + theme.spacing2 * 2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(stackedLabel.implicitWidth, stackedSubtitle.implicitWidth))))
     implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
@@ -70,6 +73,11 @@ Item {
         id: actionLabelMetrics
         text: root.title
         font: inlineLabel.font
+    }
+    TextMetrics {
+        id: subtitleMetrics
+        text: root.subtitle
+        font: stackedSubtitle.font
     }
     Accessible.role: switchControl ? Accessible.CheckBox : Accessible.Button
     Accessible.checkable: switchControl
