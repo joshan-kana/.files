@@ -28,6 +28,32 @@ PanelWindow {
     property bool contentExpanded: false
     property bool closing: false
     property bool contentRevealed: false
+    // Labels share the controls' painted animation phase. Never start a
+    // second panel-height animation for the same presentation change.
+    property bool labelMorphActive: false
+    property string labelMorphView: ""
+    readonly property bool labelMorphSurfaceActive: labelMorphActive && expansionState.hasCurrent && !closing && expansionState.currentName === labelMorphView
+    property real labelMorphFromWidth: 0
+    property real labelMorphToWidth: 0
+    property real labelMorphFromHeight: 0
+    property real labelMorphToHeight: 0
+
+    function retargetLabelSurface(): void {
+        if (!labelMorphSurfaceActive || !motion.labelMorphInProgress || motion.labelMorphPending || motion.labelMorphProgress >= 1)
+            return;
+        // Late page measurements rebase the same shared phase at its current
+        // painted geometry, rather than initiating a second contour animation.
+        const paintedWidth = shellSurface.width;
+        const paintedHeight = shellSurface.height;
+        labelMorphFromWidth = motion.labelSourceFor(paintedWidth, targetWidth);
+        labelMorphFromHeight = motion.labelSourceFor(paintedHeight, targetHeight);
+        labelMorphToWidth = targetWidth;
+        labelMorphToHeight = targetHeight;
+    }
+
+    onTargetWidthChanged: retargetLabelSurface()
+    onTargetHeightChanged: retargetLabelSurface()
+
     // The measured center island remains the single docking target for all
     // hub pages, regardless of the island that originally opened the page.
     property var dockOrigin: ({
@@ -122,8 +148,13 @@ PanelWindow {
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
-    // Hub paging is only advertised when it can actually move the viewport.
-    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && contentViewport.contentHeight > contentViewport.height + 1 && (!systemContent || !systemContent.mixerOpen)
+    // Decide paging from the destination's usable space, not the animated
+    // viewport: otherwise scroll hints change the footer height, which changes
+    // the viewport and repeatedly switches those same hints on/off.
+    readonly property real maximumVisibleHeight: frameVisible && screen ? Math.max(1, Math.min(viewportHeight, FrameGeometry.hubBottomLimit(screen.width, screen.height, theme.frameThickness, theme.frameRounding) - topOffset)) : viewportHeight
+    readonly property real footerBaseHeight: footerHints.implicitHeight + (widgetOverflow.visible && widgetOverflow.implicitHeight > 0 ? widgetOverflow.implicitHeight + hubFooter.spacing : 0)
+    readonly property real availablePageHeight: Math.max(1, maximumVisibleHeight - tabs.implicitHeight - tabs.anchors.topMargin - contentViewport.anchors.topMargin - contentViewport.anchors.bottomMargin - footerBottomClearance - footerBaseHeight)
+    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && !!loadedContent && loadedContent.implicitHeight > availablePageHeight + 1 && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
     // Nested collections own their paging. All owners yield to focused text
     // input, while non-text modes keep their own explicit constraints.
@@ -421,9 +452,34 @@ PanelWindow {
     Connections {
         target: host.appearance
         function onShowActionNamesChanged(): void {
-            // Preserve the scroll anchor through label reflow. The viewport
-            // already clamps contentY when the destination becomes shorter.
             geometryUpdate.restart();
+        }
+    }
+    Connections {
+        target: host.motion
+        function onLabelMorphStarting(): void {
+            if (host.expansionState.hasCurrent && host.contentExpanded && !host.closing) {
+                const paintedWidth = shellSurface.width;
+                const paintedHeight = shellSurface.height;
+                host.labelMorphView = host.expansionState.currentName;
+                host.labelMorphFromWidth = paintedWidth;
+                host.labelMorphToWidth = paintedWidth;
+                host.labelMorphFromHeight = paintedHeight;
+                host.labelMorphToHeight = paintedHeight;
+                host.labelMorphActive = true;
+            } else {
+                host.labelMorphActive = false;
+            }
+        }
+        function onLabelMorphCommitted(): void {
+            if (!host.labelMorphActive)
+                return;
+            host.updateContentGeometry();
+            host.labelMorphToWidth = host.targetWidth;
+            host.labelMorphToHeight = host.targetHeight;
+        }
+        function onLabelMorphFinished(): void {
+            host.labelMorphActive = false;
         }
     }
 
@@ -848,8 +904,8 @@ PanelWindow {
         // not repeatedly restart each other as the target's width changes.
         x: Math.max(0, Math.min(host.viewportWidth - width, host.animatedSurfaceCenter - width / 2))
         y: 0
-        width: Math.min(host.viewportWidth, host.targetWidth)
-        height: Math.min(host.viewportHeight, host.targetHeight)
+        width: Math.min(host.viewportWidth, host.labelMorphSurfaceActive ? host.labelMorphFromWidth + (host.labelMorphToWidth - host.labelMorphFromWidth) * host.motion.labelMorphProgress : host.targetWidth)
+        height: Math.min(host.viewportHeight, host.labelMorphSurfaceActive ? host.labelMorphFromHeight + (host.labelMorphToHeight - host.labelMorphFromHeight) * host.motion.labelMorphProgress : host.targetHeight)
         // The clipping silhouette morphs, but the content is laid out at
         // its destination size rather than reflowing on every frame.
         contentLayoutWidth: Math.max(1, Math.min(host.viewportWidth, host.closing ? host.closeLayoutWidth : Math.max(host.contentWidth, host.expansionState.originWidth)))
@@ -859,6 +915,7 @@ PanelWindow {
         opacity: host.expansionState.hasCurrent || (host.closing && (host.frameVisible || host.barVisible)) ? 1 : host.closing ? Math.max(0, Math.min(1, (width - host.closeWidth) / Math.max(1, host.closeStartWidth - host.closeWidth) * 2)) : 0
 
         Behavior on width {
+            enabled: !host.labelMorphSurfaceActive
             NumberAnimation {
                 duration: host.motion.morph
                 easing.type: host.motion.morphType
@@ -866,6 +923,7 @@ PanelWindow {
             }
         }
         Behavior on height {
+            enabled: !host.labelMorphSurfaceActive
             NumberAnimation {
                 duration: host.motion.morph
                 easing.type: host.motion.morphType
@@ -1138,7 +1196,7 @@ PanelWindow {
                 // contour clips the crossfade; never miniaturise the outgoing
                 // page to fit a different destination.
                 contentWidth: width
-                contentHeight: Math.max(height, host.activeLoader ? Math.max(host.activeLoader.height, host.activeLoader.contentItem?.implicitHeight || 0) : 0)
+                contentHeight: Math.max(height, host.activeLoader ? Math.max(host.activeLoader.height, host.loadedContent ? host.loadedContent.implicitHeight : 0) : 0)
                 onContentHeightChanged: contentY = Math.max(0, Math.min(contentY, contentHeight - height))
                 boundsBehavior: Flickable.StopAtBounds
                 // Nested detail galleries and the Activity/Calendar pages own

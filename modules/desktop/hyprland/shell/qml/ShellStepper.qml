@@ -184,7 +184,6 @@ Item {
             ShellText {
                 id: valueText
                 visible: !stepper.editable
-                height: visible ? implicitHeight : 0
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 runtime: stepper.runtime

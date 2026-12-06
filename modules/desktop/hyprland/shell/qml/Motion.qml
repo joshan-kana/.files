@@ -83,6 +83,64 @@ QtObject {
         }
     }
 
+    // A labels change is one layout transaction across all visible controls
+    // and the hub silhouette. Consumers capture their current geometry before
+    // the appearance state changes and read this single painted phase.
+    signal labelMorphStarting
+    signal labelMorphCommitted
+    signal labelMorphFinished
+    property int labelMorphRevision: 0
+    property bool labelMorphPending: false
+    property bool labelMorphInProgress: false
+    property real labelMorphProgress: 1
+
+    function prepareLabelMorph(): void {
+        labelAnimation.stop();
+        labelMorphStarting();
+        labelMorphRevision++;
+        labelMorphInProgress = true;
+        labelMorphPending = true;
+        labelMorphProgress = 0;
+    }
+
+    // If a destination changes after the shared phase has started, calculate
+    // the source that preserves its current painted value at that phase.
+    function labelSourceFor(painted: real, destination: real): real {
+        const remaining = 1 - labelMorphProgress;
+        return remaining > 0 ? (painted - destination * labelMorphProgress) / remaining : painted;
+    }
+
+    function commitLabelMorph(): void {
+        const revision = labelMorphRevision;
+        Qt.callLater(() => {
+            if (!labelMorphPending || revision !== labelMorphRevision)
+                return;
+            labelMorphCommitted();
+            labelMorphPending = false;
+            if (enabled && morph > 0)
+                labelAnimation.start();
+            else {
+                labelMorphProgress = 1;
+                labelMorphInProgress = false;
+                labelMorphFinished();
+            }
+        });
+    }
+
+    property NumberAnimation labelAnimation: NumberAnimation {
+        target: root
+        property: "labelMorphProgress"
+        from: 0
+        to: 1
+        duration: root.morph
+        easing.type: root.morphType
+        easing.bezierCurve: root.morphCurve
+        onFinished: {
+            root.labelMorphInProgress = false;
+            root.labelMorphFinished();
+        }
+    }
+
     readonly property int spinnerCycle: enabled ? 1100 : 0
 
     readonly property int spatialFast: enabled ? Math.round(150 * durationMultiplier) : 0
