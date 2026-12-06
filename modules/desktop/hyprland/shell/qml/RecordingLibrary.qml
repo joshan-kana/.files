@@ -13,6 +13,37 @@ Item {
     required property Motion motion
     signal keyboardRequested
 
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SystemContent.legend.select_clip_half_page"),
+            action: "Select clip / half-page"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.open_selected_capture"),
+            action: "Open selected capture"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.edit_or_copy_selected_image"),
+            action: "Edit or copy selected image"
+        },
+        {
+            key: runtime.shellHint("RecordingLibrary.ocr"),
+            action: "Select text or code in this capture"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.confirm_move_to_trash"),
+            action: "Confirm move to Trash"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.refresh_captures"),
+            action: "Refresh captures"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.cancel_deletion_back_to_controls"),
+            action: "Cancel deletion / back to Controls"
+        }
+    ]
+
     property bool open: false
     property bool exportOptionsOpen: false
     property string exportEntryName: ""

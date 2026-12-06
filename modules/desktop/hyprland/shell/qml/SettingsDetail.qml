@@ -91,6 +91,93 @@ Item {
     implicitWidth: kind === "displays" ? theme.controlsDetailWidth : kind === "input" ? theme.richDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SettingsDetail.toggle"),
+            action: screenTuning ? "Enable or disable " + titleText : "Enable / disable",
+            visible: !!hasMaster
+        },
+        {
+            key: runtime.shellHint("SettingsDetail.adjust"),
+            action: screenTuning ? "Adjust screen effect parameter" : "Adjust selected parameter",
+            visible: (parameters.length || 0) > 0
+        },
+        {
+            key: runtime.shellHint("SettingsDetail.select"),
+            action: "Select parameter",
+            visible: (parameters.length || 0) > 1
+        },
+        {
+            key: runtime.shellHint("SettingsDetail.reset"),
+            action: "Restore defaults",
+            visible: !!hasReset
+        },
+        {
+            key: runtime.shellHint("SettingsDetail.resetParameter"),
+            action: "Restore selected parameter",
+            visible: (parameters.length || 0) > 1
+        },
+        ...(kind === "textScale" ? labelHelp : []), ...(kind === "scenes" ? [
+                {
+                    key: runtime.shellHint("ScenePanel.select"),
+                    action: "Select saved scene"
+                },
+                {
+                    key: runtime.shellHint("ScenePanel.apply"),
+                    action: "Activate scene"
+                },
+                {
+                    key: runtime.shellHint("ScenePanel.save"),
+                    action: "Save current switches"
+                },
+                {
+                    key: runtime.shellHint("ScenePanel.stop"),
+                    action: "Restore underlying preferences"
+                },
+                {
+                    key: runtime.shellHint("ScenePanel.remove"),
+                    action: "Remove selected inactive scene"
+                }
+            ] : []), ...(kind === "displays" ? [
+                {
+                    key: runtime.shellHint("DisplaySettings.mode"),
+                    action: "Choose resolution"
+                },
+                {
+                    key: runtime.shellHint("DisplaySettings.refreshRate"),
+                    action: "Choose refresh rate"
+                },
+                {
+                    key: runtime.shellHint("DisplaySettings.saveProfile"),
+                    action: "Save current display layout"
+                },
+                {
+                    key: runtime.shellHint("DisplaySettings.nextProfile"),
+                    action: "Choose saved layout"
+                },
+                {
+                    key: runtime.shellHint("DisplaySettings.previewProfile"),
+                    action: "Preview selected layout"
+                },
+                {
+                    key: runtime.shellHint("DisplaySettings.deleteProfile"),
+                    action: "Remove selected layout"
+                }
+            ] : []), ...(kind === "stay" ? [
+                {
+                    key: runtime.shellHint("SettingsDetail.inhibitorsRefresh"),
+                    action: "Refresh system inhibitor locks"
+                }
+            ] : []), ...(kind === "power" ? powerProfile.profiles.map((profile, index) => ({
+                        key: runtime.shellChoiceHint(index),
+                        action: powerProfile.label(profile)
+                    })) : []), ...(kind === "spectrum" ? appearance.spectrumSurfaces.map((surface, index) => ({
+                        key: runtime.shellChoiceHint(index),
+                        action: "Preview " + surface.title.toLowerCase()
+                    })).concat(spectrumModeActions.map(mode => ({
+                        key: runtime.shellHint(mode.action),
+                        action: "Set visualiser to " + mode.title
+                    }))) : [])].filter(entry => entry.visible !== false)
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool hasBlur: ["windows", "glass"].includes(kind)
     readonly property bool reactiveTuning: kind === "reactive"
