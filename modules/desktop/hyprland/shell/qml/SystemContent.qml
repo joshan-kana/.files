@@ -1973,6 +1973,14 @@ FocusScope {
                     return;
                 }
                 root.motion.noteKeyDown(event.key);
+                // Match the actual pressed chord, not Qt's unrelated global
+                // Shortcut activation. Details share this same input owner.
+                if (!root.resetConfirmPending && !root.sessionConfirmationPending && !root.networkPasswordPending && !root.recordingDeletePending && !root.bluetoothForgetPending && root.runtime.shellMatchesHint("ShellExpansionHost.closeAll", event.key, event.modifiers)) {
+                    if (!event.isAutoRepeat)
+                        root.closeRequested();
+                    event.accepted = true;
+                    return;
+                }
                 if (event.key === root.runtime.shellKeyCode("controls", "Escape")) {
                     if (!event.isAutoRepeat)
                         root.navigateBack();
