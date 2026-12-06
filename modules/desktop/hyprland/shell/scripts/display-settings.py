@@ -173,8 +173,13 @@ def rollback(transaction):
 def status():
     """Return real monitor values and available choices, not requested values."""
     rules = generated_rules(config_text())
+    transaction = pending()
+    pending_vrr = {
+        change["name"]: change["requestedVrrMode"] for change in (transaction or {}).get("changes", []) if "requestedVrrMode" in change
+    }
     monitors = read_monitors()
     for monitor in monitors:
+        monitor["previewVrrMode"] = pending_vrr.get(monitor["name"])
         monitor["editable"] = (
             monitor["name"] in rules
             and not monitor.get("disabled", False)
@@ -195,7 +200,6 @@ def status():
             monitor["currentMode"] = mode_value(monitor)
         else:
             monitor["currentMode"] = ""
-    transaction = pending()
     return {
         "monitors": monitors,
         "deadline": transaction["deadline"] if transaction else 0,
@@ -422,7 +426,12 @@ def preview_vrr(name, raw_mode):
         raise ValueError("This output does not advertise VRR")
     original = build_rule(rules[name], **geometry(monitor))
     replacement = rule_field(original, "vrr", int(raw_mode))
-    begin_preview(text, [{"name": name, "original": original, "replacement": replacement, "target": geometry(monitor)}])
+    # Monitor readback reports engagement, not the configured per-output VRR
+    # policy. Track the requested preview separately from the saved native rule.
+    begin_preview(
+        text,
+        [{"name": name, "original": original, "replacement": replacement, "target": geometry(monitor), "requestedVrrMode": int(raw_mode)}],
+    )
 
 
 def preview_profile(raw_index):
