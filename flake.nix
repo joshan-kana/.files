@@ -177,6 +177,7 @@
           projectRootFile = "flake.nix";
 
           programs = {
+            clang-format.enable = true;
             deadnix.enable = true;
             csharpier.enable = true;
             biome = {
@@ -228,6 +229,11 @@
             formatter = {
               statix.priority = 1;
               nixfmt.priority = 2;
+              clang-format = {
+                priority = 1;
+                # mpv's //! shader hook directives must never be reflowed.
+                options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
+              };
 
               ruff-check.options = [
                 "--isolated"
@@ -283,6 +289,28 @@
                 includes = [ "*.inc" ];
               };
               typos.priority = 1;
+              cppcheck = {
+                command = lib.getExe' pkgs.cppcheck "cppcheck";
+                priority = 2;
+                includes = [
+                  "*.c"
+                  "*.cc"
+                  "*.cpp"
+                  "*.cxx"
+                  "*.h"
+                  "*.hh"
+                  "*.hpp"
+                  "*.hxx"
+                ];
+                options = [
+                  "--library=qt"
+                  "--enable=warning,style,performance,portability"
+                  "--check-level=exhaustive"
+                  "--inconclusive"
+                  "--error-exitcode=1"
+                  "--quiet"
+                ];
+              };
               lua-lint = {
                 command = lib.getExe pkgs.lua54Packages.luacheck;
                 includes = [ "*.lua" ];
