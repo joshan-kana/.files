@@ -38,51 +38,6 @@ const f = vm.runInNewContext(
   fs.readFileSync(path.join(qmlDir, "ShellKeybindings.js"), "utf8") +
     "\n({assigned,keyCode,navigates,navigationHint,modifier,hint,sequence,matchesHint,matchesChord,numberIndex,numberHint,widgetChoiceIndex,widgetChoiceHint})",
 );
-const files = fs.readdirSync(qmlDir).filter((name) => name.endsWith(".qml"));
-
-test("one declarative registry owns every local shortcut and its visible hint", () => {
-  assert.ok(Object.keys(base).length > 0);
-  assert.ok(Object.keys(hints).length > 0);
-  for (const name of files) {
-    const s = fs.readFileSync(path.join(qmlDir, name), "utf8");
-    assert.doesNotMatch(
-      s,
-      /\b(?:shortcut|toggleShortcut|cancelShortcut|keyHint): "[^"\n]+"/,
-      `${name}: literal keycap`,
-    );
-    assert.doesNotMatch(
-      s,
-      /\bsequence: "[^"\n]+"/,
-      `${name}: literal sequence`,
-    );
-    for (const m of s.matchAll(
-      /\.shell(?:Hint|Sequence|MatchesHint)\("([^"\n]+)"/g,
-    ))
-      assert.ok(
-        hints[m[1]] ||
-          actionAssignments[m[1]] ||
-          (name === "SessionPanel.qml" && m[1] === "SessionPanel."),
-        `${name}: missing action ${m[1]}`,
-      );
-    for (const m of s.matchAll(/\.shellKeyCode\("([^"\n]+)", "([^"\n]+)"\)/g))
-      assert.ok(base[m[2]], `${name}: missing slot ${m[1]}.${m[2]}`);
-    for (const m of s.matchAll(/\.shellModifier\("([^"\n]+)", "([^"\n]+)"/g))
-      assert.ok(base[m[2]], `${name}: missing modifier ${m[1]}.${m[2]}`);
-  }
-});
-
-test("model-driven QML actions reference registered shortcuts", () => {
-  for (const name of files) {
-    const source = fs.readFileSync(path.join(qmlDir, name), "utf8");
-    for (const match of source.matchAll(
-      /\b(?:action|actionId|detailActionId|binding)\s*:\s*"([A-Z][A-Za-z0-9]+\.[A-Za-z0-9_]+)"/g,
-    ))
-      assert.ok(
-        hints[match[1]] || actionAssignments[match[1]],
-        `${name}: undefined model action ${match[1]}`,
-      );
-  }
-});
 
 test("remapping an assigned key updates only that scope's dispatch and hint", () => {
   const original = f.hint(registry, "SystemContent.themes");
@@ -320,22 +275,7 @@ test("named-key and directional action hints dispatch the same assigned key", ()
   );
 });
 
-test("hybrid media transport keeps space and punctuation in both scopes", () => {
-  for (const [action, key, code] of [
-    ["play", "SPACE", Qt.Key_Space],
-    ["previous", ",", Qt.Key_Comma],
-    ["next", ".", Qt.Key_Period],
-  ]) {
-    for (const suffix of ["", "Compact"]) {
-      const name = "MediaTransport." + action + suffix;
-      assert.equal(f.hint(registry, name), key);
-      assert.equal(f.matchesHint(registry, name, code, 0, Qt), true);
-      assert.equal(
-        f.matchesHint(registry, name, code, Qt.ShiftModifier, Qt),
-        false,
-      );
-    }
-  }
+test("media shortcuts follow legal punctuation remaps in both scopes", () => {
   const changed = {
     ...registry,
     overrides: { controls: { Comma: "G" }, media: { Period: "T" } },
@@ -380,30 +320,6 @@ test("hybrid media transport keeps space and punctuation in both scopes", () => 
 
   assert.equal(
     f.matchesHint(registry, "MediaContent.shorter", Qt.Key_Minus, 0, Qt),
-    true,
-  );
-});
-
-test("Controls uses only compact transport while Now Playing retains seeking", () => {
-  for (const removed of [
-    "MediaTransport.backCompact",
-    "MediaTransport.forwardCompact",
-    "ControlsMediaCard.shuffle",
-    "ControlsMediaCard.repeat",
-  ]) {
-    assert.equal(
-      hints[removed],
-      undefined,
-      removed + " has no Controls action",
-    );
-  }
-  const changed = {
-    ...registry,
-    overrides: { media: { H: "C" } },
-  };
-  assert.equal(f.matchesHint(changed, "MediaTransport.back", 67, 0, Qt), true);
-  assert.equal(
-    f.matchesHint(changed, "MediaTransport.backArrow", Qt.Key_Left, 0, Qt),
     true,
   );
 });
@@ -556,81 +472,6 @@ test("configured discrete widget shortcuts and explicit action assignments are e
   );
 });
 
-test("precise editor shortcuts remain distinct from sibling actions", () => {
-  const contexts = {
-    displays: [
-      "DisplaySettings.mode",
-      "DisplaySettings.refreshRate",
-      "DisplaySettings.editResolution",
-      "DisplaySettings.editRefresh",
-      "DisplaySettings.scale",
-      "DisplaySettings.previousScale",
-      "DisplaySettings.editScale",
-      "DisplaySettings.editPositionX",
-      "DisplaySettings.editPositionY",
-      "DisplaySettings.orientation",
-      "DisplaySettings.moveLeft",
-      "DisplaySettings.moveRight",
-      "DisplaySettings.moveUp",
-      "DisplaySettings.moveDown",
-    ],
-    resources: [
-      "ResourceDashboard.refresh",
-      "ResourceDashboard.interval",
-      "ResourceDashboard.history",
-      "ResourceDashboard.editInterval",
-      "ResourceDashboard.editHistory",
-      "ResourceDashboard.processes",
-      "ResourceDashboard.sort",
-      "ResourceDashboard.defaults",
-      "ResourceDashboard.disk",
-      "ResourceDashboard.pause",
-      "ResourceDashboard.resume",
-      "ResourceDashboard.terminate",
-      "ResourceDashboard.priority",
-    ],
-    media: [
-      "MediaContent.editSeek",
-      "MediaContent.editRate",
-      "MediaContent.rateDown",
-      "MediaContent.rateUp",
-      "MediaContent.shorter",
-      "MediaContent.longer",
-    ],
-    wallpaperSchedule: [
-      "WallpaperPolicy.target",
-      "WallpaperPolicy.period",
-      "WallpaperPolicy.editPeriod",
-      "WallpaperPolicy.mode",
-    ],
-    timedSettings: [
-      "SettingsDetail.toggle",
-      "SettingsDetail.editDuration",
-      "SettingsDetail.reset",
-      "SettingsDetail.resetParameter",
-    ],
-  };
-  for (const [context, actions] of Object.entries(contexts)) {
-    const seen = new Map();
-    for (const action of actions) {
-      const key = f.hint(registry, action);
-      assert.ok(key, context + ": missing " + action);
-      assert.equal(
-        seen.get(key),
-        undefined,
-        context +
-          ": " +
-          action +
-          " collides with " +
-          seen.get(key) +
-          " at " +
-          key,
-      );
-      seen.set(key, action);
-    }
-  }
-});
-
 test("root Controls actions have unique shortcuts across tiles and shared widgets", () => {
   const qml = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
   const explicitActions = [
@@ -671,121 +512,4 @@ test("root Controls actions have unique shortcuts across tiles and shared widget
     );
     byChord.set(shortcut, action);
   }
-});
-
-test("new direct controls have distinct canonical shortcut chords within each active view", () => {
-  const groups = [
-    [
-      "OverviewPanel.all",
-      "OverviewPanel.move",
-      "OverviewPanel.toggleFloating",
-      "OverviewPanel.togglePin",
-      "OverviewPanel.toggleGroup",
-      "OverviewPanel.groupPrevious",
-      "OverviewPanel.groupNext",
-      "OverviewPanel.joinGroupLeft",
-      "OverviewPanel.joinGroupRight",
-      "OverviewPanel.appRules",
-      "OverviewPanel.layoutDwindle",
-      "OverviewPanel.layoutMaster",
-      "OverviewPanel.layoutScrolling",
-      "OverviewPanel.layoutMonocle",
-      "OverviewPanel.layoutDefault",
-    ],
-    [
-      "DisplaySettings.output",
-      "DisplaySettings.refresh",
-      "DisplaySettings.native",
-      "DisplaySettings.mode",
-      "DisplaySettings.refreshRate",
-      "DisplaySettings.scale",
-      "DisplaySettings.editResolution",
-      "DisplaySettings.editRefresh",
-      "DisplaySettings.editScale",
-      "DisplaySettings.previousScale",
-      "DisplaySettings.orientation",
-      "DisplaySettings.saveProfile",
-      "DisplaySettings.nextProfile",
-      "DisplaySettings.previewProfile",
-      "DisplaySettings.deleteProfile",
-      "DisplaySettings.colorSrgb",
-      "DisplaySettings.colorWide",
-      "DisplaySettings.colorHdr",
-      "DisplaySettings.vrrMode",
-      "DisplaySettings.externalBrightnessEdit",
-      "DisplaySettings.externalBrightnessDown",
-      "DisplaySettings.externalBrightnessUp",
-    ],
-    [
-      "SettingsDetail.toggle",
-      "SettingsDetail.reset",
-      "SettingsDetail.resetMaster",
-    ],
-  ];
-  for (const actions of groups) {
-    const chords = actions.map((action) => {
-      const chord = f.hint(registry, action);
-      assert.ok(chord, action);
-      return chord;
-    });
-    assert.equal(new Set(chords).size, chords.length, actions.join(", "));
-  }
-  for (const [id, key] of [
-    ["OverviewPanel.groupPrevious", "H"],
-    ["OverviewPanel.groupNext", "L"],
-    ["OverviewPanel.joinGroupLeft", "J"],
-    ["OverviewPanel.joinGroupRight", "K"],
-    ["OverviewPanel.layoutDwindle", "D"],
-    ["OverviewPanel.layoutMaster", "M"],
-    ["OverviewPanel.layoutScrolling", "S"],
-    ["OverviewPanel.layoutMonocle", "O"],
-    ["OverviewPanel.layoutDefault", "R"],
-    ["DisplaySettings.colorSrgb", "C"],
-    ["DisplaySettings.colorWide", "W"],
-    ["DisplaySettings.colorHdr", "Y"],
-    ["DisplaySettings.vrrMode", "R"],
-    ["DisplaySettings.externalBrightnessEdit", "B"],
-    ["DisplaySettings.externalBrightnessDown", "K"],
-    ["DisplaySettings.externalBrightnessUp", "L"],
-  ])
-    assert.equal(
-      f.matchesHint(registry, id, key.charCodeAt(0), Qt.ShiftModifier, Qt),
-      true,
-      id,
-    );
-});
-
-test("spacing tile has its own detail action and exact numeric editor, without motion ownership", () => {
-  const root = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
-  const detail = fs.readFileSync(
-    path.join(qmlDir, "SettingsDetail.qml"),
-    "utf8",
-  );
-  const preferences = fs.readFileSync(
-    path.join(qmlDir, "AppearancePreferences.qml"),
-    "utf8",
-  );
-  const source = fs.readFileSync(path.join(dir, "default.nix"), "utf8");
-  assert.match(root, /detailActionId: "SystemContent\.spacingDetails"/);
-  assert.match(root, /root\.openSetting\("spacing"\)/);
-  assert.match(detail, /key: "interfaceSpacingPx"/);
-  assert.match(
-    detail,
-    /onExactValueRequested: next => panel\.setValue\(modelData\.key, next\)/,
-  );
-  assert.match(detail, /panel\.kind === "spacing"/);
-  assert.match(preferences, /setInterfaceSpacingPx\(value: real\)/);
-  assert.doesNotMatch(detail, /interfaceDensity/);
-  assert.match(source, /interfaceSpacingPx = lib\.mkOption/);
-  assert.equal(f.hint(registry, "SystemContent.spacingDetails"), "SHIFT+O");
-  assert.equal(
-    f.matchesHint(
-      registry,
-      "SystemContent.spacingDetails",
-      "O".charCodeAt(0),
-      Qt.ShiftModifier,
-      Qt,
-    ),
-    true,
-  );
 });

@@ -350,6 +350,7 @@ QtObject {
             minimum: rate > 0 ? AudioTiming.milliseconds(rate, bounds.max) : bounds.min * (opacity ? 100 : density ? wallpaperSpectrumBaseDensity : 1),
             maximum: rate > 0 ? AudioTiming.milliseconds(rate, bounds.min) : bounds.max * (opacity ? 100 : density ? wallpaperSpectrumBaseDensity : 1),
             step: rate > 0 ? 1 : density ? 4 : opacity ? 5 : 0.05,
+            scale: density ? wallpaperSpectrumBaseDensity : opacity ? 100 : 1,
             suffix: rate > 0 ? " ms" : density ? " bars" : opacity ? "%" : "×"
         });
     })
@@ -441,6 +442,7 @@ QtObject {
             minimum: runtime.constraints.appearance.musicReactiveSmoothing.min * 100,
             maximum: runtime.constraints.appearance.musicReactiveSmoothing.max * 100,
             step: 5,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -703,6 +705,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsWordMovement.min * 100,
             maximum: runtime.constraints.appearance.lyricsWordMovement.max * 100,
             step: runtime.constraints.appearance.lyricsWordMovement.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -712,6 +715,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsFontScale.min * 100,
             maximum: runtime.constraints.appearance.lyricsFontScale.max * 100,
             step: runtime.constraints.appearance.lyricsFontScale.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -739,6 +743,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsWidth.min * 100,
             maximum: runtime.constraints.appearance.lyricsWidth.max * 100,
             step: runtime.constraints.appearance.lyricsWidth.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -748,6 +753,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsHeight.min * 100,
             maximum: runtime.constraints.appearance.lyricsHeight.max * 100,
             step: runtime.constraints.appearance.lyricsHeight.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -757,6 +763,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsBackdropOpacity.min * 100,
             maximum: runtime.constraints.appearance.lyricsBackdropOpacity.max * 100,
             step: runtime.constraints.appearance.lyricsBackdropOpacity.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -766,6 +773,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsShadowOpacity.min * 100,
             maximum: runtime.constraints.appearance.lyricsShadowOpacity.max * 100,
             step: runtime.constraints.appearance.lyricsShadowOpacity.step * 100,
+            scale: 100,
             suffix: "%"
         },
         {
@@ -775,6 +783,7 @@ QtObject {
             minimum: runtime.constraints.appearance.lyricsShadowBlur.min * 100,
             maximum: runtime.constraints.appearance.lyricsShadowBlur.max * 100,
             step: runtime.constraints.appearance.lyricsShadowBlur.step * 100,
+            scale: 100,
             suffix: "%"
         }
     ]

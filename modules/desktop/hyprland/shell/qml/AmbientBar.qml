@@ -41,10 +41,6 @@ Variants {
         occludedIslands = next;
     }
 
-    onShownChanged: {
-        if (!shown)
-            system.idleInhibited = false;
-    }
     property var origins: ({})
     property var frameIslands: ({})
     signal mediaRequested(var screen, var origin)
@@ -222,12 +218,6 @@ Variants {
         }
 
         WlrLayershell.namespace: "desktop-shell-bar"
-
-        // Wayland manages the inhibitor with the existing bar surface's lifetime.
-        IdleInhibitor {
-            window: bar
-            enabled: bars.system.idleInhibited && bar.visible
-        }
 
         SystemClock {
             id: clock

@@ -182,7 +182,8 @@ function commands(options) {
     {
       id: "capture.saveRegion",
       name: "Save Frozen Screen Region",
-      description: "Freeze the focused display, select pixels and save a PNG",
+      description:
+        "Freeze the focused display, select pixels and save an image",
       icon: "camera-photo",
       keywords: ["screenshot", "capture", "save", "file", "region", "image"],
     },
@@ -389,14 +390,14 @@ function commands(options) {
     {
       id: "audio.volumeUp",
       name: "Volume Up",
-      description: "Increase output volume by 5%",
+      description: `Increase output volume by ${options.volumeStepPercent}%`,
       icon: "audio-volume-high",
       keywords: ["audio", "sound", "louder"],
     },
     {
       id: "audio.volumeDown",
       name: "Volume Down",
-      description: "Decrease output volume by 5%",
+      description: `Decrease output volume by ${options.volumeStepPercent}%`,
       icon: "audio-volume-low",
       keywords: ["audio", "sound", "quieter"],
     },
@@ -472,14 +473,14 @@ function commands(options) {
             {
               id: "brightness.up",
               name: "Brightness Up",
-              description: "Increase hardware backlight by 5%",
+              description: `Increase hardware backlight by ${options.brightnessStepPercent}%`,
               icon: "display-brightness",
               keywords: ["display", "backlight", "brighter"],
             },
             {
               id: "brightness.down",
               name: "Brightness Down",
-              description: "Decrease hardware backlight by 5%",
+              description: `Decrease hardware backlight by ${options.brightnessStepPercent}%`,
               icon: "display-brightness",
               keywords: ["display", "backlight", "dimmer"],
             },

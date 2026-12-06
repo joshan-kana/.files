@@ -51,11 +51,20 @@ Column {
             refresh();
         else {
             deviceSelector.cancel();
+            // A pending hardware change finishes even if its detail closes.
+            if (pending === null) {
+                devices = [];
+                deviceName = "";
+                selectedIndex = 0;
+            }
+        }
+    }
+
+    onPendingChanged: {
+        if (pending === null && !open) {
             devices = [];
             deviceName = "";
             selectedIndex = 0;
-            confirmationTimer.stop();
-            pending = null;
         }
     }
 
@@ -119,7 +128,8 @@ Column {
             id: graphOutput
         }
         onExited: (code, status) => {
-            if (!panel.open)
+            // Passive reads stop with their view; pending writes do not.
+            if (!panel.open && panel.pending === null)
                 return;
             const snapshot = code === 0 ? Hardware.hardwareSnapshot(graphOutput.text) : null;
             if (snapshot === null) {
@@ -162,8 +172,6 @@ Column {
     Process {
         id: writeProcess
         onExited: (code, status) => {
-            if (!panel.open)
-                return;
             if (code !== 0) {
                 panel.fail("WirePlumber rejected the change");
                 return;
@@ -177,7 +185,7 @@ Column {
     Timer {
         id: confirmationTimer
         interval: 300
-        onTriggered: if (panel.open && panel.pending !== null)
+        onTriggered: if (panel.pending !== null)
             panel.readGraph("confirm")
     }
 

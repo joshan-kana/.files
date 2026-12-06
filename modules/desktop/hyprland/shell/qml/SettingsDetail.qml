@@ -319,6 +319,7 @@ Item {
                     minimum: runtime.constraints.appearance.windowOpacity.min * 100,
                     maximum: runtime.constraints.appearance.windowOpacity.max * 100,
                     step: 5,
+                    scale: 100,
                     suffix: "%"
                 },
                 {
@@ -340,6 +341,7 @@ Item {
                     minimum: runtime.constraints.appearance.glassOpacity.min * 100,
                     maximum: runtime.constraints.appearance.glassOpacity.max * 100,
                     step: 5,
+                    scale: 100,
                     suffix: "%"
                 },
                 {
@@ -427,7 +429,7 @@ Item {
     }
 
     function displayScale(key: string): real {
-        return parameters.find(entry => entry.key === key)?.suffix === "%" ? 100 : key === "spectrumDensity" ? appearance.wallpaperSpectrumBaseDensity : 1;
+        return parameters.find(entry => entry.key === key)?.scale ?? 1;
     }
 
     function timingRate(key: string): real {
@@ -463,9 +465,9 @@ Item {
         if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
             return timingRate(key) > 0 ? Number(AudioTiming.milliseconds(timingRate(key), appearance[key]).toFixed(1)) : Number((appearance[key] * displayScale(key)).toFixed(2));
         if (key === "windowOpacity")
-            return Math.round(appearance.windowOpacity * 100);
+            return Math.round(appearance.windowOpacity * displayScale(key));
         if (key === "glassOpacity")
-            return Math.round(appearance.glassOpacity * 100);
+            return Math.round(appearance.glassOpacity * displayScale(key));
         if (key === "blurSize")
             return appearance.blurSize;
         if (key === "quietStart")
@@ -501,9 +503,9 @@ Item {
         else if (key.startsWith("musicReactive") || key.startsWith("spectrum"))
             appearance.setVisualParameter(key, timingRate(key) > 0 ? AudioTiming.multiplier(timingRate(key), value) : value / displayScale(key));
         else if (key === "windowOpacity")
-            appearance.setWindowOpacity(value / 100);
+            appearance.setWindowOpacity(value / displayScale(key));
         else if (key === "glassOpacity")
-            appearance.setGlassOpacity(value / 100);
+            appearance.setGlassOpacity(value / displayScale(key));
         else if (key === "blurSize")
             appearance.setBlurSize(value);
         else if (key === "quietStart" || key === "quietEnd")
