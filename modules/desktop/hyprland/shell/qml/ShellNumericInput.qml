@@ -180,8 +180,10 @@ Column {
             }
             Item {
                 id: hintSlot
-                visible: editHint.visible || confirmAction.visible
-                width: visible ? Math.max(editHint.visible ? editHint.implicitWidth : 0, confirmAction.visible ? confirmAction.width : 0) : 0
+                // Derive availability from editing state, not child visibility:
+                // a hidden parent also makes its children invisible.
+                visible: field.inlineEditing ? field.confirmable : field.showEditHint && field.editShortcut.length > 0
+                width: visible ? (field.inlineEditing ? confirmAction.implicitWidth : editHint.implicitWidth) : 0
                 height: parent.height
                 KeyHint {
                     id: editHint
