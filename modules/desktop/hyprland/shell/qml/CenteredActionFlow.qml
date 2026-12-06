@@ -1,19 +1,33 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+// Compute complete row geometry from natural action sizes, then interpolate
+// painted bounds towards that geometry. Animation never feeds back into row
+// partitioning or the identity of an action.
 Item {
     id: flow
     default property alias actions: body.data
+    property Motion motion: null
     property real spacing: 8
     property bool fillWidth: false
     property bool equalWidth: false
     property bool animateLayout: true
     property real minimumRowHeight: 0
-    implicitHeight: layout.height
+    property bool ready: false
+    property var destination: ({
+            positions: [],
+            height: 0
+        })
+    property var departure: ({
+            positions: [],
+            height: 0
+        })
+    property real progress: 1
+    readonly property bool moving: ready && progress < 1
+    readonly property real paintedHeight: departure.height + (destination.height - departure.height) * progress
+    implicitHeight: destination.height
     height: implicitHeight
 
-    // A content-measured action track can grow in Named and shrink in
-    // Minimal without ever allocating phantom cells or changing action IDs.
     readonly property real naturalWidth: {
         const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
         return items.reduce((sum, item) => sum + (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth), 0) + Math.max(0, items.length - 1) * spacing;
@@ -22,64 +36,57 @@ Item {
     readonly property var rows: {
         const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
         const limit = Math.max(1, flow.width);
-        const preferred = item => Math.min(limit, flow.fillWidth ? (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) : item.width);
-        // Partition against the complete Named footprint, not the live
-        // interpolating Minimal width. A label toggle must not swap rows.
-        const footprint = item => Math.min(limit, item.namedLayoutWidth !== undefined ? item.namedLayoutWidth : item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth);
+        const size = item => Math.max(1, Math.min(limit, item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth));
         const asRow = members => ({
                     items: members.map(item => ({
                                 item,
-                                preferredWidth: preferred(item)
+                                preferredWidth: size(item)
                             })),
-                    width: members.reduce((sum, item) => sum + preferred(item), 0) + Math.max(0, members.length - 1) * flow.spacing,
-                    footprint: members.reduce((sum, item) => sum + footprint(item), 0) + Math.max(0, members.length - 1) * flow.spacing
+                    width: members.reduce((sum, item) => sum + size(item), 0) + Math.max(0, members.length - 1) * flow.spacing
                 });
         if (!flow.fillWidth) {
             const result = [];
-            let current = [], used = 0;
+            let members = [], used = 0;
             for (const item of items) {
-                const size = footprint(item);
-                if (current.length > 0 && used + flow.spacing + size > limit) {
-                    result.push(asRow(current));
-                    current = [];
+                const width = size(item);
+                if (members.length > 0 && used + flow.spacing + width > limit) {
+                    result.push(asRow(members));
+                    members = [];
                     used = 0;
                 }
-                used += (current.length > 0 ? flow.spacing : 0) + size;
-                current.push(item);
+                used += (members.length > 0 ? flow.spacing : 0) + width;
+                members.push(item);
             }
-            if (current.length > 0)
-                result.push(asRow(current));
+            if (members.length > 0)
+                result.push(asRow(members));
             return result;
         }
-        // Rank complete readable partitions without tuned pixel penalties:
-        // fewest rows, no early orphan, fewest singletons, balanced population,
-        // and finally the least imbalance in their natural content widths.
+        // Fill-first: prefer fewer rows, avoid orphaned first/last rows, then
+        // minimize population and width imbalance using current content sizes.
         const rank = rows => {
-            const sizes = rows.map(row => row.items.length);
-            return [rows.length, sizes.length > 1 && sizes[0] === 1 ? 1 : 0, sizes.filter(size => size === 1).length, sizes.length > 0 ? Math.max(...sizes) - Math.min(...sizes) : 0, rows.reduce((sum, row) => sum + (limit - Math.min(limit, row.footprint)) ** 2, 0)];
+            const counts = rows.map(row => row.items.length);
+            return [rows.length, counts.length > 1 && counts[0] === 1 ? 1 : 0, counts.filter(n => n === 1).length, counts.length ? Math.max(...counts) - Math.min(...counts) : 0, rows.reduce((sum, row) => sum + (limit - Math.min(limit, row.width)) ** 2, 0)];
         };
         const better = (a, b) => {
             const x = rank(a), y = rank(b);
-            for (let index = 0; index < x.length; index++) {
-                if (x[index] !== y[index])
-                    return x[index] < y[index];
+            for (let i = 0; i < x.length; i++) {
+                if (x[i] !== y[i])
+                    return x[i] < y[i];
             }
             return false;
         };
-        const count = items.length;
-        const best = Array(count + 1).fill(null);
-        best[count] = [];
-        for (let i = count - 1; i >= 0; i--) {
+        const best = Array(items.length + 1).fill(null);
+        best[items.length] = [];
+        for (let i = items.length - 1; i >= 0; i--) {
             let used = 0;
-            for (let j = i; j < count; j++) {
-                used += footprint(items[j]) + (j > i ? flow.spacing : 0);
+            for (let j = i; j < items.length; j++) {
+                used += size(items[j]) + (j > i ? flow.spacing : 0);
                 if (used > limit && j > i)
                     break;
-                const later = best[j + 1];
-                if (later === null)
+                if (!best[j + 1])
                     continue;
-                const candidate = [asRow(items.slice(i, j + 1)), ...later];
-                if (best[i] === null || better(candidate, best[i]))
+                const candidate = [asRow(items.slice(i, j + 1)), ...best[j + 1]];
+                if (!best[i] || better(candidate, best[i]))
                     best[i] = candidate;
             }
         }
@@ -89,49 +96,133 @@ Item {
     readonly property var layout: {
         const positions = [];
         let y = 0;
-        for (const current of flow.rows) {
-            const targetHeight = entry => Math.max(flow.minimumRowHeight, flow.fillWidth && entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.height);
-            const rowHeight = Math.max(...current.items.map(targetHeight));
-            let x = flow.fillWidth ? 0 : Math.max(0, (flow.width - current.width) / 2);
-            for (const entry of current.items) {
-                const item = entry.item;
-                const itemWidth = flow.actionWidth(item);
+        for (const row of flow.rows) {
+            const preferredTotal = row.width - (row.items.length - 1) * flow.spacing;
+            const widths = row.items.map(entry => !flow.fillWidth ? entry.preferredWidth : flow.equalWidth ? Math.max(1, (flow.width - (row.items.length - 1) * flow.spacing) / row.items.length) : entry.preferredWidth + Math.max(0, flow.width - row.width) * entry.preferredWidth / Math.max(1, preferredTotal));
+            // Resolve the destination size first. Never read a child's painted
+            // width to decide its own target height during a morph.
+            const heights = row.items.map((entry, index) => Math.max(flow.minimumRowHeight, typeof entry.item.layoutHeightForWidth === "function" ? entry.item.layoutHeightForWidth(widths[index]) : entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight > 0 ? entry.item.implicitHeight : entry.item.height));
+            const rowHeight = Math.max(...heights);
+            let x = flow.fillWidth ? 0 : Math.max(0, (flow.width - row.width) / 2);
+            for (let index = 0; index < row.items.length; index++) {
+                const entry = row.items[index];
+                const width = widths[index];
+                const height = heights[index];
                 positions.push({
-                    item: item,
-                    x: x,
-                    width: itemWidth,
-                    y: flow.fillWidth ? y : y + (rowHeight - targetHeight(entry)) / 2
+                    item: entry.item,
+                    x,
+                    y: flow.fillWidth ? y : y + (rowHeight - height) / 2,
+                    width,
+                    height: flow.fillWidth ? rowHeight : height
                 });
-                x += itemWidth + flow.spacing;
+                x += width + flow.spacing;
             }
             y += rowHeight + flow.spacing;
         }
         return {
-            positions: positions,
+            positions,
             height: Math.max(0, y - flow.spacing)
         };
     }
 
-    // The row owns one shared painted height, independent of whether any
-    // particular action has an additional readback or longer named label.
-    function rowHeight(item: Item): real {
-        const row = rows.find(row => row.items.some(entry => entry.item === item));
-        return Math.max(minimumRowHeight, row ? Math.max(...row.items.map(entry => entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight)) : item.implicitHeight);
+    function current(item: Item): var {
+        const goal = destination.positions.find(entry => entry.item === item);
+        if (!goal) {
+            // A newly constructed delegate may query its own painted size
+            // before the first destination exists. Never read its x/y/width/
+            // height here: those properties are bound to this same function.
+            const width = item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth;
+            const height = typeof item.layoutHeightForWidth === "function" ? item.layoutHeightForWidth(width) : item.preferredLayoutHeight !== undefined ? item.preferredLayoutHeight : item.implicitHeight;
+            return {
+                x: 0,
+                y: 0,
+                width: Math.max(0, width),
+                height: Math.max(0, height)
+            };
+        }
+        const start = departure.positions.find(entry => entry.item === item) || goal;
+        const blend = (a, b) => a + (b - a) * progress;
+        return {
+            x: blend(start.x, goal.x),
+            y: blend(start.y, goal.y),
+            width: blend(start.width, goal.width),
+            height: blend(start.height, goal.height)
+        };
+    }
+
+    // Every retarget starts at the *currently painted* bounds, including while
+    // an earlier transition is in flight. The target is measured only when
+    // content, labels, visibility or available width changes.
+    function retarget(next: var): void {
+        const previous = destination.positions;
+        if (previous.length === next.positions.length && previous.every((entry, index) => entry.item === next.positions[index].item && ["x", "y", "width", "height"].every(key => Math.abs(entry[key] - next.positions[index][key]) < 0.01)) && Math.abs(destination.height - next.height) < 0.01)
+            return;
+        if (!ready || !animateLayout || !motion || !motion.enabled) {
+            reshape.stop();
+            departure = next;
+            destination = next;
+            progress = 1;
+            return;
+        }
+        const bounds = next.positions.map(entry => {
+            const old = previous.some(candidate => candidate.item === entry.item) ? current(entry.item) : entry;
+            return {
+                item: entry.item,
+                x: old.x,
+                y: old.y,
+                width: old.width,
+                height: old.height
+            };
+        });
+        const fromHeight = paintedHeight;
+        reshape.stop();
+        departure = {
+            positions: bounds,
+            height: fromHeight
+        };
+        destination = next;
+        progress = 0;
+        reshape.start();
+    }
+
+    onLayoutChanged: retarget(layout)
+    onAnimateLayoutChanged: {
+        if (!animateLayout) {
+            reshape.stop();
+            departure = destination;
+            progress = 1;
+        }
+    }
+    Component.onCompleted: {
+        ready = true;
+        retarget(layout);
+    }
+    Connections {
+        target: flow.motion
+        function onEnabledChanged(): void {
+            if (!flow.motion.enabled) {
+                reshape.stop();
+                flow.departure = flow.destination;
+                flow.progress = 1;
+            }
+        }
+    }
+    NumberAnimation {
+        id: reshape
+        target: flow
+        property: "progress"
+        from: 0
+        to: 1
+        duration: flow.motion ? flow.motion.morph : 0
+        easing.type: flow.motion ? flow.motion.morphType : Easing.Linear
+        easing.bezierCurve: flow.motion ? flow.motion.morphCurve : []
     }
 
     function actionWidth(item: Item): real {
-        if (!fillWidth)
-            return item.width;
-        for (const row of rows) {
-            const entry = row.items.find(candidate => candidate.item === item);
-            if (entry) {
-                if (equalWidth)
-                    return Math.max(1, (width - (row.items.length - 1) * spacing) / row.items.length);
-                const preferredTotal = row.width - (row.items.length - 1) * spacing;
-                return entry.preferredWidth + Math.max(0, width - row.width) * entry.preferredWidth / preferredTotal;
-            }
-        }
-        return Math.min(width, item.implicitWidth);
+        return current(item).width;
+    }
+    function rowHeight(item: Item): real {
+        return current(item).height;
     }
 
     Item {
@@ -139,34 +230,34 @@ Item {
         anchors.fill: parent
     }
     Repeater {
-        model: flow.layout.positions
+        model: flow.destination.positions
         delegate: Item {
             id: placement
             required property var modelData
             Binding {
                 target: placement.modelData.item
                 property: "animateLayout"
-                when: flow.animateLayout && placement.modelData.item.animateLayout !== undefined
-                value: flow.animateLayout
+                when: flow.motion !== null && placement.modelData.item.animateLayout !== undefined
+                value: false
                 restoreMode: Binding.RestoreNone
             }
             Binding {
                 target: placement.modelData.item
                 property: "layoutTargetWidth"
                 when: placement.modelData.item.layoutTargetWidth !== undefined
-                value: flow.actionWidth(placement.modelData.item)
+                value: flow.destination.positions.find(entry => entry.item === placement.modelData.item)?.width ?? 0
                 restoreMode: Binding.RestoreNone
             }
             Binding {
                 target: placement.modelData.item
                 property: "x"
-                value: placement.modelData.x
+                value: flow.current(placement.modelData.item).x
                 restoreMode: Binding.RestoreNone
             }
             Binding {
                 target: placement.modelData.item
                 property: "y"
-                value: placement.modelData.y
+                value: flow.current(placement.modelData.item).y
                 restoreMode: Binding.RestoreNone
             }
         }

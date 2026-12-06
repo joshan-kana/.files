@@ -46,6 +46,23 @@ ShellSurface {
     borderColor: outlined ? theme.focusColor : "transparent"
     fillColor: theme.expressiveSurfaceStrong
 
+    HoverHandler {
+        id: cardHover
+    }
+    StateLayer {
+        theme: card.theme
+        motion: card.motion
+        selected: card.selectedParameter
+        manualHover: cardHover.hovered
+        effectScaleX: 1
+        effectScaleY: 1
+        cornerRadius: card.cornerRadius
+        Accessible.role: Accessible.Button
+        Accessible.name: "Select " + card.title
+        Accessible.onPressAction: card.selectedRequested()
+        onActivated: card.selectedRequested()
+    }
+
     function quantize(next: real): real {
         return Number(Math.max(minimum, Math.min(maximum, minimum + Math.round((next - minimum) / step) * step)).toFixed(2));
     }
@@ -86,7 +103,7 @@ ShellSurface {
             width: parent.width
             height: childrenRect.height
             spacing: card.theme.spacing2
-            readonly property real controlsWidth: adjustHint.width + exactValue.width + (adjustHint.visible ? spacing : 0)
+            readonly property real controlsWidth: Math.min(width, valueControls.naturalWidth + resetAction.implicitWidth + spacing)
             readonly property bool sameLine: width >= card.theme.fontSize(155) + controlsWidth + spacing
             Column {
                 id: copy
@@ -110,68 +127,66 @@ ShellSurface {
                     wrapMode: Text.WordWrap
                 }
             }
-            Row {
-                width: header.controlsWidth
-                height: Math.max(exactValue.implicitHeight, adjustHint.implicitHeight)
+            Flow {
+                width: header.sameLine ? header.controlsWidth : header.width
+                height: childrenRect.height
                 spacing: header.spacing
-                KeyHint {
-                    id: adjustHint
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: card.adjustShortcut.length > 0
-                    width: visible ? implicitWidth : 0
-                    runtime: card.runtime
-                    theme: card.theme
-                    shortcut: card.adjustShortcut
-                    compact: true
+                Row {
+                    id: valueControls
+                    readonly property real naturalWidth: (adjustHint.visible ? adjustHint.implicitWidth + spacing : 0) + Math.max(card.theme.fontSize(85), exactValue.preferredWidth)
+                    width: Math.min(parent.width, naturalWidth)
+                    height: Math.max(exactValue.implicitHeight, adjustHint.implicitHeight)
+                    spacing: header.spacing
+                    KeyHint {
+                        id: adjustHint
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: card.adjustShortcut.length > 0
+                        width: visible ? implicitWidth : 0
+                        runtime: card.runtime
+                        theme: card.theme
+                        shortcut: card.adjustShortcut
+                        compact: true
+                    }
+                    ShellNumericInput {
+                        id: exactValue
+                        width: Math.max(1, Math.min(Math.max(card.theme.fontSize(85), preferredWidth), valueControls.width - adjustHint.width - (adjustHint.visible ? valueControls.spacing : 0)))
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: card.runtime
+                        theme: card.theme
+                        motion: card.motion
+                        title: card.title
+                        value: card.value
+                        minimum: card.minimum
+                        maximum: card.maximum
+                        wholeNumber: card.step === 1
+                        unit: card.unit
+                        inlineReadback: true
+                        confirmable: true
+                        inlineMinimumHeight: card.theme.fontSize(36)
+                        readbackText: card.formattedValue
+                        editShortcut: card.runtime.shellHint(card.action)
+                        enabled: card.valueAvailable && card.supported && !card.busy
+                        onValueCommitted: next => {
+                            if (next !== card.value)
+                                card.valueCommitted(card.step === 1 ? Math.round(next) : Number(next.toFixed(2)));
+                        }
+                        onEditEnded: card.editEnded()
+                    }
                 }
-                ShellNumericInput {
-                    id: exactValue
-                    width: Math.min(Math.max(card.theme.fontSize(85), preferredWidth), Math.max(1, header.width - adjustHint.width - header.spacing))
-                    anchors.verticalCenter: parent.verticalCenter
+                ShellUtilityAction {
+                    id: resetAction
+                    width: Math.min(implicitWidth, header.width)
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
-                    title: card.title
-                    value: card.value
-                    minimum: card.minimum
-                    maximum: card.maximum
-                    wholeNumber: card.step === 1
-                    unit: card.unit
-                    inlineReadback: true
-                    confirmable: true
-                    inlineMinimumHeight: card.theme.fontSize(36)
-                    readbackText: card.formattedValue
-                    editShortcut: card.runtime.shellHint(card.action)
-                    enabled: card.valueAvailable && card.supported && !card.busy
-                    onValueCommitted: next => {
-                        if (next !== card.value)
-                            card.valueCommitted(card.step === 1 ? Math.round(next) : Number(next.toFixed(2)));
-                    }
-                    onEditEnded: card.editEnded()
+                    icon: DesktopIcons.actionGlyph("reset")
+                    title: "Reset"
+                    quietAction: true
+                    Accessible.name: card.resetTitle
+                    shortcut: card.resetShortcut
+                    enabled: card.resetAvailable && !card.busy
+                    onActivated: card.resetRequested()
                 }
-            }
-        }
-
-        // Reset is a separate action, not a fourth column that can squeeze
-        // the setting's name, description and editable value into each other.
-        Row {
-            width: parent.width
-            height: resetAction.implicitHeight
-            Item {
-                width: Math.max(0, parent.width - resetAction.width)
-                height: 1
-            }
-            ShellUtilityAction {
-                id: resetAction
-                width: Math.min(implicitWidth, parent.width)
-                runtime: card.runtime
-                theme: card.theme
-                motion: card.motion
-                icon: DesktopIcons.actionGlyph("reset")
-                title: card.resetTitle
-                shortcut: card.resetShortcut
-                enabled: card.resetAvailable && !card.busy
-                onActivated: card.resetRequested()
             }
         }
 

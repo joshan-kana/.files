@@ -101,6 +101,7 @@ ShellSurface {
 
     CenteredActionFlow {
         id: headerActions
+        motion: hero.motion
         width: hero.actionsBelow ? Math.max(1, hero.width - hero.theme.spacing4 * 2) : hero.actionsNaturalWidth
         x: hero.actionsBelow ? hero.theme.spacing4 : Math.max(0, hero.width - width - hero.theme.spacing3)
         y: hero.actionsBelow ? heroCopy.y + heroCopy.height + hero.theme.spacing3 : Math.max(hero.theme.spacing2, (hero.height - height) / 2)

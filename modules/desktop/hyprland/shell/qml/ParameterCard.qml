@@ -73,6 +73,7 @@ ShellSurface {
 
         CenteredActionFlow {
             id: parameterHeading
+            motion: card.motion
             width: parent.width
             spacing: card.theme.spacing2
 

@@ -619,13 +619,15 @@ Item {
                 }
             }
         }
-        Row {
+        Flow {
+            id: resourceActionsFlow
             width: parent.width
+            height: childrenRect.height
             spacing: panel.theme.spacing2
+            readonly property bool shareLine: width >= panel.theme.fontSize(260) + modeActions.naturalWidth + spacing
             readonly property var unavailable: [panel.resourceState.gpuPercent < 0 ? "GPU load" : "", panel.resourceState.cpuTemperature < 0 ? "CPU temperature" : "", panel.resourceState.gpuTemperature < 0 ? "GPU temperature" : ""].filter(Boolean)
             Column {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(1, parent.width - modeActions.width - parent.spacing)
+                width: resourceActionsFlow.shareLine ? Math.max(1, resourceActionsFlow.width - modeActions.width - resourceActionsFlow.spacing) : resourceActionsFlow.width
                 spacing: panel.theme.spacing1
                 ShellText {
                     visible: parent.parent.unavailable.length > 0
@@ -647,7 +649,8 @@ Item {
             }
             CenteredActionFlow {
                 id: modeActions
-                width: Math.min(parent.width * 0.55, naturalWidth)
+                width: Math.min(resourceActionsFlow.width, naturalWidth)
+                motion: panel.motion
                 spacing: panel.theme.spacing2
                 ShellAction {
                     id: coresAction

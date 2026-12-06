@@ -128,6 +128,7 @@ Item {
         spacing: root.theme.spacing2
         fillWidth: true
         equalWidth: true
+        motion: root.motion
         minimumRowHeight: root.minimumRowHeight
         // A Repeater owns the actual action instances, not a second list of
         // transport state. Geometry follows their current titles and keycaps.
@@ -147,6 +148,7 @@ Item {
                 theme: root.theme
                 motion: root.motion
                 compact: true
+                horizontalCompact: true
                 iconOnly: true
                 iconHint: true
                 connectedGroup: true

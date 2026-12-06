@@ -172,6 +172,7 @@ Column {
         }
         CenteredActionFlow {
             id: exactRow
+            motion: selector.motion
             visible: selector.showField && selector.exactEditable
             width: Math.max(1, parent.width - inlineTitleLabel.width - (inlineTitleLabel.visible ? parent.spacing : 0))
             height: visible ? implicitHeight : 0

@@ -363,6 +363,7 @@ FocusScope {
                 }
                 CenteredActionFlow {
                     id: actions
+                    motion: center.motion
                     width: titleBar.width
                     fillWidth: true
                     spacing: center.theme.spacing2

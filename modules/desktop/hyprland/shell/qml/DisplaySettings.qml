@@ -688,50 +688,35 @@ Column {
                         }
                         onChosen: index => panel.selectMode(panel.refreshModes[index])
                     }
-                }
-            }
-        }
-        ShellSurface {
-            width: parent.width
-            height: vrrContent.implicitHeight + panel.theme.spacing3 * 2
-            theme: panel.theme
-            motion: panel.motion
-            surfaceLayer: ShellSurface.Group
-            fillColor: panel.theme.expressiveSurfaceStrong
-            cornerRadius: panel.theme.radiusMedium
-            Column {
-                id: vrrContent
-                anchors.centerIn: parent
-                width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
-                spacing: panel.theme.spacing1
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: "Variable refresh rate"
-                    textRole: ShellText.Supporting
-                }
-                ShellAction {
-                    id: vrrCycleAction
-                    width: parent.width
-                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    icon: "󰍹"
-                    title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
-                    shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
-                    enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
-                    onActivated: panel.cycleVrr()
-                }
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
-                    textRole: ShellText.Supporting
-                    color: panel.theme.textMuted
-                    wrapMode: Text.WordWrap
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "Variable refresh rate"
+                        textRole: ShellText.Supporting
+                    }
+                    ShellAction {
+                        id: vrrCycleAction
+                        width: parent.width
+                        height: Math.max(panel.theme.minActionTarget, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: "󰍹"
+                        title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
+                        shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
+                        enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
+                        onActivated: panel.cycleVrr()
+                    }
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
+                        textRole: ShellText.Supporting
+                        color: panel.theme.textMuted
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
         }
@@ -752,7 +737,7 @@ Column {
             ShellSurface {
                 id: scaleCell
                 width: layoutParameters.fieldWidth
-                height: scaleCellContent.implicitHeight + panel.theme.spacing3 * 2
+                height: Math.max(scaleCellContent.implicitHeight, orientationCellContent.implicitHeight) + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
                 surfaceLayer: ShellSurface.Group
@@ -792,7 +777,7 @@ Column {
             ShellSurface {
                 id: orientationCell
                 width: layoutParameters.fieldWidth
-                height: orientationCellContent.implicitHeight + panel.theme.spacing3 * 2
+                height: Math.max(scaleCellContent.implicitHeight, orientationCellContent.implicitHeight) + panel.theme.spacing3 * 2
                 theme: panel.theme
                 motion: panel.motion
                 surfaceLayer: ShellSurface.Group
@@ -1096,19 +1081,6 @@ Column {
         runtime: panel.runtime
         theme: panel.theme
         title: "Saved layouts"
-        actions: [
-            ShellUtilityAction {
-                id: saveProfileAction
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("save")
-                title: "Save current layout"
-                shortcut: panel.runtime.shellHint("DisplaySettings.saveProfile")
-                enabled: panel.canSaveProfile
-                onActivated: panel.run("save-profile")
-            }
-        ]
         ShellText {
             visible: panel.autoEligible
             width: parent.width
@@ -1135,54 +1107,73 @@ Column {
             text: "Layout"
             textRole: ShellText.Supporting
         }
-        Row {
-            visible: panel.profiles.length > 0
+        Flow {
+            id: savedLayoutControls
             width: parent.width
-            height: visible ? implicitHeight : 0
+            height: childrenRect.height
             spacing: panel.theme.spacing2
-            ShellValueSelector {
-                id: profileSelector
-                width: Math.max(1, parent.width - loadProfileAction.width - deleteProfileAction.width - parent.spacing * 2)
+            readonly property real minSelectorWidth: panel.theme.fontSize(140)
+            readonly property bool singleRow: panel.profiles.length > 0 && width >= saveProfileAction.implicitWidth + loadProfileAction.implicitWidth + deleteProfileAction.implicitWidth + minSelectorWidth + spacing * 3
+            ShellUtilityAction {
+                id: saveProfileAction
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                title: "Layout"
-                showTitle: false
-                shortcut: panel.runtime.shellHint("DisplaySettings.nextProfile")
-                confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
-                options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
-                selectedIndex: panel.profileIndex
-                enabled: panel.profileActionsAvailable && panel.profiles.length > 0 && panel.deletePending.length === 0
-                onOpened: {
-                    resolutionSelector.cancel();
-                    refreshSelector.cancel();
+                icon: DesktopIcons.actionGlyph("save")
+                title: "Save current layout"
+                shortcut: panel.runtime.shellHint("DisplaySettings.saveProfile")
+                enabled: panel.canSaveProfile
+                onActivated: panel.run("save-profile")
+            }
+            Row {
+                visible: panel.profiles.length > 0
+                width: savedLayoutControls.singleRow ? Math.max(1, savedLayoutControls.width - saveProfileAction.width - savedLayoutControls.spacing) : savedLayoutControls.width
+                height: visible ? implicitHeight : 0
+                spacing: panel.theme.spacing2
+                ShellValueSelector {
+                    id: profileSelector
+                    width: Math.max(1, parent.width - loadProfileAction.width - deleteProfileAction.width - parent.spacing * 2)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Layout"
+                    showTitle: false
+                    shortcut: panel.runtime.shellHint("DisplaySettings.nextProfile")
+                    confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
+                    options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
+                    selectedIndex: panel.profileIndex
+                    enabled: panel.profileActionsAvailable && panel.profiles.length > 0 && panel.deletePending.length === 0
+                    onOpened: {
+                        resolutionSelector.cancel();
+                        refreshSelector.cancel();
+                    }
+                    onChosen: index => panel.profileIndex = index
                 }
-                onChosen: index => panel.profileIndex = index
-            }
-            ShellUtilityAction {
-                id: loadProfileAction
-                height: profileSelector.controlHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("confirm")
-                title: "Preview saved layout"
-                shortcut: panel.runtime.shellHint("DisplaySettings.previewProfile")
-                enabled: panel.profileActionsAvailable && !!panel.profile?.compatible && !profileSelector.expanded
-                onActivated: panel.run("preview-profile", [String(panel.profileIndex)])
-            }
-            ShellUtilityAction {
-                id: deleteProfileAction
-                height: profileSelector.controlHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                icon: DesktopIcons.actionGlyph("delete")
-                title: "Remove selected layout"
-                activeColor: panel.theme.critical
-                shortcut: panel.runtime.shellHint("DisplaySettings.deleteProfile")
-                enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded && panel.deletePending.length === 0
-                onActivated: panel.requestDeleteProfile()
+                ShellUtilityAction {
+                    id: loadProfileAction
+                    height: profileSelector.controlHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("confirm")
+                    title: "Preview saved layout"
+                    shortcut: panel.runtime.shellHint("DisplaySettings.previewProfile")
+                    enabled: panel.profileActionsAvailable && !!panel.profile?.compatible && !profileSelector.expanded
+                    onActivated: panel.run("preview-profile", [String(panel.profileIndex)])
+                }
+                ShellUtilityAction {
+                    id: deleteProfileAction
+                    height: profileSelector.controlHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph("delete")
+                    title: "Remove selected layout"
+                    activeColor: panel.theme.critical
+                    shortcut: panel.runtime.shellHint("DisplaySettings.deleteProfile")
+                    enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded && panel.deletePending.length === 0
+                    onActivated: panel.requestDeleteProfile()
+                }
             }
         }
         ShellText {
