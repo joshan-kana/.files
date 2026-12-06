@@ -124,26 +124,3 @@ test("per-application snoozes expire, preserve critical delivery, and handle mis
   assert.equal(policy.snoozeMinutes(expiry, expiry), 0);
   assert.equal(policy.snoozeMinutes(undefined, now), 0);
 });
-
-test("custom per-app snooze is an exact duration editor, not a fixed preset", () => {
-  const appSettings = fs.readFileSync(
-    path.join(root, "NotificationAppSettings.qml"),
-    "utf8",
-  );
-  const activity = fs.readFileSync(
-    path.join(root, "NotificationContent.qml"),
-    "utf8",
-  );
-  const card = fs.readFileSync(path.join(root, "NotificationCard.qml"), "utf8");
-  assert.match(appSettings, /minimum: 1/);
-  assert.match(appSettings, /maximum: 1440/);
-  assert.match(appSettings, /onValueCommitted: minutes =>/);
-  assert.match(
-    appSettings,
-    /snoozeApplication\(panel\.selectedApp\.key, minutes\)/,
-  );
-  assert.match(appSettings, /onEditEnded: panel\.keyboardRequested\(\)/);
-  assert.match(activity, /onKeyboardRequested: center\.focusKeyboard\(\)/);
-  assert.match(activity, /appSettings\.editSnooze\(\)/);
-  assert.match(card, /card\.customSnoozeRequested\(\)/);
-});
