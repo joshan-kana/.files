@@ -5,7 +5,6 @@ CenteredActionFlow {
     id: bar
     required property RuntimeConfig runtime
     required property Theme theme
-    required property Motion motion
     required property var entries
     signal actionRequested(string action)
 

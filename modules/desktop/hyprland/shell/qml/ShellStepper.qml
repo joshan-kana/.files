@@ -29,21 +29,43 @@ Item {
     signal valueCommitted(real next)
     signal editEnded
     property real spacing: Math.max(2, theme.spacing1 / 2)
-    readonly property real minimumButtonsWidth: Math.max(down.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + Math.max(up.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + spacing * 2
-    implicitWidth: minimumButtonsWidth + readbackSurface.implicitWidth
-    readonly property real namedLayoutWidth: minimumButtonsWidth + Math.max(readbackWidth, titleMetrics.advanceWidth + theme.spacing2 * 2, preciseInput.preferredWidth + theme.spacing2 * 2, valueText.implicitWidth + theme.spacing2 * 2)
+    readonly property real minimumButtonWidth: Math.max(theme.minActionTarget, theme.fontSize(90))
+    readonly property real minimumButtonsWidth: Math.max(down.implicitWidth, fillAvailableWidth ? minimumButtonWidth : 0) + Math.max(up.implicitWidth, fillAvailableWidth ? minimumButtonWidth : 0) + spacing * 2
     TextMetrics {
         id: titleMetrics
         text: stepper.title
-        font: titleText.font
+        font.family: stepper.runtime.fontSans
+        font.pixelSize: stepper.theme.fontUtility
     }
-    readonly property bool stacked: (animateLayout && layoutTargetWidth > 0 ? layoutTargetWidth : width) + 1 < implicitWidth
+    TextMetrics {
+        id: valueMetrics
+        text: stepper.readback
+        font.family: stepper.runtime.fontMono
+        font.pixelSize: stepper.theme.fontReadback
+        font.weight: Font.DemiBold
+    }
+    // Never measure the live, wrapped readback surface to determine the
+    // enclosing flow's destination: its width already depends on that flow.
+    readonly property real naturalReadbackWidth: Math.max(readbackWidth, valueMetrics.advanceWidth + theme.spacing2 * 2, theme.showActionNames ? titleMetrics.advanceWidth + theme.spacing2 * 2 : 0)
+    implicitWidth: minimumButtonsWidth + naturalReadbackWidth
+
     readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
-    // Natural height drives the wrapping layout; painted controls stretch to
-    // the shared row height without feeding that stretch back into sizing.
-    readonly property real readbackNaturalHeight: Math.max(theme.minActionTarget, labels.implicitHeight + theme.spacing2 * 2, buttonHeight)
-    implicitHeight: stacked ? readbackNaturalHeight + spacing + buttonHeight : readbackNaturalHeight
-    readonly property real preferredLayoutHeight: implicitHeight
+    function readbackHeightForWidth(proposedWidth: real): real {
+        const available = Math.max(1, proposedWidth - theme.spacing2 * 2);
+        const titleLines = theme.showActionNames ? Math.max(1, Math.ceil(titleMetrics.advanceWidth / available)) : 0;
+        const valueLines = Math.max(1, Math.ceil(valueMetrics.advanceWidth / available));
+        return Math.max(theme.minActionTarget, buttonHeight, titleLines * theme.fontUtility * 1.3 + valueLines * theme.fontReadback * 1.3 + theme.spacing2 * 2);
+    }
+    function layoutHeightForWidth(proposedWidth: real): real {
+        const willStack = proposedWidth + 1 < implicitWidth;
+        const readbackArea = willStack ? proposedWidth : Math.max(1, proposedWidth - minimumButtonsWidth);
+        const naturalHeight = readbackHeightForWidth(readbackArea);
+        return willStack ? naturalHeight + spacing + buttonHeight : naturalHeight;
+    }
+    readonly property bool stacked: (layoutTargetWidth > 0 ? layoutTargetWidth : width) + 1 < implicitWidth
+    readonly property real readbackNaturalHeight: readbackHeightForWidth(stacked ? width : Math.max(1, width - minimumButtonsWidth))
+    implicitHeight: layoutHeightForWidth(layoutTargetWidth > 0 ? layoutTargetWidth : width)
+    readonly property real preferredLayoutHeight: layoutHeightForWidth(implicitWidth)
     height: implicitHeight
     Behavior on x {
         enabled: stepper.animateLayout
@@ -95,7 +117,7 @@ Item {
     }
     ShellAction {
         id: down
-        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
+        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.minimumButtonWidth : 0)
         height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
         x: stepper.stacked ? (stepper.width - down.width - up.width - stepper.spacing) / 2 : 0
         y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2
@@ -119,7 +141,7 @@ Item {
     }
     ShellSurface {
         id: readbackSurface
-        implicitWidth: Math.max(stepper.readbackWidth, stepper.editable ? preciseInput.preferredWidth + stepper.theme.spacing2 * 2 : valueText.implicitWidth + stepper.theme.spacing2 * 2, titleText.visible ? titleText.implicitWidth + stepper.theme.spacing2 * 2 : 0)
+        implicitWidth: stepper.naturalReadbackWidth
         width: Math.max(1, Math.min(stepper.width, stepper.stacked ? stepper.width : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)))
         height: stepper.stacked ? stepper.readbackNaturalHeight : Math.max(stepper.readbackNaturalHeight, stepper.height)
         x: stepper.stacked ? (stepper.width - width) / 2 : down.width + stepper.spacing
@@ -194,7 +216,7 @@ Item {
     }
     ShellAction {
         id: up
-        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.theme.fontSize(72) : 0)
+        width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.minimumButtonWidth : 0)
         height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
         x: stepper.stacked ? down.x + down.width + stepper.spacing : readbackSurface.x + readbackSurface.width + stepper.spacing
         y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2

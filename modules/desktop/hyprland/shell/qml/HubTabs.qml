@@ -232,7 +232,7 @@ Item {
             rightMargin: root.theme.spacing2
             top: parent.top
         }
-        width: Math.max(root.theme.minActionTarget, labelsButton.namedLayoutWidth)
+        width: labelsButton.width
         height: 42
         ShellAction {
             id: labelsButton

@@ -20,8 +20,7 @@ FocusScope {
     property bool helpOpen: false
     readonly property string visualizerMode: appearance.spectrumPresentation("mediaVisualizerMode")
     readonly property bool lyricsVisible: appearance.mediaLyricsVisible
-    // One painted action density for all four rows in both label modes.
-    readonly property real actionRowHeight: Math.max(theme.minActionTarget, theme.fontSize(70))
+    readonly property real actionRowHeight: theme.minActionTarget
     property bool scrubbing: false
     property real scrubFraction: 0
     readonly property var helpBindings: [
@@ -256,7 +255,7 @@ FocusScope {
                     spacing: content.theme.spacing2
 
                     MarqueeText {
-                        width: Math.max(1, parent.width - (trackIdentity.y < resetPreferredAction.height ? resetPreferredSlot.width + content.theme.spacing2 : 0))
+                        width: Math.max(1, parent.width - (trackIdentity.y < resetPreferredAction.height ? resetPreferredAction.width + content.theme.spacing2 : 0))
                         text: content.media.available ? content.media.title : "Nothing playing"
                         color: content.theme.textStrong
                         font.family: content.runtime.fontSans
@@ -284,27 +283,19 @@ FocusScope {
                     }
                 }
 
-                // Reserve the named action's footprint, but let its painted
-                // button expand from its own center as Labels changes.
-                Item {
-                    id: resetPreferredSlot
+                ShellUtilityAction {
+                    id: resetPreferredAction
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    width: resetPreferredAction.namedLayoutWidth
-                    height: resetPreferredAction.height
-                    ShellUtilityAction {
-                        id: resetPreferredAction
-                        anchors.centerIn: parent
-                        runtime: content.runtime
-                        theme: content.theme
-                        motion: content.motion
-                        animateLayout: true
-                        title: "Restore default player"
-                        icon: DesktopIcons.actionGlyph("reset")
-                        shortcut: content.runtime.shellHint("MediaContent.preferReset")
-                        enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
-                        onActivated: content.media.resetPreferredPlayer()
-                    }
+                    runtime: content.runtime
+                    theme: content.theme
+                    motion: content.motion
+                    animateLayout: true
+                    title: "Restore default player"
+                    icon: DesktopIcons.actionGlyph("reset")
+                    shortcut: content.runtime.shellHint("MediaContent.preferReset")
+                    enabled: content.media.appearance.hasOverride("mediaPreferredPlayer")
+                    onActivated: content.media.resetPreferredPlayer()
                 }
             }
         }
@@ -521,6 +512,7 @@ FocusScope {
 
                 CenteredActionFlow {
                     id: mediaModes
+                    motion: content.motion
                     minimumRowHeight: content.actionRowHeight
                     width: parent.width
                     spacing: content.theme.spacing2
@@ -528,11 +520,12 @@ FocusScope {
                     ShellAction {
                         id: shuffleAction
                         width: mediaModes.actionWidth(shuffleAction)
-                        height: Math.max(46, mediaModes.rowHeight(shuffleAction))
+                        height: mediaModes.rowHeight(shuffleAction)
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
                         compact: true
+                        horizontalCompact: true
                         iconOnly: true
                         iconHint: true
                         icon: "󰒝"
@@ -548,11 +541,12 @@ FocusScope {
                     ShellAction {
                         id: repeatAction
                         width: mediaModes.actionWidth(repeatAction)
-                        height: Math.max(46, mediaModes.rowHeight(repeatAction))
+                        height: mediaModes.rowHeight(repeatAction)
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
                         compact: true
+                        horizontalCompact: true
                         iconOnly: true
                         iconHint: true
                         icon: content.media.repeatState === 1 ? "󰑘" : "󰑖"
@@ -568,11 +562,12 @@ FocusScope {
                     ShellAction {
                         id: playerAction
                         width: mediaModes.actionWidth(playerAction)
-                        height: Math.max(46, mediaModes.rowHeight(playerAction))
+                        height: mediaModes.rowHeight(playerAction)
                         runtime: content.runtime
                         theme: content.theme
                         motion: content.motion
                         compact: true
+                        horizontalCompact: true
 
                         icon: "󰎄"
                         title: "Player"
@@ -597,6 +592,7 @@ FocusScope {
             spacing: content.theme.spacing2
             CenteredActionFlow {
                 id: mediaDisplayActions
+                motion: content.motion
                 minimumRowHeight: content.actionRowHeight
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -606,11 +602,12 @@ FocusScope {
                 ShellAction {
                     id: visualizerAction
                     width: mediaDisplayActions.actionWidth(visualizerAction)
-                    height: Math.max(42, mediaDisplayActions.rowHeight(visualizerAction))
+                    height: mediaDisplayActions.rowHeight(visualizerAction)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
+                    horizontalCompact: true
 
                     icon: DesktopIcons.spectrumGlyph(content.visualizerMode)
                     title: "Visualiser"
@@ -623,11 +620,12 @@ FocusScope {
                 ShellAction {
                     id: lyricsAction
                     width: mediaDisplayActions.actionWidth(lyricsAction)
-                    height: Math.max(42, mediaDisplayActions.rowHeight(lyricsAction))
+                    height: mediaDisplayActions.rowHeight(lyricsAction)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
+                    horizontalCompact: true
 
                     icon: content.lyricsVisible ? "󰨖" : "󰨕"
                     title: "Lyrics"
@@ -664,6 +662,7 @@ FocusScope {
             }
             CenteredActionFlow {
                 id: mediaPreferenceActions
+                motion: content.motion
                 minimumRowHeight: content.actionRowHeight
                 width: parent.width
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -672,11 +671,12 @@ FocusScope {
                 ShellAction {
                     id: preferredAction
                     width: mediaPreferenceActions.actionWidth(preferredAction)
-                    height: Math.max(40, mediaPreferenceActions.rowHeight(preferredAction))
+                    height: mediaPreferenceActions.rowHeight(preferredAction)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
+                    horizontalCompact: true
 
                     title: content.media.persistentPreference !== "" ? "Use auto selection" : "Prefer current app"
                     icon: content.media.persistentPreference !== "" ? "󰐄" : "󰐃"
@@ -690,11 +690,12 @@ FocusScope {
                     id: raiseAction
                     enabled: content.media.canRaise && !playerWindowLookup.running
                     width: mediaPreferenceActions.actionWidth(raiseAction)
-                    height: Math.max(40, mediaPreferenceActions.rowHeight(raiseAction))
+                    height: mediaPreferenceActions.rowHeight(raiseAction)
                     runtime: content.runtime
                     theme: content.theme
                     motion: content.motion
                     compact: true
+                    horizontalCompact: true
 
                     title: "Open player"
                     icon: DesktopIcons.actionGlyph("open")
