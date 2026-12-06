@@ -23,6 +23,7 @@ Column {
     property string operation: "status"
     property bool refreshPending: false
     property real pendingZoom: NaN
+    property var pendingSet: null
     readonly property bool busy: worker.running
     readonly property bool foregroundBusy: busy && operation !== "status"
     readonly property bool hasTouchpad: (devices.touchpads || []).length > 0
@@ -122,6 +123,11 @@ Column {
             deviceRefresh.stop();
             refreshPending = false;
             pendingZoom = NaN;
+            pendingSet = null;
+            for (const control of [zoomControl, ...numericControls()]) {
+                if (control)
+                    control.keyboardTarget = NaN;
+            }
         }
     }
 
@@ -166,6 +172,13 @@ Column {
             Qt.callLater(() => refresh());
     }
     function set(key: string, next: var): void {
+        if (busy) {
+            pendingSet = {
+                key,
+                value: next
+            };
+            return;
+        }
         if (valueAvailable(key) && value(key) === next)
             return;
         run("set", [key, JSON.stringify(next)]);
@@ -303,6 +316,7 @@ Column {
             valueAvailable: panel.valueAvailable(modelData.key) && !!panel.bounds[modelData.key]
             supported: modelData.group !== "touchpad" || panel.hasTouchpad
             resetAvailable: panel.overridden(modelData.key)
+            queueKeyboardUpdates: true
             selectedParameter: panel.selectedAction === modelData.action
             onSelectedRequested: panel.selectedAction = modelData.action
             busy: panel.busy
@@ -340,6 +354,10 @@ Column {
         onExited: (exitCode, exitStatus) => {
             if (!panel.engaged)
                 return;
+            // Commit the latest keyboard target after native readback.
+            // Autorepeated input must not issue overlapping shell commands.
+            const pendingSet = panel.pendingSet;
+            panel.pendingSet = null;
             if (Number.isFinite(panel.pendingZoom)) {
                 const target = panel.pendingZoom;
                 panel.pendingZoom = NaN;
@@ -354,6 +372,10 @@ Column {
             }
             if (exitCode !== 0) {
                 panel.feedback = errors.text.trim().slice(0, 160) || "Input operation failed";
+                for (const control of [zoomControl, ...panel.numericControls()]) {
+                    if (control)
+                        control.keyboardTarget = NaN;
+                }
                 return;
             }
             try {
@@ -370,6 +392,8 @@ Column {
                 if (panel.zoomAvailable)
                     panel.zoom = state.zoom;
                 panel.feedback = "";
+                if (pendingSet !== null)
+                    Qt.callLater(() => panel.set(pendingSet.key, pendingSet.value));
             } catch (_) {
                 panel.feedback = "Invalid native input readback";
             }
@@ -379,6 +403,7 @@ Column {
     InputParameterControl {
         id: zoomControl
         selectedParameter: panel.selectedAction === action
+        queueKeyboardUpdates: true
         onSelectedRequested: panel.selectedAction = action
         width: parent.width
         runtime: panel.runtime
