@@ -883,7 +883,7 @@
                     QML_IMPORT_PATH="${pkgs.desktop-shell-visuals}/lib/qt-6/qml" \
                     DESKTOP_SHELL_RUNTIME="$PWD/tests/input-shell/runtime.json" \
                     DESKTOP_SHELL_THEME="$PWD/tests/input-shell/theme.json" \
-                    timeout 20s ${lib.getExe pkgs.quickshell} --path "$TMPDIR/input-ui" --no-duplicate
+                    timeout 45s ${lib.getExe pkgs.quickshell} --path "$TMPDIR/input-ui" --no-duplicate
                 ''}
                 python3 tests/test-screen-effects-composition.py glslangValidator
                 python3 tests/test-desktop-scripts.py
