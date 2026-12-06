@@ -96,9 +96,9 @@ Item {
     property bool shareRequested: false
     property bool apSupported: false
     property bool apKnown: false
-    property alias hotspotConfirmation: hotspotGuard.pending
+    property alias hotspotConfirmation: internalHotspotGuard.pending
     property ConfirmationState hotspotGuard: ConfirmationState {
-        id: hotspotGuard
+        id: internalHotspotGuard
         onExpired: panel.statusText = "Hotspot confirmation expired"
     }
     readonly property string wifiDeviceName: system.wifiDevice?.name || ""
