@@ -301,6 +301,23 @@ class InputSettingsTests(unittest.TestCase):
         self.assertEqual(len(send.call_args_list), 4)
         self.assertIn("zoom_factor = 1.0", send.call_args_list[-1].args[2])
 
+    def test_keyboard_inventory_excludes_non_keyboard_power_controls(self):
+        """Count actual keyboard-class devices independently of compositor main flags."""
+        snapshot = {
+            "mice": [{"name": "Synthetic pointer"}],
+            "keyboards": [
+                {"name": "power-button", "main": True, "capsLock": False, "numLock": False},
+                {"name": "Keyboard Alpha", "capsLock": False, "numLock": True},
+                {"name": "Keyboard Beta", "numLock": False},
+                {"name": "Unknown button", "main": False},
+            ],
+            "touchpads": [],
+        }
+        with mock.patch.object(inputs, "native", return_value=json.dumps(snapshot)):
+            inventory = inputs.devices()
+        self.assertEqual(inventory["keyboards"], ["Keyboard Alpha", "Keyboard Beta"])
+        self.assertEqual(inventory["mice"], ["Synthetic pointer"])
+
     def test_device_inventory_rejects_malformed_native_responses(self):
         """Reject invalid compositor device lists instead of leaking attribute errors."""
         with mock.patch.object(inputs, "native", return_value="null"), self.assertRaises(ValueError):

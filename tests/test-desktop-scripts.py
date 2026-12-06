@@ -520,9 +520,25 @@ esac
             display.preview_vrr("DP-1", "2")
             self.assertIn("vrr = 2", apply.call_args.args[0])
             self.assertEqual(config.read_text(), original)
+            preview = display.status()["monitors"][0]
+            self.assertEqual(preview["configuredVrrMode"], 0)
+            self.assertEqual(preview["previewVrrMode"], 2)
+            self.assertFalse(preview["vrr"], "Live VRR activity is not per-monitor policy readback")
             display.confirm(display.pending())
             self.assertIn("vrr = 2", config.read_text())
-            self.assertEqual(display.status()["monitors"][0]["configuredVrrMode"], 2)
+            committed = display.status()["monitors"][0]
+            self.assertEqual(committed["configuredVrrMode"], 2)
+            self.assertIsNone(committed["previewVrrMode"])
+            # A rejected native request cannot be mistaken for a confirmed
+            # change merely because the saved monitor rule remains parseable.
+            previous = config.read_text()
+            with (
+                mock.patch.object(display, "apply_rule", side_effect=ValueError("Native request rejected")),
+                self.assertRaises(ValueError),
+            ):
+                display.preview_vrr("DP-1", "1")
+            self.assertIsNone(display.pending())
+            self.assertEqual(config.read_text(), previous)
 
     def test_automatic_display_restore_requires_unique_trusted_hardware(self):
         """Auto restoration must never guess an output's identity or bypass preview."""

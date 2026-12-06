@@ -30,6 +30,7 @@ ShellRoot {
         property real panelWidth: 960
         property real scaleForTest: 1
         property bool namesForTest: true
+        property int actionActivations: 0
         property real zoomForTest: 1
         property var zoomBoundsForTest: ({
                 min: 1,
@@ -87,6 +88,43 @@ ShellRoot {
                 })
         }
 
+        property var declaredPreferences: ({
+                level: 4,
+                mode: "ordinary",
+                tuning: {
+                    attack: 0.4,
+                    release: 0.7
+                }
+            })
+        Desktop.PreferenceStore {
+            id: preferences
+            category: "SyntheticPreferenceTest"
+            location: "file://" + Quickshell.env("HOME") + "/desktop-test-preferences.ini"
+            defaults: viewport.declaredPreferences
+            constraints: ({
+                    level: {
+                        min: 0,
+                        max: 12,
+                        integer: true
+                    },
+                    mode: {
+                        values: ["ordinary", "quiet"]
+                    }
+                })
+            objectConstraints: ({
+                    tuning: {
+                        attack: {
+                            min: 0,
+                            max: 1
+                        },
+                        release: {
+                            min: 0,
+                            max: 1
+                        }
+                    }
+                })
+        }
+
         // Real primitives, intentionally unrelated to current feature titles:
         // text scale, label visibility and readback are tested as contracts.
         Desktop.ShellAction {
@@ -105,6 +143,7 @@ ShellRoot {
             actionId: "Fixture.action"
             readback: "62%"
             animateLayout: true
+            onActivated: viewport.actionActivations++
         }
         Desktop.ShellAction {
             id: specimenSwitch
@@ -202,7 +241,7 @@ ShellRoot {
             const hints = visibleHints(item);
             verify(hints.length === 1, label + " exposes one shortcut");
             const position = hints[0].mapToItem(item, 0, 0);
-            verify(position.x >= 0 && position.x + hints[0].width <= item.width + 1, label + " horizontal shortcut bounds");
+            verify(position.x >= 0 && position.x + hints[0].width <= item.width + 1, label + " horizontal shortcut bounds (x=" + position.x + ", hintWidth=" + hints[0].width + ", itemWidth=" + item.width + ", implicitItemWidth=" + item.implicitWidth + ", fontScale=" + viewport.scaleForTest + ", named=" + viewport.namesForTest + ")");
             verify(position.y >= 0 && position.y + hints[0].height <= item.height + 1, label + " vertical shortcut bounds");
             verify(Math.abs(item.width - position.x - hints[0].width - (item.horizontalCompact ? item.horizontalPadding : theme.spacing2)) <= 2, label + " consistent trailing shortcut inset");
         }
@@ -236,6 +275,8 @@ ShellRoot {
                         const editor = children.find(item => item.inlineReadback === true && item.title === card.title);
                         const reset = children.find(item => item.title === card.resetTitle && item.trigger !== undefined);
                         verify(name && editor && reset, "numeric input identity, editor and reset remain available");
+                        verify(reset.visible, card.title + " keeps its reset available in the layout");
+                        verify(reset.enabled === card.resetAvailable, card.title + " reset activation follows the real override state");
                         for (const item of [name, editor, reset]) {
                             const origin = item.mapToItem(card, 0, 0);
                             verify(origin.x >= -1 && origin.x + item.width <= card.width + 1, card.title + " clips horizontally at " + width + " / " + scale);
@@ -412,6 +453,40 @@ ShellRoot {
             specimenStepper.width = 315;
         }
 
+        function testPreferenceStore() {
+            preferences.resetAll();
+            verify(!preferences.hasOverrides && preferences.value("level") === 4, "Preferences inherit a synthetic baseline");
+            preferences.set("level", 9);
+            verify(preferences.has("level") && preferences.value("level") === 9, "An explicit override takes effect");
+            declaredPreferences = {
+                level: 6,
+                mode: "quiet",
+                tuning: {
+                    attack: 0.2,
+                    release: 0.7
+                }
+            };
+            verify(preferences.value("level") === 9 && preferences.value("mode") === "quiet", "Unspecified keys track changed declarations");
+            preferences.reset("level");
+            verify(preferences.value("level") === 6 && !preferences.hasOverrides, "Reset returns to the new declaration");
+            preferences.setMany({
+                level: -1,
+                mode: "unknown",
+                tuning: {
+                    attack: 3
+                }
+            });
+            verify(!preferences.hasOverrides, "Invalid values cannot become persisted overrides");
+            preferences.setMany({
+                level: 8,
+                mode: "ordinary"
+            });
+            preferences.reset("level");
+            verify(preferences.value("mode") === "ordinary" && preferences.hasOverrides, "Reset leaves unrelated overrides intact");
+            preferences.resetAll();
+            verify(!preferences.hasOverrides && preferences.value("mode") === "quiet", "Reset all restores the current declared baseline");
+        }
+
         function testSharedConnectedPressDeformation() {
             // A grouped action still compresses on X and Y. Grouping changes
             // neighbour feedback, not whether the pressed surface deforms.
@@ -419,11 +494,14 @@ ShellRoot {
             motion.sceneEnabled = true;
             viewport.namesForTest = true;
             driver.wait(25);
+            const before = viewport.actionActivations;
             driver.mousePress(specimenAction, specimenAction.width / 2, specimenAction.height / 2);
+            verify(viewport.actionActivations === before + 1, "Pointer activates once on press, not release");
             driver.wait(110);
             verify(specimenAction.visualPressed, "Grouped tile receives pointer press");
             verify(specimenAction.bodyScaleX < 0.999 && specimenAction.bodyScaleY < 0.999, "Grouped tile deforms on both axes");
             driver.mouseRelease(specimenAction, specimenAction.width / 2, specimenAction.height / 2);
+            verify(viewport.actionActivations === before + 1, "Pointer release cannot duplicate activation");
             driver.wait(240);
             specimenAction.connectedGroup = false;
             motion.sceneEnabled = null;
@@ -449,9 +527,10 @@ ShellRoot {
                 viewport.testPointerAndKeyboard();
                 viewport.testExactEntry();
                 viewport.testDisconnectedDevices();
+                viewport.testPreferenceStore();
                 viewport.testSharedLabelPresentation();
                 viewport.testSharedConnectedPressDeformation();
-                console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices, shared action presentation and live readbacks");
+                console.log("INPUT_TEST_PASS: layout, keyboard, drag, exact pointer entry, validation, disconnected devices, shared action presentation persistent reset semantics and live readbacks");
                 Qt.quit();
             }
         }

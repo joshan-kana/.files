@@ -34,6 +34,18 @@ test("a non-keyboard main device never replaces real keyboard state", () => {
   assert.equal(state.layoutName, "Layout");
 });
 
+test("device counts agree with input inventory when compositor reports power controls", () => {
+  const state = keyboard.snapshot({
+    keyboards: [
+      { name: "power-button", main: true, capsLock: false, numLock: false },
+      { name: "Keyboard Alpha", capsLock: false, numLock: true },
+      { name: "Keyboard Beta", numLock: false },
+      { name: "Unknown button" },
+    ],
+  });
+  assert.equal(state.deviceCount, 2);
+});
+
 test("multiple keyboards do not silently collapse conflicting state to off", () => {
   const state = keyboard.snapshot({
     keyboards: [
