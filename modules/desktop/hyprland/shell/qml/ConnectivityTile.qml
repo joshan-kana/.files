@@ -23,21 +23,20 @@ Item {
     property bool checked: connected
     property string primaryName: "Toggle " + title
     property string detailName: "Open " + title + " controls"
-    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), shortcutHint.implicitWidth) + detailAction.implicitWidth + theme.spacing3)
-    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), shortcutHint.implicitWidth) + detailAction.implicitWidth + theme.spacing3)
-    readonly property var overflowHints: [...(shortcut.length > 0 && !primaryHintFits ? [
-                {
-                    shortcut: shortcut,
-                    label: primaryName,
-                    available: primaryAvailable && !pending
-                }
-            ] : []), ...(detailShortcut.length > 0 && !detailHintFits ? [
-                {
-                    shortcut: detailShortcut,
-                    label: "Open " + title,
-                    available: true
-                }
-            ] : [])]
+    readonly property bool pairedHintsFit: quickAction.hintsFit(width, shortcutHint.implicitWidth, detailAction.implicitWidth)
+    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || pairedHintsFit)
+    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || pairedHintsFit)
+    readonly property var overflowHints: quickAction.hiddenHints({
+        shortcut: shortcut,
+        name: primaryName,
+        available: primaryAvailable && !pending,
+        fits: primaryHintFits
+    }, {
+        shortcut: detailShortcut,
+        name: detailName,
+        available: true,
+        fits: detailHintFits
+    })
     property bool pending: false
     property bool scanning: false
     property bool failed: false

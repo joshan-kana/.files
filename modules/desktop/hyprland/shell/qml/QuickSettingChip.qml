@@ -34,21 +34,20 @@ Item {
 
     // A direct action retains its shortcut even when the keycap cannot fit.
     // The owning Controls footer renders only the omitted keycaps.
-    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing3)
-    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || width >= theme.spacing2 * 4 + Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing3)
-    readonly property var overflowHints: [...(shortcut.length > 0 && !primaryHintFits ? [
-                {
-                    shortcut: shortcut,
-                    label: primaryName,
-                    available: primaryAvailable
-                }
-            ] : []), ...(detailShortcut.length > 0 && !detailHintFits ? [
-                {
-                    shortcut: detailShortcut,
-                    label: detailName,
-                    available: true
-                }
-            ] : [])]
+    readonly property bool pairedHintsFit: quickAction.hintsFit(width, primaryHint.implicitWidth, detailHint.implicitWidth)
+    readonly property bool primaryHintFits: shortcut.length > 0 && (detailShortcut.length === 0 || pairedHintsFit)
+    readonly property bool detailHintFits: detailShortcut.length > 0 && (shortcut.length === 0 || pairedHintsFit)
+    readonly property var overflowHints: quickAction.hiddenHints({
+        shortcut: shortcut,
+        name: primaryName,
+        available: primaryAvailable,
+        fits: primaryHintFits
+    }, {
+        shortcut: detailShortcut,
+        name: detailName,
+        available: true,
+        fits: detailHintFits
+    })
 
     property bool foregroundBusy: false
     property color foregroundColor: theme.progressColor
