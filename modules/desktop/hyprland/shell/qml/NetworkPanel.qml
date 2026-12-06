@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import "DesktopIcons.js" as DesktopIcons
 import Quickshell.Io
 import Quickshell.Networking
@@ -15,12 +16,43 @@ Item {
 
     signal keyboardRequested
 
+    // The active Network detail owns its actions and local key navigation.
+    // The hub still owns navigation between views and text focus precedence.
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SystemContent.legend.select_network"),
+            action: "Select network"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.join_disconnect"),
+            action: "Join / disconnect"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.toggle_wi_fi_saved_connections"),
+            action: "Toggle Wi-Fi / saved connections"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.details_refresh_current_view"),
+            action: "Details / refresh current view"
+        },
+        {
+            key: runtime.shellHint("NetworkPanel.checkConnectivity"),
+            action: "Run configured NetworkManager connectivity check"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.advanced_network_editor"),
+            action: "Advanced network editor"
+        }
+    ]
+
     property bool open: false
     property int selectedIndex: 0
     property var pendingNetwork: null
     property string password: ""
     property string statusText: ""
     property bool statusError: false
+    // Completed operations remain reportable after the panel is dismissed.
+    property bool unseenOperationResult: false
 
     // Credentials stay in memory only during an explicitly opened QR view.
     property string shareText: ""
@@ -69,10 +101,9 @@ Item {
             id: hotspotError
         }
         onExited: (code, status) => {
-            if (!panel.open)
-                return;
             panel.statusError = code !== 0;
             panel.statusText = code === 0 ? "HOTSPOT REQUEST ACCEPTED · VERIFY IN NETWORKMANAGER" : "Hotspot failed: " + hotspotError.text.trim().slice(0, 120);
+            panel.unseenOperationResult = !panel.open;
             panel.hotspotConfirmation = "";
             panel.refreshSaved();
             panel.refreshDetails();
@@ -216,9 +247,8 @@ Item {
             id: editError
         }
         onExited: function (code, status) {
-            if (!panel.profileEditing)
-                return;
             panel.statusError = code !== 0;
+            panel.unseenOperationResult = !panel.open;
             if (code === 0) {
                 panel.profileOriginal = Object.assign({}, panel.profileDraft);
                 panel.statusText = "Saved · changes take effect on next connection";
@@ -556,6 +586,7 @@ Item {
         onExited: (exitCode, exitStatus) => {
             panel.statusText = exitCode === 0 ? "CONNECTION UPDATED" : "CONNECTION FAILED // " + panel.actionError.text.trim().slice(0, 115);
             panel.statusError = exitCode !== 0;
+            panel.unseenOperationResult = !panel.open;
             panel.actionUuid = "";
             panel.refreshSaved();
             if (panel.detailView)
@@ -667,8 +698,11 @@ Item {
             wifiCapability.exec([runtime.nmcli, "-g", "WIFI-PROPERTIES.AP", "device", "show", wifiDeviceName]);
         pendingNetwork = null;
         password = "";
-        statusText = "";
-        statusError = false;
+        if (!unseenOperationResult && !hotspotOperation.running && !profileAction.running && !editApply.running) {
+            statusText = "";
+            statusError = false;
+        }
+        unseenOperationResult = false;
         selectedIndex = selectedNetworkIndex();
         savedView = false;
         detailView = false;
@@ -688,8 +722,10 @@ Item {
         password = "";
         shareText = "";
         hotspotConfirmation = "";
-        statusText = "";
-        statusError = false;
+        if (!hotspotOperation.running && !profileAction.running && !editApply.running) {
+            statusText = "";
+            statusError = false;
+        }
         savedView = false;
         detailView = false;
         detailRows = [];
@@ -698,6 +734,89 @@ Item {
         profileTextEditing = false;
         open = false;
         keyboardRequested();
+    }
+
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (passwordPrompt || profileTextEditing)
+            return false;
+        const matches = action => runtime.shellMatchesHint(action, key, modifiers);
+        const up = runtime.shellNavigates("controls", "up", key, "all", modifiers);
+        const down = runtime.shellNavigates("controls", "down", key, "all", modifiers);
+        const left = runtime.shellNavigates("controls", "left", key, "all", modifiers);
+        const right = runtime.shellNavigates("controls", "right", key, "all", modifiers);
+        const back = key === runtime.shellKeyCode("controls", "Backspace");
+        const enter = key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter");
+
+        if (profileEditing) {
+            if (matches("NetworkPanel.saveProfile")) {
+                if (!autoRepeat)
+                    saveProfile();
+            } else if (up) {
+                moveSelection(-1);
+            } else if (down) {
+                moveSelection(1);
+            } else if (left) {
+                adjustProfileField(-1);
+            } else if (right) {
+                adjustProfileField(1);
+            } else if (enter) {
+                if (!autoRepeat)
+                    editProfileField();
+            } else if (back) {
+                closeProfileEditor();
+            } else {
+                return false;
+            }
+            return true;
+        }
+        // A confirmation reserves the whole detail's input scope.
+        if (hotspotConfirmation.length > 0) {
+            if (matches("NetworkPanel.confirmHotspot") && !autoRepeat)
+                hotspotAction.trigger();
+            else if (matches("NetworkPanel.cancelHotspot") && !autoRepeat)
+                hotspotCancelAction.trigger();
+            return true;
+        }
+        if (matches("NetworkPanel.shareWifi")) {
+            if (!autoRepeat)
+                wifiShareAction.trigger();
+        } else if (matches("NetworkPanel.hotspot")) {
+            if (!autoRepeat)
+                hotspotAction.trigger();
+        } else if (matches("NetworkPanel.checkConnectivity")) {
+            if (!autoRepeat)
+                connectivityCheckAction.trigger();
+        } else if (matches("NetworkPanel.editProfile") && detailView) {
+            if (!autoRepeat)
+                openProfileEditor();
+        } else if (up) {
+            moveSelection(-1);
+        } else if (down) {
+            moveSelection(1);
+        } else if (key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") || key === runtime.shellKeyCode("controls", "PageDown") || (key === runtime.shellKeyCode("controls", "D") && !runtime.shellModifier("controls", "Shift", modifiers))) {
+            moveHalfPage(key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") ? -1 : 1);
+        } else if (enter) {
+            if (!autoRepeat)
+                activateSelected();
+        } else if (matches("NetworkPanel.detail")) {
+            if (!autoRepeat)
+                toggleDetailView();
+        } else if (matches("NetworkPanel.refresh") && (detailView || savedView)) {
+            if (!autoRepeat)
+                triggerRefresh();
+        } else if (matches("NetworkPanel.saved") && !detailView) {
+            if (!autoRepeat)
+                toggleSavedView();
+        } else if (matches("NetworkPanel.toggleWifi") && !savedView) {
+            if (!autoRepeat)
+                toggleWifi();
+        } else if (matches("NetworkPanel.advanced")) {
+            if (!autoRepeat && runtime.networkConnectionEditor.length > 0)
+                Quickshell.execDetached([runtime.networkConnectionEditor]);
+        } else {
+            return false;
+        }
+        return true;
     }
 
     function moveHalfPage(direction: int): void {
@@ -1470,6 +1589,7 @@ Item {
             spacing: panel.theme.spacing2
             visible: !panel.profileEditing && !panel.passwordPrompt
             ShellAction {
+                id: wifiShareAction
                 width: Math.max(1, (parent.width - parent.spacing) / 2)
                 height: Math.max(40, implicitHeight)
                 runtime: panel.runtime
@@ -1479,12 +1599,13 @@ Item {
                 horizontalCompact: true
                 title: panel.shareText.length > 0 ? "Hide Wi-Fi QR" : "Share Wi-Fi QR"
                 icon: "󰒖"
-                shortcut: panel.runtime.shellHint("NetworkPanel.shareWifi")
+                actionId: "NetworkPanel.shareWifi"
                 active: panel.shareText.length > 0
                 enabled: panel.shareText.length > 0 || panel.shareAvailable && !wifiShare.running
                 onActivated: panel.revealWifi()
             }
             ShellAction {
+                id: hotspotAction
                 width: Math.max(1, (parent.width - parent.spacing) / 2)
                 height: Math.max(40, implicitHeight)
                 runtime: panel.runtime
@@ -1493,13 +1614,14 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: panel.hotspotConfirmation ? "Confirm hotspot" : hotspotOperation.running ? "Starting hotspot…" : "Start hotspot"
-                shortcut: panel.runtime.shellHint(panel.hotspotConfirmation ? "NetworkPanel.confirmHotspot" : "NetworkPanel.hotspot")
+                actionId: panel.hotspotConfirmation ? "NetworkPanel.confirmHotspot" : "NetworkPanel.hotspot"
                 active: panel.hotspotConfirmation.length > 0
                 enabled: panel.hotspotConfirmation.length > 0 || panel.hotspotAvailable
                 onActivated: panel.requestHotspot()
             }
         }
         ShellAction {
+            id: hotspotCancelAction
             visible: panel.hotspotConfirmation.length > 0
             width: parent.width
             height: Math.max(40, implicitHeight)
@@ -1510,7 +1632,7 @@ Item {
             horizontalCompact: true
             title: "Cancel hotspot request"
             icon: DesktopIcons.actionGlyph("cancel")
-            shortcut: panel.runtime.shellHint("NetworkPanel.cancelHotspot")
+            actionId: "NetworkPanel.cancelHotspot"
             onActivated: panel.cancelHotspot()
         }
 
@@ -1526,7 +1648,7 @@ Item {
             horizontalCompact: true
             title: "Check connectivity"
             icon: DesktopIcons.actionGlyph("refresh")
-            shortcut: panel.runtime.shellHint("NetworkPanel.checkConnectivity")
+            actionId: "NetworkPanel.checkConnectivity"
             enabled: panel.canCheckConnectivity
             onActivated: panel.checkConnectivity()
         }

@@ -1604,7 +1604,7 @@ in
   };
 
   scopeOptions.textScale = lib.mkOption {
-    type = lib.types.numbers.between 0.75 2.0;
+    type = lib.types.numbers.between constraints.appearance.textScale.min constraints.appearance.textScale.max;
     default = 1.0;
     description = "Scale text in the Hyprland desktop shell.";
   };

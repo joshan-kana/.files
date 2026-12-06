@@ -14,6 +14,25 @@ Item {
 
     signal keyboardRequested
 
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SystemContent.legend.select_device"),
+            action: "Select device"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.connect_disconnect"),
+            action: "Connect / disconnect"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.bluetooth_radio_discovery"),
+            action: "Bluetooth radio / discovery"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.pair_trust_forget"),
+            action: "Pair / trust / forget"
+        }
+    ]
+
     property bool open: false
     property bool deviceDetail: false
     property bool renaming: false
@@ -138,6 +157,71 @@ Item {
         detailAddress = "";
         open = false;
         keyboardRequested();
+    }
+
+    function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (renaming)
+            return false;
+        const matches = action => runtime.shellMatchesHint(action, key, modifiers);
+        const back = key === runtime.shellKeyCode("controls", "Backspace");
+        if (forgetAddress.length > 0) {
+            if (matches("BluetoothPanel.confirmForget") && !autoRepeat)
+                confirmForgetAction.trigger();
+            else if ((matches("BluetoothPanel.cancelForget") || back) && !autoRepeat)
+                cancelForgetAction.trigger();
+            return true;
+        }
+        if (matches("BluetoothPanel.detail")) {
+            if (!autoRepeat)
+                deviceDetailAction.trigger();
+            return true;
+        }
+        if (deviceDetail) {
+            if (matches("BluetoothPanel.rename")) {
+                if (!autoRepeat)
+                    renameDevice();
+            } else if (matches("BluetoothPanel.wake")) {
+                if (!autoRepeat)
+                    toggleWake();
+            } else if (back) {
+                toggleDeviceDetail();
+            } else {
+                return false;
+            }
+            return true;
+        }
+        if (back)
+            return false;
+        const up = runtime.shellNavigates("controls", "up", key, "all", modifiers);
+        const down = runtime.shellNavigates("controls", "down", key, "all", modifiers);
+        if (up)
+            moveSelection(-1);
+        else if (down)
+            moveSelection(1);
+        else if (key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") || key === runtime.shellKeyCode("controls", "PageDown") || (key === runtime.shellKeyCode("controls", "D") && !runtime.shellModifier("controls", "Shift", modifiers)))
+            moveHalfPage(key === runtime.shellKeyCode("controls", "U") || key === runtime.shellKeyCode("controls", "PageUp") ? -1 : 1);
+        else if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
+            if (!autoRepeat)
+                activateSelected();
+        } else if (matches("BluetoothPanel.radio")) {
+            if (!autoRepeat)
+                toggleBluetooth();
+        } else if (matches("BluetoothPanel.scan")) {
+            if (!autoRepeat)
+                toggleDiscovery();
+        } else if (matches("BluetoothPanel.pair")) {
+            if (!autoRepeat)
+                pairSelected();
+        } else if (matches("BluetoothPanel.trust")) {
+            if (!autoRepeat)
+                toggleTrust();
+        } else if (matches("BluetoothPanel.forget")) {
+            if (!autoRepeat)
+                forgetAction.trigger();
+        } else {
+            return false;
+        }
+        return true;
     }
 
     function moveHalfPage(direction: int): void {
@@ -607,6 +691,7 @@ Item {
         spacing: panel.theme.spacing2
 
         ShellAction {
+            id: deviceDetailAction
             width: parent.width
             height: 40
             runtime: panel.runtime
@@ -617,11 +702,12 @@ Item {
             visible: panel.deviceDetail || (panel.adapterAvailable && panel.devices.length > 0)
             title: panel.deviceDetail ? "Back to devices" : "Device settings"
             icon: panel.deviceDetail ? "󰅌" : DesktopIcons.actionGlyph("settings")
-            shortcut: panel.runtime.shellHint("BluetoothPanel.detail")
+            actionId: "BluetoothPanel.detail"
             onActivated: panel.toggleDeviceDetail()
         }
 
         ShellAction {
+            id: forgetAction
             visible: !panel.deviceDetail && panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
             enabled: panel.forgetAddress.length === 0
             width: parent.width
@@ -641,6 +727,7 @@ Item {
             visible: panel.forgetAddress.length > 0 && !panel.deviceDetail
             spacing: panel.theme.spacing2
             ShellAction {
+                id: confirmForgetAction
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -653,6 +740,7 @@ Item {
                 onActivated: panel.confirmForget()
             }
             ShellAction {
+                id: cancelForgetAction
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion

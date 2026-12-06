@@ -65,6 +65,33 @@ Item {
             enabled: !!panel.defaultTheme && !panel.operationRunning && panel.defaultTheme !== panel.currentTheme
         }
     ]
+    readonly property var helpBindings: [
+        {
+            key: runtime.shellHint("SystemContent.legend.choose_theme_in_the_grid"),
+            action: "Choose theme in the grid"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.move_half_a_page"),
+            action: "Move half a page"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.search_themes"),
+            action: "Search themes"
+        },
+        {
+            key: runtime.shellHint("SystemContent.legend.apply_selected_theme_cancel_applying"),
+            action: "Apply selected theme / cancel applying"
+        },
+        ...(operationLog.length > 0 ? [
+                {
+                    key: runtime.shellHint("ThemePanel.logs"),
+                    action: "Expand / collapse operation log"
+                }
+            ] : []), ...galleryActions.map(entry => ({
+                    key: runtime.shellHint(entry.action),
+                    action: entry.title
+                }))]
+
     function toggleFavorite(): void {
         const selected = selectedTheme();
         if (!selected)
