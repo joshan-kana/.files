@@ -631,26 +631,33 @@ test("precise editor shortcuts remain distinct from sibling actions", () => {
   }
 });
 
-test("every dashboard tile has a unique shortcut for each available action", () => {
+test("root Controls actions have unique shortcuts across tiles and shared widgets", () => {
   const qml = fs.readFileSync(path.join(qmlDir, "SystemContent.qml"), "utf8");
-  const tileSource = qml;
   const explicitActions = [
-    ...tileSource.matchAll(
+    ...qml.matchAll(
       /\b(?:actionId|detailActionId):\s*"([A-Za-z]+\.[A-Za-z]+)"/g,
     ),
   ].map((match) => match[1]);
   const effectModes = [
-    ...tileSource.matchAll(/ScreenEffectTile\s*\{\s*mode:\s*"([^"]+)"/g),
+    ...qml.matchAll(/ScreenEffectTile\s*\{\s*mode:\s*"([^"]+)"/g),
   ].map((match) => match[1]);
-  const actions = [
+  // Shared media and audio shortcuts are dispatched after dashboard tiles.
+  // Check them together so an earlier tile cannot silently shadow a widget.
+  const directActions = [
+    ...qml
+      .split("const dashboardAction = root.findDashboardAction(")[1]
+      .matchAll(/root\.runtime\.shellMatchesHint\("([A-Za-z]+\.[A-Za-z]+)"/g),
+  ].map((match) => match[1]);
+  const actions = new Set([
     ...explicitActions,
     ...effectModes.flatMap((mode) => [
       `SystemContent.${mode}Toggle`,
       `SystemContent.${mode}Details`,
     ]),
-  ];
+    ...directActions,
+  ]);
   assert.ok(
-    actions.length > 0 && effectModes.length > 0,
+    actions.size > 0 && effectModes.length > 0,
     "dashboard actions are discovered from their owners",
   );
   const byChord = new Map();

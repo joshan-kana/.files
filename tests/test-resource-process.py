@@ -4,6 +4,7 @@ import importlib.util
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -29,6 +30,7 @@ class ProcessControlTests(unittest.TestCase):
         """Load the process control module for each test."""
         self.processes = module()
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux process inventory required")
     def test_inventory_is_bounded_and_includes_real_identity(self):
         """Verify bounded process inventory and identity information."""
         entries = self.processes.list_processes("cpu")
