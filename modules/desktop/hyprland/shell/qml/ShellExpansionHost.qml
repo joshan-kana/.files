@@ -44,9 +44,10 @@ PanelWindow {
     // One shared visibility track for Controls and every detail gallery.
     property real chromeOpacity: expansionState.hasCurrent && contentExpanded ? 1 : 0
     Behavior on chromeOpacity {
-        Anim {
-            motion: host.motion
-            type: Anim.FastEffects
+        NumberAnimation {
+            duration: host.motion.morph
+            easing.type: host.motion.morphType
+            easing.bezierCurve: host.motion.morphCurve
         }
     }
     property bool themeTerminalActive: false
@@ -420,7 +421,8 @@ PanelWindow {
     Connections {
         target: host.appearance
         function onShowActionNamesChanged(): void {
-            contentViewport.contentY = 0;
+            // Preserve the scroll anchor through label reflow. The viewport
+            // already clamps contentY when the destination becomes shorter.
             geometryUpdate.restart();
         }
     }
@@ -1160,10 +1162,17 @@ PanelWindow {
                     visible: host.activeSlot === 0 || opacity > 0.01
                     z: host.activeSlot === 0 ? 1 : 0
                     Behavior on opacity {
-                        NumberAnimation {
-                            duration: host.activeSlot === 0 ? host.motion.contentFade : host.motion.effectsFast
-                            easing.type: host.motion.enterType
-                            easing.bezierCurve: host.activeSlot === 0 ? host.motion.enterCurve : host.motion.exitCurve
+                        // Finish the outgoing page's fade before admitting the
+                        // next one. Both halves share the contour morph phase.
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: host.activeSlot === 0 ? host.motion.effectsFast : 0
+                            }
+                            NumberAnimation {
+                                duration: host.activeSlot === 0 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
+                                easing.type: host.activeSlot === 0 ? host.motion.enterType : host.motion.exitType
+                                easing.bezierCurve: host.activeSlot === 0 ? host.motion.enterCurve : host.motion.exitCurve
+                            }
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderA)
@@ -1182,10 +1191,17 @@ PanelWindow {
                     visible: host.activeSlot === 1 || opacity > 0.01
                     z: host.activeSlot === 1 ? 1 : 0
                     Behavior on opacity {
-                        NumberAnimation {
-                            duration: host.activeSlot === 1 ? host.motion.contentFade : host.motion.effectsFast
-                            easing.type: host.motion.enterType
-                            easing.bezierCurve: host.activeSlot === 1 ? host.motion.enterCurve : host.motion.exitCurve
+                        // Finish the outgoing page's fade before admitting the
+                        // next one. Both halves share the contour morph phase.
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: host.activeSlot === 1 ? host.motion.effectsFast : 0
+                            }
+                            NumberAnimation {
+                                duration: host.activeSlot === 1 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
+                                easing.type: host.activeSlot === 1 ? host.motion.enterType : host.motion.exitType
+                                easing.bezierCurve: host.activeSlot === 1 ? host.motion.enterCurve : host.motion.exitCurve
+                            }
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderB)
@@ -1204,10 +1220,17 @@ PanelWindow {
                     visible: host.activeSlot === 2 || opacity > 0.01
                     z: host.activeSlot === 2 ? 1 : 0
                     Behavior on opacity {
-                        NumberAnimation {
-                            duration: host.activeSlot === 2 ? host.motion.contentFade : host.motion.effectsFast
-                            easing.type: host.motion.enterType
-                            easing.bezierCurve: host.activeSlot === 2 ? host.motion.enterCurve : host.motion.exitCurve
+                        // Finish the outgoing page's fade before admitting the
+                        // next one. Both halves share the contour morph phase.
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: host.activeSlot === 2 ? host.motion.effectsFast : 0
+                            }
+                            NumberAnimation {
+                                duration: host.activeSlot === 2 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
+                                easing.type: host.activeSlot === 2 ? host.motion.enterType : host.motion.exitType
+                                easing.bezierCurve: host.activeSlot === 2 ? host.motion.enterCurve : host.motion.exitCurve
+                            }
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderC)
@@ -1226,10 +1249,17 @@ PanelWindow {
                     visible: host.activeSlot === 3 || opacity > 0.01
                     z: host.activeSlot === 3 ? 1 : 0
                     Behavior on opacity {
-                        NumberAnimation {
-                            duration: host.activeSlot === 3 ? host.motion.contentFade : host.motion.effectsFast
-                            easing.type: host.motion.enterType
-                            easing.bezierCurve: host.activeSlot === 3 ? host.motion.enterCurve : host.motion.exitCurve
+                        // Finish the outgoing page's fade before admitting the
+                        // next one. Both halves share the contour morph phase.
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: host.activeSlot === 3 ? host.motion.effectsFast : 0
+                            }
+                            NumberAnimation {
+                                duration: host.activeSlot === 3 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
+                                easing.type: host.activeSlot === 3 ? host.motion.enterType : host.motion.exitType
+                                easing.bezierCurve: host.activeSlot === 3 ? host.motion.enterCurve : host.motion.exitCurve
+                            }
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderD)
@@ -1248,10 +1278,17 @@ PanelWindow {
                     visible: host.activeSlot === 4 || opacity > 0.01
                     z: host.activeSlot === 4 ? 1 : 0
                     Behavior on opacity {
-                        NumberAnimation {
-                            duration: host.activeSlot === 4 ? host.motion.contentFade : host.motion.effectsFast
-                            easing.type: host.motion.enterType
-                            easing.bezierCurve: host.activeSlot === 4 ? host.motion.enterCurve : host.motion.exitCurve
+                        // Finish the outgoing page's fade before admitting the
+                        // next one. Both halves share the contour morph phase.
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: host.activeSlot === 4 ? host.motion.effectsFast : 0
+                            }
+                            NumberAnimation {
+                                duration: host.activeSlot === 4 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
+                                easing.type: host.activeSlot === 4 ? host.motion.enterType : host.motion.exitType
+                                easing.bezierCurve: host.activeSlot === 4 ? host.motion.enterCurve : host.motion.exitCurve
+                            }
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderE)

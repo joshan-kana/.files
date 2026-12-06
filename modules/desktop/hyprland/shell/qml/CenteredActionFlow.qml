@@ -7,6 +7,7 @@ Item {
     property real spacing: 8
     property bool fillWidth: false
     property bool equalWidth: false
+    property bool animateLayout: true
     property real minimumRowHeight: 0
     implicitHeight: layout.height
     height: implicitHeight
@@ -22,18 +23,22 @@ Item {
         const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
         const limit = Math.max(1, flow.width);
         const preferred = item => Math.min(limit, flow.fillWidth ? (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) : item.width);
+        // Partition against the complete Named footprint, not the live
+        // interpolating Minimal width. A label toggle must not swap rows.
+        const footprint = item => Math.min(limit, item.namedLayoutWidth !== undefined ? item.namedLayoutWidth : item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth);
         const asRow = members => ({
                     items: members.map(item => ({
                                 item,
                                 preferredWidth: preferred(item)
                             })),
-                    width: members.reduce((sum, item) => sum + preferred(item), 0) + Math.max(0, members.length - 1) * flow.spacing
+                    width: members.reduce((sum, item) => sum + preferred(item), 0) + Math.max(0, members.length - 1) * flow.spacing,
+                    footprint: members.reduce((sum, item) => sum + footprint(item), 0) + Math.max(0, members.length - 1) * flow.spacing
                 });
         if (!flow.fillWidth) {
             const result = [];
             let current = [], used = 0;
             for (const item of items) {
-                const size = preferred(item);
+                const size = footprint(item);
                 if (current.length > 0 && used + flow.spacing + size > limit) {
                     result.push(asRow(current));
                     current = [];
@@ -51,7 +56,7 @@ Item {
         // and finally the least imbalance in their natural content widths.
         const rank = rows => {
             const sizes = rows.map(row => row.items.length);
-            return [rows.length, sizes.length > 1 && sizes[0] === 1 ? 1 : 0, sizes.filter(size => size === 1).length, sizes.length > 0 ? Math.max(...sizes) - Math.min(...sizes) : 0, rows.reduce((sum, row) => sum + (limit - Math.min(limit, row.width)) ** 2, 0)];
+            return [rows.length, sizes.length > 1 && sizes[0] === 1 ? 1 : 0, sizes.filter(size => size === 1).length, sizes.length > 0 ? Math.max(...sizes) - Math.min(...sizes) : 0, rows.reduce((sum, row) => sum + (limit - Math.min(limit, row.footprint)) ** 2, 0)];
         };
         const better = (a, b) => {
             const x = rank(a), y = rank(b);
@@ -67,7 +72,7 @@ Item {
         for (let i = count - 1; i >= 0; i--) {
             let used = 0;
             for (let j = i; j < count; j++) {
-                used += preferred(items[j]) + (j > i ? flow.spacing : 0);
+                used += footprint(items[j]) + (j > i ? flow.spacing : 0);
                 if (used > limit && j > i)
                     break;
                 const later = best[j + 1];
@@ -138,6 +143,20 @@ Item {
         delegate: Item {
             id: placement
             required property var modelData
+            Binding {
+                target: placement.modelData.item
+                property: "animateLayout"
+                when: flow.animateLayout && placement.modelData.item.animateLayout !== undefined
+                value: flow.animateLayout
+                restoreMode: Binding.RestoreNone
+            }
+            Binding {
+                target: placement.modelData.item
+                property: "layoutTargetWidth"
+                when: placement.modelData.item.layoutTargetWidth !== undefined
+                value: flow.actionWidth(placement.modelData.item)
+                restoreMode: Binding.RestoreNone
+            }
             Binding {
                 target: placement.modelData.item
                 property: "x"

@@ -9,6 +9,7 @@ Item {
     required property Theme theme
     required property Motion motion
     property bool compact: false
+    property real minimumRowHeight: 0
     property bool simple: false
     property int pressedIndex: -1
     // Only the responsive layout changes the delegate identities. Player
@@ -127,6 +128,7 @@ Item {
         spacing: root.theme.spacing2
         fillWidth: true
         equalWidth: true
+        minimumRowHeight: root.minimumRowHeight
         // A Repeater owns the actual action instances, not a second list of
         // transport state. Geometry follows their current titles and keycaps.
 

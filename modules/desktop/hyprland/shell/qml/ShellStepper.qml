@@ -14,6 +14,8 @@ Item {
     property bool canDecrease: true
     property bool canIncrease: true
     property bool fillAvailableWidth: false
+    property bool animateLayout: false
+    property real layoutTargetWidth: 0
     property real readbackWidth: theme.fontSize(78)
     property bool editable: false
     property string editShortcut: ""
@@ -29,7 +31,13 @@ Item {
     property real spacing: Math.max(2, theme.spacing1 / 2)
     readonly property real minimumButtonsWidth: Math.max(down.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + Math.max(up.implicitWidth, fillAvailableWidth ? theme.fontSize(72) : 0) + spacing * 2
     implicitWidth: minimumButtonsWidth + readbackSurface.implicitWidth
-    readonly property bool stacked: width + 1 < implicitWidth
+    readonly property real namedLayoutWidth: minimumButtonsWidth + Math.max(readbackWidth, titleMetrics.advanceWidth + theme.spacing2 * 2, preciseInput.preferredWidth + theme.spacing2 * 2, valueText.implicitWidth + theme.spacing2 * 2)
+    TextMetrics {
+        id: titleMetrics
+        text: stepper.title
+        font: titleText.font
+    }
+    readonly property bool stacked: (animateLayout && layoutTargetWidth > 0 ? layoutTargetWidth : width) + 1 < implicitWidth
     readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
     // Natural height drives the wrapping layout; painted controls stretch to
     // the shared row height without feeding that stretch back into sizing.
@@ -37,6 +45,34 @@ Item {
     implicitHeight: stacked ? readbackNaturalHeight + spacing + buttonHeight : readbackNaturalHeight
     readonly property real preferredLayoutHeight: implicitHeight
     height: implicitHeight
+    Behavior on x {
+        enabled: stepper.animateLayout
+        Anim {
+            motion: stepper.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on y {
+        enabled: stepper.animateLayout
+        Anim {
+            motion: stepper.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on width {
+        enabled: stepper.animateLayout
+        Anim {
+            motion: stepper.motion
+            type: Anim.DefaultSpatial
+        }
+    }
+    Behavior on height {
+        enabled: stepper.animateLayout
+        Anim {
+            motion: stepper.motion
+            type: Anim.DefaultSpatial
+        }
+    }
     opacity: enabled ? 1 : 0.42
     Behavior on opacity {
         Anim {
