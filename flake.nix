@@ -307,7 +307,6 @@
                   "*.hxx"
                 ];
                 options = [
-                  "--library=qt"
                   "--enable=warning,style,performance,portability"
                   "--check-level=exhaustive"
                   "--inconclusive"
