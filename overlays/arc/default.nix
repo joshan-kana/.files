@@ -10,9 +10,9 @@ _: {
             }
             {
               release = {
-                version = "1.175.0";
-                build = "91669";
-                hash = "sha256-9Ft0q7WLhUf2HquhABpe8RHQpx9uYYj+Xe+MlJAI+UU=";
+                version = "1.176.1";
+                build = "92241";
+                hash = "sha256-Wm56DLPjal0fL0SorIzud10UGa8M+ifwyOOnTf+wuzA=";
               };
               pname = "arc";
               appName = "Arc.app";

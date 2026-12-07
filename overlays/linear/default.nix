@@ -10,8 +10,8 @@ _: {
             }
             {
               release = {
-                version = "1.32.8";
-                hash = "sha256-CNQrkXvEQGgjHUep4Urp/awsqV+mtFHoEPzaD3Vu1KM=";
+                version = "1.32.9";
+                hash = "sha256-5o16Ql8pjWkRKhD2rWS+p5uRe+/Ao2V5kGW9Jq6iA1E=";
               };
               pname = "linear";
               appName = "Linear.app";
