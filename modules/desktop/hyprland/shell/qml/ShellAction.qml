@@ -36,11 +36,17 @@ Item {
     property bool essentialLabel: switchControl && !iconOnly
     property string readback: ""
     readonly property bool effectiveIconOnly: title.length === 0 ? iconOnly : !essentialLabel && !theme.showActionNames && (icon.length > 0 || iconName.length > 0 || switchControl)
+    readonly property real namedReveal: motion.labelMorphInProgress && title.length > 0 && !essentialLabel ? motion.labelNamedReveal : (effectiveIconOnly ? 0 : 1)
     property bool animateLayout: false
     property bool iconHint: shortcut.length > 0
     property bool switchControl: false
     property bool quietAction: false
     readonly property bool inlineSymbol: inlineIconHint || switchControl
+    // Horizontal icon actions keep one painted glyph across label modes.
+    // Crossfading two separately centered glyphs makes the icon appear to
+    // jump sideways even when its containing action never moves.
+    readonly property bool unifiedInlinePresentation: horizontalCompact && !inlineSymbol
+    readonly property real unifiedInlineGroupWidth: inlineGlyphWidth + (inlineLabelReveal.fullWidth + theme.spacing2) * namedReveal
     property bool inlineIconHint: false
     property int horizontalPadding: headerEntry ? theme.spacing4 + theme.spacing2 : compact ? theme.spacing3 : theme.spacing4
 
@@ -65,9 +71,10 @@ Item {
     // Measure the destination before painting it. Computing a preferred
     // height from word-wrapped painted text creates a layout-height feedback
     // loop when an enclosing action flow interpolates the button width.
-    function layoutHeightForWidth(proposedWidth: real): real {
+    function layoutHeightForWidth(proposedWidth: real, namedMode: var): real {
         const minHeight = theme.minActionTarget;
-        if (effectiveIconOnly)
+        const iconOnlyForLayout = namedMode === undefined ? effectiveIconOnly : title.length === 0 ? iconOnly : !essentialLabel && !namedMode && (icon.length > 0 || iconName.length > 0 || switchControl);
+        if (iconOnlyForLayout)
             return Math.max(minHeight, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1, 40);
         const labelLine = Math.ceil((compact ? theme.fontCompactAction : theme.fontAction) * 1.35);
         if (horizontalCompact) {
@@ -210,8 +217,9 @@ Item {
         Column {
             id: content
             visible: !root.horizontalCompact && (!root.effectiveIconOnly || opacity > 0)
-            opacity: root.effectiveIconOnly ? 0 : 1
+            opacity: root.namedReveal
             Behavior on opacity {
+                enabled: !root.motion.labelMorphInProgress
                 Anim {
                     motion: root.motion
                     type: Anim.FastEffects
@@ -291,9 +299,10 @@ Item {
         // both sides, so changing a shortcut never shifts the action centre.
         Item {
             id: inlineContent
-            visible: root.horizontalCompact && (!root.effectiveIconOnly || opacity > 0)
-            opacity: root.effectiveIconOnly ? 0 : 1
+            visible: root.horizontalCompact && (root.unifiedInlinePresentation || !root.effectiveIconOnly || opacity > 0)
+            opacity: root.unifiedInlinePresentation ? 1 : root.namedReveal
             Behavior on opacity {
+                enabled: !root.motion.labelMorphInProgress
                 Anim {
                     motion: root.motion
                     type: Anim.FastEffects
@@ -312,12 +321,14 @@ Item {
                 id: inlineCenter
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: -root.inlineHintReserve / 2
+                width: root.unifiedInlinePresentation ? Math.max(root.unifiedInlineGroupWidth, root.readback.length > 0 ? Math.min(readbackMetrics.advanceWidth + root.theme.spacing2, inlineContent.width - root.inlineHintReserve) : 0) : implicitWidth
                 spacing: root.theme.spacing1
 
                 Row {
                     id: inlineGroup
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: root.theme.spacing2
+                    width: root.unifiedInlinePresentation ? root.unifiedInlineGroupWidth : implicitWidth
+                    spacing: root.unifiedInlinePresentation ? root.theme.spacing2 * root.namedReveal : root.theme.spacing2
 
                     ShellSwitch {
                         visible: root.switchControl
@@ -352,20 +363,38 @@ Item {
                         color: root.iconColor
                         font.family: "Symbols Nerd Font"
                         font.pixelSize: root.theme.fontSize(15)
+                        scale: root.unifiedInlinePresentation ? 1 + (1 - root.namedReveal) * 2 / 15 : 1
                     }
 
-                    ShellText {
-                        id: inlineLabel
+                    // One persistent text group expands about its centre.
+                    // Measuring the Text at its final width avoids a wrap
+                    // feedback loop while the group's reveal width changes.
+                    Item {
+                        id: inlineLabelReveal
                         anchors.verticalCenter: parent.verticalCenter
-                        horizontalAlignment: root.labelAlignment
-                        width: Math.max(1, Math.min(root.namedLabelWidth, inlineContent.width - root.inlineHintReserve - root.inlineGlyphWidth - (root.inlineGlyphWidth > 0 ? inlineGroup.spacing : 0)))
-                        text: root.title
-                        wrapMode: Text.WordWrap
-                        runtime: root.runtime
-                        theme: root.theme
-                        color: root.actionForeground
-                        font.pixelSize: root.compact ? root.theme.fontCompactAction : root.theme.fontAction
-                        font.weight: Font.DemiBold
+                        readonly property real fullWidth: Math.max(1, Math.min(root.namedLabelWidth, inlineContent.width - root.inlineHintReserve - root.inlineGlyphWidth - (root.inlineGlyphWidth > 0 ? root.theme.spacing2 : 0)))
+                        width: root.unifiedInlinePresentation ? fullWidth * root.namedReveal : fullWidth
+                        height: inlineLabel.implicitHeight
+                        clip: root.unifiedInlinePresentation
+
+                        ShellText {
+                            id: inlineLabel
+                            // The label stays attached to the opening edge;
+                            // only its reveal viewport expands. Centering the
+                            // text in that changing viewport shifts glyphs
+                            // independently of the shared label morph.
+                            x: 0
+                            width: inlineLabelReveal.fullWidth
+                            opacity: root.unifiedInlinePresentation ? root.namedReveal : 1
+                            horizontalAlignment: root.labelAlignment
+                            text: root.title
+                            wrapMode: Text.WordWrap
+                            runtime: root.runtime
+                            theme: root.theme
+                            color: root.actionForeground
+                            font.pixelSize: root.compact ? root.theme.fontCompactAction : root.theme.fontAction
+                            font.weight: Font.DemiBold
+                        }
                     }
                 }
 
@@ -388,9 +417,10 @@ Item {
         // Icon-only action identity and live readback share one measured group.
         Column {
             id: compactContent
-            visible: !root.inlineSymbol && (root.effectiveIconOnly || opacity > 0)
-            opacity: root.effectiveIconOnly ? 1 : 0
+            visible: !root.unifiedInlinePresentation && !root.inlineSymbol && (root.effectiveIconOnly || opacity > 0)
+            opacity: 1 - root.namedReveal
             Behavior on opacity {
+                enabled: !root.motion.labelMorphInProgress
                 Anim {
                     motion: root.motion
                     type: Anim.FastEffects
@@ -437,8 +467,9 @@ Item {
 
         Row {
             visible: root.inlineSymbol && (root.effectiveIconOnly || opacity > 0)
-            opacity: root.effectiveIconOnly ? 1 : 0
+            opacity: 1 - root.namedReveal
             Behavior on opacity {
+                enabled: !root.motion.labelMorphInProgress
                 Anim {
                     motion: root.motion
                     type: Anim.FastEffects

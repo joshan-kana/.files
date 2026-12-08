@@ -70,13 +70,31 @@ Variants {
                 length: 0,
                 points: []
             })
+        property var renderedHub: null
+
+        function hubGeometryChanged(): bool {
+            const hub = geometryInputs[6];
+            if (!hub || !hub.visible)
+                return renderedHub !== null;
+            return !renderedHub || renderedHub[0] !== hub.x || renderedHub[1] !== hub.y || renderedHub[2] !== hub.width || renderedHub[3] !== hub.height;
+        }
 
         function rebuildGeometry(): void {
             const args = geometryInputs;
             output.geometry = FrameGeometry.contour(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], null, [args[9], args[10], args[11]], false);
+            const hub = args[6];
+            renderedHub = hub && hub.visible ? [hub.x, hub.y, hub.width, hub.height] : null;
         }
 
-        onGeometryInputsChanged: Qt.callLater(output.rebuildGeometry)
+        onGeometryInputsChanged: {
+            // The hub owns the visible continuous outline during its morph.
+            // Deferred rebuilding left that edge a frame behind the panel.
+            // Keep coalescing unrelated frame inputs to avoid redundant paths.
+            if (output.hubGeometryChanged())
+                output.rebuildGeometry();
+            else
+                Qt.callLater(output.rebuildGeometry);
+        }
         Component.onCompleted: output.rebuildGeometry()
 
         PanelWindow {

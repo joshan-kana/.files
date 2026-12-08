@@ -28,9 +28,24 @@ PanelWindow {
     property bool contentExpanded: false
     property bool closing: false
     property bool contentRevealed: false
-    // Labels share the controls' painted animation phase. Never start a
-    // second panel-height animation for the same presentation change.
+    // Label transitions share one easing curve with the tile layout.
+    // The panel is interpolated between its measured endpoints, not driven
+    // by each nested child's intermediate height.
     property bool labelMorphActive: false
+    // Disable implicit height Behavior only while handing the final frame
+    // back to the measured layout. It must not create a second animation.
+    property bool labelMorphReleasing: false
+    FrameAnimation {
+        running: host.labelMorphReleasing
+        property int paintedFrames: 0
+        onRunningChanged: paintedFrames = 0
+        onTriggered: {
+            // A finished signal can precede the final QML measurement by
+            // one frame. Keep Behavior disabled until both have settled.
+            if (++paintedFrames >= 2)
+                host.labelMorphReleasing = false;
+        }
+    }
     property string labelMorphView: ""
     readonly property bool labelMorphSurfaceActive: labelMorphActive && expansionState.hasCurrent && !closing && expansionState.currentName === labelMorphView
     property real labelMorphFromWidth: 0
@@ -38,21 +53,52 @@ PanelWindow {
     property real labelMorphFromHeight: 0
     property real labelMorphToHeight: 0
 
-    function retargetLabelSurface(): void {
-        if (!labelMorphSurfaceActive || !motion.labelMorphInProgress || motion.labelMorphPending || motion.labelMorphProgress >= 1)
-            return;
-        // Late page measurements rebase the same shared phase at its current
-        // painted geometry, rather than initiating a second contour animation.
-        const paintedWidth = shellSurface.width;
-        const paintedHeight = shellSurface.height;
-        labelMorphFromWidth = motion.labelSourceFor(paintedWidth, targetWidth);
-        labelMorphFromHeight = motion.labelSourceFor(paintedHeight, targetHeight);
-        labelMorphToWidth = targetWidth;
-        labelMorphToHeight = targetHeight;
+    // Page switches have one geometry clock. Independent width/height
+    // Behaviors can begin on different frames after a Loader changes,
+    // leaving the lower edge chasing the outgoing page.
+    property MorphClock navigationClock: MorphClock {
+        id: navigationTimeline
+        duration: host.navigationMorphDuration
+        onFinished: {
+            navigationLayoutHold.stop();
+            host.motion.navigationPreparing = false;
+        }
+    }
+    property alias navigationMorphActive: navigationTimeline.active
+    property alias navigationMorphPending: navigationTimeline.pending
+    property alias navigationMorphProgress: navigationTimeline.progress
+    property real navigationFromWidth: 0
+    property real navigationFromHeight: 0
+    property real navigationToWidth: 0
+    property real navigationToHeight: 0
+
+    // A page or detail change owns one geometric phase. QML's NumberAnimation
+    // can stall on a slow frame while a detail's opacity finishes separately;
+    // elapsed-time progress keeps the footer and outline on the same clock.
+    property real navigationMorphDuration: motion.morph
+    function beginNavigationMorph(duration: real): void {
+        labelMorphActive = false;
+        labelMorphReleasing = false;
+        navigationFromWidth = shellSurface.width;
+        navigationFromHeight = shellSurface.height;
+        navigationToWidth = navigationFromWidth;
+        navigationToHeight = navigationFromHeight;
+        navigationMorphDuration = duration;
+        navigationClock.prepare();
+        motion.navigationPreparing = true;
+        navigationLayoutHold.restart();
+    }
+    function commitNavigationMorph(): void {
+        navigationToWidth = targetWidth;
+        navigationToHeight = targetHeight;
+        navigationClock.commit();
+    }
+    function finishNavigationMorph(): void {
+        navigationClock.finish();
     }
 
-    onTargetWidthChanged: retargetLabelSurface()
-    onTargetHeightChanged: retargetLabelSurface()
+    // Navigation and Labels use separate geometry owners. The measured page
+    // destination resumes after the active transition has settled.
 
     // The measured center island remains the single docking target for all
     // hub pages, regardless of the island that originally opened the page.
@@ -154,7 +200,7 @@ PanelWindow {
     readonly property real maximumVisibleHeight: frameVisible && screen ? Math.max(1, Math.min(viewportHeight, FrameGeometry.hubBottomLimit(screen.width, screen.height, theme.frameThickness, theme.frameRounding) - topOffset)) : viewportHeight
     readonly property real footerBaseHeight: footerHints.implicitHeight + (widgetOverflow.visible && widgetOverflow.implicitHeight > 0 ? widgetOverflow.implicitHeight + hubFooter.spacing : 0)
     readonly property real availablePageHeight: Math.max(1, maximumVisibleHeight - tabs.implicitHeight - tabs.anchors.topMargin - contentViewport.anchors.topMargin - contentViewport.anchors.bottomMargin - footerBottomClearance - footerBaseHeight)
-    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && !!loadedContent && loadedContent.implicitHeight > availablePageHeight + 1 && (!systemContent || !systemContent.mixerOpen)
+    readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && !!loadedContent && (loadedContent.layoutDestinationHeight !== undefined ? loadedContent.layoutDestinationHeight : loadedContent.implicitHeight) > availablePageHeight + 1 && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
     // Nested collections own their paging. All owners yield to focused text
     // input, while non-text modes keep their own explicit constraints.
@@ -327,6 +373,8 @@ PanelWindow {
 
         const incoming = next === calendarComponent ? contentLoaderA : next === systemComponent ? contentLoaderB : next === activityComponent ? contentLoaderC : next === mediaComponent ? contentLoaderD : contentLoaderE;
         const previous = activeLoader;
+        if (previous && previous !== incoming && expansionState.hasCurrent && contentExpanded && !closing)
+            beginNavigationMorph(motion.morph);
         // Enable the destination before constructing its FocusScope. Its
         // onEngagedChanged requests keyboard focus during instantiation.
         activeSlot = incoming === contentLoaderA ? 0 : incoming === contentLoaderB ? 1 : incoming === contentLoaderC ? 2 : incoming === contentLoaderD ? 3 : 4;
@@ -346,6 +394,17 @@ PanelWindow {
         // including when the previous page has not finished opening.
         if (expansionState.hasCurrent && incoming.item && !themeTerminalActive && !(incoming.item as Item).activeFocus)
             (incoming.item as Item).forceActiveFocus();
+    }
+
+    Timer {
+        id: navigationLayoutHold
+        interval: Math.max(32, host.motion.morph)
+        // A destination may never become ready (for example an absent media
+        // provider). Release both the layout freeze and the morph in that case.
+        onTriggered: {
+            if (host.navigationMorphPending)
+                host.finishNavigationMorph();
+        }
     }
 
     function onLoaderReady(loader: Loader): void {
@@ -401,11 +460,17 @@ PanelWindow {
     readonly property real contentWidth: measuredContentSize.width > 0 ? measuredContentSize.width : expansionState.originWidth
     readonly property real contentHeight: measuredContentSize.height > 0 ? measuredContentSize.height : expansionState.originHeight
 
-    function updateContentGeometry(): void {
+    function updateContentGeometry(force: bool): void {
+        // The shared label phase already owns the silhouette. Layout
+        // notifications emitted by its painted child heights must not change
+        // the measured target until the transaction has settled.
+        if (labelMorphSurfaceActive && !force)
+            return;
         if (!expansionState.hasCurrent || closing || !loadedContent || loadedContent.geometryReady === false || loadedContent.implicitWidth <= 0 || loadedContent.implicitHeight <= 0)
             return;
         const width = Math.max(loadedContent.implicitWidth, 600) + theme.spacing4 * 2;
-        const height = loadedContent.implicitHeight + tabs.implicitHeight + hubFooter.implicitHeight + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance;
+        const destinationHeight = loadedContent.layoutDestinationHeight !== undefined ? loadedContent.layoutDestinationHeight : loadedContent.implicitHeight;
+        const height = destinationHeight + tabs.implicitHeight + hubFooter.implicitHeight + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance;
         measuredContentSize = Qt.size(width, height);
         // First reveal waits for real destination geometry, never a compact
         // or partially measured fallback. Ordinary page changes stay expanded.
@@ -416,7 +481,17 @@ PanelWindow {
         id: geometryUpdate
         interval: 0
         repeat: false
-        onTriggered: host.updateContentGeometry()
+        onTriggered: {
+            host.updateContentGeometry();
+            if (host.navigationMorphPending && host.loadedContent && host.loadedContent.geometryReady !== false)
+                host.commitNavigationMorph();
+            else if (host.navigationMorphActive && !host.navigationMorphPending) {
+                // Re-measured detail contents update the destination, not the
+                // origin or the shared progress of an in-flight morph.
+                host.navigationToWidth = host.targetWidth;
+                host.navigationToHeight = host.targetHeight;
+            }
+        }
     }
 
     Binding {
@@ -440,6 +515,15 @@ PanelWindow {
         }
         function onPresentedDetailChanged(): void {
             contentViewport.contentY = 0;
+            if (!host.expansionState.hasCurrent || host.expansionState.currentName !== "system" || !host.contentExpanded || host.closing)
+                return;
+            // Detail views reuse the Controls loader. Capture the current
+            // silhouette before their new implicit sizes can restart a height
+            // Behavior, then reveal the settled target in one shared phase.
+            host.beginNavigationMorph(host.motion.normal);
+            // Commit after the detail's new layout has propagated. Starting
+            // immediately can consume animation time against the old height.
+            geometryUpdate.restart();
         }
         function onRevealContent(top: real, bottom: real): void {
             host.revealContent(top, bottom);
@@ -458,9 +542,12 @@ PanelWindow {
     Connections {
         target: host.motion
         function onLabelMorphStarting(): void {
+            if (host.navigationMorphActive)
+                host.finishNavigationMorph();
             if (host.expansionState.hasCurrent && host.contentExpanded && !host.closing) {
                 const paintedWidth = shellSurface.width;
                 const paintedHeight = shellSurface.height;
+                host.labelMorphReleasing = false;
                 host.labelMorphView = host.expansionState.currentName;
                 host.labelMorphFromWidth = paintedWidth;
                 host.labelMorphToWidth = paintedWidth;
@@ -474,12 +561,38 @@ PanelWindow {
         function onLabelMorphCommitted(): void {
             if (!host.labelMorphActive)
                 return;
-            host.updateContentGeometry();
+            host.updateContentGeometry(true);
             host.labelMorphToWidth = host.targetWidth;
             host.labelMorphToHeight = host.targetHeight;
+            // Nested destinations are recomputed as a result of the mode
+            // change. Read them once after QML settles that binding pass;
+            // the surface and every row then share the same painted phase.
+            const revision = host.motion.labelMorphRevision;
+            Qt.callLater(() => {
+                if (revision !== host.motion.labelMorphRevision || !host.labelMorphSurfaceActive)
+                    return;
+                host.updateContentGeometry(true);
+                host.labelMorphToWidth = host.targetWidth;
+                host.labelMorphToHeight = host.targetHeight;
+            });
         }
         function onLabelMorphFinished(): void {
-            host.labelMorphActive = false;
+            // The committed endpoint is already measured. A finished signal
+            // can precede the last child paint: sampling that intermediate
+            // height here makes the lower contour briefly reverse direction.
+            // Qt can deliver the animation's finished signal before bindings
+            // have painted the final frame. Keep the shared contour owner for
+            // that last layout pass rather than restarting a height Behavior.
+            const revision = host.motion.labelMorphRevision;
+            Qt.callLater(() => {
+                // This release belongs only to the page whose Labels morph
+                // just finished. A queued callback must never disable the
+                // height animation of a subsequently closed or opened hub.
+                if (revision !== host.motion.labelMorphRevision || !host.labelMorphActive || !host.expansionState.hasCurrent || host.closing || host.expansionState.currentName !== host.labelMorphView)
+                    return;
+                host.labelMorphReleasing = true;
+                host.labelMorphActive = false;
+            });
         }
     }
 
@@ -500,8 +613,11 @@ PanelWindow {
     // endpoint from the outgoing tab's dimensions or its original trigger.
     readonly property real compactWidth: barVisible ? Math.max(1, dockOrigin.width || expansionState.originWidth || 40) : frameVisible ? Math.max(64, theme.radiusPanel * 2) : 64
     readonly property real compactHeight: barVisible ? Math.max(1, dockOrigin.height || expansionState.originHeight || 40) : frameVisible ? Math.max(2, theme.frameThickness * 0.6) : 32
-    readonly property real targetWidth: contentExpanded ? Math.max(contentWidth, expansionState.originWidth) : closing ? closeWidth : barVisible ? Math.max(1, expansionState.originWidth) : compactWidth
-    readonly property real targetHeight: contentExpanded ? Math.max(contentHeight, expansionState.originHeight) : closing ? closeHeight : barVisible ? Math.max(1, expansionState.originHeight) : compactHeight
+    // Keep the hidden shell at its dock geometry after finishClose() clears
+    // expansionState.origin*. Otherwise it shrinks to 1×1 between openings,
+    // making the next reveal start from an unrelated intermediate silhouette.
+    readonly property real targetWidth: contentExpanded ? Math.max(contentWidth, expansionState.originWidth) : closing ? closeWidth : compactWidth
+    readonly property real targetHeight: contentExpanded ? Math.max(contentHeight, expansionState.originHeight) : closing ? closeHeight : compactHeight
     // Keep the layer as small as the hub's compositor-safe viewport.
     // A fullscreen transparent backing needlessly multiplies blur work
     // when Frosted Glass is enabled, especially on high-DPI displays.
@@ -861,7 +977,20 @@ PanelWindow {
     Connections {
         target: host.expansionState
 
+        function onCurrentNameChanged(): void {
+            // A page change cannot inherit another view's Labels handoff.
+            host.labelMorphReleasing = false;
+            host.labelMorphActive = false;
+        }
+
         function onHasCurrentChanged(): void {
+            if (host.navigationMorphActive)
+                host.finishNavigationMorph();
+            // Labels only owns the contour while its page is open. Leaving
+            // this true disables the height Behavior during the next open,
+            // producing a full-height, compact-width rectangle.
+            host.labelMorphReleasing = false;
+            host.labelMorphActive = false;
             host.keyboardFocusReady = false;
             if (!host.expansionState.hasCurrent) {
                 host.otherHelpOpen = false;
@@ -871,6 +1000,10 @@ PanelWindow {
             }
             if (host.expansionState.hasCurrent) {
                 const reversingClose = host.closing;
+                // First open and interrupted close share one measured
+                // width/height phase, just like detail/page navigation.
+                // Two independent Behaviors can start on different frames.
+                host.beginNavigationMorph(host.motion.morph);
                 closeTimer.stop();
                 host.closeRetryCount = 0;
                 host.closing = false;
@@ -904,8 +1037,8 @@ PanelWindow {
         // not repeatedly restart each other as the target's width changes.
         x: Math.max(0, Math.min(host.viewportWidth - width, host.animatedSurfaceCenter - width / 2))
         y: 0
-        width: Math.min(host.viewportWidth, host.labelMorphSurfaceActive ? host.labelMorphFromWidth + (host.labelMorphToWidth - host.labelMorphFromWidth) * host.motion.labelMorphProgress : host.targetWidth)
-        height: Math.min(host.viewportHeight, host.labelMorphSurfaceActive ? host.labelMorphFromHeight + (host.labelMorphToHeight - host.labelMorphFromHeight) * host.motion.labelMorphProgress : host.targetHeight)
+        width: Math.min(host.viewportWidth, host.labelMorphSurfaceActive ? host.labelMorphFromWidth + (host.labelMorphToWidth - host.labelMorphFromWidth) * host.motion.labelMorphProgress : host.navigationMorphActive ? host.navigationFromWidth + (host.navigationToWidth - host.navigationFromWidth) * host.navigationMorphProgress : host.targetWidth)
+        height: Math.min(host.viewportHeight, host.labelMorphSurfaceActive ? host.labelMorphFromHeight + (host.labelMorphToHeight - host.labelMorphFromHeight) * host.motion.labelMorphProgress : host.navigationMorphActive ? host.navigationFromHeight + (host.navigationToHeight - host.navigationFromHeight) * host.navigationMorphProgress : host.targetHeight)
         // The clipping silhouette morphs, but the content is laid out at
         // its destination size rather than reflowing on every frame.
         contentLayoutWidth: Math.max(1, Math.min(host.viewportWidth, host.closing ? host.closeLayoutWidth : Math.max(host.contentWidth, host.expansionState.originWidth)))
@@ -915,7 +1048,7 @@ PanelWindow {
         opacity: host.expansionState.hasCurrent || (host.closing && (host.frameVisible || host.barVisible)) ? 1 : host.closing ? Math.max(0, Math.min(1, (width - host.closeWidth) / Math.max(1, host.closeStartWidth - host.closeWidth) * 2)) : 0
 
         Behavior on width {
-            enabled: !host.labelMorphSurfaceActive
+            enabled: !host.labelMorphSurfaceActive && !host.navigationMorphActive
             NumberAnimation {
                 duration: host.motion.morph
                 easing.type: host.motion.morphType
@@ -923,7 +1056,7 @@ PanelWindow {
             }
         }
         Behavior on height {
-            enabled: !host.labelMorphSurfaceActive
+            enabled: !host.labelMorphSurfaceActive && !host.navigationMorphActive && !host.labelMorphReleasing
             NumberAnimation {
                 duration: host.motion.morph
                 easing.type: host.motion.morphType
@@ -1221,17 +1354,12 @@ PanelWindow {
                     visible: host.activeSlot === 0 || opacity > 0.01
                     z: host.activeSlot === 0 ? 1 : 0
                     Behavior on opacity {
-                        // Finish the outgoing page's fade before admitting the
-                        // next one. Both halves share the contour morph phase.
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: host.activeSlot === 0 ? host.motion.effectsFast : 0
-                            }
-                            NumberAnimation {
-                                duration: host.activeSlot === 0 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
-                                easing.type: host.activeSlot === 0 ? host.motion.enterType : host.motion.exitType
-                                easing.bezierCurve: host.activeSlot === 0 ? host.motion.enterCurve : host.motion.exitCurve
-                            }
+                        NumberAnimation {
+                            // Incoming and outgoing content must remain visible
+                            // together while the one shared contour morph runs.
+                            duration: host.motion.morph
+                            easing.type: host.activeSlot === 0 ? host.motion.enterType : host.motion.exitType
+                            easing.bezierCurve: host.activeSlot === 0 ? host.motion.enterCurve : host.motion.exitCurve
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderA)
@@ -1250,17 +1378,12 @@ PanelWindow {
                     visible: host.activeSlot === 1 || opacity > 0.01
                     z: host.activeSlot === 1 ? 1 : 0
                     Behavior on opacity {
-                        // Finish the outgoing page's fade before admitting the
-                        // next one. Both halves share the contour morph phase.
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: host.activeSlot === 1 ? host.motion.effectsFast : 0
-                            }
-                            NumberAnimation {
-                                duration: host.activeSlot === 1 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
-                                easing.type: host.activeSlot === 1 ? host.motion.enterType : host.motion.exitType
-                                easing.bezierCurve: host.activeSlot === 1 ? host.motion.enterCurve : host.motion.exitCurve
-                            }
+                        NumberAnimation {
+                            // Incoming and outgoing content must remain visible
+                            // together while the one shared contour morph runs.
+                            duration: host.motion.morph
+                            easing.type: host.activeSlot === 1 ? host.motion.enterType : host.motion.exitType
+                            easing.bezierCurve: host.activeSlot === 1 ? host.motion.enterCurve : host.motion.exitCurve
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderB)
@@ -1279,17 +1402,12 @@ PanelWindow {
                     visible: host.activeSlot === 2 || opacity > 0.01
                     z: host.activeSlot === 2 ? 1 : 0
                     Behavior on opacity {
-                        // Finish the outgoing page's fade before admitting the
-                        // next one. Both halves share the contour morph phase.
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: host.activeSlot === 2 ? host.motion.effectsFast : 0
-                            }
-                            NumberAnimation {
-                                duration: host.activeSlot === 2 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
-                                easing.type: host.activeSlot === 2 ? host.motion.enterType : host.motion.exitType
-                                easing.bezierCurve: host.activeSlot === 2 ? host.motion.enterCurve : host.motion.exitCurve
-                            }
+                        NumberAnimation {
+                            // Incoming and outgoing content must remain visible
+                            // together while the one shared contour morph runs.
+                            duration: host.motion.morph
+                            easing.type: host.activeSlot === 2 ? host.motion.enterType : host.motion.exitType
+                            easing.bezierCurve: host.activeSlot === 2 ? host.motion.enterCurve : host.motion.exitCurve
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderC)
@@ -1308,17 +1426,12 @@ PanelWindow {
                     visible: host.activeSlot === 3 || opacity > 0.01
                     z: host.activeSlot === 3 ? 1 : 0
                     Behavior on opacity {
-                        // Finish the outgoing page's fade before admitting the
-                        // next one. Both halves share the contour morph phase.
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: host.activeSlot === 3 ? host.motion.effectsFast : 0
-                            }
-                            NumberAnimation {
-                                duration: host.activeSlot === 3 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
-                                easing.type: host.activeSlot === 3 ? host.motion.enterType : host.motion.exitType
-                                easing.bezierCurve: host.activeSlot === 3 ? host.motion.enterCurve : host.motion.exitCurve
-                            }
+                        NumberAnimation {
+                            // Incoming and outgoing content must remain visible
+                            // together while the one shared contour morph runs.
+                            duration: host.motion.morph
+                            easing.type: host.activeSlot === 3 ? host.motion.enterType : host.motion.exitType
+                            easing.bezierCurve: host.activeSlot === 3 ? host.motion.enterCurve : host.motion.exitCurve
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderD)
@@ -1337,17 +1450,12 @@ PanelWindow {
                     visible: host.activeSlot === 4 || opacity > 0.01
                     z: host.activeSlot === 4 ? 1 : 0
                     Behavior on opacity {
-                        // Finish the outgoing page's fade before admitting the
-                        // next one. Both halves share the contour morph phase.
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: host.activeSlot === 4 ? host.motion.effectsFast : 0
-                            }
-                            NumberAnimation {
-                                duration: host.activeSlot === 4 ? Math.max(0, host.motion.morph - host.motion.effectsFast) : host.motion.effectsFast
-                                easing.type: host.activeSlot === 4 ? host.motion.enterType : host.motion.exitType
-                                easing.bezierCurve: host.activeSlot === 4 ? host.motion.enterCurve : host.motion.exitCurve
-                            }
+                        NumberAnimation {
+                            // Incoming and outgoing content must remain visible
+                            // together while the one shared contour morph runs.
+                            duration: host.motion.morph
+                            easing.type: host.activeSlot === 4 ? host.motion.enterType : host.motion.exitType
+                            easing.bezierCurve: host.activeSlot === 4 ? host.motion.enterCurve : host.motion.exitCurve
                         }
                     }
                     onLoaded: host.onLoaderReady(contentLoaderE)

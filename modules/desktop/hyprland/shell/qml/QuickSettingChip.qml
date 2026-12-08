@@ -15,6 +15,7 @@ Item {
     property string readback: ""
     property bool essentialLabel: false
     readonly property bool labelsVisible: theme.showActionNames || essentialLabel
+    readonly property real labelReveal: essentialLabel ? 1 : motion.labelMorphInProgress ? motion.labelNamedReveal : (labelsVisible ? 1 : 0)
     readonly property string supportingText: readback.length > 0 ? readback : subtitle
     property string icon: ""
     property string actionId: ""
@@ -69,32 +70,51 @@ Item {
         press.trigger();
     }
 
-    implicitWidth: Math.max(140 * theme.textScale, (labelsVisible ? labelMetrics.advanceWidth + theme.spacing2 * 2 : 0), supportingMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
+    readonly property real baseLayoutWidth: Math.max(140 * theme.textScale, supportingMetrics.advanceWidth + theme.spacing2 * 2, Math.max(theme.fontSize(42), primaryHint.implicitWidth) + detailHint.implicitWidth + theme.spacing4 * 2 + theme.iconLarge)
+    // Both label modes use the same row capacity. Mode-specific height comes
+    // from the flow's single destination decision, not each child remeasuring.
+    readonly property real layoutMinimumWidth: Math.max(baseLayoutWidth, labelMetrics.advanceWidth + theme.spacing2 * 2)
+    implicitWidth: Math.max(baseLayoutWidth, labelsVisible ? labelMetrics.advanceWidth + theme.spacing2 * 2 : 0)
     // Measure the destination height, not the currently animating label's
     // height; the parent Flow should reflow once per mode change, not per frame.
     readonly property real namedContentHeight: chip.theme.fontSize(21) + chip.theme.spacing1 + tileLabel.implicitHeight + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
     readonly property real minimalContentHeight: chip.theme.fontSize(21) + (supportingText.length > 0 ? chip.theme.spacing1 + valueText.implicitHeight : 0)
     implicitHeight: Math.max(72, (labelsVisible ? namedContentHeight : minimalContentHeight) + theme.spacing4 * 2)
-    readonly property real preferredLayoutHeight: implicitHeight
+    // Measure the destination from text metrics and target width only. Never
+    // derive row geometry from text whose width is currently animating.
+    function layoutHeightForWidth(proposedWidth: real, namedMode: var): real {
+        const available = Math.max(1, proposedWidth - theme.spacing2 * 2);
+        const labelsForLayout = namedMode === undefined ? labelsVisible : namedMode || essentialLabel;
+        const labelLines = labelsForLayout ? Math.max(1, Math.ceil(labelMetrics.advanceWidth / available)) : 0;
+        const supportingLines = supportingText.length > 0 ? Math.max(1, Math.ceil(supportingMetrics.advanceWidth / available)) : 0;
+        return Math.max(72, theme.fontSize(21) + (labelLines > 0 ? theme.spacing1 + labelLines * theme.fontCompactAction * 1.25 : 0) + (supportingLines > 0 ? theme.spacing1 + supportingLines * theme.fontSupporting * 1.25 : 0) + theme.spacing4 * 2);
+    }
+    readonly property real preferredLayoutHeight: layoutHeightForWidth(implicitWidth)
+    // This control may also appear outside a managed tile flow.
+    property bool animateLayout: true
     Behavior on x {
+        enabled: chip.animateLayout
         Anim {
             motion: chip.motion
             type: Anim.DefaultSpatial
         }
     }
     Behavior on y {
+        enabled: chip.animateLayout
         Anim {
             motion: chip.motion
             type: Anim.DefaultSpatial
         }
     }
     Behavior on width {
+        enabled: chip.animateLayout
         Anim {
             motion: chip.motion
             type: Anim.DefaultSpatial
         }
     }
     Behavior on height {
+        enabled: chip.animateLayout
         Anim {
             motion: chip.motion
             type: Anim.DefaultSpatial
@@ -182,15 +202,17 @@ Item {
                 theme: chip.theme
                 text: chip.title
                 visible: chip.labelsVisible || opacity > 0
-                opacity: chip.labelsVisible ? 1 : 0
-                height: chip.labelsVisible ? implicitHeight : 0
+                opacity: chip.labelReveal
+                height: chip.labelReveal * implicitHeight
                 Behavior on opacity {
+                    enabled: !chip.motion.labelMorphInProgress
                     Anim {
                         motion: chip.motion
                         type: Anim.FastEffects
                     }
                 }
                 Behavior on height {
+                    enabled: !chip.motion.labelMorphInProgress
                     Anim {
                         motion: chip.motion
                         type: Anim.DefaultSpatial

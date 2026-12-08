@@ -33,7 +33,28 @@ ShellSurface {
     }
     readonly property real minimumCopyWidth: (quiet ? theme.fontSize(26) : 68) + Math.max(theme.fontSize(160), titleMetrics.advanceWidth) + theme.spacing4 * 3
     readonly property bool actionsBelow: actionsNaturalWidth > 0 && actionsNaturalWidth + minimumCopyWidth > width
-    implicitHeight: actionsBelow ? Math.max(quiet ? 66 : 126, heroCopy.height + headerActions.height + theme.spacing3 * 3) : Math.max(quiet ? 66 : 126, heroCopy.height + theme.spacing3 * 2, headerActions.height + theme.spacing2 * 2)
+    // The action group changes rows when names are hidden or revealed. Keep
+    // that relocation on the same painted phase as its child action flow;
+    // changing the row decision must not teleport the entire group first.
+    property bool labelPositionActive: false
+    property real labelFromX: 0
+    property real labelFromY: 0
+    Connections {
+        target: hero.motion
+        function onLabelMorphStarting(): void {
+            if (!hero.visible)
+                return;
+            hero.labelFromX = headerActions.x;
+            hero.labelFromY = headerActions.y;
+            hero.labelPositionActive = true;
+        }
+        function onLabelMorphFinished(): void {
+            hero.labelPositionActive = false;
+        }
+    }
+    // Natural layout must use the actions' destination height. Their painted
+    // reveal height is animated and must not repeatedly retarget the hub.
+    implicitHeight: actionsBelow ? Math.max(quiet ? 66 : 126, heroCopy.height + headerActions.implicitHeight + theme.spacing3 * 3) : Math.max(quiet ? 66 : 126, heroCopy.height + theme.spacing3 * 2, headerActions.implicitHeight + theme.spacing2 * 2)
     surfaceLayer: ShellSurface.Group
     luminous: !quiet
     luminousColor: hero.glyphColor
@@ -103,8 +124,10 @@ ShellSurface {
         id: headerActions
         motion: hero.motion
         width: hero.actionsBelow ? Math.max(1, hero.width - hero.theme.spacing4 * 2) : hero.actionsNaturalWidth
-        x: hero.actionsBelow ? hero.theme.spacing4 : Math.max(0, hero.width - width - hero.theme.spacing3)
-        y: hero.actionsBelow ? heroCopy.y + heroCopy.height + hero.theme.spacing3 : Math.max(hero.theme.spacing2, (hero.height - height) / 2)
+        readonly property real destinationX: hero.actionsBelow ? hero.theme.spacing4 : Math.max(0, hero.width - width - hero.theme.spacing3)
+        readonly property real destinationY: hero.actionsBelow ? heroCopy.y + heroCopy.height + hero.theme.spacing3 : Math.max(hero.theme.spacing2, (hero.height - implicitHeight) / 2)
+        x: hero.labelPositionActive ? hero.labelFromX + (destinationX - hero.labelFromX) * hero.motion.labelMorphProgress : destinationX
+        y: hero.labelPositionActive ? hero.labelFromY + (destinationY - hero.labelFromY) * hero.motion.labelMorphProgress : destinationY
         spacing: hero.theme.spacing2
     }
 
@@ -112,9 +135,12 @@ ShellSurface {
         id: heroCopy
         anchors {
             left: hero.quiet ? quietGlyph.right : iconTile.right
-            right: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? parent.right : headerActions.left
+            // Size the copy against the destination row, not the action
+            // group's moving painted x position. Otherwise text reflows on
+            // every animation frame and repeatedly retargets the panel.
+            right: parent.right
             leftMargin: hero.quiet ? hero.theme.spacing2 : hero.theme.spacing4
-            rightMargin: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? hero.theme.spacing4 : hero.theme.spacing3
+            rightMargin: hero.actionsBelow || hero.actionsNaturalWidth === 0 ? hero.theme.spacing4 : hero.actionsNaturalWidth + hero.theme.spacing3 * 2
         }
         y: hero.actionsBelow ? hero.theme.spacing3 : Math.max(hero.theme.spacing3, (hero.height - height) / 2)
         spacing: hero.quiet ? hero.theme.spacing1 : hero.theme.spacing2

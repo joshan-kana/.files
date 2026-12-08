@@ -198,6 +198,7 @@ Column {
 
     BalancedTileFlow {
         id: modeFlow
+        motion: panel.motion
         visible: !panel.audioDetailsOpen
         width: parent.width
         spacing: panel.theme.spacing2

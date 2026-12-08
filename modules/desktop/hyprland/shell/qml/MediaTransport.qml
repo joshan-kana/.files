@@ -39,7 +39,10 @@ Item {
     onSimpleChanged: pressedIndex = -1
 
     implicitWidth: buttons.naturalWidth
-    implicitHeight: buttons.implicitHeight
+    // The enclosing page tracks the painted transport height while layout
+    // measurement uses the same precomputed destination as other action rows.
+    implicitHeight: buttons.height
+    readonly property real layoutDestinationHeight: buttons.destination.height
     height: implicitHeight
 
     function canActivate(action: string): bool {
@@ -128,6 +131,8 @@ Item {
         spacing: root.theme.spacing2
         fillWidth: true
         equalWidth: true
+        synchronizedLabels: true
+        showActionNames: root.theme.showActionNames
         motion: root.motion
         minimumRowHeight: root.minimumRowHeight
         // A Repeater owns the actual action instances, not a second list of

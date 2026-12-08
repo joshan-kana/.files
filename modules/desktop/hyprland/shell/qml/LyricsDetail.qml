@@ -223,6 +223,7 @@ Column {
 
         BalancedTileFlow {
             id: modeFlow
+            motion: lyricsDetail.motion
             width: parent.width
             spacing: lyricsDetail.theme.spacing2
             textScale: lyricsDetail.appearance.textScale
@@ -427,6 +428,7 @@ Column {
 
         BalancedTileFlow {
             id: languageFlow
+            motion: lyricsDetail.motion
             width: parent.width
             spacing: lyricsDetail.theme.spacing2
             textScale: lyricsDetail.appearance.textScale

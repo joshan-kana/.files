@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FlowGeometry.js" as FlowGeometry
 
 // Compute complete row geometry from natural action sizes, then interpolate
 // painted bounds towards that geometry. Animation never feeds back into row
@@ -11,6 +12,12 @@ Item {
     property real spacing: 8
     property bool fillWidth: false
     property bool equalWidth: false
+    // A composite action may need more functional room than an icon button.
+    // Explicit weights prevent label text from redistributing peer centers.
+    property bool weightedWidth: false
+    property bool synchronizedLabels: false
+    property bool showActionNames: false
+    readonly property bool destinationNamed: motion && motion.labelMorphInProgress ? motion.labelDestinationNamed : showActionNames
     property bool animateLayout: true
     property real minimumRowHeight: 0
     property bool ready: false
@@ -29,7 +36,7 @@ Item {
     readonly property bool moving: ready && paintedProgress < 1
     readonly property real paintedHeight: departure.height + (destination.height - departure.height) * paintedProgress
     implicitHeight: destination.height
-    height: implicitHeight
+    height: paintedHeight
 
     readonly property real naturalWidth: {
         const items = body.children.filter(item => item.visible && (item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth) > 0);
@@ -101,7 +108,10 @@ Item {
         let y = 0;
         for (const row of flow.rows) {
             const remaining = Math.max(0, flow.width - row.width);
+            const totalWeight = row.items.reduce((sum, entry) => sum + Math.max(0.1, entry.item.layoutWeight ?? 1), 0);
             const widths = row.items.map(entry => {
+                if (flow.fillWidth && flow.weightedWidth)
+                    return Math.max(1, (flow.width - (row.items.length - 1) * flow.spacing) * Math.max(0.1, entry.item.layoutWeight ?? 1) / totalWeight);
                 if (!flow.fillWidth)
                     return entry.preferredWidth;
                 if (flow.equalWidth)
@@ -112,7 +122,7 @@ Item {
             });
             // Resolve the destination size first. Never read a child's painted
             // width to decide its own target height during a morph.
-            const heights = row.items.map((entry, index) => Math.max(flow.minimumRowHeight, typeof entry.item.layoutHeightForWidth === "function" ? entry.item.layoutHeightForWidth(widths[index]) : entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight > 0 ? entry.item.implicitHeight : entry.item.height));
+            const heights = row.items.map((entry, index) => Math.max(flow.minimumRowHeight, typeof entry.item.layoutHeightForWidth === "function" ? (flow.synchronizedLabels ? entry.item.layoutHeightForWidth(widths[index], flow.destinationNamed) : entry.item.layoutHeightForWidth(widths[index])) : entry.item.preferredLayoutHeight !== undefined ? entry.item.preferredLayoutHeight : entry.item.implicitHeight > 0 ? entry.item.implicitHeight : entry.item.height));
             const rowHeight = Math.max(...heights);
             let x = flow.fillWidth ? 0 : Math.max(0, (flow.width - row.width) / 2);
             for (let index = 0; index < row.items.length; index++) {
@@ -137,27 +147,17 @@ Item {
     }
 
     function current(item: Item): var {
-        const goal = destination.positions.find(entry => entry.item === item);
-        if (!goal) {
-            // A newly constructed delegate may query its own painted size
-            // before the first destination exists. Never read its x/y/width/
-            // height here: those properties are bound to this same function.
-            const width = item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth;
-            const height = typeof item.layoutHeightForWidth === "function" ? item.layoutHeightForWidth(width) : item.preferredLayoutHeight !== undefined ? item.preferredLayoutHeight : item.implicitHeight;
-            return {
-                x: 0,
-                y: 0,
-                width: Math.max(0, width),
-                height: Math.max(0, height)
-            };
-        }
-        const start = departure.positions.find(entry => entry.item === item) || goal;
-        const blend = (a, b) => a + (b - a) * paintedProgress;
+        const painted = FlowGeometry.painted(item, departure, destination, paintedProgress);
+        if (painted)
+            return painted;
+        // Before the first destination, only natural sizes are valid inputs.
+        const width = item.preferredLayoutWidth !== undefined ? item.preferredLayoutWidth : item.implicitWidth;
+        const height = typeof item.layoutHeightForWidth === "function" ? item.layoutHeightForWidth(width) : item.preferredLayoutHeight !== undefined ? item.preferredLayoutHeight : item.implicitHeight;
         return {
-            x: blend(start.x, goal.x),
-            y: blend(start.y, goal.y),
-            width: blend(start.width, goal.width),
-            height: blend(start.height, goal.height)
+            x: 0,
+            y: 0,
+            width: Math.max(0, width),
+            height: Math.max(0, height)
         };
     }
 
@@ -166,10 +166,11 @@ Item {
     // content, labels, visibility or available width changes.
     function retarget(next: var): void {
         const previous = destination.positions;
-        if (previous.length === next.positions.length && previous.every((entry, index) => entry.item === next.positions[index].item && ["x", "y", "width", "height"].every(key => Math.abs(entry[key] - next.positions[index][key]) < 0.01)) && Math.abs(destination.height - next.height) < 0.01)
+        if (FlowGeometry.sameDestination(destination, next))
             return;
-        if (!ready || !animateLayout || !motion || !motion.enabled) {
+        if (!ready || !animateLayout || !motion || !motion.enabled || motion.navigationPreparing) {
             reshape.stop();
+            sharedLabelMorph = false;
             departure = next;
             destination = next;
             progress = 1;
@@ -177,23 +178,10 @@ Item {
         }
         const useShared = motion && motion.labelMorphInProgress && motion.labelMorphProgress < 1 && preparedLabelRevision === motion.labelMorphRevision;
         const sourceFor = (painted, goal) => useShared ? motion.labelSourceFor(painted, goal) : painted;
-        const bounds = next.positions.map(entry => {
-            const old = previous.some(candidate => candidate.item === entry.item) ? current(entry.item) : entry;
-            return {
-                item: entry.item,
-                x: sourceFor(old.x, entry.x),
-                y: sourceFor(old.y, entry.y),
-                width: sourceFor(old.width, entry.width),
-                height: sourceFor(old.height, entry.height)
-            };
-        });
-        const fromHeight = sourceFor(paintedHeight, next.height);
+        const from = FlowGeometry.rebase(next, previous, item => current(item), paintedHeight, sourceFor);
         reshape.stop();
         sharedLabelMorph = false;
-        departure = {
-            positions: bounds,
-            height: fromHeight
-        };
+        departure = from;
         destination = next;
         progress = useShared ? 1 : 0;
         sharedLabelMorph = useShared;
@@ -205,6 +193,7 @@ Item {
     onAnimateLayoutChanged: {
         if (!animateLayout) {
             reshape.stop();
+            sharedLabelMorph = false;
             departure = destination;
             progress = 1;
         }
@@ -218,23 +207,10 @@ Item {
         function onLabelMorphStarting(): void {
             // Freeze what is actually painted, even when reversing an earlier
             // morph. Retargeting later cannot read a partially updated label.
-            const bounds = flow.destination.positions.map(entry => {
-                const painted = flow.current(entry.item);
-                return {
-                    item: entry.item,
-                    x: painted.x,
-                    y: painted.y,
-                    width: painted.width,
-                    height: painted.height
-                };
-            });
-            const height = flow.paintedHeight;
+            const frozen = FlowGeometry.freeze(flow.destination, item => flow.current(item), flow.paintedHeight);
             reshape.stop();
             flow.sharedLabelMorph = false;
-            flow.departure = {
-                positions: bounds,
-                height
-            };
+            flow.departure = frozen;
             flow.destination = flow.departure;
             flow.progress = 1;
             flow.preparedLabelRevision = flow.motion.labelMorphRevision + 1;
@@ -270,35 +246,41 @@ Item {
         id: body
         anchors.fill: parent
     }
+    // The destination rectangles change during reflow, but action identity
+    // does not. Numeric Repeater models keep each binding delegate alive while
+    // the source and target geometry interpolate.
     Repeater {
-        model: flow.destination.positions
+        model: flow.destination.positions.length
         delegate: Item {
             id: placement
-            required property var modelData
+            required property int index
+            readonly property var tile: flow.destination.positions[index]?.item || null
             Binding {
-                target: placement.modelData.item
+                target: placement.tile
                 property: "animateLayout"
-                when: flow.motion !== null && placement.modelData.item.animateLayout !== undefined
+                when: !!placement.tile && placement.tile.animateLayout !== undefined
                 value: false
                 restoreMode: Binding.RestoreNone
             }
             Binding {
-                target: placement.modelData.item
+                target: placement.tile
                 property: "layoutTargetWidth"
-                when: placement.modelData.item.layoutTargetWidth !== undefined
-                value: flow.destination.positions.find(entry => entry.item === placement.modelData.item)?.width ?? 0
+                when: !!placement.tile && placement.tile.layoutTargetWidth !== undefined
+                value: flow.destination.positions[index]?.width ?? 0
                 restoreMode: Binding.RestoreNone
             }
             Binding {
-                target: placement.modelData.item
+                target: placement.tile
                 property: "x"
-                value: flow.current(placement.modelData.item).x
+                when: !!placement.tile
+                value: placement.tile ? flow.current(placement.tile).x : 0
                 restoreMode: Binding.RestoreNone
             }
             Binding {
-                target: placement.modelData.item
+                target: placement.tile
                 property: "y"
-                value: flow.current(placement.modelData.item).y
+                when: !!placement.tile
+                value: placement.tile ? flow.current(placement.tile).y : 0
                 restoreMode: Binding.RestoreNone
             }
         }
