@@ -106,6 +106,20 @@ FocusScope {
     signal closeRequested
     implicitWidth: 620
     implicitHeight: header.implicitHeight + footer.implicitHeight + theme.spacing4 + theme.spacing2 + (appSettingsOpen ? theme.fontSize(360) : groups.length === 0 ? emptyState.implicitHeight : Math.min(theme.fontSize(510), Math.max(theme.fontSize(80), list.contentHeight)))
+    // ListView publishes contentHeight after polishing its delegates. Resolve
+    // the hub's destination from their own measured target geometry instead,
+    // so the final list-size correction cannot snap the hub after its morph.
+    readonly property real listDestinationContentHeight: {
+        let total = 0;
+        for (let index = 0; index < list.count; index++) {
+            const row = list.itemAtIndex(index);
+            if (!row)
+                return list.contentHeight;
+            total += row.layoutDestinationHeight + (index > 0 ? list.spacing : 0);
+        }
+        return total;
+    }
+    readonly property real layoutDestinationHeight: header.implicitHeight - actions.height + actions.implicitHeight + footer.implicitHeight + theme.spacing4 + theme.spacing2 + (appSettingsOpen ? theme.fontSize(360) : groups.length === 0 ? emptyState.implicitHeight : Math.min(theme.fontSize(510), Math.max(theme.fontSize(80), listDestinationContentHeight)))
     focus: engaged
 
     function focusRequested(): void {
@@ -364,6 +378,8 @@ FocusScope {
                 CenteredActionFlow {
                     id: actions
                     motion: center.motion
+                    synchronizedLabels: true
+                    showActionNames: center.theme.showActionNames
                     width: titleBar.width
                     fillWidth: true
                     spacing: center.theme.spacing2
@@ -644,6 +660,7 @@ FocusScope {
                 readonly property var card: modelData.memberIndex >= 0 && rowLoader.item ? rowLoader.item.card : null
                 width: ListView.view.width
                 implicitHeight: rowLoader.item ? rowLoader.item.height : center.theme.fontSize(80)
+                readonly property real layoutDestinationHeight: rowLoader.item && rowLoader.item.layoutDestinationHeight !== undefined ? rowLoader.item.layoutDestinationHeight : implicitHeight
                 height: implicitHeight
 
                 Loader {
@@ -702,6 +719,7 @@ FocusScope {
                         readonly property bool stacked: !groupItem.expanded && groupItem.group.notifications.length > 1
                         width: groupItem.width
                         height: notificationCard.implicitHeight + (stacked ? center.theme.spacing3 + center.theme.spacing1 : 0)
+                        readonly property real layoutDestinationHeight: notificationCard.layoutDestinationHeight + (stacked ? center.theme.spacing3 + center.theme.spacing1 : 0)
                         property alias card: notificationCard
 
                         Repeater {

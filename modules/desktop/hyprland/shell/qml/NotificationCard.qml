@@ -97,6 +97,15 @@ SquircleSurface {
     }
 
     implicitHeight: Math.max(92, contents.implicitHeight + theme.spacing4 * 2)
+    // The notification list needs the next mode's geometry before its
+    // virtualized delegates report their painted heights. Resolve the header
+    // against the same action-size contract used by shared action flows.
+    readonly property real layoutDestinationHeight: {
+        const named = motion.labelMorphInProgress ? motion.labelDestinationNamed : theme.showActionNames;
+        const actionHeight = Math.max(0, ...cardActions.children.filter(item => item.visible && typeof item.layoutHeightForWidth === "function").map(item => item.layoutHeightForWidth(item.implicitWidth, named)));
+        const headerHeight = Math.max(0, ...cardHeader.children.map(item => item === cardActions ? actionHeight : item.height));
+        return Math.max(92, contents.implicitHeight + headerHeight - cardHeader.height + theme.spacing4 * 2);
+    }
     cornerRadius: theme.radiusMedium
     exponent: theme.squircleExponent
     fillColor: selected ? theme.selectionFill : theme.expressiveSurface
@@ -160,6 +169,7 @@ SquircleSurface {
         spacing: card.theme.spacing2
 
         Row {
+            id: cardHeader
             width: parent.width
             spacing: card.theme.spacing2
 
@@ -207,7 +217,7 @@ SquircleSurface {
                 ShellAction {
                     id: details
                     width: implicitWidth
-                    height: implicitHeight
+                    height: Math.max(card.theme.minActionTarget, implicitHeight)
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
@@ -223,7 +233,7 @@ SquircleSurface {
                 ShellAction {
                     id: readToggle
                     width: implicitWidth
-                    height: Math.max(36, implicitHeight)
+                    height: Math.max(card.theme.minActionTarget, implicitHeight)
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
@@ -241,7 +251,7 @@ SquircleSurface {
                 ShellAction {
                     visible: !!card.notification && card.notification.hasInlineReply
                     width: visible ? implicitWidth : 0
-                    height: Math.max(36, implicitHeight)
+                    height: Math.max(card.theme.minActionTarget, implicitHeight)
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
@@ -256,7 +266,7 @@ SquircleSurface {
 
                 ShellAction {
                     width: implicitWidth
-                    height: Math.max(36, implicitHeight)
+                    height: Math.max(card.theme.minActionTarget, implicitHeight)
                     runtime: card.runtime
                     theme: card.theme
                     motion: card.motion
