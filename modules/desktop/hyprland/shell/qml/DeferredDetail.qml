@@ -101,6 +101,10 @@ Loader {
     }
 
     onLoaded: {
+        // Populate data-backed galleries during incubation, before their
+        // first opening morph. Other detail types need no preparation.
+        if (panel && typeof panel.prewarm === "function")
+            panel.prewarm();
         if (!pendingOpen || !item)
             return;
         if (pendingMenuItem)
