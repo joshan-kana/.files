@@ -75,10 +75,10 @@ ShellRoot {
     Connections {
         target: qmlAppearance
         function onLabelLayoutChanging(): void {
-            qmlMotion.prepareLabelMorph();
+            qmlMotion.prepareLabelMorph(qmlAppearance.showActionNames);
         }
         function onLabelLayoutChanged(): void {
-            qmlMotion.commitLabelMorph();
+            qmlMotion.commitLabelMorph(qmlAppearance.showActionNames);
         }
     }
 
@@ -137,6 +137,7 @@ ShellRoot {
         id: mediaExpansionComponent
 
         MediaContent {
+            availablePageHeight: expansionHost.availablePageHeight
             appearance: qmlAppearance
             media: root.mediaRef
             lyrics: root.lyricsRef

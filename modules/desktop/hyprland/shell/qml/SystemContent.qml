@@ -62,7 +62,7 @@ FocusScope {
     readonly property string resetStatus: shellActions.resetStatus
 
     function findDashboardAction(key: int, modifiers: int): var {
-        for (const items of [controlsHeading.actions, connectionTiles.children, actionTiles.children, visualTiles.children]) {
+        for (const items of [controlsHeading.actions, connectionTiles.children, actionTiles.items, visualTiles.items]) {
             for (const item of items) {
                 if (item.actionId && runtime.shellMatchesHint(item.actionId, key, modifiers))
                     return {
@@ -186,7 +186,7 @@ FocusScope {
     // Read the rendered tiles instead of maintaining another shortcut catalog.
     // A keycap omitted for lack of space remains actionable and moves to the
     // contextual hint strip, while Help continues to enumerate every action.
-    readonly property var dashboardTiles: [...connectionTiles.children, ...actionTiles.children, ...visualTiles.children].filter(tile => tile && tile.visible && (tile.actionId || tile.detailActionId))
+    readonly property var dashboardTiles: [...connectionTiles.children, ...actionTiles.items, ...visualTiles.items].filter(tile => tile && tile.visible && (tile.actionId || tile.detailActionId))
     readonly property var dashboardOverflowHints: {
         const hints = [];
         for (let index = 0; index < dashboardTiles.length; index++)
@@ -339,6 +339,9 @@ FocusScope {
     readonly property Item currentDetail: settingsPanel.open ? settingsPanel : vhsPanel.open ? vhsPanel : statusOpen ? statusPanel : recordingsPanel.open ? recordingsPanel : wallpaperPanel.open ? wallpaperPanel : mixerOpen ? mixerView : sessionPanel.open ? sessionPanel : resourcesPanel.open ? resourcesPanel : networkPanel.open ? networkPanel : bluetoothPanel.open ? bluetoothPanel : themePanel.open ? themePanel : null
     implicitWidth: currentDetail ? currentDetail.width : detailsVisible ? theme.controlsDetailWidth : dashboardWidthBudget
     implicitHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight
+    // The dashboard paints its tile rows at an interpolated height. Its
+    // destination is the settled layout, not that intermediate painted size.
+    readonly property real layoutDestinationHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight + controlsHeading.destination.height - controlsHeading.height + actionTiles.destination.height - actionTiles.height + visualTiles.destination.height - visualTiles.height
     focus: engaged
 
     function closeDetails(): void {
@@ -716,7 +719,9 @@ FocusScope {
             // size. The host clips it against the animated silhouette.
             width: root.dashboardWidthBudget
             x: (parent.width - width) / 2
-            visible: !root.detailsVisible || opacity > 0.01
+            // Retain the dashboard's measured rows behind details. Opacity
+            // and enabled suppress presentation/input without collapsing the
+            // action layouts and reanimating them on return.
             enabled: !root.detailsVisible
             opacity: root.detailsVisible ? 0 : 1
             Behavior on opacity {
@@ -758,8 +763,12 @@ FocusScope {
 
             CenteredActionFlow {
                 id: controlsHeading
+                motion: root.motion
                 width: parent.width
                 fillWidth: true
+                // Three peer actions keep fixed centers while their labels
+                // expand within each tile, rather than redistributing widths.
+                equalWidth: true
                 spacing: root.theme.spacing2
 
                 ShellAction {
@@ -976,6 +985,9 @@ FocusScope {
 
                     BalancedTileFlow {
                         id: actionTiles
+                        synchronizedLabels: true
+                        showActionNames: root.theme.showActionNames
+                        motion: root.motion
                         width: parent.width
                         spacing: root.theme.spacing2
                         textScale: root.theme.textScale
@@ -1201,6 +1213,9 @@ FocusScope {
 
                     BalancedTileFlow {
                         id: visualTiles
+                        synchronizedLabels: true
+                        showActionNames: root.theme.showActionNames
+                        motion: root.motion
                         width: parent.width
                         spacing: root.theme.spacing2
                         textScale: root.theme.textScale

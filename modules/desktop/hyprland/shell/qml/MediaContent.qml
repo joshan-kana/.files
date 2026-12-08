@@ -84,8 +84,23 @@ FocusScope {
     implicitWidth: 920
     // Keep every action reachable without paging away from its controls on
     // 768p/compact screens; larger viewports retain the immersive spectrum.
-    readonly property bool compactHeight: height < 760
+    // Responsive layout is chosen from the host's fixed space budget, not
+    // this page's animated height. Reading the page's own height makes its
+    // natural size change midway through the hub's opening morph.
+    required property real availablePageHeight
+    readonly property bool compactHeight: availablePageHeight < 760
     implicitHeight: Math.max(header.y + header.height, mediaActions.y + mediaActions.implicitHeight) + theme.spacing4
+    // The outer hub cannot begin an opening morph against a partially
+    // constructed page. Its geometry owner waits for every action row and
+    // optional visualiser to expose a real destination.
+    readonly property bool geometryReady: fullTransport.layoutDestinationHeight > 0 && mediaModes.destination.height > 0 && mediaDisplayActions.destination.height > 0 && mediaPreferenceActions.destination.height > 0 && (!spectrumSlot.desired || spectrumSlot.implicitHeight > 0)
+    // Derive a destination from natural geometry only. Subtracting painted
+    // heights from implicitHeight can sample different QML binding passes and
+    // make the outer silhouette shrink, then grow again after opening.
+    readonly property real spectrumDestinationHeight: spectrumSlot.desired ? spectrumSlot.implicitHeight + (compactHeight ? theme.spacing3 : theme.spacing5) * 2 : theme.spacing3
+    readonly property real transportDestinationHeight: progressTrack.implicitHeight + timeReadback.implicitHeight + fullTransport.layoutDestinationHeight + mediaModes.destination.height + transport.spacing * 2 + transportButtons.spacing
+    readonly property real actionDestinationHeight: mediaDisplayActions.destination.height + mediaPreferenceActions.destination.height + mediaActions.spacing
+    readonly property real layoutDestinationHeight: header.y + header.height + spectrumDestinationHeight + transportDestinationHeight + theme.spacing2 + actionDestinationHeight + theme.spacing4
     focus: engaged
 
     onEngagedChanged: {
@@ -313,6 +328,7 @@ FocusScope {
             }
             height: visible ? implicitHeight : 0
             Behavior on height {
+                enabled: !content.motion.navigationPreparing
                 Anim {
                     motion: content.motion
                     type: Anim.DefaultSpatial
@@ -474,6 +490,7 @@ FocusScope {
             }
 
             Row {
+                id: timeReadback
                 width: parent.width
 
                 Text {
@@ -497,6 +514,7 @@ FocusScope {
             }
 
             Column {
+                id: transportButtons
                 width: parent.width
                 spacing: content.theme.spacing2
 
@@ -512,6 +530,9 @@ FocusScope {
 
                 CenteredActionFlow {
                     id: mediaModes
+                    synchronizedLabels: true
+                    showActionNames: content.theme.showActionNames
+                    equalWidth: true
                     motion: content.motion
                     minimumRowHeight: content.actionRowHeight
                     width: parent.width
@@ -592,6 +613,9 @@ FocusScope {
             spacing: content.theme.spacing2
             CenteredActionFlow {
                 id: mediaDisplayActions
+                synchronizedLabels: true
+                showActionNames: content.theme.showActionNames
+                weightedWidth: true
                 motion: content.motion
                 minimumRowHeight: content.actionRowHeight
                 width: parent.width
@@ -637,6 +661,8 @@ FocusScope {
 
                 ShellStepper {
                     id: seekStepper
+                    // Decrease, value and increase share a wider compound tile.
+                    property real layoutWeight: 1.5
                     width: mediaDisplayActions.actionWidth(seekStepper)
                     height: mediaDisplayActions.rowHeight(seekStepper)
                     fillAvailableWidth: true
@@ -662,6 +688,9 @@ FocusScope {
             }
             CenteredActionFlow {
                 id: mediaPreferenceActions
+                synchronizedLabels: true
+                showActionNames: content.theme.showActionNames
+                weightedWidth: true
                 motion: content.motion
                 minimumRowHeight: content.actionRowHeight
                 width: parent.width
@@ -704,6 +733,8 @@ FocusScope {
                 }
                 ShellStepper {
                     id: speedStepper
+                    // Decrease, value and increase share a wider compound tile.
+                    property real layoutWeight: 1.5
                     width: mediaPreferenceActions.actionWidth(speedStepper)
                     height: mediaPreferenceActions.rowHeight(speedStepper)
                     fillAvailableWidth: true
@@ -738,7 +769,8 @@ FocusScope {
             // Deactivating the outgoing Controls page can clear the QML
             // window's focus after Media has already acquired it.
             Qt.callLater(() => {
-                if (content.engaged && !content.activeFocus && !seekStepper.editing && !speedStepper.editing && content.Window.window.active)
+                const window = content.Window.window;
+                if (window && window.active && content.engaged && !content.activeFocus && !seekStepper.editing && !speedStepper.editing)
                     content.forceActiveFocus();
             });
         }

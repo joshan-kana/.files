@@ -40,7 +40,10 @@ ShellSurface {
             valueReadback.beginEdit();
     }
 
-    implicitHeight: parameterContent.implicitHeight + theme.spacing2 * 2
+    // Natural height comes from destination geometry, not the animated
+    // heading. Reading the Column's intermediate measurement and subtracting
+    // that heading can briefly observe different binding passes.
+    implicitHeight: parameterHeading.implicitHeight + parameterTrack.height + (description.length > 0 ? parameterDescription.implicitHeight + parameterContent.spacing : 0) + parameterContent.spacing + theme.spacing2 * 2
     surfaceLayer: ShellSurface.Control
     cornerRadius: theme.radiusMedium
     outlined: selectedParameter
@@ -141,6 +144,7 @@ ShellSurface {
         }
 
         ShellText {
+            id: parameterDescription
             visible: card.description.length > 0
             width: parent.width
             runtime: card.runtime
@@ -151,6 +155,7 @@ ShellSurface {
         }
 
         Row {
+            id: parameterTrack
             width: parent.width
             height: Math.max(parameterSlider.implicitHeight, parameterHint.implicitHeight)
             spacing: card.theme.spacing2

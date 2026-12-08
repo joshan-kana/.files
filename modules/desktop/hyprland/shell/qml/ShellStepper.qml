@@ -14,6 +14,7 @@ Item {
     property bool canDecrease: true
     property bool canIncrease: true
     property bool fillAvailableWidth: false
+    // Flow-owned rows and their internal controls must use one layout clock.
     property bool animateLayout: false
     property real layoutTargetWidth: 0
     property real readbackWidth: theme.fontSize(78)
@@ -24,6 +25,7 @@ Item {
     property real maximum: 100
     property bool wholeNumber: true
     readonly property bool editing: editable && preciseInput.editing
+    readonly property real labelReveal: motion.labelMorphInProgress ? motion.labelNamedReveal : (theme.showActionNames ? 1 : 0)
     signal decreased
     signal increased
     signal valueCommitted(real next)
@@ -50,20 +52,19 @@ Item {
     implicitWidth: minimumButtonsWidth + naturalReadbackWidth
 
     readonly property real buttonHeight: Math.max(theme.minActionTarget, down.implicitHeight, up.implicitHeight)
-    function readbackHeightForWidth(proposedWidth: real): real {
+    function readbackHeightForWidth(proposedWidth: real, namedMode: var): real {
         const available = Math.max(1, proposedWidth - theme.spacing2 * 2);
-        const titleLines = theme.showActionNames ? Math.max(1, Math.ceil(titleMetrics.advanceWidth / available)) : 0;
+        const titleLines = (namedMode === undefined ? theme.showActionNames : namedMode) ? Math.max(1, Math.ceil(titleMetrics.advanceWidth / available)) : 0;
         const valueLines = Math.max(1, Math.ceil(valueMetrics.advanceWidth / available));
         return Math.max(theme.minActionTarget, buttonHeight, titleLines * theme.fontUtility * 1.3 + valueLines * theme.fontReadback * 1.3 + theme.spacing2 * 2);
     }
-    function layoutHeightForWidth(proposedWidth: real): real {
+    function layoutHeightForWidth(proposedWidth: real, namedMode: var): real {
         const willStack = proposedWidth + 1 < implicitWidth;
         const readbackArea = willStack ? proposedWidth : Math.max(1, proposedWidth - minimumButtonsWidth);
-        const naturalHeight = readbackHeightForWidth(readbackArea);
+        const naturalHeight = readbackHeightForWidth(readbackArea, namedMode);
         return willStack ? naturalHeight + spacing + buttonHeight : naturalHeight;
     }
     readonly property bool stacked: (layoutTargetWidth > 0 ? layoutTargetWidth : width) + 1 < implicitWidth
-    readonly property real readbackNaturalHeight: readbackHeightForWidth(stacked ? width : Math.max(1, width - minimumButtonsWidth))
     implicitHeight: layoutHeightForWidth(layoutTargetWidth > 0 ? layoutTargetWidth : width)
     readonly property real preferredLayoutHeight: layoutHeightForWidth(implicitWidth)
     height: implicitHeight
@@ -120,8 +121,8 @@ Item {
         width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.minimumButtonWidth : 0)
         height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
         x: stepper.stacked ? (stepper.width - down.width - up.width - stepper.spacing) / 2 : 0
-        y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2
-        animateLayout: true
+        y: stepper.stacked ? readbackSurface.height + stepper.spacing : 0
+        animateLayout: stepper.animateLayout
         runtime: stepper.runtime
         theme: stepper.theme
         motion: stepper.motion
@@ -133,7 +134,6 @@ Item {
         restingRadius: stepper.theme.radiusMedium
         neighborPressed: up.visualPressed
         icon: DesktopIcons.actionGlyph("decrease")
-        title: "Decrease"
         Accessible.name: "Decrease " + stepper.title.toLowerCase()
         shortcut: stepper.decreaseShortcut
         enabled: stepper.canDecrease
@@ -143,16 +143,13 @@ Item {
         id: readbackSurface
         implicitWidth: stepper.naturalReadbackWidth
         width: Math.max(1, Math.min(stepper.width, stepper.stacked ? stepper.width : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.width - down.width - up.width - stepper.spacing * 2 : 0)))
-        height: stepper.stacked ? stepper.readbackNaturalHeight : Math.max(stepper.readbackNaturalHeight, stepper.height)
+        // Match the enclosing row's painted height, not the instantly
+        // switched label destination. The −/+ buttons must share its clock.
+        height: stepper.stacked ? Math.max(1, stepper.height - stepper.buttonHeight - stepper.spacing) : stepper.height
         x: stepper.stacked ? (stepper.width - width) / 2 : down.width + stepper.spacing
-        y: stepper.stacked ? 0 : (stepper.height - height) / 2
+        y: 0
         Behavior on x {
-            Anim {
-                motion: stepper.motion
-                type: Anim.DefaultSpatial
-            }
-        }
-        Behavior on y {
+            enabled: stepper.animateLayout
             Anim {
                 motion: stepper.motion
                 type: Anim.DefaultSpatial
@@ -172,7 +169,9 @@ Item {
             spacing: 0
             ShellText {
                 id: titleText
-                visible: stepper.theme.showActionNames
+                visible: stepper.theme.showActionNames || opacity > 0
+                opacity: stepper.labelReveal
+                height: stepper.labelReveal * implicitHeight
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 runtime: stepper.runtime
@@ -218,8 +217,8 @@ Item {
         width: stepper.stacked ? Math.max(stepper.theme.minActionTarget, Math.min(implicitWidth, (stepper.width - stepper.spacing) / 2)) : Math.max(implicitWidth, stepper.fillAvailableWidth ? stepper.minimumButtonWidth : 0)
         height: stepper.stacked ? stepper.buttonHeight : readbackSurface.height
         x: stepper.stacked ? down.x + down.width + stepper.spacing : readbackSurface.x + readbackSurface.width + stepper.spacing
-        y: stepper.stacked ? readbackSurface.height + stepper.spacing : (stepper.height - height) / 2
-        animateLayout: true
+        y: stepper.stacked ? readbackSurface.height + stepper.spacing : 0
+        animateLayout: stepper.animateLayout
         runtime: stepper.runtime
         theme: stepper.theme
         motion: stepper.motion
@@ -231,7 +230,6 @@ Item {
         restingRadius: stepper.theme.radiusMedium
         neighborPressed: down.visualPressed
         icon: DesktopIcons.actionGlyph("increase")
-        title: "Increase"
         Accessible.name: "Increase " + stepper.title.toLowerCase()
         shortcut: stepper.increaseShortcut
         enabled: stepper.canIncrease
