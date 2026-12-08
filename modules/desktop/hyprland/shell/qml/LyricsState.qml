@@ -32,6 +32,7 @@ QtObject {
     property string quality: ""
     property var lines: []
     property real clockPosition: 0
+    property real lastReportedPosition: NaN
     property bool restartPending: false
     property bool refreshPending: false
     property bool restartingForRefresh: false
@@ -41,12 +42,12 @@ QtObject {
     property var candidates: []
     property string candidateKey: ""
 
-    // The player remains the playback authority. Follow its extrapolated
-    // position on each rendered frame, gently correcting coarse MPRIS updates
-    // without moving an already highlighted word backwards.
+    // Sample Quickshell's extrapolated MPRIS position on each frame. An actual
+    // seek or a buffering correction must not spend seconds catching up.
     function syncPosition(reset = false): void {
         const reported = media.available && media.player.positionSupported ? media.player.position : 0;
-        clockPosition = reset || !playing ? reported : Lyrics.followPosition(clockPosition, reported, frames.frameTime, media.rate);
+        clockPosition = reset || !playing ? reported : Lyrics.followPosition(clockPosition, reported, lastReportedPosition);
+        lastReportedPosition = reported;
     }
 
     function startLookup(): void {
@@ -190,11 +191,8 @@ QtObject {
     property Connections positionUpdates: Connections {
         target: root.media
         function onPositionChanged(): void {
-            // A playing source may correct its extrapolated position every
-            // second. Let the next frame follow that correction continuously;
-            // paused seeks still update immediately.
-            if (!root.playing)
-                root.syncPosition(true);
+            // Nonlinear MPRIS updates (including seeks) do not wait for a frame.
+            root.syncPosition();
         }
     }
 

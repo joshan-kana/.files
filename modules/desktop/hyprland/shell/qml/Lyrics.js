@@ -18,19 +18,15 @@ function vocalLines(lines) {
   return Array.isArray(lines) ? lines.filter((line) => !!line.text) : [];
 }
 
-// Follow the player's MPRIS clock without exposing its subsecond corrections
-// as backwards jumps in word highlighting. Frames advance the same lyric
-// position; the source remains authoritative for actual seeks and large drift.
-function followPosition(previous, source, frameSeconds, rate) {
-  if (!Number.isFinite(source)) return previous;
-  if (!Number.isFinite(previous)) return source;
-  if (!Number.isFinite(frameSeconds) || frameSeconds <= 0) return previous;
-  const advance = frameSeconds * (Number.isFinite(rate) && rate > 0 ? rate : 1);
-  const projected = previous + advance;
-  const difference = source - projected;
-  if (Math.abs(difference) > 1.5) return source;
-  const correction = advance * 0.15;
-  return projected + Math.max(-correction, Math.min(correction, difference));
+// MPRIS already extrapolates playback position. Only suppress tiny backwards
+// timestamp corrections while the reported clock is advancing; never run an
+// independent lyric clock or smooth over a seek or a stalled source.
+function followPosition(previous, source, lastSource) {
+  if (!Number.isFinite(source)) return Number.isFinite(previous) ? previous : 0;
+  if (!Number.isFinite(previous) || !Number.isFinite(lastSource)) return source;
+  if (source !== lastSource && previous > source && previous - source <= 0.12)
+    return previous;
+  return source;
 }
 
 function progress(from, to, seconds) {
