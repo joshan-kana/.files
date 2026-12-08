@@ -11,6 +11,7 @@ let
   localScratchpad = pkgs.writeShellApplication {
     name = "desktop-shell-local-scratchpad";
     runtimeInputs = [
+      config.programs.hyprland.package
       pkgs.jq
       pkgs.libnotify
     ];

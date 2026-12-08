@@ -461,6 +461,7 @@ let
 
   inputSettings = pkgs.writeShellApplication {
     name = "desktop-shell-input-settings";
+    runtimeInputs = [ config.programs.hyprland.package ];
     text = ''exec ${lib.getExe pkgs.python3} ${./scripts/input-settings.py} "$@"'';
   };
 
@@ -1615,7 +1616,6 @@ in
     description = "Absolute path to a video wallpaper, played by mpvpaper over the Stylix background.";
   };
 
-  hardware.i2c.enable = lib.mkDefault true;
   services.blueman.enable = lib.mkDefault config.hardware.bluetooth.enable;
 
   assertions = [
@@ -1637,6 +1637,7 @@ in
       mediaPlayerWindow = pkgs.writeShellApplication {
         name = "desktop-shell-media-player-window";
         runtimeInputs = [
+          pkgs.gnused
           pkgs.jq
           pkgs.systemd
           osConfig.programs.hyprland.package
@@ -1660,6 +1661,7 @@ in
           wallpaperLibrary
           pkgs.awww
           pkgs.coreutils
+          pkgs.gnused
           pkgs.jq
           pkgs.systemd
           pkgs.util-linux
@@ -1746,6 +1748,7 @@ in
           clipboardOperations
           pkgs.cliphist
           pkgs.coreutils
+          pkgs.findutils
           pkgs.imagemagick
         ];
         text = builtins.readFile ./scripts/clipboard-preview.sh;
