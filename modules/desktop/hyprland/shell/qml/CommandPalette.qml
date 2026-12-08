@@ -1428,18 +1428,36 @@ Item {
                         font.weight: Font.DemiBold
                     }
 
-                    ShellAction {
+                    ShellSurface {
                         id: helpButton
                         width: 36
                         height: 36
                         anchors.verticalCenter: parent.verticalCenter
-                        runtime: palette.runtime
                         theme: palette.theme
                         motion: palette.motion
-                        iconOnly: true
-                        icon: "󰋗"
-                        title: "Help (?)"
-                        onActivated: palette.helpOpen = true
+                        surfaceLayer: ShellSurface.Control
+                        cornerRadius: theme.radiusLarge
+                        selected: palette.helpOpen
+                        fillColor: palette.helpOpen ? theme.selectedTabFill : theme.expressiveSurface
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Keyboard help"
+                        Accessible.onPressAction: palette.helpOpen = true
+                        KeyHint {
+                            anchors.centerIn: parent
+                            runtime: palette.runtime
+                            theme: palette.theme
+                            shortcut: palette.runtime.shellHint("CommandPalette.help")
+                            compact: true
+                            emphasized: palette.helpOpen
+                        }
+                        StateLayer {
+                            anchors.fill: parent
+                            theme: palette.theme
+                            motion: palette.motion
+                            cornerRadius: theme.radiusLarge
+                            selected: palette.helpOpen
+                            onActivated: palette.helpOpen = true
+                        }
                     }
                 }
 
@@ -1766,10 +1784,11 @@ Item {
                         Item {
                             id: resultTail
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(122, moreAction.implicitWidth + theme.fontSize(70) + theme.spacing2)
+                            width: Math.max(theme.fontSize(122), resultShortcut.implicitWidth + moreAction.implicitWidth + theme.spacing2 * 2)
                             height: parent.height
 
                             KeyChord {
+                                id: resultShortcut
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.rightMargin: moreAction.visible ? moreAction.width + theme.spacing2 : 0
@@ -1807,7 +1826,10 @@ Item {
                         compact: true
                         iconOnly: true
                         icon: "󰍉"
-                        title: "More actions"
+                        // Always show one measured icon/keycap group; a
+                        // name-mode transition must not stack and clip it.
+                        title: ""
+                        Accessible.name: "More actions"
                         inlineIconHint: true
                         shortcut: search.activeFocus ? palette.runtime.shellHint("CommandPalette.actionMenu") : palette.runtime.shellHint("CommandPalette.resultActions")
                         onActivated: {
