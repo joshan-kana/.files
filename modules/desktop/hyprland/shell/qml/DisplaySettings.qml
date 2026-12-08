@@ -30,15 +30,17 @@ Column {
     readonly property bool canSaveProfile: profileActionsAvailable && monitors.length > 0 && monitors.every(entry => entry.editable)
     readonly property var output: monitors[outputIndex] || null
     readonly property var availableColorModes: output?.availableColorModes || []
-    readonly property var vrrModes: ["Off", "Always", "Fullscreen", "Video / game fullscreen"]
     readonly property int configuredVrrMode: output?.configuredVrrMode ?? -1
     readonly property var previewVrrMode: output?.previewVrrMode ?? null
     readonly property int displayedVrrMode: previewVrrMode ?? configuredVrrMode
     readonly property bool vrrSupported: output?.vrrSupported === true
-    function cycleVrr(): void {
+    readonly property bool vrrEnabled: displayedVrrMode > 0
+    function toggleVrr(): void {
         if (!vrrSupported || !canRefresh || !output?.editable)
             return;
-        run("preview-vrr", [output.name, String((configuredVrrMode + 1) % vrrModes.length)]);
+        // Fullscreen VRR is the conservative enable policy. Preserve the
+        // native preview/rollback transaction for both switch directions.
+        run("preview-vrr", [output.name, vrrEnabled ? "0" : "2"]);
     }
     property var externalBrightness: ({
             supported: false,
@@ -434,7 +436,7 @@ Column {
         }
         if (runtime.shellMatchesHint("DisplaySettings.vrrMode", key, modifiers)) {
             if (!autoRepeat)
-                vrrCycleAction.trigger();
+                vrrSwitchAction.trigger();
             return true;
         }
         const requestedColor = availableColorModes.find(mode => runtime.shellMatchesHint(colorActions[mode], key, modifiers));
@@ -663,59 +665,63 @@ Column {
                     anchors.centerIn: parent
                     width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
                     spacing: panel.theme.spacing1
-                    ShellValueSelector {
-                        id: refreshSelector
+                    Row {
                         width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Refresh rate"
-                        shortcut: panel.runtime.shellHint("DisplaySettings.refreshRate")
-                        confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
-                        options: panel.refreshModes.map(value => panel.formatRate(value))
-                        selectedIndex: panel.refreshModes.indexOf(panel.mode)
-                        exactEditable: true
-                        editShortcut: panel.runtime.shellHint("DisplaySettings.editRefresh")
-                        exactText: panel.formatRate(panel.mode)
-                        editText: panel.mode.split("@")[1] || ""
-                        validateExact: text => panel.parseRefresh(text)
-                        enabled: panel.editable
-                        onExactCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), Number(rate))
-                        onEditEnded: panel.keyboardRequested()
-                        onOpened: {
-                            resolutionSelector.cancel();
-                            profileSelector.cancel();
+                        spacing: panel.theme.spacing2
+                        ShellValueSelector {
+                            id: refreshSelector
+                            width: Math.max(1, parent.width - vrrColumn.width - parent.spacing)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Refresh rate"
+                            shortcut: panel.runtime.shellHint("DisplaySettings.refreshRate")
+                            confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
+                            options: panel.refreshModes.map(value => panel.formatRate(value))
+                            selectedIndex: panel.refreshModes.indexOf(panel.mode)
+                            exactEditable: true
+                            editShortcut: panel.runtime.shellHint("DisplaySettings.editRefresh")
+                            exactText: panel.formatRate(panel.mode)
+                            editText: panel.mode.split("@")[1] || ""
+                            validateExact: text => panel.parseRefresh(text)
+                            enabled: panel.editable
+                            onExactCommitted: rate => panel.stageMode(Number(panel.mode.split("@")[0].split("x")[0]), Number(panel.mode.split("@")[0].split("x")[1]), Number(rate))
+                            onEditEnded: panel.keyboardRequested()
+                            onOpened: {
+                                resolutionSelector.cancel();
+                                profileSelector.cancel();
+                            }
+                            onChosen: index => panel.selectMode(panel.refreshModes[index])
                         }
-                        onChosen: index => panel.selectMode(panel.refreshModes[index])
-                    }
-                    ShellText {
-                        width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Variable refresh rate"
-                        textRole: ShellText.Supporting
-                    }
-                    ShellAction {
-                        id: vrrCycleAction
-                        width: parent.width
-                        height: Math.max(panel.theme.minActionTarget, implicitHeight)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: "󰍹"
-                        title: panel.vrrSupported ? (panel.previewVrrMode !== null ? "Preview VRR policy · " : "VRR policy · ") + (panel.displayedVrrMode >= 0 ? panel.vrrModes[panel.displayedVrrMode] : "Follow global setting") : "VRR unavailable on this output"
-                        shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
-                        enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
-                        onActivated: panel.cycleVrr()
-                    }
-                    ShellText {
-                        width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: panel.vrrSupported ? panel.previewVrrMode !== null ? "Requested policy is being previewed; Hyprland reports active sync, not the configured per-output policy" : panel.output?.vrr ? "Adaptive sync currently active" : "Adaptive sync currently inactive; fullscreen policy may engage when applicable" : "The connected output does not advertise adaptive sync"
-                        textRole: ShellText.Supporting
-                        color: panel.theme.textMuted
-                        wrapMode: Text.WordWrap
+                        Column {
+                            id: vrrColumn
+                            width: Math.min(panel.theme.fontSize(170), Math.max(panel.theme.fontSize(120), parent.width * 0.32))
+                            spacing: panel.theme.spacing1
+                            ShellText {
+                                width: parent.width
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: "Adaptive sync"
+                                textRole: ShellText.Supporting
+                            }
+                            ShellAction {
+                                id: vrrSwitchAction
+                                width: parent.width
+                                height: Math.max(panel.theme.minActionTarget, refreshSelector.controlHeight)
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                switchControl: true
+                                title: "VRR"
+                                subtitle: !panel.vrrSupported ? "Unavailable on this display" : panel.previewVrrMode !== null ? "Previewing variable refresh rate" : panel.displayedVrrMode < 0 ? "Using global VRR policy" : panel.vrrEnabled ? "Variable refresh rate enabled" : "Variable refresh rate disabled"
+                                active: panel.vrrEnabled
+                                shortcut: panel.runtime.shellHint("DisplaySettings.vrrMode")
+                                enabled: panel.vrrSupported && panel.canRefresh && !!panel.output?.editable
+                                onActivated: panel.toggleVrr()
+                            }
+                        }
                     }
                 }
             }
