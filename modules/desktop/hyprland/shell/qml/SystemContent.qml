@@ -449,6 +449,11 @@ FocusScope {
             detailRequested(view);
     }
 
+    // Navigation and tile actions accept the same settings destinations.
+    function isSettingKind(name: string): bool {
+        return ["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "textScale", "displays", "input", "scenes"].includes(name) || (name.startsWith("screen.") && appearance.screenEffectKinds.includes(name.slice(7)));
+    }
+
     function applyRequestedView(): void {
         if (!engaged)
             return;
@@ -457,7 +462,7 @@ FocusScope {
         if (requestedView.length > 0 && requestedView === presentedDetail)
             return;
 
-        if (["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "bar", "frame", "motion", "spacing", "textScale", "displays", "scenes"].includes(requestedView) || requestedView.startsWith("screen."))
+        if (isSettingKind(requestedView))
             openSetting(requestedView);
         else if (requestedView === "vhs")
             openVhs();
@@ -572,7 +577,7 @@ FocusScope {
     onRequestedViewChanged: requestedViewTimer.restart()
 
     function openSetting(name: string): void {
-        if (!["windows", "glass", "nightLight", "alerts", "stay", "power", "reactive", "spectrum", "lyrics", "bar", "frame", "motion", "spacing", "textScale", "displays", "input", "scenes"].includes(name) && !(name.startsWith("screen.") && root.appearance.screenEffectKinds.includes(name.slice(7))))
+        if (!isSettingKind(name))
             return;
         helpOpen = false;
         closeDetails();

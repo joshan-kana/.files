@@ -398,9 +398,10 @@ PanelWindow {
 
     Timer {
         id: navigationLayoutHold
-        interval: Math.max(32, host.motion.morph)
-        // A destination may never become ready (for example an absent media
-        // provider). Release both the layout freeze and the morph in that case.
+        // Readiness is a separate deadline from the navigation animation.
+        // A slow Loader must not exhaust its transition before it can be
+        // measured; release the freeze only if the destination truly stalls.
+        interval: Math.max(1000, 4 * host.navigationMorphDuration)
         onTriggered: {
             if (host.navigationMorphPending)
                 host.finishNavigationMorph();
