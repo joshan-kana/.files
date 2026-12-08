@@ -789,56 +789,49 @@ Column {
                 surfaceLayer: ShellSurface.Group
                 fillColor: panel.theme.expressiveSurfaceStrong
                 cornerRadius: panel.theme.radiusMedium
-                Column {
+                Flow {
                     id: orientationCellContent
                     anchors.centerIn: parent
                     width: Math.max(1, parent.width - panel.theme.spacing3 * 2)
                     spacing: panel.theme.spacing1
-                    Column {
-                        width: parent.width
-                        spacing: panel.theme.spacing1
-                        Row {
-                            width: parent.width
-                            spacing: panel.theme.spacing2
-                            ShellText {
+                    readonly property bool oneLine: width >= orientationHint.implicitWidth + panel.theme.minActionTarget * 4 + spacing * 4
+                    KeyHint {
+                        id: orientationHint
+                        width: implicitWidth
+                        height: panel.theme.minActionTarget
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        shortcut: panel.runtime.shellHint("DisplaySettings.orientation")
+                        label: "Orientation"
+                        compact: true
+                    }
+                    Row {
+                        id: orientationRow
+                        width: orientationCellContent.oneLine ? Math.max(1, orientationCellContent.width - orientationHint.width - orientationCellContent.spacing) : orientationCellContent.width
+                        height: panel.theme.minActionTarget
+                        spacing: Math.max(2, panel.theme.spacing1 / 2)
+                        Repeater {
+                            id: orientationChoices
+                            model: ["0°", "90°", "180°", "270°"]
+                            delegate: ShellChoice {
+                                required property int index
+                                required property string modelData
+                                width: (orientationRow.width - 3 * orientationRow.spacing) / 4
+                                height: orientationRow.height
                                 runtime: panel.runtime
                                 theme: panel.theme
-                                text: "Orientation"
-                                textRole: ShellText.Supporting
-                            }
-                            KeyHint {
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                shortcut: panel.runtime.shellHint("DisplaySettings.orientation")
-                                label: "Next"
+                                motion: panel.motion
                                 compact: true
-                            }
-                        }
-                        Row {
-                            id: orientationRow
-                            width: parent.width
-                            spacing: Math.max(2, panel.theme.spacing1 / 2)
-                            Repeater {
-                                id: orientationChoices
-                                model: ["0°", "90°", "180°", "270°"]
-                                delegate: ShellChoice {
-                                    required property int index
-                                    required property string modelData
-                                    width: (orientationRow.width - 3 * Math.max(2, panel.theme.spacing1 / 2)) / 4
-                                    height: Math.max(panel.theme.fontSize(62), implicitHeight)
-                                    runtime: panel.runtime
-                                    theme: panel.theme
-                                    motion: panel.motion
-                                    compact: true
-                                    title: modelData
-                                    icon: DesktopIcons.glyphFor("displays")
-                                    iconRotation: index * 90
-                                    choices: orientationChoices
-                                    choiceIndex: index
-                                    active: panel.orientation === index
-                                    enabled: panel.editable
-                                    onActivated: panel.orientation = index
-                                }
+                                horizontalCompact: true
+                                title: modelData
+                                icon: DesktopIcons.glyphFor("displays")
+                                iconRotation: index * 90
+                                choices: orientationChoices
+                                choiceIndex: index
+                                active: panel.orientation === index
+                                enabled: panel.editable
+                                Accessible.name: "Orientation " + modelData
+                                onActivated: panel.orientation = index
                             }
                         }
                     }
