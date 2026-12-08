@@ -20,6 +20,19 @@ FocusScope {
     property bool helpOpen: false
     readonly property string visualizerMode: appearance.spectrumPresentation("mediaVisualizerMode")
     readonly property bool lyricsVisible: appearance.mediaLyricsVisible
+    // Quiet audio is an empty state, not a layout change. Reuse the spectrum
+    // canvas and display a hint only after sustained silence.
+    readonly property bool waitingForAudio: engaged && media.available && media.playing && visualizerMode !== "off" && !lyricsVisible && !spectrum.hasEnergy
+    property bool noAudioSignal: false
+    onWaitingForAudioChanged: {
+        if (!waitingForAudio)
+            noAudioSignal = false;
+    }
+    Timer {
+        interval: 1600
+        running: content.waitingForAudio
+        onTriggered: content.noAudioSignal = content.waitingForAudio
+    }
     readonly property real actionRowHeight: theme.minActionTarget
     property bool scrubbing: false
     property real scrubFraction: 0
@@ -370,6 +383,23 @@ FocusScope {
                     motion: content.motion
                     surfaceKey: "mediaVisualizerMode"
                     drivesDemand: content.media.playing
+                }
+
+                ShellText {
+                    anchors.centerIn: parent
+                    z: 1
+                    runtime: content.runtime
+                    theme: content.theme
+                    textRole: ShellText.Supporting
+                    text: !content.media.playing ? "Playback paused" : content.spectrum.connected ? "No audio signal" : "Waiting for audio"
+                    visible: opacity > 0.01 || content.noAudioSignal || content.media.available && !content.media.playing && content.visualizerMode !== "off" && !content.lyricsVisible
+                    opacity: !content.lyricsVisible && content.visualizerMode !== "off" && (content.noAudioSignal || content.media.available && !content.media.playing) ? 1 : 0
+                    Behavior on opacity {
+                        Anim {
+                            motion: content.motion
+                            type: Anim.DefaultEffects
+                        }
+                    }
                 }
 
                 MediaLyrics {
