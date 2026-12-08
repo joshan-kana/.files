@@ -227,7 +227,7 @@ Item {
                 enabled: !root.wallpaper && !root.untimed && root.lyrics.media.seekable && Number.isFinite(lineRow.modelData.at)
                 onTapped: {
                     root.lyrics.media.seekTo(lineRow.modelData.at);
-                    root.lyrics.syncPosition();
+                    root.lyrics.syncPosition(true);
                 }
             }
         }
