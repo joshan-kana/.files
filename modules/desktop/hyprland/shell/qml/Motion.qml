@@ -97,6 +97,7 @@ QtObject {
     property MorphClock labelClock: MorphClock {
         id: labelTimeline
         duration: root.normal
+        curve: root.morphCurve
         onFinished: root.labelMorphFinished()
     }
     property alias labelMorphPending: labelTimeline.pending

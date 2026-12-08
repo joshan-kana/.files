@@ -59,6 +59,7 @@ PanelWindow {
     property MorphClock navigationClock: MorphClock {
         id: navigationTimeline
         duration: host.navigationMorphDuration
+        curve: host.motion.morphCurve
         onFinished: {
             navigationLayoutHold.stop();
             host.motion.navigationPreparing = false;

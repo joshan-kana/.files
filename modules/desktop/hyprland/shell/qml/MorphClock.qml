@@ -6,6 +6,9 @@ import QtQuick
 QtObject {
     id: clock
     property real duration: 0
+    // Same cubic Bézier as the shell's NumberAnimation geometry morphs.
+    // Empty curves retain linear timing for genuinely constant-rate motion.
+    property var curve: []
     property bool active: false
     property bool pending: false
     property real progress: 1
@@ -25,11 +28,30 @@ QtObject {
             finish();
     }
 
+    function easedProgress(fraction: real): real {
+        const value = Math.max(0, Math.min(1, fraction));
+        if (value === 0 || value === 1 || curve.length < 6)
+            return value;
+        // Solve x(t) before sampling y(t). Interpolating the control-point
+        // values directly would not produce a CSS/Qt cubic Bézier curve.
+        const sample = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+        let low = 0, high = 1;
+        for (let step = 0; step < 16; step++) {
+            const middle = (low + high) / 2;
+            if (sample(middle, curve[0], curve[2]) < value)
+                low = middle;
+            else
+                high = middle;
+        }
+        return sample((low + high) / 2, curve[1], curve[3]);
+    }
+
     function advance(nowMs: real): void {
         if (!active || pending)
             return;
-        progress = Math.min(1, Math.max(progress, (nowMs - startedAt) / Math.max(1, duration)));
-        if (progress >= 1)
+        const elapsed = Math.max(0, (nowMs - startedAt) / Math.max(1, duration));
+        progress = Math.max(progress, easedProgress(elapsed));
+        if (elapsed >= 1)
             finish();
     }
 
