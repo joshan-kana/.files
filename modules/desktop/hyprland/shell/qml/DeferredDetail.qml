@@ -6,7 +6,7 @@ import QtQuick
 Loader {
     id: detail
     asynchronous: true
-    active: true
+    active: false
     required property Motion motion
     property bool requested: false
     readonly property bool exposed: open || requested
