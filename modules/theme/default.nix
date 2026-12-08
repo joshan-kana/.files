@@ -423,8 +423,6 @@ in
       lib.optionalAttrs isLinux {
         hyprland = {
           home = { config, ... }: {
-            # This compositor uses awww for wallpaper rendering rather than
-            # the Stylix-managed hyprpaper service.
             stylix.targets.hyprland.hyprpaper.enable = false;
 
             # Hyprland shadows use theme palette colours; the compositor
