@@ -12,6 +12,27 @@ function currentIndex(lines, seconds) {
   return lo - 1;
 }
 
+// Blank timed cues mark vocal pauses, not visible lyric rows. Keep their
+// timestamps in the source while the displayed verse holds until the next one.
+function vocalLines(lines) {
+  return Array.isArray(lines) ? lines.filter((line) => !!line.text) : [];
+}
+
+// Follow the player's MPRIS clock without exposing its subsecond corrections
+// as backwards jumps in word highlighting. Frames advance the same lyric
+// position; the source remains authoritative for actual seeks and large drift.
+function followPosition(previous, source, frameSeconds, rate) {
+  if (!Number.isFinite(source)) return previous;
+  if (!Number.isFinite(previous)) return source;
+  if (!Number.isFinite(frameSeconds) || frameSeconds <= 0) return previous;
+  const advance = frameSeconds * (Number.isFinite(rate) && rate > 0 ? rate : 1);
+  const projected = previous + advance;
+  const difference = source - projected;
+  if (Math.abs(difference) > 1.5) return source;
+  const correction = advance * 0.15;
+  return projected + Math.max(-correction, Math.min(correction, difference));
+}
+
 function progress(from, to, seconds) {
   if (
     !Number.isFinite(from) ||

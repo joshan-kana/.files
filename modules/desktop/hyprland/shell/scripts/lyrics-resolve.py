@@ -20,6 +20,7 @@ import yaml
 MAX_DOCUMENT = 512 * 1024
 MAX_LINES = 2048
 MISSING_TTL = 600
+WORD_PARSER_VERSION = 1
 STAMP = re.compile(r"[\[<](\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?[\]>]")
 LINE_STAMP = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
 WORD_STAMP = re.compile(r"<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>")
@@ -309,7 +310,9 @@ def parse_lrc(document):
         row["end"] = max(row["at"], end)
         for word in row["words"]:
             if word["to"] is None:
-                word["to"] = row["end"]
+                # No source end timestamp: fill at the exact word onset,
+                # rather than stretching the last syllable over a long pause.
+                word["to"] = word["from"]
     return result
 
 
@@ -483,14 +486,17 @@ def cache_path(title, artist, album, duration, record_id=0):
     return home / "desktop-shell" / "lyrics" / (hashlib.sha256(key.encode()).hexdigest() + ".json")
 
 
-def load_cache(path):
-    """Read usable lyric records and expire negative search results."""
+def load_cache(path, allow_legacy_word=False):
+    """Read reusable lyric records and expire negative search results."""
     try:
         if path.stat().st_size > MAX_DOCUMENT * 2:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("status") not in ("ready", "unavailable", "instrumental"):
             return None
+        if data.get("quality") == "word" and data.get("_wordParserVersion") != WORD_PARSER_VERSION and not allow_legacy_word:
+            return None
+        data.pop("_wordParserVersion", None)
         if data["status"] in ("unavailable", "instrumental") and time.time() - path.stat().st_mtime >= MISSING_TTL:
             return None
         return data
@@ -505,7 +511,7 @@ def save_cache(path, response):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=".lyrics-", delete=False) as output:
             name = output.name
             os.chmod(name, 0o600)
-            json.dump(response, output, ensure_ascii=False, separators=(",", ":"))
+            json.dump({"_wordParserVersion": WORD_PARSER_VERSION, **response}, output, ensure_ascii=False, separators=(",", ":"))
         os.replace(name, path)
     except OSError:
         # Rendering must not depend on a writable cache.
@@ -544,7 +550,7 @@ def resolve(args):
     record_id = getattr(args, "record_id", 0)
     target = cache_path(args.title, args.artist, args.album, args.duration, record_id)
     if not args.refresh or not args.online:
-        cached = load_cache(target)
+        cached = load_cache(target, allow_legacy_word=not args.online)
         if cached is not None:
             return cached
     if not args.online:

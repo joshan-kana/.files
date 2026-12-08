@@ -20,7 +20,8 @@ QtObject {
     readonly property bool hasSourceOverride: selectedRecordId > 0
     readonly property bool hasTimingOverride: Object.prototype.hasOwnProperty.call(appearance.lyricsTrackOffsets, recordingKey)
     readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + (appearance.lyricsTimingOffsetMs + trackOffsetMs) / 1000))
-    readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(lines, position)
+    readonly property var displayLines: Lyrics.vocalLines(lines)
+    readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(displayLines, position)
     readonly property bool hasLyrics: lines.length > 0 && (status === "ready" || keepPrevious && (status === "loading" || status === "error"))
     readonly property bool canSync: media.available && media.player.positionSupported
     readonly property bool busy: status === "loading" || resolver.running || candidateResolver.running || restartPending
@@ -40,11 +41,12 @@ QtObject {
     property var candidates: []
     property string candidateKey: ""
 
-    // MPRIS exposes a current, extrapolated position when read. Never
-    // integrate a second clock: it would drift during buffering, seeks,
-    // frame drops, and player handoffs.
-    function syncPosition(): void {
-        clockPosition = media.available && media.player.positionSupported ? media.player.position : 0;
+    // The player remains the playback authority. Follow its extrapolated
+    // position on each rendered frame, gently correcting coarse MPRIS updates
+    // without moving an already highlighted word backwards.
+    function syncPosition(reset = false): void {
+        const reported = media.available && media.player.positionSupported ? media.player.position : 0;
+        clockPosition = reset || !playing ? reported : Lyrics.followPosition(clockPosition, reported, frames.frameTime, media.rate);
     }
 
     function startLookup(): void {
@@ -115,7 +117,7 @@ QtObject {
     onTrackKeyChanged: {
         candidates = [];
         candidatesStatus = "idle";
-        syncPosition();
+        syncPosition(true);
         reload();
     }
     onActiveChanged: reload()
@@ -125,9 +127,9 @@ QtObject {
         reload();
     }
     onSelectedRecordIdChanged: reload()
-    onPlayingChanged: syncPosition()
+    onPlayingChanged: syncPosition(true)
     onRenderingChanged: if (rendering)
-        syncPosition()
+        syncPosition(true)
 
     property Process resolver: Process {
         stdout: StdioCollector {
@@ -188,8 +190,11 @@ QtObject {
     property Connections positionUpdates: Connections {
         target: root.media
         function onPositionChanged(): void {
-            // Seeks and explicit MPRIS updates must apply even while paused.
-            root.syncPosition();
+            // A playing source may correct its extrapolated position every
+            // second. Let the next frame follow that correction continuously;
+            // paused seeks still update immediately.
+            if (!root.playing)
+                root.syncPosition(true);
         }
     }
 
