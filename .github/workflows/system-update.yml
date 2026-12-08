@@ -183,6 +183,8 @@ jobs:
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
           steps.prepare.outputs.validate == 'true'
         shell: bash
+        env:
+          MERGE_TOKEN: ${{ secrets.SYSTEM_UPDATE_MERGE_TOKEN }}
         run: |
           set -euo pipefail
           default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
@@ -194,6 +196,7 @@ jobs:
             exit 1
           fi
 
+          : "${MERGE_TOKEN:?SYSTEM_UPDATE_MERGE_TOKEN is not configured}"
           gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --add-label ci:build
           gh workflow run pr-nix-validation.yml --repo "$GITHUB_REPOSITORY" -f pr="$pr_number"
-          gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch
