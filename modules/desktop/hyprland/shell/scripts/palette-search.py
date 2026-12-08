@@ -355,7 +355,7 @@ def unicode_search(phrase):
         return []
     search_phrase = " ".join('"' + word + '"*' for word in terms)
     try:
-        with sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3) as db:
+        with contextlib.closing(sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3)) as db:
             rows = db.execute(
                 "SELECT codepoint FROM symbols WHERE symbols MATCH ? ORDER BY rank LIMIT 48",
                 (search_phrase,),
@@ -370,7 +370,7 @@ def ensure_unicode_index():
     with UNICODE_LOCK:
         if UNICODE_DB.is_file():
             try:
-                with sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3) as db:
+                with contextlib.closing(sqlite3.connect(f"file:{UNICODE_DB}?mode=ro", uri=True, timeout=0.3)) as db:
                     if db.execute("SELECT version FROM metadata").fetchone()[0] == unicodedata.unidata_version:
                         return True
             except (OSError, sqlite3.Error, IndexError, TypeError):
@@ -378,7 +378,7 @@ def ensure_unicode_index():
         BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
         temp = BASE / f".unicode-{os.getpid()}-{threading.get_ident()}.sqlite3"
         try:
-            with sqlite3.connect(temp) as db:
+            with contextlib.closing(sqlite3.connect(temp)) as db, db:
                 db.execute("CREATE TABLE metadata (version TEXT NOT NULL)")
                 db.execute("INSERT INTO metadata VALUES (?)", (unicodedata.unidata_version,))
                 db.execute("CREATE VIRTUAL TABLE symbols USING fts5(name, codepoint UNINDEXED)")
@@ -405,7 +405,7 @@ def update_changed_files(paths, roots):
     if not DB.is_file():
         index()
         return
-    with sqlite3.connect(DB, timeout=2.0) as connection:
+    with contextlib.closing(sqlite3.connect(DB, timeout=2.0)) as connection, connection:
         for path in paths:
             if not any(is_indexable(path, root) for root in roots):
                 continue
@@ -422,7 +422,7 @@ def update_bookmarks():
     if not DB.is_file():
         index()
         return
-    with sqlite3.connect(DB, timeout=2.0) as connection:
+    with contextlib.closing(sqlite3.connect(DB, timeout=2.0)) as connection, connection:
         connection.execute("DELETE FROM items WHERE kind = 2")
         connection.executemany("INSERT OR IGNORE INTO items VALUES (?, ?, ?, ?)", bookmarks())
 
@@ -495,7 +495,7 @@ def preview_indexed_file(filename):
     if not path.is_absolute() or not roots:
         return None
     try:
-        with sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=0.25) as db:
+        with contextlib.closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=0.25)) as db:
             indexed = db.execute("SELECT kind FROM items WHERE path = ? LIMIT 1", (str(path),)).fetchone()
         if indexed is None or indexed[0] == 2:
             return None
