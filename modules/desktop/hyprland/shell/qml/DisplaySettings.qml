@@ -1119,66 +1119,77 @@ Column {
             height: childrenRect.height
             spacing: panel.theme.spacing2
             readonly property real minSelectorWidth: panel.theme.fontSize(140)
-            readonly property bool singleRow: panel.profiles.length > 0 && width >= saveProfileAction.implicitWidth + loadProfileAction.implicitWidth + deleteProfileAction.implicitWidth + minSelectorWidth + spacing * 3
-            ShellUtilityAction {
-                id: saveProfileAction
+            readonly property real actionWidth: saveProfileAction.implicitWidth + (panel.profiles.length > 0 ? loadProfileAction.implicitWidth + deleteProfileAction.implicitWidth + spacing * 2 : 0)
+            readonly property bool singleRow: panel.profiles.length > 0 && width >= actionWidth + minSelectorWidth + spacing
+            ShellValueSelector {
+                id: profileSelector
+                visible: panel.profiles.length > 0
+                width: visible ? (savedLayoutControls.singleRow ? Math.max(1, savedLayoutControls.width - savedLayoutControls.actionWidth - savedLayoutControls.spacing) : savedLayoutControls.width) : 0
+                height: visible ? implicitHeight : 0
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                icon: DesktopIcons.actionGlyph("save")
-                title: "Save current layout"
-                shortcut: panel.runtime.shellHint("DisplaySettings.saveProfile")
-                enabled: panel.canSaveProfile
-                onActivated: panel.run("save-profile")
+                title: "Layout"
+                showTitle: false
+                shortcut: panel.runtime.shellHint("DisplaySettings.nextProfile")
+                confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
+                options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
+                selectedIndex: panel.profileIndex
+                enabled: panel.profileActionsAvailable && panel.profiles.length > 0 && panel.deletePending.length === 0
+                onOpened: {
+                    resolutionSelector.cancel();
+                    refreshSelector.cancel();
+                }
+                onChosen: index => panel.profileIndex = index
             }
-            Row {
-                visible: panel.profiles.length > 0
-                width: savedLayoutControls.singleRow ? Math.max(1, savedLayoutControls.width - saveProfileAction.width - savedLayoutControls.spacing) : savedLayoutControls.width
-                height: visible ? implicitHeight : 0
-                spacing: panel.theme.spacing2
-                ShellValueSelector {
-                    id: profileSelector
-                    width: Math.max(1, parent.width - loadProfileAction.width - deleteProfileAction.width - parent.spacing * 2)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Layout"
-                    showTitle: false
-                    shortcut: panel.runtime.shellHint("DisplaySettings.nextProfile")
-                    confirmShortcut: panel.runtime.shellHint("DisplaySettings.apply")
-                    options: panel.profiles.map(entry => entry.label + (entry.compatible ? "" : " · Different displays"))
-                    selectedIndex: panel.profileIndex
-                    enabled: panel.profileActionsAvailable && panel.profiles.length > 0 && panel.deletePending.length === 0
-                    onOpened: {
-                        resolutionSelector.cancel();
-                        refreshSelector.cancel();
+            Item {
+                width: savedLayoutControls.singleRow ? savedLayoutControls.actionWidth : savedLayoutControls.width
+                height: profileActions.height
+                Flow {
+                    id: profileActions
+                    anchors.right: parent.right
+                    width: Math.min(parent.width, savedLayoutControls.actionWidth)
+                    height: childrenRect.height
+                    spacing: savedLayoutControls.spacing
+                    ShellUtilityAction {
+                        id: saveProfileAction
+                        height: panel.profiles.length > 0 ? profileSelector.controlHeight : implicitHeight
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: DesktopIcons.actionGlyph("save")
+                        title: "Save current layout"
+                        shortcut: panel.runtime.shellHint("DisplaySettings.saveProfile")
+                        enabled: panel.canSaveProfile
+                        onActivated: panel.run("save-profile")
                     }
-                    onChosen: index => panel.profileIndex = index
-                }
-                ShellUtilityAction {
-                    id: loadProfileAction
-                    height: profileSelector.controlHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    icon: DesktopIcons.actionGlyph("confirm")
-                    title: "Preview saved layout"
-                    shortcut: panel.runtime.shellHint("DisplaySettings.previewProfile")
-                    enabled: panel.profileActionsAvailable && !!panel.profile?.compatible && !profileSelector.expanded
-                    onActivated: panel.run("preview-profile", [String(panel.profileIndex)])
-                }
-                ShellUtilityAction {
-                    id: deleteProfileAction
-                    height: profileSelector.controlHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    icon: DesktopIcons.actionGlyph("delete")
-                    title: "Remove selected layout"
-                    activeColor: panel.theme.critical
-                    shortcut: panel.runtime.shellHint("DisplaySettings.deleteProfile")
-                    enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded && panel.deletePending.length === 0
-                    onActivated: panel.requestDeleteProfile()
+                    ShellUtilityAction {
+                        id: loadProfileAction
+                        visible: panel.profiles.length > 0
+                        height: visible ? profileSelector.controlHeight : 0
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: DesktopIcons.actionGlyph("confirm")
+                        title: "Preview saved layout"
+                        shortcut: panel.runtime.shellHint("DisplaySettings.previewProfile")
+                        enabled: panel.profileActionsAvailable && !!panel.profile?.compatible && !profileSelector.expanded
+                        onActivated: panel.run("preview-profile", [String(panel.profileIndex)])
+                    }
+                    ShellUtilityAction {
+                        id: deleteProfileAction
+                        visible: panel.profiles.length > 0
+                        height: visible ? profileSelector.controlHeight : 0
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        icon: DesktopIcons.actionGlyph("delete")
+                        title: "Remove selected layout"
+                        activeColor: panel.theme.critical
+                        shortcut: panel.runtime.shellHint("DisplaySettings.deleteProfile")
+                        enabled: panel.profileActionsAvailable && !!panel.profile && !profileSelector.expanded && panel.deletePending.length === 0
+                        onActivated: panel.requestDeleteProfile()
+                    }
                 }
             }
         }
