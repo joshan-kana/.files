@@ -14,7 +14,6 @@ Item {
     property bool wallpaper: false
     readonly property int currentLine: lyrics.currentIndex
     readonly property bool untimed: lyrics.quality === "plain" || !lyrics.canSync
-    readonly property bool vocalBreak: !untimed && currentLine >= 0 && lyrics.lines[currentLine]?.silent === true
     readonly property int lyricFont: Math.round(theme.fontSize(wallpaper ? 29 : 18) * lyrics.appearance.lyricsFontScale)
     readonly property int lineHeight: Math.max(theme.fontSize(40), Math.ceil(lyricFont * lyrics.appearance.lyricsLineSpacing))
     readonly property int contextLines: lyrics.appearance.lyricsContextLines
@@ -63,7 +62,7 @@ Item {
         interactive: root.untimed && !root.wallpaper
         focus: false
         reuseItems: true
-        model: root.active && root.lyrics.hasLyrics ? root.lyrics.lines : []
+        model: root.active && root.lyrics.hasLyrics ? root.lyrics.displayLines : []
         currentIndex: root.untimed ? -1 : root.currentLine
         spacing: root.theme.spacing1
         highlightRangeMode: root.untimed ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
@@ -76,8 +75,8 @@ Item {
             id: lineRow
             required property int index
             required property var modelData
-            // Word/phrase endings control their highlight, not the selected
-            // verse. Keep it visible until the next line (or a silent cue).
+            // Individual word timestamps control fill. The visible line stays
+            // selected during a pause until the next sung phrase starts.
             readonly property bool current: Lyrics.isCurrentLine(index, root.currentLine, modelData.text)
             readonly property bool hasWords: root.lyrics.quality === "word" && Lyrics.hasEntries(modelData.words)
             readonly property string highlight: Lyrics.highlightMode(root.untimed ? "plain" : root.lyrics.quality, root.highlightPreference, hasWords)
@@ -95,16 +94,8 @@ Item {
             ]
             width: lyricList.width
             height: Math.max(root.lineHeight, textRow.implicitHeight + (backgroundText.visible ? backgroundText.implicitHeight + root.theme.spacing1 : 0) + (supportingText.visible ? supportingText.implicitHeight + root.theme.spacing1 : 0) + root.theme.spacing2 * 2)
-            // The viewport clips distant verses. Hiding delegates by index
-            // would also break ListView's virtualization and leave it empty.
-            opacity: modelData.text && !root.vocalBreak ? Lyrics.lyricOpacity(index, root.currentLine, root.contextLines, root.untimed) : 0
+            opacity: Lyrics.lyricOpacity(index, root.currentLine, root.contextLines, root.untimed)
             scale: root.untimed || current ? 1 : 0.96
-
-            Behavior on height {
-                Anim {
-                    motion: root.motion
-                }
-            }
 
             Behavior on opacity {
                 NumberAnimation {
@@ -126,7 +117,7 @@ Item {
                 text: String(lineRow.modelData.text || "")
                 font.family: root.runtime.fontSans
                 font.pixelSize: root.lyricFont
-                font.weight: lineRow.current ? Font.DemiBold : Font.Normal
+                font.weight: Font.DemiBold
             }
 
             Flow {
@@ -173,7 +164,7 @@ Item {
                             color: root.lyricBase
                             font.family: root.runtime.fontSans
                             font.pixelSize: root.lyricFont
-                            font.weight: lineRow.current ? Font.DemiBold : Font.Normal
+                            font.weight: Font.DemiBold
                             wrapMode: Text.WrapAnywhere
                         }
                         Item {
