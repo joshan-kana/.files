@@ -282,6 +282,8 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0 ? "Resume alerts" : "Snooze 15m"
+                        icon: panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0 ? "󰐊" : "󰏤"
+                        readback: panel.theme.showActionNames || panel.notificationState.applicationSnoozeRemaining(entry.modelData.key) > 0 ? "" : "15m"
                         shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.snoozeShort") : ""
                         onActivated: {
                             panel.selectedIndex = entry.index;
@@ -298,6 +300,8 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Snooze 1h"
+                        icon: "󰏤"
+                        readback: panel.theme.showActionNames ? "" : "1h"
                         shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.snoozeHour") : ""
                         onActivated: {
                             panel.selectedIndex = entry.index;
@@ -313,6 +317,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Reset"
+                        icon: DesktopIcons.actionGlyph("reset")
                         enabled: panel.notificationState.applicationCanReset(entry.modelData.key)
                         shortcut: entry.index === panel.selectedIndex ? panel.runtime.shellHint("NotificationCard.defaults") : ""
                         onActivated: {

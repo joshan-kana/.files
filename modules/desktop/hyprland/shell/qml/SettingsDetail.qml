@@ -1928,6 +1928,8 @@ Item {
                             theme: panel.theme
                             motion: panel.motion
                             title: "Pause " + modelData + " min"
+                            icon: "󰏤"
+                            readback: panel.theme.showActionNames ? "" : modelData + "m"
                             shortcut: panel.runtime.shellChoiceHint(index + nightModes.count + nightDays.count)
                             compact: true
                             horizontalCompact: true
@@ -1961,6 +1963,7 @@ Item {
                         theme: panel.theme
                         motion: panel.motion
                         title: "Resume"
+                        icon: "󰐊"
                         shortcut: panel.runtime.shellHint("SettingsDetail.nightResume")
                         compact: true
                         horizontalCompact: true
@@ -1977,6 +1980,8 @@ Item {
                     theme: panel.theme
                     motion: panel.motion
                     title: "Pause until next transition"
+                    icon: "󰔟"
+                    readback: panel.theme.showActionNames ? "" : "Next"
                     shortcut: panel.runtime.shellHint("SettingsDetail.nightPauseUntil")
                     compact: true
                     horizontalCompact: true
@@ -2337,6 +2342,8 @@ Item {
                                 theme: panel.theme
                                 motion: panel.motion
                                 title: modelData + " min"
+                                icon: "󰏤"
+                                readback: panel.theme.showActionNames ? "" : modelData + "m"
                                 shortcut: panel.runtime.shellChoiceHint(index)
                                 compact: true
                                 horizontalCompact: true
