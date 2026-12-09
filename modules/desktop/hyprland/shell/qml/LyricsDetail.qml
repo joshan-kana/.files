@@ -160,6 +160,7 @@ Column {
                         theme: lyricsDetail.theme
                         text: "Online lyrics"
                         textRole: ShellText.Action
+                        wrapMode: Text.WordWrap
                     }
                     ShellText {
                         width: parent.width
