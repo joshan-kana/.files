@@ -15,10 +15,10 @@ QtObject {
                 }
             })
         validators: ({
-                library: Profiles.validLibrary
+                library: value => Profiles.validLibrary(value, scenes.appearance.screenEffectKinds)
             })
     }
-    readonly property var profiles: Profiles.cleanProfiles(preferences.value("library").items)
+    readonly property var profiles: Profiles.cleanProfiles(preferences.value("library").items, appearance.screenEffectKinds)
     property string activeName: ""
     readonly property bool active: activeName.length > 0
 
@@ -37,7 +37,7 @@ QtObject {
 
     function save(name: string): bool {
         const profile = snapshot(name);
-        if (!Profiles.validProfile(profile) || profiles.length >= 12 || profiles.some(entry => entry.name === profile.name))
+        if (!Profiles.validProfile(profile, appearance.screenEffectKinds) || profiles.length >= 12 || profiles.some(entry => entry.name === profile.name))
             return false;
         preferences.set("library", {
             items: [...profiles, profile]
@@ -47,7 +47,7 @@ QtObject {
 
     function apply(index: int): void {
         const profile = profiles[index];
-        if (!Profiles.validProfile(profile))
+        if (!Profiles.validProfile(profile, appearance.screenEffectKinds))
             return;
         activeName = profile.name;
         appearance.setSceneValues(Profiles.appearanceValues(profile));
