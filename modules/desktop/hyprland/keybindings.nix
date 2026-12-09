@@ -130,13 +130,6 @@ in
           description = "Browser";
         }
         {
-          key = "M";
-          mods = [ "meh" ];
-          action = app "floorp";
-          section = "APPS";
-          description = "Floorp";
-        }
-        {
           key = "I";
           mods = [ "meh" ];
           action = app "thunderbird";
