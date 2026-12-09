@@ -1551,7 +1551,7 @@ Item {
                     readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
                     Repeater {
                         id: phaseRepeater
-                        model: panel.open && panel.policyView && panel.policy.mode === "dayNight" ? 2 : 0
+                        model: policyLayout.visible && panel.policy.mode === "dayNight" ? 2 : 0
                         delegate: SchedulePhase {}
                     }
                 }

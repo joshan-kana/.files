@@ -98,27 +98,26 @@ QtObject {
             saved.write(next);
     }
 
-    // The Nix baseline and persistent preference use the existing Appearance
-    // store. The footer switch is deliberately session-only.
-    property bool labelsFlipped: false
-    readonly property bool showActionNames: effective("showActionNames") !== labelsFlipped
+    // The header and detailed presentation controls share one durable
+    // preference, inheriting its declared default when no override exists.
+    readonly property bool showActionNames: effective("showActionNames")
     signal labelLayoutChanging
     signal labelLayoutChanged
     function toggleLabels(): void {
-        labelLayoutChanging();
-        labelsFlipped = !labelsFlipped;
-        labelLayoutChanged();
+        setActionNames(!showActionNames);
     }
     function setActionNames(value: bool): void {
+        if (showActionNames === value)
+            return;
         labelLayoutChanging();
         storeOverride("showActionNames", value);
-        labelsFlipped = false;
         labelLayoutChanged();
     }
     function resetActionNames(): void {
+        if (!hasOverride("showActionNames"))
+            return;
         labelLayoutChanging();
         clearOverride("showActionNames");
-        labelsFlipped = false;
         labelLayoutChanged();
     }
 

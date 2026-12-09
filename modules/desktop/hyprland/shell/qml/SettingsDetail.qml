@@ -1435,16 +1435,6 @@ Item {
                         onActivated: panel.appearance.setActionNames(true)
                     }
                 }
-                ShellText {
-                    visible: panel.appearance.labelsFlipped
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: "Temporary: " + (panel.appearance.showActionNames ? "Named" : "Minimal") + " · Saved: " + (panel.appearance.effective("showActionNames") ? "Named" : "Minimal")
-                    textRole: ShellText.Supporting
-                    wrapMode: Text.WordWrap
-                    color: panel.theme.textMuted
-                }
             }
 
             ScenePanel {

@@ -10,6 +10,7 @@ Column {
     required property Motion motion
     required property LyricsState lyrics
     property bool expanded: false
+    readonly property bool available: lyrics.media.available && lyrics.onlineEnabled
     property int selectedIndex: 0
     readonly property var choices: [
         {
@@ -31,15 +32,21 @@ Column {
     spacing: theme.spacing2
 
     onChoicesChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, choices.length - 1))
+    onAvailableChanged: {
+        if (!available)
+            closePicker();
+    }
 
     function openPicker(): void {
-        if (!lyrics.media.available || !lyrics.onlineEnabled)
+        if (!available)
             return;
         expanded = true;
         selectedIndex = Math.max(0, choices.findIndex(choice => choice.id === lyrics.selectedRecordId));
         lyrics.searchCandidates();
     }
     function togglePicker(): void {
+        if (!available)
+            return;
         if (expanded)
             closePicker();
         else
