@@ -166,12 +166,12 @@ case "$#:${1-}" in
   )
   selections=$(fzf --multi --no-sort --layout=reverse --border --height=85% --delimiter=$'\t' --with-nth=2 \
     --header='Tab: select multiple • Enter: update' <<<"$choices") || {
-    status=$?
-    case "$status" in
-    1 | 130) exit 0 ;;
-    *) exit "$status" ;;
-    esac
-  }
+      status=$?
+      case "$status" in
+      1 | 130) exit 0 ;;
+      *) exit "$status" ;;
+      esac
+    }
   ;;
 1:--all) selections=$'all\t*' ;;
 *)
