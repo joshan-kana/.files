@@ -48,8 +48,17 @@ Column {
             }
         }
         if (runtime.shellNavigates("controls", "down", key, "all", modifiers) || runtime.shellNavigates("controls", "up", key, "all", modifiers)) {
-            if (!autoRepeat && fields.length > 0)
-                selectedIndex = (selectedIndex + fields.length + (runtime.shellNavigates("controls", "down", key, "all", modifiers) ? 1 : -1)) % fields.length;
+            if (!autoRepeat && fields.length > 0) {
+                const direction = runtime.shellNavigates("controls", "down", key, "all", modifiers) ? 1 : -1;
+                const start = selectedIndex >= 0 ? selectedIndex : direction > 0 ? fields.length - 1 : 0;
+                for (let offset = 1; offset <= fields.length; offset++) {
+                    const next = (start + direction * offset + fields.length * 2) % fields.length;
+                    if (fields[next].enabled) {
+                        selectedIndex = next;
+                        break;
+                    }
+                }
+            }
             return true;
         }
         if (key === runtime.shellKeyCode("controls", "Return") || key === runtime.shellKeyCode("controls", "Enter")) {
@@ -62,9 +71,14 @@ Column {
     }
     onActiveChanged: {
         if (active)
-            selectedIndex = Math.max(0, fields.findIndex(field => field.enabled));
+            selectedIndex = fields.findIndex(field => field.enabled);
     }
-    onFieldsChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, fields.length - 1))
+    onFieldsChanged: {
+        if (active && !fields[selectedIndex]?.enabled)
+            selectedIndex = fields.findIndex(field => field.enabled);
+        else if (!active)
+            selectedIndex = Math.max(0, Math.min(selectedIndex, fields.length - 1));
+    }
 
     ShellText {
         width: parent.width
