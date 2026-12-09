@@ -1,10 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "NumericValue.js" as NumericValue
-import "DesktopIcons.js" as DesktopIcons
 
-// Exact numeric entry that stages a value only after Enter or explicit confirmation.
-// The surrounding setting owns persistence and enforcement; Escape discards edits.
+// Exact numeric entry commits on Enter and cancels on Escape.
+// The surrounding setting owns persistence and enforcement.
 Column {
     id: field
     required property RuntimeConfig runtime
@@ -21,7 +20,6 @@ Column {
     property string editText: timeOfDay ? readbackText : NumericValue.display(value, wholeNumber)
     property string editShortcut: ""
     property bool showEditHint: true
-    property bool confirmable: false
     property string errorText: ""
     property bool editStarted: false
     property bool inlineReadback: false
@@ -100,7 +98,7 @@ Column {
     ShellSurface {
         id: valueSurface
         width: parent.width
-        height: field.inlineReadback ? Math.max(field.inlineMinimumHeight, readbackStatic.implicitHeight + field.theme.spacing1 * 2, field.confirmable ? confirmAction.implicitHeight : 0) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
+        height: field.inlineReadback ? Math.max(field.inlineMinimumHeight, readbackStatic.implicitHeight + field.theme.spacing1 * 2) : Math.max(field.theme.minActionTarget, field.theme.fontSize(44))
         theme: field.theme
         motion: field.motion
         surfaceLayer: ShellSurface.Control
@@ -150,10 +148,8 @@ Column {
                         field.errorText = "";
                         selectAll();
                     } else if (field.editStarted) {
-                        // Let a pointer click on the adjacent Set action commit
-                        // before treating focus loss as a canceled edit.
                         Qt.callLater(() => {
-                            if (field.editStarted && !entry.activeFocus && !confirmAction.visualPressed)
+                            if (field.editStarted && !entry.activeFocus)
                                 field.cancel();
                         });
                     }
@@ -182,8 +178,8 @@ Column {
                 id: hintSlot
                 // Derive availability from editing state, not child visibility:
                 // a hidden parent also makes its children invisible.
-                visible: field.inlineEditing ? field.confirmable : field.showEditHint && field.editShortcut.length > 0
-                width: visible ? (field.inlineEditing ? confirmAction.implicitWidth : editHint.implicitWidth) : 0
+                visible: !field.inlineEditing && field.showEditHint && field.editShortcut.length > 0
+                width: visible ? editHint.implicitWidth : 0
                 height: parent.height
                 KeyHint {
                     id: editHint
@@ -194,20 +190,6 @@ Column {
                     theme: field.theme
                     shortcut: field.editShortcut
                     compact: true
-                }
-                ShellUtilityAction {
-                    id: confirmAction
-                    anchors.centerIn: parent
-                    visible: field.confirmable && field.inlineEditing
-                    runtime: field.runtime
-                    theme: field.theme
-                    motion: field.motion
-                    icon: DesktopIcons.actionGlyph("confirm")
-                    // The inline confirmation belongs inside the value field.
-                    // Keep it a compact icon action in either Labels mode.
-                    title: ""
-                    Accessible.name: "Set " + field.title.toLowerCase()
-                    onActivated: field.commit()
                 }
             }
             ShellText {
