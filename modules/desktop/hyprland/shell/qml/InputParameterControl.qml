@@ -161,7 +161,6 @@ ShellSurface {
                         wholeNumber: card.step === 1
                         unit: card.unit
                         inlineReadback: true
-                        confirmable: true
                         inlineMinimumHeight: card.theme.fontSize(36)
                         readbackText: card.formattedValue
                         editShortcut: card.runtime.shellHint(card.action)
