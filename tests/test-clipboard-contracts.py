@@ -1,5 +1,6 @@
 """Verify private clipboard-pin storage through the command interface."""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -21,13 +22,16 @@ class ClipboardContracts(unittest.TestCase):
         self.root = Path(temporary.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
+        state = self.root / "state"
+        state.mkdir()
+        (state / "history-entry").write_bytes(PAYLOAD)
         cliphist = self.bin / "cliphist"
         cliphist.write_text(
             "#!/bin/sh\n"
             'case "$1" in\n'
-            "  decode) [ \"$2\" = 42 ] || exit 2; printf 'Private clipboard entry' ;;\n"
+            '  decode) [ "$2" = 42 ] || exit 2; cat "$XDG_STATE_HOME/history-entry" ;;\n'
             "  list) printf '42\\tPrivate clipboard entry\\n' ;;\n"
-            "  delete) cat >/dev/null ;;\n"
+            '  delete) cat >"$XDG_STATE_HOME/deleted-ids" ;;\n'
             "  *) exit 2 ;;\n"
             "esac\n"
         )
@@ -69,6 +73,23 @@ class ClipboardContracts(unittest.TestCase):
         removed = self.run_command("unpin", identifier)
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertEqual(list(directory.iterdir()), [])
+
+    def test_expiry_removes_only_the_original_history_payload(self):
+        """A reused native history ID must not authorize deletion of new content."""
+        state = self.root / "state"
+        entry = state / "history-entry"
+        deleted = state / "deleted-ids"
+        original_hash = hashlib.sha256(PAYLOAD).hexdigest()
+
+        entry.write_bytes(b"A replacement for the same numeric ID")
+        stale = self.run_command("expire-now", "42", original_hash)
+        self.assertEqual(stale.returncode, 0, stale.stderr)
+        self.assertFalse(deleted.exists())
+
+        entry.write_bytes(PAYLOAD)
+        unchanged = self.run_command("expire-now", "42", original_hash)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(deleted.read_bytes(), b"42\n")
 
     def test_unrecognized_history_identifier_never_reaches_cliphist(self):
         """Reject malformed history identifiers before accessing native history."""

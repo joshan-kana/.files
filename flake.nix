@@ -862,6 +862,7 @@
                 python3 tests/test-window-rule-contracts.py
                 python3 tests/test-shortcut-collisions.py
                 python3 tests/test-clipboard-contracts.py
+                python3 tests/test-palette-index-contracts.py
                 python3 tests/test-screen-effect-compilation.py glslangValidator
                 touch "$out"
               '';
