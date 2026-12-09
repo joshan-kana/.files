@@ -1485,6 +1485,7 @@ Item {
                     compact: true
                     horizontalCompact: true
                     title: modelData.title
+                    icon: modelData.kind ? "" : DesktopIcons.actionGlyph("reset")
                     shortcut: library.runtime.shellHint(modelData.action)
                     enabled: !library.isBusy && !!library.runtime.captureLocations
                     onActivated: library.locationAction(modelData.kind ? "choose" : "reset", modelData.kind)

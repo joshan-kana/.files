@@ -229,7 +229,7 @@ Item {
                     unit: " min"
                 }
             ])
-                add(entry.key, entry.title, nightLight.overrideFields.includes(entry.stateKey), String(nightLight[entry.stateKey]) + entry.unit);
+                add(entry.key, entry.title, nightLight.overrideFields.includes(entry.stateKey), entry.key === "nightStart" || entry.key === "nightEnd" ? ClockFormatting.minutesLabel(nightLight[entry.stateKey]) : String(nightLight[entry.stateKey]) + entry.unit);
         } else {
             for (const parameter of parameters)
                 add(parameter.key, parameter.title, parameterOverridden(parameter.key), valueLabel(parameter));

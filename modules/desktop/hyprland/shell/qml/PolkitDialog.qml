@@ -277,26 +277,14 @@ Scope {
                     font.pixelSize: auth.theme.fontSize(10)
                 }
 
-                Flow {
+                Row {
                     width: parent.width
+                    height: Math.max(auth.theme.minActionTarget, authorizeAction.implicitHeight, cancelAction.implicitHeight)
                     spacing: auth.theme.spacing3
                     ShellAction {
-                        width: Math.min(parent.width, implicitWidth)
-                        height: implicitHeight
-                        runtime: auth.runtime
-                        theme: auth.theme
-                        motion: auth.motion
-                        compact: true
-                        horizontalCompact: true
-                        icon: DesktopIcons.actionGlyph("cancel")
-                        title: "Cancel"
-                        quietAction: true
-                        shortcut: auth.runtime.shellHint("PolkitDialog.cancel")
-                        onActivated: auth.cancel()
-                    }
-                    ShellAction {
-                        width: Math.min(parent.width, implicitWidth)
-                        height: implicitHeight
+                        id: authorizeAction
+                        width: Math.max(1, (parent.width - parent.spacing) / 2)
+                        height: parent.height
                         runtime: auth.runtime
                         theme: auth.theme
                         motion: auth.motion
@@ -310,6 +298,20 @@ Scope {
                         active: true
                         activeColor: auth.theme.warning
                         onActivated: auth.submit()
+                    }
+                    ShellAction {
+                        id: cancelAction
+                        width: Math.max(1, (parent.width - parent.spacing) / 2)
+                        height: parent.height
+                        runtime: auth.runtime
+                        theme: auth.theme
+                        motion: auth.motion
+                        compact: true
+                        horizontalCompact: true
+                        icon: DesktopIcons.actionGlyph("cancel")
+                        title: "Cancel"
+                        shortcut: auth.runtime.shellHint("PolkitDialog.cancel")
+                        onActivated: auth.cancel()
                     }
                 }
             }
