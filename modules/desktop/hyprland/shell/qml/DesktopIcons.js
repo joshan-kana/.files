@@ -65,6 +65,7 @@ function actionGlyph(action) {
   return (
     {
       reset: "󰁯",
+      restoreList: "\u{F0756}",
       revert: "󰕌",
       refresh: "󰑐",
       confirm: "󰄬",
