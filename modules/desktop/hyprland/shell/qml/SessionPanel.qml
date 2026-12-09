@@ -445,6 +445,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Confirm " + (panel.selectedEntry()?.label || "action")
+                icon: DesktopIcons.actionGlyph("confirm")
                 actionId: "SessionPanel.confirm"
                 onActivated: panel.confirmSelected()
             }
@@ -455,6 +456,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Cancel"
+                icon: DesktopIcons.actionGlyph("cancel")
                 actionId: "SessionPanel.cancel"
                 onActivated: panel.cancelConfirmation()
             }

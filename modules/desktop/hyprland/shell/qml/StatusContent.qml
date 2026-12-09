@@ -438,6 +438,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Revoke selected stored permission"
+                icon: DesktopIcons.actionGlyph("delete")
                 actionId: "StatusContent.revoke"
                 onActivated: content.requestRevoke()
             }
@@ -451,6 +452,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Confirm permission revocation"
+                icon: DesktopIcons.actionGlyph("confirm")
                 actionId: "StatusContent.confirmRevoke"
                 onActivated: content.confirmRevoke()
             }
@@ -464,6 +466,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: "Cancel revocation"
+                icon: DesktopIcons.actionGlyph("cancel")
                 actionId: "StatusContent.cancelRevoke"
                 onActivated: content.cancelRevoke()
             }

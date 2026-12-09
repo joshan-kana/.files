@@ -735,7 +735,6 @@ Item {
                 horizontalCompact: true
                 title: "Confirm forget"
                 icon: DesktopIcons.actionGlyph("confirm")
-                essentialLabel: true
                 actionId: "BluetoothPanel.confirmForget"
                 onActivated: panel.confirmForget()
             }

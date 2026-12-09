@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Polkit
 import Quickshell.Wayland
+import "DesktopIcons.js" as DesktopIcons
 
 Scope {
     id: auth
@@ -287,9 +288,8 @@ Scope {
                         motion: auth.motion
                         compact: true
                         horizontalCompact: true
-                        icon: "󰅖"
+                        icon: DesktopIcons.actionGlyph("cancel")
                         title: "Cancel"
-                        essentialLabel: true
                         quietAction: true
                         shortcut: auth.runtime.shellHint("PolkitDialog.cancel")
                         onActivated: auth.cancel()
@@ -302,9 +302,8 @@ Scope {
                         motion: auth.motion
                         compact: true
                         horizontalCompact: true
-                        icon: "󰄬"
+                        icon: DesktopIcons.actionGlyph("confirm")
                         title: auth.submitting ? "Verifying" : "Authorize"
-                        essentialLabel: true
                         prominentAction: true
                         shortcut: auth.runtime.shellHint("PolkitDialog.authorize")
                         enabled: !!auth.flow && auth.flow.isResponseRequired && !auth.submitting

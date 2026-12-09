@@ -852,7 +852,6 @@ Item {
                         horizontalCompact: true
                         icon: picker.selectionMode === "record" ? "󰕧" : "󰹑"
                         title: picker.selectionMode === "record" ? "Start recording" : picker.recogniseText ? "Copy text" : picker.annotateAfterCapture ? "Markup" : picker.copying ? "Copy" : "Save"
-                        essentialLabel: true
                         shortcut: picker.runtime.shellHint("ScreenshotPicker.capture")
                         onActivated: picker.capture("")
                     }

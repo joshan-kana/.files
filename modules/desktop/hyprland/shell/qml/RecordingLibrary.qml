@@ -1083,7 +1083,6 @@ Item {
                             motion: library.motion
                             title: library.exportProcess.running ? "Exporting…" : "Export copy"
                             icon: DesktopIcons.actionGlyph("save")
-                            essentialLabel: true
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportRun")
                             prominentAction: true
                             enabled: !library.isBusy
@@ -1096,6 +1095,7 @@ Item {
                             theme: library.theme
                             motion: library.motion
                             title: "Back"
+                            icon: "󰁍"
                             shortcut: library.runtime.shellHint("RecordingLibrary.exportCancel")
                             enabled: !library.exportProcess.running
                             onActivated: library.closeExport()
@@ -1252,6 +1252,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Copy selection"
+                        icon: DesktopIcons.actionGlyph("copy")
                         shortcut: library.runtime.shellHint("RecordingLibrary.copy")
                         enabled: recognisedText.selectedText.length > 0 || library.wordSelectionAvailable
                         onActivated: library.copyHighlightedText()
@@ -1265,6 +1266,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Done"
+                        icon: DesktopIcons.actionGlyph("confirm")
                         shortcut: library.runtime.shellHint("RecordingLibrary.ocr")
                         onActivated: {
                             library.closeText();
@@ -1376,6 +1378,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Confirm trash"
+                        icon: DesktopIcons.actionGlyph("confirm")
                         actionId: "RecordingLibrary.confirmDelete"
                         onActivated: library.confirmDelete()
                     }
@@ -1389,6 +1392,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Cancel"
+                        icon: DesktopIcons.actionGlyph("cancel")
                         actionId: "RecordingLibrary.cancelDelete"
                         onActivated: library.cancelDelete()
                     }
@@ -1443,6 +1447,7 @@ Item {
             compact: true
             horizontalCompact: true
             title: library.ocrVisible ? "Back to captures" : library.selectedEntry && library.selectedEntry.isImage ? "Select image text" : "Select frame text"
+            icon: library.ocrVisible ? "󰁍" : DesktopIcons.actionGlyph("edit")
             shortcut: library.runtime.shellHint("RecordingLibrary.ocr")
             enabled: !!library.selectedEntry && !library.isBusy
             onActivated: library.showText()

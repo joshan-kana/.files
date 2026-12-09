@@ -1663,6 +1663,7 @@ Item {
                 compact: true
                 horizontalCompact: true
                 title: hotspotOperation.running ? "Starting hotspot…" : "Start hotspot"
+                icon: "󰤨"
                 actionId: "NetworkPanel.hotspot"
                 enabled: panel.hotspotAvailable && panel.hotspotConfirmation.length === 0
                 onActivated: panel.requestHotspot()
@@ -1679,6 +1680,7 @@ Item {
             compact: true
             horizontalCompact: true
             title: "Confirm hotspot"
+            icon: DesktopIcons.actionGlyph("confirm")
             actionId: "NetworkPanel.confirmHotspot"
             onActivated: panel.confirmHotspot()
         }
