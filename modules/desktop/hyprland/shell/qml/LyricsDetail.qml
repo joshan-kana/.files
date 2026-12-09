@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 import "DesktopIcons.js" as DesktopIcons
 
 Column {
@@ -139,16 +140,19 @@ Column {
             motion: lyricsDetail.motion
             surfaceLayer: ShellSurface.Group
 
-            Row {
+            GridLayout {
                 id: onlineRow
                 x: lyricsDetail.theme.spacing4
                 y: (parent.height - height) / 2
                 width: Math.max(1, parent.width - lyricsDetail.theme.spacing4 * 2)
-                spacing: lyricsDetail.theme.spacing2
+                columnSpacing: lyricsDetail.theme.spacing2
+                rowSpacing: lyricsDetail.theme.spacing2
+                columns: width < onlineToggle.implicitWidth + sourceAction.implicitWidth + columnSpacing ? 1 : width < onlineToggle.implicitWidth + sourceAction.implicitWidth + columnSpacing * 2 + lyricsDetail.theme.fontSize(120) ? 2 : 3
 
                 Column {
-                    width: Math.max(1, parent.width - onlineToggle.width - sourceAction.width - parent.spacing * 2)
-                    anchors.verticalCenter: parent.verticalCenter
+                    Layout.columnSpan: onlineRow.columns === 3 ? 1 : onlineRow.columns
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 1
                     spacing: lyricsDetail.theme.spacing1
                     ShellText {
                         width: parent.width
@@ -168,9 +172,9 @@ Column {
                 }
                 ShellAction {
                     id: onlineToggle
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: implicitWidth
-                    height: implicitHeight
+                    Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                    Layout.preferredWidth: implicitWidth
+                    Layout.preferredHeight: implicitHeight
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion
@@ -185,9 +189,9 @@ Column {
                 }
                 ShellAction {
                     id: sourceAction
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: implicitWidth
-                    height: implicitHeight
+                    Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                    Layout.preferredWidth: implicitWidth
+                    Layout.preferredHeight: implicitHeight
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion
@@ -198,7 +202,7 @@ Column {
                     Accessible.name: sources.expanded ? "Hide recording choices" : "Choose recording"
                     iconOnly: true
                     shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.sources")
-                    enabled: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.onlineEnabled
+                    enabled: sources.available
                     onActivated: sources.togglePicker()
                 }
             }
