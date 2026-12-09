@@ -171,6 +171,7 @@ Item {
         }
     }
     Flickable {
+        id: restoreScroller
         anchors {
             top: snoozeEditor.bottom
             bottom: parent.bottom
@@ -200,6 +201,12 @@ Item {
             active: panel.resetMode
             fields: panel.resetFields
             onRestoreRequested: key => panel.restoreField(key)
+            onRevealSelection: (top, bottom) => {
+                const margin = panel.theme.spacing3;
+                const limit = Math.max(0, restoreScroller.contentHeight - restoreScroller.height);
+                const next = bottom + margin > restoreScroller.contentY + restoreScroller.height ? bottom + margin - restoreScroller.height : top - margin < restoreScroller.contentY ? top - margin : restoreScroller.contentY;
+                restoreScroller.contentY = Math.max(0, Math.min(limit, next));
+            }
             onCloseRequested: panel.resetMode = false
         }
     }

@@ -174,6 +174,7 @@ FocusScope {
     readonly property bool statusOpen: statusPanel.open
     readonly property bool settingsOpen: settingsPanel.open
     readonly property bool vhsOpen: vhsPanel.open
+    readonly property bool scopedResetOpen: settingsPanel.open && !!settingsPanel.panel?.resetMode || vhsPanel.open && !!vhsPanel.panel?.resetMode || wallpaperPanel.open && !!wallpaperPanel.panel?.resetMode
     // List/gallery views own their own paging. Static editors share the hub
     // viewport when their measured content exceeds the monitor budget.
     readonly property bool detailUsesHostPaging: settingsOpen || vhsOpen || statusOpen || sessionOpen || resourcesOpen || mixerOpen || (wallpaperOpen && wallpaperPanel.panel?.view !== "gallery")
@@ -333,6 +334,7 @@ FocusScope {
     signal themeTerminalActiveChanged(bool active)
     signal mediaRequested
     signal revealContent(real top, real bottom)
+    signal detailSubviewTransitionStarting
 
     // The exposed detail owns its measured destination. Keep each outgoing
     // loader at its own width while the expansion host clips the crossfade.
@@ -1857,6 +1859,8 @@ FocusScope {
                     theme: root.theme
                     motion: root.motion
                     onKeyboardRequested: keyboardFocus.forceActiveFocus()
+                    onSubviewTransitionStarting: root.detailSubviewTransitionStarting()
+                    onRevealSelection: (top, bottom) => root.revealContent(top, bottom)
                 }
             }
         }
@@ -1994,7 +1998,7 @@ FocusScope {
                 // presentation action here, before local widget shortcuts,
                 // while the host handles other tabs through its Shortcut.
                 // Modal confirmations and editors retain higher priority.
-                if (!root.helpOpen && !root.modalConfirmationPending && !(settingsPanel.panel?.resetMode || vhsPanel.panel?.resetMode) && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
+                if (!root.helpOpen && !root.modalConfirmationPending && !root.scopedResetOpen && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.appearance.toggleLabels();
                     event.accepted = true;

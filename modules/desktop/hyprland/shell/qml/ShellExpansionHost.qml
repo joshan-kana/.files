@@ -512,6 +512,12 @@ PanelWindow {
 
     Connections {
         target: host.systemContent
+        function onDetailSubviewTransitionStarting(): void {
+            if (!host.expansionState.hasCurrent || host.expansionState.currentName !== "system" || !host.contentExpanded || host.closing)
+                return;
+            host.beginNavigationMorph(host.motion.morph);
+            geometryUpdate.restart();
+        }
         function onCurrentDetailChanged(): void {
             contentViewport.contentY = 0;
         }
@@ -1170,7 +1176,7 @@ PanelWindow {
                 onHelpRequested: host.toggleHelp()
                 tabsEnabled: !host.confirmationPending
                 helpEnabled: !host.confirmationPending
-                labelsEnabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
+                labelsEnabled: !host.helpVisible && !host.confirmationPending && !host.textEditorFocused && !host.systemContent?.scopedResetOpen
                 onLabelsRequested: host.appearance.toggleLabels()
             }
 

@@ -147,7 +147,7 @@ Column {
                 spacing: lyricsDetail.theme.spacing2
 
                 Column {
-                    width: Math.max(1, parent.width - onlineToggle.width - parent.spacing * 2)
+                    width: Math.max(1, parent.width - onlineToggle.width - sourceAction.width - parent.spacing * 2)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: lyricsDetail.theme.spacing1
                     ShellText {
@@ -174,7 +174,7 @@ Column {
                     runtime: lyricsDetail.runtime
                     theme: lyricsDetail.theme
                     motion: lyricsDetail.motion
-                    title: "Online lyrics"
+                    title: ""
                     Accessible.name: lyricsDetail.appearance.lyricsOnlineEnabled ? "Disable online lyrics" : "Enable online lyrics"
                     shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.online")
                     active: lyricsDetail.appearance.lyricsOnlineEnabled
@@ -183,11 +183,30 @@ Column {
                     compact: true
                     onActivated: lyricsDetail.appearance.toggleLyricsOnline()
                 }
+                ShellAction {
+                    id: sourceAction
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: lyricsDetail.runtime
+                    theme: lyricsDetail.theme
+                    motion: lyricsDetail.motion
+                    compact: true
+                    horizontalCompact: true
+                    icon: DesktopIcons.actionGlyph("settings")
+                    title: ""
+                    Accessible.name: sources.expanded ? "Hide recording choices" : "Choose recording"
+                    iconOnly: true
+                    shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.sources")
+                    enabled: lyricsDetail.lyrics.media.available && lyricsDetail.lyrics.onlineEnabled
+                    onActivated: sources.togglePicker()
+                }
             }
         }
 
         LyricsSources {
             id: sources
+            visible: expanded
             width: parent.width
             runtime: lyricsDetail.runtime
             theme: lyricsDetail.theme

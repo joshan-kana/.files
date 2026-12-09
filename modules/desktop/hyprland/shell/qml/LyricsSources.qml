@@ -39,6 +39,12 @@ Column {
         selectedIndex = Math.max(0, choices.findIndex(choice => choice.id === lyrics.selectedRecordId));
         lyrics.searchCandidates();
     }
+    function togglePicker(): void {
+        if (expanded)
+            closePicker();
+        else
+            openPicker();
+    }
 
     function closePicker(): bool {
         if (!expanded)
@@ -61,7 +67,7 @@ Column {
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         if (runtime.shellMatchesHint("LyricsDetail.sources", key, modifiers)) {
             if (!autoRepeat)
-                sourceAction.trigger();
+                togglePicker();
             return true;
         }
         if (!expanded)
@@ -82,27 +88,6 @@ Column {
             return true;
         }
         return true;
-    }
-
-    ShellAction {
-        id: sourceAction
-        width: implicitWidth
-        height: implicitHeight
-        runtime: picker.runtime
-        theme: picker.theme
-        motion: picker.motion
-        compact: true
-        horizontalCompact: true
-        icon: DesktopIcons.actionGlyph("settings")
-        title: picker.expanded ? "Hide recording choices" : "Choose recording"
-        shortcut: picker.runtime.shellHint("LyricsDetail.sources")
-        enabled: picker.lyrics.media.available && picker.lyrics.onlineEnabled
-        onActivated: {
-            if (picker.expanded)
-                picker.closePicker();
-            else
-                picker.openPicker();
-        }
     }
 
     Column {

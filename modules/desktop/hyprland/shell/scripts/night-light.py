@@ -216,7 +216,7 @@ def main(argv):
         if command == "reset":
             saved = {}
         elif command == "reset-field":
-            if argv[1] not in ("mode", "temperature", "startMinute", "endMinute", "transitionMinutes"):
+            if argv[1] not in ("mode", "temperature", "startMinute", "endMinute", "transitionMinutes", "days"):
                 raise ValueError("Invalid Night Light parameter")
             saved.pop(argv[1], None)
         elif command == "mode":

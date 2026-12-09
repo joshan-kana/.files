@@ -12,6 +12,8 @@ Column {
     required property Motion motion
     required property AppearancePreferences appearance
     required property MusicReactiveState reactive
+    signal revealSelection(real top, real bottom)
+
     property bool open: false
     onOpenChanged: if (!open)
         resetMode = false
@@ -154,7 +156,7 @@ Column {
     readonly property string mode: appearance.atmosphereMode
     readonly property var style: appearance.atmosphereStyle(mode)
 
-    spacing: 0
+    spacing: theme.spacing3
 
     function activateChoice(index: int): void {
         if (index < 0 || index >= modes.length)
@@ -309,11 +311,14 @@ Column {
         ]
     }
     Item {
-        width: 1
-        height: panel.theme.spacing3
+        id: bodyTransition
+        width: parent.width
+        implicitHeight: panel.resetMode ? resetList.implicitHeight : normalBody.implicitHeight
+        height: implicitHeight
     }
     ResetList {
         id: resetList
+        parent: bodyTransition
         width: parent.width
         opacity: panel.resetMode ? 1 : 0
         visible: panel.resetMode || opacity > 0.01
@@ -326,25 +331,24 @@ Column {
                 easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
             }
         }
-        height: panel.resetMode ? implicitHeight : 0
+        height: implicitHeight
         runtime: panel.runtime
         theme: panel.theme
         motion: panel.motion
         active: panel.resetMode
         fields: panel.resetFields
         onRestoreRequested: key => panel.restoreField(key)
+        onRevealSelection: (top, bottom) => panel.revealSelection(resetList.mapToItem(panel, 0, 0).y + top, resetList.mapToItem(panel, 0, 0).y + bottom)
         onCloseRequested: panel.resetMode = false
     }
     Column {
         id: normalBody
+        parent: bodyTransition
         width: parent.width
         opacity: panel.resetMode ? 0 : 1
         visible: !panel.resetMode || opacity > 0.01
         enabled: !panel.resetMode
         z: panel.resetMode ? 0 : 1
-        transform: Translate {
-            y: -resetList.height
-        }
         Behavior on opacity {
             NumberAnimation {
                 duration: panel.motion.contentFade
@@ -352,7 +356,7 @@ Column {
                 easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
             }
         }
-        height: !panel.resetMode ? implicitHeight : 0
+        height: implicitHeight
         spacing: panel.theme.spacing3
 
         ShellText {
