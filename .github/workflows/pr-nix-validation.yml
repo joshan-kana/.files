@@ -96,12 +96,15 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read
       statuses: write
     steps:
       - name: Publish required status
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.select.outputs.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          SOURCE_REPOSITORY: ${{ needs.select.outputs.repository }}
           SELECT_RESULT: ${{ needs.select.result }}
           CHECK_REQUESTED: ${{ needs.select.outputs.check }}
           CHECK_RESULT: ${{ needs.check.result }}
@@ -116,8 +119,19 @@ jobs:
             exit 1
           }
 
+          # An earlier run must not approve checks for a newer head or label selection.
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          if [[ "$(jq -r .head.sha <<<"$pr")" != "$SHA" ||
+                "$(jq -r .head.repo.full_name <<<"$pr")" != "$SOURCE_REPOSITORY" ]]; then
+            echo "PR head changed; ignoring obsolete validation result."
+            exit 0
+          fi
+
+          check="$(jq -r '[.labels[].name] | any(. == "ci:check" or . == "ci:build")' <<<"$pr")"
+          build="$(jq -r '[.labels[].name] | any(. == "ci:build")' <<<"$pr")"
           state=failure
           if [[ "$SELECT_RESULT" == success &&
+                "$check" == "$CHECK_REQUESTED" && "$build" == "$BUILD_REQUESTED" &&
                 ( "$CHECK_REQUESTED" != true || "$CHECK_RESULT" == success ) &&
                 ( "$BUILD_REQUESTED" != true || ( "$TRUSTED" == true && "$BUILD_RESULT" == success ) ) ]]; then
             state=success
