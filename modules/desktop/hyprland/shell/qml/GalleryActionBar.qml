@@ -18,11 +18,11 @@ CenteredActionFlow {
     fillWidth: true
     Repeater {
         id: buttons
-        model: bar.entries.length
+        model: bar.entries
         delegate: ShellAction {
             id: button
             required property int index
-            readonly property var modelData: bar.entries[index]
+            required property var modelData
             width: bar.actionWidth(button)
             height: Math.max(bar.theme.minActionTarget, bar.rowHeight(button))
             runtime: bar.runtime

@@ -1392,9 +1392,8 @@ Item {
             height: implicitHeight
             spacing: panel.theme.spacing3
 
-            // Labels are a presentation preference, not a different keybinding
-            // mode. The footer toggle changes only the current session; these
-            // choices set the durable Appearance override declared in Nix.
+            // The footer and detailed presentation controls share the same
+            // durable appearance preference and inherit its Nix default.
             ShellSection {
                 visible: panel.kind === "textScale"
                 width: parent.width
@@ -1441,7 +1440,7 @@ Item {
                 id: sceneDetails
                 visible: panel.kind === "scenes"
                 width: parent.width
-                engaged: panel.open && panel.kind === "input"
+                engaged: panel.open && panel.kind === "scenes"
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
