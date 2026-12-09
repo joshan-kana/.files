@@ -486,7 +486,7 @@ def cache_path(title, artist, album, duration, record_id=0):
     return home / "desktop-shell" / "lyrics" / (hashlib.sha256(key.encode()).hexdigest() + ".json")
 
 
-def load_cache(path, allow_legacy_word=False):
+def load_cache(path):
     """Read reusable lyric records and expire negative search results."""
     try:
         if path.stat().st_size > MAX_DOCUMENT * 2:
@@ -494,7 +494,7 @@ def load_cache(path, allow_legacy_word=False):
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("status") not in ("ready", "unavailable", "instrumental"):
             return None
-        if data.get("quality") == "word" and data.get("_wordParserVersion") != WORD_PARSER_VERSION and not allow_legacy_word:
+        if data.get("quality") == "word" and data.get("_wordParserVersion") != WORD_PARSER_VERSION:
             return None
         data.pop("_wordParserVersion", None)
         if data["status"] in ("unavailable", "instrumental") and time.time() - path.stat().st_mtime >= MISSING_TTL:
@@ -550,7 +550,7 @@ def resolve(args):
     record_id = getattr(args, "record_id", 0)
     target = cache_path(args.title, args.artist, args.album, args.duration, record_id)
     if not args.refresh or not args.online:
-        cached = load_cache(target, allow_legacy_word=not args.online)
+        cached = load_cache(target)
         if cached is not None:
             return cached
     if not args.online:

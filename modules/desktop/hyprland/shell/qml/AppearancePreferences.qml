@@ -55,49 +55,6 @@ QtObject {
         }
     }
 
-    // Keep supported explicit preferences when an old effect disappears from the
-    // installed schema. Retired effect state must not invalidate unrelated modes.
-    function pruneUnsupportedScreenEffects(): void {
-        const supported = runtime.constraints.appearance.screenEffectsEnabled.keys;
-        const next = Object.assign({}, saved.overrides);
-        let changed = false;
-        for (const key of ["screenEffectsEnabled", "screenEffectTuning"]) {
-            const stored = next[key];
-            if (!stored || typeof stored !== "object" || Array.isArray(stored))
-                continue;
-            const filtered = {};
-            for (const mode of Object.keys(stored)) {
-                if (!supported.includes(mode))
-                    continue;
-                if (key === "screenEffectsEnabled") {
-                    if (typeof stored[mode] === "boolean")
-                        filtered[mode] = stored[mode];
-                    continue;
-                }
-                const baseline = runtime.appearanceDefaults.screenEffectTuning[mode];
-                if (!baseline || !stored[mode] || typeof stored[mode] !== "object" || Array.isArray(stored[mode]))
-                    continue;
-                const parameters = {};
-                for (const name of Object.keys(stored[mode])) {
-                    const value = stored[mode][name];
-                    if (typeof value === "number" && Number.isFinite(value) && Object.prototype.hasOwnProperty.call(baseline, name) && value !== baseline[name])
-                        parameters[name] = value;
-                }
-                if (Object.keys(parameters).length > 0)
-                    filtered[mode] = parameters;
-            }
-            if (JSON.stringify(stored) !== JSON.stringify(filtered)) {
-                if (Object.keys(filtered).length > 0)
-                    next[key] = filtered;
-                else
-                    delete next[key];
-                changed = true;
-            }
-        }
-        if (changed)
-            saved.write(next);
-    }
-
     // The header and detailed presentation controls share one durable
     // preference, inheriting its declared default when no override exists.
     readonly property bool showActionNames: effective("showActionNames")
@@ -135,22 +92,6 @@ QtObject {
             storeOverride("interfaceSpacingPx", value);
     }
 
-    // Convert the previous proportional override once, keeping all other
-    // explicit settings under their existing owners.
-    function migrateSpacing(): void {
-        if (!Object.prototype.hasOwnProperty.call(saved.overrides, "interfaceSpacingPercent"))
-            return;
-        const next = Object.assign({}, saved.overrides);
-        const percentage = next.interfaceSpacingPercent;
-        delete next.interfaceSpacingPercent;
-        if (!saved.has("interfaceSpacingPx") && typeof percentage === "number" && Number.isFinite(percentage)) {
-            const bounds = runtime.constraints.appearance.interfaceSpacingPx;
-            const px = Math.round((percentage / 25 - bounds.min) / bounds.step) * bounds.step + bounds.min;
-            if (px >= bounds.min && px <= bounds.max)
-                next.interfaceSpacingPx = px;
-        }
-        saved.write(next);
-    }
     readonly property bool atmosphereEnabled: effective("atmosphereEnabled")
     readonly property string atmosphereMode: effective("atmosphereMode")
     readonly property string atmospherePresentation: atmosphereEnabled ? atmosphereMode : "off"
@@ -160,8 +101,8 @@ QtObject {
         const baseline = runtime.appearanceDefaults.atmosphereTuning?.[mode] || {};
         const savedStyle = hasOverride("atmosphereTuning") ? atmosphereTuning?.[mode] : null;
         return {
-            opacity: typeof savedStyle?.opacity === "number" ? savedStyle.opacity : hasOverride("atmosphereOpacity") ? effective("atmosphereOpacity") : baseline.opacity,
-            speed: typeof savedStyle?.speed === "number" ? savedStyle.speed : hasOverride("atmosphereSpeed") ? effective("atmosphereSpeed") : baseline.speed,
+            opacity: typeof savedStyle?.opacity === "number" ? savedStyle.opacity : baseline.opacity,
+            speed: typeof savedStyle?.speed === "number" ? savedStyle.speed : baseline.speed,
             audio: atmosphereAudioEnabled,
             backdrop: atmosphereBackdrop
         };
@@ -861,8 +802,6 @@ QtObject {
     onResizeGlassExposedChanged: applyGlassRule("desktop-shell-shell-glass-resize", "^desktop-shell-resize-controls$", resizeGlassExposed)
 
     Component.onCompleted: {
-        migrateSpacing();
-        pruneUnsupportedScreenEffects();
         applyVhs();
         applyWindowTransparency();
         applyShellGlass();
