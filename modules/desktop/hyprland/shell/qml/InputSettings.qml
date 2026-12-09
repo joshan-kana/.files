@@ -28,6 +28,32 @@ Column {
     readonly property bool foregroundBusy: busy && operation !== "status"
     readonly property bool hasTouchpad: (devices.touchpads || []).length > 0
     readonly property bool hasOverrides: Object.keys(overrides).length > 0
+    readonly property var resetFields: [...numericEntries.map(entry => ({
+                    key: entry.key,
+                    title: entry.title,
+                    modified: overridden(entry.key),
+                    enabled: overridden(entry.key) && !busy,
+                    readback: valueAvailable(entry.key) ? String(value(entry.key)) + (entry.unit || "") : "Saved override"
+                })), ...[
+            {
+                key: "accel_profile",
+                title: "Acceleration"
+            },
+            {
+                key: "natural_scroll",
+                title: "Natural scrolling"
+            },
+            {
+                key: "tap_to_click",
+                title: "Tap to click"
+            }
+        ].map(entry => ({
+                    key: entry.key,
+                    title: entry.title,
+                    modified: overridden(entry.key),
+                    enabled: overridden(entry.key) && !busy,
+                    readback: valueAvailable(entry.key) ? String(value(entry.key)) : "Saved override"
+                }))]
     readonly property bool touchpadOverrides: ["scroll_factor", "workspace_swipe_distance", "natural_scroll", "tap_to_click"].some(key => overridden(key))
     readonly property bool showTouchpad: hasTouchpad || touchpadOverrides
     readonly property bool canRefresh: !busy && !!runtime.inputSettings
@@ -262,7 +288,8 @@ Column {
         }
         if (runtime.shellMatchesHint("InputSettings.zoomReset", key, modifiers)) {
             if (!autoRepeat)
-                zoomControl.reset();
+                if (panel.zoomAvailable && !panel.busy && panel.zoom > panel.zoomBounds.min)
+                    panel.requestZoom(panel.zoomBounds.min);
             return true;
         }
         for (const control of numericControls()) {
@@ -315,14 +342,12 @@ Column {
             value: panel.value(modelData.key)
             valueAvailable: panel.valueAvailable(modelData.key) && !!panel.bounds[modelData.key]
             supported: modelData.group !== "touchpad" || panel.hasTouchpad
-            resetAvailable: panel.overridden(modelData.key)
             queueKeyboardUpdates: true
             selectedParameter: panel.selectedAction === modelData.action
             adjustShortcut: selectedParameter ? panel.runtime.shellHint("SettingsDetail.adjust") : ""
             onSelectedRequested: panel.selectedAction = modelData.action
             busy: panel.busy
             onValueCommitted: next => panel.set(modelData.key, next)
-            onResetRequested: panel.resetField(modelData.key)
             onEditEnded: panel.finishEdit()
         }
     }
@@ -414,19 +439,15 @@ Column {
         description: "Session-only · screen magnification"
         action: "InputSettings.zoomEdit"
         adjustShortcut: panel.selectedAction === zoomControl.action ? panel.runtime.shellHint("SettingsDetail.adjust") : ""
-        resetShortcut: panel.runtime.shellHint("InputSettings.zoomReset")
-        resetTitle: "Restore 1× magnification"
         unit: "×"
         minimum: panel.zoomBounds.min
         maximum: panel.zoomBounds.max
         step: 0.25
         value: panel.zoom
         valueAvailable: panel.zoomAvailable
-        resetAvailable: panel.zoomAvailable && panel.zoom > panel.zoomBounds.min
         busy: panel.busy && !zoomControl.dragging
         liveUpdates: true
         onValueCommitted: next => panel.requestZoom(next)
-        onResetRequested: panel.requestZoom(panel.zoomBounds.min)
         onEditEnded: panel.finishEdit()
     }
 
@@ -492,25 +513,6 @@ Column {
                                     theme: panel.theme
                                     text: "Pointer movement curve"
                                     textRole: ShellText.Supporting
-                                }
-                            }
-                            Row {
-                                width: parent.width
-                                height: accelerationReset.implicitHeight
-                                Item {
-                                    width: Math.max(0, parent.width - accelerationReset.width)
-                                    height: 1
-                                }
-                                ShellUtilityAction {
-                                    id: accelerationReset
-                                    width: Math.min(implicitWidth, parent.width)
-                                    runtime: panel.runtime
-                                    theme: panel.theme
-                                    motion: panel.motion
-                                    icon: DesktopIcons.actionGlyph("reset")
-                                    title: "Restore acceleration default"
-                                    enabled: !panel.busy && panel.overridden("accel_profile")
-                                    onActivated: panel.resetField("accel_profile")
                                 }
                             }
                             Row {
@@ -606,15 +608,6 @@ Column {
                         enabled: panel.hasTouchpad && !panel.busy && panel.valueAvailable("natural_scroll")
                         onActivated: panel.toggle("natural_scroll")
                     }
-                    ShellUtilityAction {
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: DesktopIcons.actionGlyph("reset")
-                        title: "Restore natural scrolling default"
-                        enabled: !panel.busy && panel.overridden("natural_scroll")
-                        onActivated: panel.resetField("natural_scroll")
-                    }
                 }
                 Row {
                     spacing: panel.theme.spacing1
@@ -632,15 +625,6 @@ Column {
                         shortcut: panel.runtime.shellHint("InputSettings.tapToClick")
                         enabled: panel.hasTouchpad && !panel.busy && panel.valueAvailable("tap_to_click")
                         onActivated: panel.toggle("tap_to_click")
-                    }
-                    ShellUtilityAction {
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: DesktopIcons.actionGlyph("reset")
-                        title: "Restore tap-to-click default"
-                        enabled: !panel.busy && panel.overridden("tap_to_click")
-                        onActivated: panel.resetField("tap_to_click")
                     }
                 }
             }

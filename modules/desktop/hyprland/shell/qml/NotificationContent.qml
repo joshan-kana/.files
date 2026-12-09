@@ -28,7 +28,7 @@ FocusScope {
     }
     readonly property bool clearConfirmPending: clearConfirmation.pending.length > 0
     // Use the actual action labels, not a second fixed Help vocabulary.
-    readonly property var toolbarHelp: [
+    readonly property var toolbarHelp: appSettingsOpen && appSettings.resetMode ? appSettings.helpBindings : [
         {
             action: markAllReadAction.title,
             key: markAllReadAction.shortcut,
@@ -854,6 +854,19 @@ FocusScope {
                     event.accepted = true;
                     return;
                 }
+                if (center.appSettingsOpen && appSettings.resetMode) {
+                    if (event.key === center.runtime.shellKeyCode("activity", "Tab") || event.key === center.runtime.shellKeyCode("activity", "Backtab")) {
+                        event.accepted = false;
+                        return;
+                    }
+                    if (event.key === center.runtime.shellKeyCode("activity", "Escape") || event.key === center.runtime.shellKeyCode("activity", "Backspace")) {
+                        if (!event.isAutoRepeat)
+                            appSettings.resetMode = false;
+                    } else
+                        appSettings.handleResetKey(event.key, event.modifiers, event.isAutoRepeat);
+                    event.accepted = true;
+                    return;
+                }
                 if (center.runtime.shellMatchesHint("NotificationContent.apps", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         applicationSettingsAction.trigger();
@@ -861,6 +874,12 @@ FocusScope {
                     return;
                 }
                 if (center.appSettingsOpen) {
+                    if (!appSettings.editing && center.runtime.shellMatchesHint("ResetList.open", event.key, event.modifiers)) {
+                        if (!event.isAutoRepeat && appSettings.selectedApp && appSettings.resetFields.some(field => field.enabled))
+                            appSettings.resetMode = true;
+                        event.accepted = true;
+                        return;
+                    }
                     if (event.key === center.runtime.shellKeyCode("activity", "Escape") || event.key === center.runtime.shellKeyCode("activity", "Backspace")) {
                         center.appSettingsOpen = false;
                     } else if (center.runtime.shellNavigates("activity", "down", event.key, "all", event.modifiers)) {

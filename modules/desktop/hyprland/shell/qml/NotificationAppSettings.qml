@@ -10,11 +10,55 @@ Item {
     required property Theme theme
     required property Motion motion
     property int selectedIndex: 0
+    property bool resetMode: false
+    property string pendingResetKey: ""
+    property string resetApplicationKey: ""
+    readonly property var resetFields: selectedApp ? Policy.applicationFields().map(field => {
+        const modified = notificationState.applicationFieldOverridden(selectedApp.key, field.key);
+        return {
+            key: field.key,
+            title: field.title,
+            readback: String(notificationState.applicationPreferences(selectedApp.key)[field.key]),
+            modified,
+            enabled: modified
+        };
+    }) : []
+    onSelectedAppChanged: {
+        if (resetMode && selectedApp?.key !== resetApplicationKey) {
+            pendingResetKey = "";
+            resetMode = false;
+        }
+    }
+    onResetFieldsChanged: {
+        if (resetMode && pendingResetKey.length > 0 && !resetFields.some(field => field.key === pendingResetKey && field.modified)) {
+            pendingResetKey = "";
+            resetMode = false;
+        }
+    }
+    function restoreField(key: string): void {
+        if (!selectedApp || !resetFields.some(field => field.key === key && field.enabled))
+            return;
+        pendingResetKey = key;
+        notificationState.resetApplicationField(selectedApp.key, key);
+    }
+    function handleResetKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (!resetMode)
+            return false;
+        return resetList.handleKey(key, modifiers, autoRepeat);
+    }
+    readonly property bool editing: customSnoozeInput.editing
+    readonly property var helpBindings: resetMode ? [...resetList.helpBindings,
+        {
+            key: runtime.shellHint("ResetList.close"),
+            action: "Return to application preferences"
+        }
+    ] : []
     property int customSnoozeMinutes: 30
     readonly property var selectedApp: notificationState.managedApplications[selectedIndex] || null
     signal keyboardRequested
 
     function selectApplication(notification): void {
+        resetMode = false;
         const key = notificationState.applicationKey(notification);
         const index = notificationState.managedApplications.findIndex(entry => entry.key === key);
         if (index >= 0) {
@@ -75,17 +119,18 @@ Item {
             anchors.centerIn: parent
             spacing: panel.theme.spacing2
             ShellText {
-                width: Math.max(1, parent.width - customSnoozeInput.width - parent.spacing)
+                width: Math.max(1, parent.width - customSnoozeInput.width - restoreFieldsAction.width - parent.spacing * 2)
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: panel.runtime
                 theme: panel.theme
-                text: panel.selectedApp ? "Custom snooze · " + panel.selectedApp.name : "Select an application"
+                text: panel.selectedApp ? (panel.resetMode ? "Restore preferences · " : "Custom snooze · ") + panel.selectedApp.name : "Select an application"
                 textRole: ShellText.Action
                 wrapMode: Text.WordWrap
             }
             ShellNumericInput {
                 id: customSnoozeInput
-                width: Math.max(panel.theme.fontSize(165), implicitWidth)
+                width: visible ? Math.max(panel.theme.fontSize(165), implicitWidth) : 0
+                visible: !panel.resetMode
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: panel.runtime
                 theme: panel.theme
@@ -107,11 +152,51 @@ Item {
                 }
                 onEditEnded: panel.keyboardRequested()
             }
+            ShellUtilityAction {
+                id: restoreFieldsAction
+                width: implicitWidth
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "reset")
+                title: panel.resetMode ? "Back" : "Restore…"
+                Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
+                shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
+                enabled: panel.resetMode || resetList.canRestore
+                onActivated: {
+                    panel.resetApplicationKey = panel.selectedApp?.key || "";
+                    panel.resetMode = !panel.resetMode;
+                }
+            }
+        }
+    }
+    Flickable {
+        anchors {
+            top: snoozeEditor.bottom
+            bottom: parent.bottom
+            left: parent.left
+            right: parent.right
+            topMargin: panel.theme.spacing2
+        }
+        visible: panel.resetMode
+        clip: true
+        contentHeight: resetList.implicitHeight
+        ResetList {
+            id: resetList
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            active: panel.resetMode
+            fields: panel.resetFields
+            onRestoreRequested: key => panel.restoreField(key)
+            onCloseRequested: panel.resetMode = false
         }
     }
 
     ListView {
         id: appList
+        visible: !panel.resetMode
         anchors {
             top: snoozeEditor.bottom
             bottom: parent.bottom
@@ -184,23 +269,6 @@ Item {
                                 onActivated: {
                                     panel.selectedIndex = entry.index;
                                     panel.notificationState.setApplicationPreference(entry.modelData.key, fieldPair.modelData.key, !active);
-                                }
-                            }
-                            Item {
-                                id: resetSlot
-                                width: panel.theme.minActionTarget
-                                height: fieldAction.height
-                                ShellUtilityAction {
-                                    anchors.centerIn: parent
-                                    enabled: panel.notificationState.applicationFieldOverridden(entry.modelData.key, fieldPair.modelData.key)
-                                    width: implicitWidth
-                                    height: visible ? implicitHeight : 0
-                                    runtime: panel.runtime
-                                    theme: panel.theme
-                                    motion: panel.motion
-                                    icon: DesktopIcons.actionGlyph("reset")
-                                    title: "Restore declared " + fieldPair.modelData.title.toLowerCase() + " for " + entry.modelData.name
-                                    onActivated: panel.notificationState.resetApplicationField(entry.modelData.key, fieldPair.modelData.key)
                                 }
                             }
                         }

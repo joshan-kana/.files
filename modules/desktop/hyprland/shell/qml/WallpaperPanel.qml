@@ -16,7 +16,8 @@ Item {
     required property MusicReactiveState reactive
 
     // Contextual Help derives from the actual gallery and schedule actions.
-    readonly property var helpBindings: [...(view === "gallery" ? [
+    readonly property bool resetMode: view === "atmosphere" && atmosphereLayout.resetMode
+    readonly property var helpBindings: resetMode ? atmosphereLayout.helpBindings : [...(view === "gallery" ? [
                 {
                     key: runtime.shellHint("SystemContent.legend.choose_thumbnail"),
                     action: "Choose thumbnail"
@@ -57,6 +58,10 @@ Item {
                 {
                     action: "WallpaperAtmosphere.reset",
                     title: "Restore mode defaults"
+                },
+                {
+                    action: "ResetList.open",
+                    title: "Restore individual atmosphere settings"
                 },
                 {
                     action: "WallpaperAtmosphere.select",
@@ -165,6 +170,11 @@ Item {
         return ClockFormatting.minutesLabel(minutes);
     }
     function showGallery(): void {
+        if (view === "atmosphere" && atmosphereLayout.resetMode) {
+            atmosphereLayout.resetMode = false;
+            keyboardRequested();
+            return;
+        }
         if (view === "atmosphere" && atmosphereLayout.audioDetailsOpen) {
             atmosphereLayout.audioDetailsOpen = false;
             keyboardRequested();

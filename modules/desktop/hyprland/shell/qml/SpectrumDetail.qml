@@ -53,13 +53,6 @@ Column {
         return true;
     }
 
-    function resetSelectedPresentation(): bool {
-        if (!previewSurface || !appearance.spectrumPresentationOverridden(previewKey))
-            return false;
-        resetButton.trigger();
-        return true;
-    }
-
     spacing: theme.spacing2
 
     ShellText {
@@ -103,33 +96,17 @@ Column {
 
     Row {
         width: parent.width
-        height: Math.max(surfaceLabel.implicitHeight, resetButton.implicitHeight)
+        height: surfaceLabel.implicitHeight
         spacing: detail.theme.spacing2
 
         ShellText {
             id: surfaceLabel
-            width: Math.max(1, parent.width - resetButton.implicitWidth - parent.spacing)
+            width: parent.width
             anchors.verticalCenter: parent.verticalCenter
             runtime: detail.runtime
             theme: detail.theme
             text: "Presentation · " + (detail.previewSurface?.title || "")
             textRole: ShellText.Section
-        }
-
-        ShellUtilityAction {
-            id: resetButton
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !!detail.previewSurface
-            enabled: detail.appearance.spectrumPresentationOverridden(detail.previewKey)
-            width: visible ? implicitWidth : 0
-            height: visible ? implicitHeight : 0
-            runtime: detail.runtime
-            theme: detail.theme
-            motion: detail.motion
-            icon: DesktopIcons.actionGlyph("reset")
-            title: "Restore declared " + (detail.previewSurface?.title || "").toLowerCase() + " visualiser"
-            shortcut: detail.runtime.shellHint("SpectrumDetail.resetPresentation")
-            onActivated: detail.appearance.resetSpectrumPresentation(detail.previewKey)
         }
     }
 

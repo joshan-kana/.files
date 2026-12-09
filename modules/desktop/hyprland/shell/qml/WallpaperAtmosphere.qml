@@ -13,9 +13,115 @@ Column {
     required property AppearancePreferences appearance
     required property MusicReactiveState reactive
     property bool open: false
+    onOpenChanged: if (!open)
+        resetMode = false
     property int selectedParameter: 0
     property int selectedAudioParameter: 0
     property bool audioDetailsOpen: false
+    property bool resetMode: false
+    property string pendingResetKey: ""
+    onAudioDetailsOpenChanged: resetMode = false
+    onModeChanged: resetMode = false
+    readonly property var resetFields: {
+        const fields = [];
+        if (audioDetailsOpen) {
+            fields.push({
+                key: "atmosphereAudioEnabled",
+                title: "Audio response",
+                readback: appearance.atmosphereAudioEnabled ? "On" : "Off",
+                modified: appearance.hasOverride("atmosphereAudioEnabled"),
+                enabled: appearance.hasOverride("atmosphereAudioEnabled")
+            });
+            for (const parameter of audioParameters) {
+                const modified = appearance.atmosphereReactiveParameterOverridden(parameter.key);
+                fields.push({
+                    key: "audio." + parameter.key,
+                    title: parameter.title,
+                    readback: parameter.timingRate ? "Restore declared timing" : "Restore declared response",
+                    modified,
+                    enabled: modified
+                });
+            }
+            const modified = appearance.atmosphereReactiveParameterOverridden("emphasis");
+            fields.push({
+                key: "audio.emphasis",
+                title: "Frequency emphasis",
+                modified,
+                enabled: modified
+            });
+        } else {
+            for (const entry of [
+                {
+                    key: "atmosphereEnabled",
+                    title: "Atmosphere effect",
+                    readback: appearance.atmosphereEnabled ? "On" : "Off"
+                },
+                {
+                    key: "atmosphereMode",
+                    title: "Atmosphere style",
+                    readback: mode
+                },
+                {
+                    key: "atmosphereAudioEnabled",
+                    title: "Audio response",
+                    readback: appearance.atmosphereAudioEnabled ? "On" : "Off"
+                },
+                {
+                    key: "atmosphereBackdrop",
+                    title: "Wallpaper overlay",
+                    readback: appearance.atmosphereBackdrop ? "On" : "Off"
+                }
+            ]) {
+                const modified = appearance.hasOverride(entry.key);
+                fields.push({
+                    key: entry.key,
+                    title: entry.title,
+                    readback: entry.readback,
+                    modified,
+                    enabled: modified
+                });
+            }
+            for (const parameter of ["opacity", "speed"]) {
+                const modified = appearance.atmosphereParameterOverridden(mode, parameter);
+                fields.push({
+                    key: "style." + parameter,
+                    title: parameter === "opacity" ? "Opacity" : "Speed",
+                    readback: String(style[parameter]) + (parameter === "opacity" ? " · proportion" : "×"),
+                    modified,
+                    enabled: modified
+                });
+            }
+        }
+        return fields;
+    }
+    onResetFieldsChanged: {
+        if (resetMode && pendingResetKey.length > 0 && !resetFields.some(field => field.key === pendingResetKey && field.modified)) {
+            pendingResetKey = "";
+            resetMode = false;
+        }
+    }
+    function restoreField(key: string): void {
+        if (!resetFields.some(field => field.key === key && field.enabled))
+            return;
+        pendingResetKey = key;
+        if (key.startsWith("audio."))
+            appearance.resetAtmosphereReactiveParameter(key.slice(6));
+        else if (key.startsWith("style."))
+            appearance.resetAtmosphereParameter(mode, key.slice(6));
+        else
+            appearance.clearOverride(key);
+    }
+    readonly property var helpBindings: resetMode ? [...resetList.helpBindings,
+        {
+            key: runtime.shellHint("ResetList.close"),
+            action: "Return to atmosphere"
+        }
+    ] : [
+        {
+            key: runtime.shellHint("ResetList.open"),
+            action: "Restore atmosphere parameter"
+        }
+    ]
     readonly property var audioParameters: [
         {
             key: "sensitivity",
@@ -60,6 +166,16 @@ Column {
         masterAction.trigger();
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (resetMode)
+            return resetList.handleKey(key, modifiers, autoRepeat);
+        const selectedCard = (audioDetailsOpen ? audioRepeater.itemAt(selectedAudioParameter) : styleRepeater.itemAt(selectedParameter)) as ParameterCard;
+        if (selectedCard?.editing)
+            return false;
+        if (runtime.shellMatchesHint("ResetList.open", key, modifiers)) {
+            if (!autoRepeat && resetList.canRestore)
+                resetMode = true;
+            return true;
+        }
         if (!audioDetailsOpen && runtime.shellMatchesHint("WallpaperAtmosphere.toggle", key, modifiers)) {
             if (!autoRepeat)
                 toggle();
@@ -87,15 +203,6 @@ Column {
         if (runtime.shellMatchesHint("WallpaperAtmosphere.reset", key, modifiers)) {
             if (!autoRepeat)
                 resetButton.trigger();
-            return true;
-        }
-        if (runtime.shellMatchesHint("WallpaperAtmosphere.resetParameter", key, modifiers)) {
-            if (!autoRepeat)
-                if (audioDetailsOpen) {
-                    (audioRepeater.itemAt(selectedAudioParameter) as ParameterCard)?.triggerReset();
-                } else {
-                    (styleRepeater.itemAt(selectedParameter) as ParameterCard)?.triggerReset();
-                }
             return true;
         }
         const choiceIndex = runtime.shellChoiceIndex(key, modifiers, audioDetailsOpen ? 4 : modes.length);
@@ -167,6 +274,20 @@ Column {
                 }
             },
             ShellUtilityAction {
+                id: restoreFieldsAction
+                width: implicitWidth
+                height: implicitHeight
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "reset")
+                title: panel.resetMode ? "Back" : "Restore…"
+                Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
+                shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
+                enabled: resetList.canRestore
+                onActivated: panel.resetMode = !panel.resetMode
+            },
+            ShellUtilityAction {
                 id: resetButton
                 width: implicitWidth
                 height: implicitHeight
@@ -186,261 +307,275 @@ Column {
             }
         ]
     }
-
-    ShellText {
-        visible: !panel.audioDetailsOpen
+    ResetList {
+        id: resetList
         width: parent.width
+        visible: panel.resetMode
+        height: visible ? implicitHeight : 0
         runtime: panel.runtime
         theme: panel.theme
-        text: "Styles"
-        textRole: ShellText.Section
-    }
-
-    BalancedTileFlow {
-        id: modeFlow
         motion: panel.motion
-        visible: !panel.audioDetailsOpen
-        width: parent.width
-        spacing: panel.theme.spacing2
-        textScale: panel.theme.textScale
-        itemCount: modeRepeater.count
-        Repeater {
-            id: modeRepeater
-            model: panel.modes
-            delegate: ShellChoice {
-                required property int index
-                required property string modelData
-                width: modeFlow.cellWidthAt(index)
-                height: Math.max(panel.theme.fontSize(60), implicitHeight)
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                choices: modeRepeater
-                choiceIndex: index
-                joined: false
-                icon: DesktopIcons.effectGlyph(modelData)
-                title: modelData === "flow" ? "Flow field" : modelData.charAt(0).toUpperCase() + modelData.slice(1)
-                shortcut: panel.runtime.shellChoiceHint(index)
-                active: panel.mode === modelData
-                onActivated: panel.appearance.selectAtmosphere(modelData)
-            }
-        }
+        active: panel.resetMode
+        fields: panel.resetFields
+        onRestoreRequested: key => panel.restoreField(key)
+        onCloseRequested: panel.resetMode = false
     }
-
-    ShellText {
-        visible: !panel.audioDetailsOpen
+    Column {
+        id: normalBody
         width: parent.width
-        runtime: panel.runtime
-        theme: panel.theme
-        text: "Preview"
-        textRole: ShellText.Section
-    }
-
-    ShellSurface {
-        visible: !panel.audioDetailsOpen
-        width: parent.width
-        height: panel.audioDetailsOpen ? 0 : panel.theme.fontSize(174)
-        theme: panel.theme
-        motion: panel.motion
-        surfaceLayer: ShellSurface.Group
-        cornerRadius: panel.theme.radiusLarge
-        clipContentToShape: true
-        fillColor: panel.theme.background
-        Loader {
-            anchors.fill: parent
-            anchors.margins: panel.theme.spacing2
-            // Create the preview off the opening interaction's critical path.
-            // Keep it instantiated while hidden so returning to Atmospheres
-            // does not repeatedly rebuild the same shader item.
-            asynchronous: true
-            active: true
-            sourceComponent: AtmosphereEffect {
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                reactive: panel.reactive
-                mode: panel.mode
-                intensity: panel.style.opacity
-                speed: panel.style.speed
-                audioSync: panel.style.audio
-            }
-        }
-    }
-
-    Row {
-        visible: !panel.audioDetailsOpen
-        width: parent.width
-        height: panel.audioDetailsOpen ? 0 : Math.max(audioLabel.implicitHeight, audioButton.implicitHeight, audioDetailsButton.implicitHeight)
-        spacing: panel.theme.spacing2
+        visible: !panel.resetMode
+        height: visible ? implicitHeight : 0
+        spacing: panel.theme.spacing3
 
         ShellText {
-            id: audioLabel
-            width: Math.max(1, parent.width - audioButton.width - audioDetailsButton.width - parent.spacing * 2)
-            anchors.verticalCenter: parent.verticalCenter
+            visible: !panel.audioDetailsOpen
+            width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            text: "Audio sync"
-            textRole: ShellText.Action
+            text: "Styles"
+            textRole: ShellText.Section
         }
-        ShellAction {
-            id: audioButton
-            width: implicitWidth
-            height: implicitHeight
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            compact: true
-            iconOnly: true
-            switchControl: true
-            title: "Audio sync"
-            Accessible.name: active ? "Disable audio sync" : "Enable audio sync"
-            active: panel.appearance.atmosphereAudioEnabled
-            shortcut: panel.runtime.shellHint("WallpaperAtmosphere.audio")
-            onActivated: panel.appearance.toggleAtmosphereAudio()
-        }
-        ShellUtilityAction {
-            id: audioDetailsButton
-            width: implicitWidth
-            height: implicitHeight
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            icon: DesktopIcons.actionGlyph("settings")
-            title: panel.audioDetailsOpen ? "Back to atmospheres" : "Audio response settings"
-            shortcut: panel.runtime.shellHint("WallpaperAtmosphere.audioDetails")
-            onActivated: panel.audioDetailsOpen = !panel.audioDetailsOpen
-        }
-    }
 
-    Row {
-        visible: !panel.audioDetailsOpen
-        width: parent.width
-        height: panel.audioDetailsOpen ? 0 : Math.max(backdropLabel.implicitHeight, backdropButton.implicitHeight)
-        spacing: panel.theme.spacing2
+        BalancedTileFlow {
+            id: modeFlow
+            motion: panel.motion
+            visible: !panel.audioDetailsOpen
+            width: parent.width
+            spacing: panel.theme.spacing2
+            textScale: panel.theme.textScale
+            itemCount: modeRepeater.count
+            Repeater {
+                id: modeRepeater
+                model: panel.modes
+                delegate: ShellChoice {
+                    required property int index
+                    required property string modelData
+                    width: modeFlow.cellWidthAt(index)
+                    height: Math.max(panel.theme.fontSize(60), implicitHeight)
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    choices: modeRepeater
+                    choiceIndex: index
+                    joined: false
+                    icon: DesktopIcons.effectGlyph(modelData)
+                    title: modelData === "flow" ? "Flow field" : modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                    shortcut: panel.runtime.shellChoiceHint(index)
+                    active: panel.mode === modelData
+                    onActivated: panel.appearance.selectAtmosphere(modelData)
+                }
+            }
+        }
 
         ShellText {
-            id: backdropLabel
-            width: Math.max(1, parent.width - backdropButton.width - parent.spacing)
-            anchors.verticalCenter: parent.verticalCenter
+            visible: !panel.audioDetailsOpen
+            width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            text: "Theme background"
-            textRole: ShellText.Action
+            text: "Preview"
+            textRole: ShellText.Section
         }
-        ShellAction {
-            id: backdropButton
-            width: implicitWidth
-            height: implicitHeight
-            runtime: panel.runtime
+
+        ShellSurface {
+            visible: !panel.audioDetailsOpen
+            width: parent.width
+            height: panel.audioDetailsOpen ? 0 : panel.theme.fontSize(174)
             theme: panel.theme
             motion: panel.motion
-            compact: true
-            iconOnly: true
-            switchControl: true
-            title: "Wallpaper overlay"
-            Accessible.name: active ? "Use theme background" : "Use wallpaper overlay"
-            active: panel.appearance.atmosphereBackdrop
-            shortcut: panel.runtime.shellHint("WallpaperAtmosphere.backdrop")
-            onActivated: panel.appearance.toggleAtmosphereBackdrop()
-        }
-    }
-
-    Repeater {
-        id: styleRepeater
-        model: panel.audioDetailsOpen ? [] : [
-            {
-                key: "opacity",
-                title: "Opacity",
-                bounds: panel.runtime.constraints.appearance.atmosphereOpacity,
-                step: 0.05
-            },
-            {
-                key: "speed",
-                title: "Speed",
-                bounds: panel.runtime.constraints.appearance.atmosphereSpeed,
-                step: 0.1
+            surfaceLayer: ShellSurface.Group
+            cornerRadius: panel.theme.radiusLarge
+            clipContentToShape: true
+            fillColor: panel.theme.background
+            Loader {
+                anchors.fill: parent
+                anchors.margins: panel.theme.spacing2
+                // Create the preview off the opening interaction's critical path.
+                // Keep it instantiated while hidden so returning to Atmospheres
+                // does not repeatedly rebuild the same shader item.
+                asynchronous: true
+                active: true
+                sourceComponent: AtmosphereEffect {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    reactive: panel.reactive
+                    mode: panel.mode
+                    intensity: panel.style.opacity
+                    speed: panel.style.speed
+                    audioSync: panel.style.audio
+                }
             }
-        ]
-        delegate: ParameterCard {
-            required property int index
-            required property var modelData
-            width: panel.width
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            title: modelData.title
-            description: modelData.key === "opacity" ? "Blend strength" : "Motion"
-            readback: modelData.key === "speed" ? panel.style.speed.toFixed(2) + "×" : Math.round(panel.style.opacity * 100) + "%"
-            from: modelData.bounds.min * (modelData.key === "speed" ? 1 : 100)
-            to: modelData.bounds.max * (modelData.key === "speed" ? 1 : 100)
-            value: panel.style[modelData.key] * (modelData.key === "speed" ? 1 : 100)
-            adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
-            resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
-            selectedParameter: panel.selectedParameter === index
-            resetAvailable: panel.appearance.atmosphereParameterOverridden(panel.mode, modelData.key)
-            onSelectedRequested: panel.selectedParameter = index
-            onValueRequested: next => panel.appearance.setAtmosphereParameter(panel.mode, modelData.key, next / (modelData.key === "speed" ? 1 : 100))
-            onResetRequested: panel.appearance.resetAtmosphereParameter(panel.mode, modelData.key)
         }
-    }
 
-    Repeater {
-        id: audioRepeater
-        model: panel.audioDetailsOpen ? panel.audioParameters : []
-        delegate: ParameterCard {
-            required property int index
-            required property var modelData
-            width: panel.width
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            title: modelData.title
-            description: modelData.description
-            readback: modelData.timingRate ? Math.round(AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key])) + " ms" : modelData.key === "smoothing" ? Math.round(panel.appearance.atmosphereReactive.smoothing * 100) + "%" : panel.appearance.atmosphereReactive[modelData.key].toFixed(2) + "×"
-            from: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].max) : panel.runtime.constraints.appearance[modelData.constraint].min * (modelData.key === "smoothing" ? 100 : 1)
-            to: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].min) : panel.runtime.constraints.appearance[modelData.constraint].max * (modelData.key === "smoothing" ? 100 : 1)
-            value: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key]) : panel.appearance.atmosphereReactive[modelData.key] * (modelData.key === "smoothing" ? 100 : 1)
-            adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
-            resetShortcut: panel.runtime.shellHint("WallpaperAtmosphere.resetParameter")
-            selectedParameter: panel.selectedAudioParameter === index
-            resetAvailable: panel.appearance.atmosphereReactiveParameterOverridden(modelData.key)
-            onSelectedRequested: panel.selectedAudioParameter = index
-            onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, modelData.timingRate ? AudioTiming.multiplier(modelData.timingRate, next) : next / (modelData.key === "smoothing" ? 100 : 1))
-            onResetRequested: panel.appearance.resetAtmosphereReactiveParameter(modelData.key)
-        }
-    }
+        Row {
+            visible: !panel.audioDetailsOpen
+            width: parent.width
+            height: panel.audioDetailsOpen ? 0 : Math.max(audioLabel.implicitHeight, audioButton.implicitHeight, audioDetailsButton.implicitHeight)
+            spacing: panel.theme.spacing2
 
-    Flow {
-        width: parent.width
-        visible: panel.audioDetailsOpen
-        spacing: panel.theme.spacing2
-        Repeater {
-            model: ["balanced", "bass", "mid", "treble"]
-            delegate: ShellChoice {
-                required property int index
-                required property string modelData
-                width: (parent.width - panel.theme.spacing2 * 3) / 4
+            ShellText {
+                id: audioLabel
+                width: Math.max(1, parent.width - audioButton.width - audioDetailsButton.width - parent.spacing * 2)
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: panel.runtime
+                theme: panel.theme
+                text: "Audio sync"
+                textRole: ShellText.Action
+            }
+            ShellAction {
+                id: audioButton
+                width: implicitWidth
                 height: implicitHeight
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                title: modelData.charAt(0).toUpperCase() + modelData.slice(1)
-                shortcut: panel.runtime.shellChoiceHint(index)
-                active: panel.appearance.atmosphereReactive.emphasis === modelData
-                onActivated: panel.appearance.setAtmosphereReactiveParameter("emphasis", modelData)
+                compact: true
+                iconOnly: true
+                switchControl: true
+                title: "Audio sync"
+                Accessible.name: active ? "Disable audio sync" : "Enable audio sync"
+                active: panel.appearance.atmosphereAudioEnabled
+                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.audio")
+                onActivated: panel.appearance.toggleAtmosphereAudio()
+            }
+            ShellUtilityAction {
+                id: audioDetailsButton
+                width: implicitWidth
+                height: implicitHeight
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                icon: DesktopIcons.actionGlyph("settings")
+                title: panel.audioDetailsOpen ? "Back to atmospheres" : "Audio response settings"
+                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.audioDetails")
+                onActivated: panel.audioDetailsOpen = !panel.audioDetailsOpen
             }
         }
-    }
 
-    KeyHintStrip {
-        width: parent.width
-        runtime: panel.runtime
-        theme: panel.theme
-        hints: [
-            {
-                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.select"),
-                label: "Select parameter"
+        Row {
+            visible: !panel.audioDetailsOpen
+            width: parent.width
+            height: panel.audioDetailsOpen ? 0 : Math.max(backdropLabel.implicitHeight, backdropButton.implicitHeight)
+            spacing: panel.theme.spacing2
+
+            ShellText {
+                id: backdropLabel
+                width: Math.max(1, parent.width - backdropButton.width - parent.spacing)
+                anchors.verticalCenter: parent.verticalCenter
+                runtime: panel.runtime
+                theme: panel.theme
+                text: "Theme background"
+                textRole: ShellText.Action
             }
-        ]
+            ShellAction {
+                id: backdropButton
+                width: implicitWidth
+                height: implicitHeight
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                iconOnly: true
+                switchControl: true
+                title: "Wallpaper overlay"
+                Accessible.name: active ? "Use theme background" : "Use wallpaper overlay"
+                active: panel.appearance.atmosphereBackdrop
+                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.backdrop")
+                onActivated: panel.appearance.toggleAtmosphereBackdrop()
+            }
+        }
+
+        Repeater {
+            id: styleRepeater
+            model: panel.audioDetailsOpen ? [] : [
+                {
+                    key: "opacity",
+                    title: "Opacity",
+                    bounds: panel.runtime.constraints.appearance.atmosphereOpacity,
+                    step: 0.05
+                },
+                {
+                    key: "speed",
+                    title: "Speed",
+                    bounds: panel.runtime.constraints.appearance.atmosphereSpeed,
+                    step: 0.1
+                }
+            ]
+            delegate: ParameterCard {
+                required property int index
+                required property var modelData
+                width: panel.width
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: modelData.title
+                description: modelData.key === "opacity" ? "Blend strength" : "Motion"
+                readback: modelData.key === "speed" ? panel.style.speed.toFixed(2) + "×" : Math.round(panel.style.opacity * 100) + "%"
+                from: modelData.bounds.min * (modelData.key === "speed" ? 1 : 100)
+                to: modelData.bounds.max * (modelData.key === "speed" ? 1 : 100)
+                value: panel.style[modelData.key] * (modelData.key === "speed" ? 1 : 100)
+                adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
+                selectedParameter: panel.selectedParameter === index
+                onSelectedRequested: panel.selectedParameter = index
+                onValueRequested: next => panel.appearance.setAtmosphereParameter(panel.mode, modelData.key, next / (modelData.key === "speed" ? 1 : 100))
+            }
+        }
+
+        Repeater {
+            id: audioRepeater
+            model: panel.audioDetailsOpen ? panel.audioParameters : []
+            delegate: ParameterCard {
+                required property int index
+                required property var modelData
+                width: panel.width
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                title: modelData.title
+                description: modelData.description
+                readback: modelData.timingRate ? Math.round(AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key])) + " ms" : modelData.key === "smoothing" ? Math.round(panel.appearance.atmosphereReactive.smoothing * 100) + "%" : panel.appearance.atmosphereReactive[modelData.key].toFixed(2) + "×"
+                from: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].max) : panel.runtime.constraints.appearance[modelData.constraint].min * (modelData.key === "smoothing" ? 100 : 1)
+                to: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.runtime.constraints.appearance[modelData.constraint].min) : panel.runtime.constraints.appearance[modelData.constraint].max * (modelData.key === "smoothing" ? 100 : 1)
+                value: modelData.timingRate ? AudioTiming.milliseconds(modelData.timingRate, panel.appearance.atmosphereReactive[modelData.key]) : panel.appearance.atmosphereReactive[modelData.key] * (modelData.key === "smoothing" ? 100 : 1)
+                adjustShortcut: panel.runtime.shellHint("WallpaperAtmosphere.adjust")
+                selectedParameter: panel.selectedAudioParameter === index
+                onSelectedRequested: panel.selectedAudioParameter = index
+                onValueRequested: next => panel.appearance.setAtmosphereReactiveParameter(modelData.key, modelData.timingRate ? AudioTiming.multiplier(modelData.timingRate, next) : next / (modelData.key === "smoothing" ? 100 : 1))
+            }
+        }
+
+        Flow {
+            width: parent.width
+            visible: panel.audioDetailsOpen
+            spacing: panel.theme.spacing2
+            Repeater {
+                model: ["balanced", "bass", "mid", "treble"]
+                delegate: ShellChoice {
+                    required property int index
+                    required property string modelData
+                    width: (parent.width - panel.theme.spacing2 * 3) / 4
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                    shortcut: panel.runtime.shellChoiceHint(index)
+                    active: panel.appearance.atmosphereReactive.emphasis === modelData
+                    onActivated: panel.appearance.setAtmosphereReactiveParameter("emphasis", modelData)
+                }
+            }
+        }
+
+        KeyHintStrip {
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            hints: [
+                {
+                    shortcut: panel.runtime.shellHint("WallpaperAtmosphere.select"),
+                    label: "Select parameter"
+                }
+            ]
+        }
     }
 }

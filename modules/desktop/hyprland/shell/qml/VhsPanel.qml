@@ -14,7 +14,12 @@ Item {
     signal parameterAdjustmentRequested(int index)
     signal revealSelection(real top, real bottom)
 
-    readonly property var helpBindings: [
+    readonly property var helpBindings: resetMode ? [...resetList.helpBindings,
+        {
+            key: runtime.shellHint("ResetList.close"),
+            action: "Return to VHS tuning"
+        }
+    ] : [
         {
             key: runtime.shellHint("VhsPanel.select"),
             action: "Select VHS parameter"
@@ -32,13 +37,46 @@ Item {
             action: "Restore VHS defaults"
         },
         {
-            key: runtime.shellHint("VhsPanel.reset"),
-            action: "Restore selected parameter"
+            key: runtime.shellHint("ResetList.open"),
+            action: "Restore individual parameters"
         }
     ]
 
     property bool open: false
     property int selectedIndex: 0
+    property bool resetMode: false
+    property string pendingResetKey: ""
+    readonly property var resetFields: [
+        {
+            key: "vhsEnabled",
+            title: "VHS effect",
+            readback: appearance.vhsEnabled ? "On" : "Off",
+            modified: appearance.screenEffectEnabledOverridden("vhs"),
+            enabled: appearance.screenEffectEnabledOverridden("vhs")
+        },
+        ...parameters.map(parameter => ({
+                    key: parameter.key,
+                    title: parameter.title,
+                    readback: valueText(parameter),
+                    modified: appearance.hasOverride(parameter.key),
+                    enabled: appearance.hasOverride(parameter.key)
+                }))]
+    onResetFieldsChanged: {
+        if (resetMode && pendingResetKey.length > 0 && !resetFields.some(field => field.key === pendingResetKey && field.modified)) {
+            pendingResetKey = "";
+            resetMode = false;
+        }
+    }
+    function restoreField(key: string): void {
+        const field = resetFields.find(entry => entry.key === key);
+        if (!field?.enabled)
+            return;
+        pendingResetKey = key;
+        if (key === "vhsEnabled")
+            appearance.resetScreenEffectEnabled("vhs");
+        else
+            appearance.resetVhsParameter(key);
+    }
     visible: open
     implicitWidth: theme.controlsDetailWidth
     implicitHeight: content.implicitHeight
@@ -160,6 +198,15 @@ Item {
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (resetMode)
+            return resetList.handleKey(key, modifiers, autoRepeat);
+        if ((parameterRepeater.itemAt(selectedIndex) as ParameterCard)?.editing)
+            return false;
+        if (runtime.shellMatchesHint("ResetList.open", key, modifiers)) {
+            if (!autoRepeat && resetList.canRestore)
+                resetMode = true;
+            return true;
+        }
         const presetIndex = runtime.shellChoiceIndex(key, modifiers, vhsPresets.count);
         if (presetIndex >= 0) {
             if (!autoRepeat)
@@ -169,11 +216,6 @@ Item {
         if (runtime.shellMatchesHint("VhsPanel.defaults", key, modifiers)) {
             if (!autoRepeat)
                 defaultsButton.trigger();
-            return true;
-        }
-        if (runtime.shellMatchesHint("VhsPanel.reset", key, modifiers)) {
-            if (!autoRepeat)
-                (parameterRepeater.itemAt(selectedIndex) as ParameterCard)?.triggerReset();
             return true;
         }
         if (key === runtime.shellKeyCode("controls", "Tab") || key === runtime.shellKeyCode("controls", "Backtab")) {
@@ -206,12 +248,16 @@ Item {
     }
 
     function openView(): void {
+        resetMode = false;
+        pendingResetKey = "";
         selectedIndex = 0;
         open = true;
         keyboardRequested();
     }
 
     function closeView(): void {
+        resetMode = false;
+        pendingResetKey = "";
         open = false;
     }
 
@@ -250,6 +296,20 @@ Item {
                     onActivated: panel.appearance.toggleVhs()
                 },
                 ShellUtilityAction {
+                    id: restoreFieldsAction
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "reset")
+                    title: panel.resetMode ? "Back" : "Restore…"
+                    Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
+                    shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
+                    enabled: resetList.canRestore
+                    onActivated: panel.resetMode = !panel.resetMode
+                },
+                ShellUtilityAction {
                     id: defaultsButton
                     width: implicitWidth
                     height: implicitHeight
@@ -264,90 +324,107 @@ Item {
                 }
             ]
         }
-
-        Row {
+        ResetList {
+            id: resetList
             width: parent.width
-            height: implicitHeight
-            spacing: Math.max(2, panel.theme.spacing1 / 2)
-            Repeater {
-                id: vhsPresets
-                model: panel.appearance.vhsPresetNames
-                delegate: ShellChoice {
-                    required property int index
-                    required property string modelData
-                    width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (vhsPresets.count - 1)) / Math.max(1, vhsPresets.count)
-                    height: Math.max(76, implicitHeight)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: modelData
-                    icon: ({
-                            Subtle: "󰨛",
-                            Analog: "󰕧",
-                            Degraded: "󰓎",
-                            Default: DesktopIcons.actionGlyph("reset")
-                        })[modelData] ?? ""
-                    shortcut: panel.runtime.shellChoiceHint(index)
-                    compact: true
-                    choices: vhsPresets
-                    choiceIndex: index
-                    active: panel.appearance.vhsPreset === modelData
-                    onActivated: panel.appearance.applyVhsPreset(modelData)
+            visible: panel.resetMode
+            height: visible ? implicitHeight : 0
+            runtime: panel.runtime
+            theme: panel.theme
+            motion: panel.motion
+            active: panel.resetMode
+            fields: panel.resetFields
+            onRestoreRequested: key => panel.restoreField(key)
+            onCloseRequested: panel.resetMode = false
+        }
+        Column {
+            id: normalBody
+            width: parent.width
+            visible: !panel.resetMode
+            height: visible ? implicitHeight : 0
+            spacing: panel.theme.spacing3
+
+            Row {
+                width: parent.width
+                height: implicitHeight
+                spacing: Math.max(2, panel.theme.spacing1 / 2)
+                Repeater {
+                    id: vhsPresets
+                    model: panel.appearance.vhsPresetNames
+                    delegate: ShellChoice {
+                        required property int index
+                        required property string modelData
+                        width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (vhsPresets.count - 1)) / Math.max(1, vhsPresets.count)
+                        height: Math.max(76, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: modelData
+                        icon: ({
+                                Subtle: "󰨛",
+                                Analog: "󰕧",
+                                Degraded: "󰓎",
+                                Default: DesktopIcons.actionGlyph("reset")
+                            })[modelData] ?? ""
+                        shortcut: panel.runtime.shellChoiceHint(index)
+                        compact: true
+                        choices: vhsPresets
+                        choiceIndex: index
+                        active: panel.appearance.vhsPreset === modelData
+                        onActivated: panel.appearance.applyVhsPreset(modelData)
+                    }
                 }
             }
-        }
 
-        Flow {
-            id: parameterFlow
-            width: parent.width
-            readonly property int columns: width >= panel.theme.fontSize(750) ? 2 : 1
-            spacing: panel.theme.spacing3
-            Repeater {
-                id: parameterRepeater
-                model: panel.parameters
-                delegate: ParameterCard {
-                    id: parameterRow
-                    required property int index
-                    required property var modelData
-                    width: index === panel.parameters.length - 1 && panel.parameters.length % parameterFlow.columns === 1 ? parameterFlow.width : Math.floor((parameterFlow.width - (parameterFlow.columns - 1) * parameterFlow.spacing) / parameterFlow.columns)
-                    height: implicitHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: modelData.title
-                    description: modelData.description
-                    readback: panel.valueText(modelData)
-                    from: modelData.minimum
-                    to: modelData.maximum
-                    value: panel.parameterValue(modelData.key)
-                    selectedParameter: panel.selectedIndex === index
-                    adjustShortcut: panel.runtime.shellHint("VhsPanel.adjust")
-                    resetShortcut: panel.runtime.shellHint("VhsPanel.reset")
-                    resetAvailable: panel.appearance.hasOverride(modelData.key)
-                    onSelectedRequested: panel.selectParameter(index)
-                    onValueRequested: next => panel.setParameter(modelData, next)
-                    onResetRequested: panel.appearance.resetVhsParameter(modelData.key)
-                    Connections {
-                        target: panel
-                        function onParameterAdjustmentRequested(index: int): void {
-                            if (index === parameterRow.index)
-                                parameterRow.beginKeyboardAdjustment();
+            Flow {
+                id: parameterFlow
+                width: parent.width
+                readonly property int columns: width >= panel.theme.fontSize(750) ? 2 : 1
+                spacing: panel.theme.spacing3
+                Repeater {
+                    id: parameterRepeater
+                    model: panel.parameters
+                    delegate: ParameterCard {
+                        id: parameterRow
+                        required property int index
+                        required property var modelData
+                        width: index === panel.parameters.length - 1 && panel.parameters.length % parameterFlow.columns === 1 ? parameterFlow.width : Math.floor((parameterFlow.width - (parameterFlow.columns - 1) * parameterFlow.spacing) / parameterFlow.columns)
+                        height: implicitHeight
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: modelData.title
+                        description: modelData.description
+                        readback: panel.valueText(modelData)
+                        from: modelData.minimum
+                        to: modelData.maximum
+                        value: panel.parameterValue(modelData.key)
+                        selectedParameter: panel.selectedIndex === index
+                        adjustShortcut: panel.runtime.shellHint("VhsPanel.adjust")
+                        onSelectedRequested: panel.selectParameter(index)
+                        onValueRequested: next => panel.setParameter(modelData, next)
+                        Connections {
+                            target: panel
+                            function onParameterAdjustmentRequested(index: int): void {
+                                if (index === parameterRow.index)
+                                    parameterRow.beginKeyboardAdjustment();
+                            }
                         }
                     }
                 }
             }
-        }
 
-        KeyHintStrip {
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            hints: [
-                {
-                    shortcut: panel.runtime.shellHint("VhsPanel.select"),
-                    label: "Select parameter"
-                }
-            ]
+            KeyHintStrip {
+                width: parent.width
+                runtime: panel.runtime
+                theme: panel.theme
+                hints: [
+                    {
+                        shortcut: panel.runtime.shellHint("VhsPanel.select"),
+                        label: "Select parameter"
+                    }
+                ]
+            }
         }
     }
 }
