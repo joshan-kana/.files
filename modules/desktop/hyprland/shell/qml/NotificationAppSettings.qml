@@ -158,7 +158,7 @@ Item {
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "reset")
+                icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "restoreList")
                 title: panel.resetMode ? "Back" : "Restore…"
                 Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
                 shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
