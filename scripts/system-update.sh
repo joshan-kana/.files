@@ -71,8 +71,6 @@ update_package() {
   if [[ "$(nix eval --json --apply 'package: package.passthru.updateGithubReleases' ".#packages.$system.$1" 2>/dev/null || true)" == true ]]; then
     release_args=(--use-github-releases)
   fi
-  regex="$(nix eval --raw --apply 'package: package.passthru.updateRegex' ".#packages.$system.$1" 2>/dev/null || true)"
-  [[ -z $regex ]] || release_args+=(--version-regex "$regex")
   filename="$(nix eval --raw --apply 'package: package.passthru.updateFilename' ".#packages.$system.$1" 2>/dev/null || true)"
   recipe=
   if [[ -n $filename ]] && recipe="$(nix eval --json --apply 'package: package.passthru.updateScript' ".#packages.$system.$1" 2>/dev/null)" && [[ $recipe != null ]]; then
@@ -94,6 +92,8 @@ update_package() {
       "$executable" "${command[@]:1}"
     fi
   else
+    regex="$(nix eval --raw --apply 'package: package.passthru.updateRegex' ".#packages.$system.$1" 2>/dev/null || true)"
+    [[ -z $regex ]] || release_args+=(--version-regex "$regex")
     filename_args=()
     [[ -z $filename ]] || filename_args=(--override-filename "$filename")
     nix-update --flake --system "$system" "${filename_args[@]}" "${url_args[@]}" "${release_args[@]}" "${source_args[@]}" --version "$mode" "$1"

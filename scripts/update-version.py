@@ -13,6 +13,20 @@ VALUE = re.compile(r"[0-9][A-Za-z0-9.+_-]*")
 
 def release_values(contents, regex, *, latest=False):
     """Extract the version and any extra named release fields."""
+    if isinstance(regex, list):
+        if not regex:
+            raise ValueError("At least one release pattern is required")
+        results = [release_values(contents, pattern, latest=latest) for pattern in regex]
+        version = results[0][0]
+        fields = {}
+        for found, extra in results:
+            if found != version:
+                raise ValueError("Release patterns matched different versions")
+            if fields.keys() & extra.keys():
+                raise ValueError("Duplicate release field across patterns")
+            fields.update(extra)
+        return version, fields
+
     matches = list(re.finditer(regex, contents))
     if not matches:
         raise ValueError("No matching vendor release found")
