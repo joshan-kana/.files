@@ -108,18 +108,22 @@ QtObject {
                 root.overrideUntil = data.until;
                 root.active = data.active;
                 root.supported = data.supported;
-                root.error = data.error || "";
+                if (!root.actionErrorPending)
+                    root.error = data.error || "";
             } catch (exception) {
                 root.error = "Cannot read Night Light status";
             }
         }
     }
+    // Preserve action failures across their immediate status refresh.
+    property bool actionErrorPending: false
     property StdioCollector actionError: StdioCollector {}
     property Process actionProcess: Process {
         stderr: root.actionError
         onExited: (code, status) => {
             root.busy = false;
             root.error = code === 0 ? "" : (root.actionError.text.trim() || "Night Light could not apply");
+            root.actionErrorPending = code !== 0;
             root.refresh();
             if (root.resetting) {
                 root.resetting = false;
@@ -146,6 +150,7 @@ QtObject {
         if (!supported || busy || resetPending || resetting || actionProcess.running)
             return;
         busy = true;
+        actionErrorPending = false;
         error = "";
         actionProcess.exec(argument.length > 0 ? [runtime.nightLightControl, action, argument] : [runtime.nightLightControl, action]);
     }

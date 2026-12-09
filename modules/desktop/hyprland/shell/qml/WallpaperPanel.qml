@@ -169,6 +169,14 @@ Item {
     function timeLabel(minutes: int): string {
         return ClockFormatting.minutesLabel(minutes);
     }
+    function setView(next: string): void {
+        if (view === next)
+            return;
+        if (open)
+            subviewTransitionStarting();
+        view = next;
+        keyboardRequested();
+    }
     function showGallery(): void {
         if (view === "atmosphere" && atmosphereLayout.resetMode) {
             atmosphereLayout.resetMode = false;
@@ -180,8 +188,7 @@ Item {
             keyboardRequested();
             return;
         }
-        view = "gallery";
-        keyboardRequested();
+        setView("gallery");
     }
     function togglePolicyView(): void {
         if (policyView) {
@@ -189,17 +196,15 @@ Item {
             return;
         }
         scheduleCandidate = selectedPath();
-        view = "schedule";
+        setView("schedule");
         refreshPolicy();
-        keyboardRequested();
     }
     function toggleAtmosphereView(): void {
         if (view === "atmosphere") {
             showGallery();
             return;
         }
-        view = "atmosphere";
-        keyboardRequested();
+        setView("atmosphere");
     }
     readonly property var galleryPolicyActions: [
         {
@@ -326,11 +331,6 @@ Item {
             action: "WallpaperPolicy.defaults",
             glyph: DesktopIcons.actionGlyph("reset"),
             title: "Restore policy defaults"
-        },
-        {
-            action: "WallpaperPanel.rotation",
-            glyph: "󰁍",
-            title: "Back to wallpapers"
         }
     ].filter(entry => (!entry.intervalOnly || policy.mode === "interval") && (!entry.dayNightOnly || policy.mode === "dayNight") && (!entry.activeOnly || policy.mode !== "off"))
     function policyActionEnabled(action: string): bool {
@@ -455,7 +455,6 @@ Item {
             intervalActions.triggerAction(action);
             break;
         case "WallpaperPolicy.target":
-        case "WallpaperPanel.rotation":
             scheduleButtons.triggerAction(action);
             break;
         default:
@@ -569,6 +568,8 @@ Item {
     readonly property bool searching: panel.view === "gallery" && searchField.activeFocus
 
     signal keyboardRequested
+    signal subviewTransitionStarting
+    signal revealSelection(real top, real bottom)
 
     visible: open
     implicitWidth: 1120
@@ -813,8 +814,19 @@ Item {
 
     Column {
         id: galleryLayout
-        visible: panel.view === "gallery"
-        anchors.fill: parent
+        opacity: panel.view === "gallery" ? 1 : 0
+        visible: panel.view === "gallery" || opacity > 0.01
+        enabled: panel.view === "gallery"
+        z: panel.view === "gallery" ? 1 : 0
+        width: parent.width
+        height: implicitHeight
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.morph
+                easing.type: panel.view === "gallery" ? panel.motion.enterType : panel.motion.exitType
+                easing.bezierCurve: panel.view === "gallery" ? panel.motion.enterCurve : panel.motion.exitCurve
+            }
+        }
         spacing: panel.theme.spacing3
 
         DetailHero {
@@ -1230,7 +1242,17 @@ Item {
 
     WallpaperAtmosphere {
         id: atmosphereLayout
-        visible: panel.view === "atmosphere"
+        opacity: panel.view === "atmosphere" ? 1 : 0
+        visible: panel.view === "atmosphere" || opacity > 0.01
+        enabled: panel.view === "atmosphere"
+        z: panel.view === "atmosphere" ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.morph
+                easing.type: panel.view === "atmosphere" ? panel.motion.enterType : panel.motion.exitType
+                easing.bezierCurve: panel.view === "atmosphere" ? panel.motion.enterCurve : panel.motion.exitCurve
+            }
+        }
         open: panel.open && panel.view === "atmosphere"
         width: panel.width
         runtime: panel.runtime
@@ -1238,11 +1260,22 @@ Item {
         motion: panel.motion
         reactive: panel.reactive
         appearance: panel.appearance
+        onRevealSelection: (top, bottom) => panel.revealSelection(atmosphereLayout.y + top, atmosphereLayout.y + bottom)
     }
 
     Column {
         id: policyLayout
-        visible: panel.policyView
+        opacity: panel.policyView ? 1 : 0
+        visible: panel.policyView || opacity > 0.01
+        enabled: panel.policyView
+        z: panel.policyView ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.morph
+                easing.type: panel.policyView ? panel.motion.enterType : panel.motion.exitType
+                easing.bezierCurve: panel.policyView ? panel.motion.enterCurve : panel.motion.exitCurve
+            }
+        }
         width: parent.width
         spacing: panel.theme.spacing3
 
@@ -1537,7 +1570,7 @@ Item {
             runtime: panel.runtime
             theme: panel.theme
             motion: panel.motion
-            entries: panel.scheduleActions.filter(entry => ["WallpaperPolicy.target", "WallpaperPanel.rotation"].includes(entry.action)).map(entry => Object.assign({}, entry, {
+            entries: panel.scheduleActions.filter(entry => entry.action === "WallpaperPolicy.target").map(entry => Object.assign({}, entry, {
                     enabled: panel.policyActionEnabled(entry.action)
                 }))
             onActionRequested: action => panel.invokePolicyAction(action)

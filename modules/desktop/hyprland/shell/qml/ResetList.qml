@@ -20,6 +20,7 @@ Column {
             })).filter(entry => entry.visible) : []
     signal restoreRequested(string key)
     signal closeRequested
+    signal revealSelection(real top, real bottom)
     spacing: theme.spacing2
 
     function shortcut(index: int): string {
@@ -29,6 +30,13 @@ Column {
         const field = fields[index];
         if (field?.enabled)
             restoreRequested(field.key);
+    }
+    function revealSelected(): void {
+        if (!active || selectedIndex < 0)
+            return;
+        const row = resetRows.itemAt(selectedIndex);
+        if (row)
+            revealSelection(row.y, row.y + row.height);
     }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         if (!active)
@@ -70,9 +78,12 @@ Column {
         return true;
     }
     onActiveChanged: {
-        if (active)
+        if (active) {
             selectedIndex = fields.findIndex(field => field.enabled);
+            Qt.callLater(revealSelected);
+        }
     }
+    onSelectedIndexChanged: revealSelected()
     onFieldsChanged: {
         if (active && !fields[selectedIndex]?.enabled)
             selectedIndex = fields.findIndex(field => field.enabled);
@@ -106,6 +117,7 @@ Column {
         wrapMode: Text.WordWrap
     }
     Repeater {
+        id: resetRows
         model: list.fields
         delegate: ShellSurface {
             id: row
