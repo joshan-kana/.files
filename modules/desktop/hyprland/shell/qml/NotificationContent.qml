@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "NotificationSemantics.js" as NotificationSemantics
 import "NotificationPolicy.js" as Policy
+import "DesktopIcons.js" as DesktopIcons
 
 FocusScope {
     id: center
@@ -508,30 +509,48 @@ FocusScope {
                         iconHint: true
                         onActivated: center.requestClearAll()
                     }
-                    ShellAction {
-                        visible: center.clearConfirmation.pending.length > 0
-                        runtime: center.runtime
-                        theme: center.theme
-                        motion: center.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: "Confirm clear"
-                        essentialLabel: true
-                        icon: "󰄬"
-                        actionId: "NotificationContent.confirmClear"
-                        onActivated: center.confirmClearAll()
-                    }
-                    ShellAction {
-                        visible: center.clearConfirmation.pending.length > 0
-                        runtime: center.runtime
-                        theme: center.theme
-                        motion: center.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: "Cancel"
-                        essentialLabel: true
-                        actionId: "NotificationContent.cancelClear"
-                        onActivated: center.clearConfirmation.cancel()
+                    Item {
+                        id: clearConfirmationActions
+                        visible: center.clearConfirmPending
+                        implicitWidth: clearConfirmationRow.implicitWidth
+                        implicitHeight: clearConfirmationRow.implicitHeight
+                        width: actions.actionWidth(this)
+                        height: actions.rowHeight(this)
+
+                        Row {
+                            id: clearConfirmationRow
+                            anchors.centerIn: parent
+                            spacing: center.theme.spacing2
+
+                            ShellAction {
+                                width: implicitWidth
+                                height: Math.max(center.theme.minActionTarget, implicitHeight)
+                                runtime: center.runtime
+                                theme: center.theme
+                                motion: center.motion
+                                compact: true
+                                horizontalCompact: true
+                                iconOnly: true
+                                icon: DesktopIcons.actionGlyph("confirm")
+                                title: "Confirm clear"
+                                actionId: "NotificationContent.confirmClear"
+                                onActivated: center.confirmClearAll()
+                            }
+                            ShellAction {
+                                width: implicitWidth
+                                height: Math.max(center.theme.minActionTarget, implicitHeight)
+                                runtime: center.runtime
+                                theme: center.theme
+                                motion: center.motion
+                                compact: true
+                                horizontalCompact: true
+                                iconOnly: true
+                                icon: DesktopIcons.actionGlyph("cancel")
+                                title: "Cancel"
+                                actionId: "NotificationContent.cancelClear"
+                                onActivated: center.clearConfirmation.cancel()
+                            }
+                        }
                     }
                 }
             }
