@@ -4,11 +4,11 @@
     "source": "ghcr.io/dicklesworthstone/mcp_agent_mail_rust:latest"
   },
   "n8n": {
-    "digest": "sha256:20463bad8ef47097b348600b0fdad221b45776ef355e490b4c12af74ced90e2d",
+    "digest": "sha256:239af82b5092901ccf086942e1312a535faf6e329053ba653dad310eba119d19",
     "source": "docker.io/n8nio/n8n:latest"
   },
   "onedev": {
-    "digest": "sha256:a658f77efa7f194e206ba7a60e413e5aa78606d265bf9470686c4974947ed986",
+    "digest": "sha256:544a73b2090a28ee04afbecbb5efacb2d1f4fb33847aade246e9bfd4b27faf43",
     "source": "1dev/server:latest"
   },
   "streamystats": {
