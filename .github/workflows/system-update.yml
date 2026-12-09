@@ -177,14 +177,12 @@ jobs:
           path: ${{ runner.temp }}/system-update-report.md
           if-no-files-found: ignore
 
-      - name: Validate and enable auto-merge
+      - name: Request PR validation
+        id: validate
         if: >-
-          github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
           steps.prepare.outputs.validate == 'true'
         shell: bash
-        env:
-          MERGE_TOKEN: ${{ secrets.SYSTEM_UPDATE_MERGE_TOKEN }}
         run: |
           set -euo pipefail
           default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
@@ -196,7 +194,21 @@ jobs:
             exit 1
           fi
 
-          : "${MERGE_TOKEN:?SYSTEM_UPDATE_MERGE_TOKEN is not configured}"
           gh pr edit "$pr_number" --repo "$GITHUB_REPOSITORY" --add-label ci:build
+          head_sha="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head_sha" \
+            -f state=pending -f context="Nix validation" \
+            -f description="Full PR validation requested" >/dev/null
           gh workflow run pr-nix-validation.yml --repo "$GITHUB_REPOSITORY" -f pr="$pr_number"
-          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge
+        if: steps.prepare.outputs.validate == 'true'
+        shell: bash
+        env:
+          MERGE_TOKEN: ${{ secrets.SYSTEM_UPDATE_MERGE_TOKEN }}
+        run: |
+          set -euo pipefail
+          pr_number="${{ steps.validate.outputs.pr_number }}"
+          [[ -n "$pr_number" ]] || exit 0
+          GH_TOKEN="${MERGE_TOKEN:?SYSTEM_UPDATE_MERGE_TOKEN is not configured}" gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash --delete-branch
