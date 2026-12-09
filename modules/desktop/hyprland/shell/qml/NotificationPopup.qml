@@ -435,6 +435,7 @@ PanelWindow {
                         width: 78
                         height: 31
                         title: toast.notification && toast.notification.hasInlineReply ? "Reply…" : "More…"
+                        icon: toast.notification && toast.notification.hasInlineReply ? "󰭹" : "󰇙"
                         onActivated: {
                             qmlPopup.notificationState.hidePopup(toast.notification);
                             qmlPopup.centerRequested();

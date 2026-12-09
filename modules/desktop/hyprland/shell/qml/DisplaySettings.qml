@@ -1206,6 +1206,7 @@ Column {
                 compact: true
                 horizontalCompact: true
                 title: "Confirm removal"
+                icon: DesktopIcons.actionGlyph("confirm")
                 actionId: "DisplaySettings.confirmDelete"
                 onActivated: panel.confirmDeleteProfile()
             }
@@ -1216,6 +1217,7 @@ Column {
                 compact: true
                 horizontalCompact: true
                 title: "Cancel"
+                icon: DesktopIcons.actionGlyph("cancel")
                 actionId: "DisplaySettings.cancelDelete"
                 onActivated: panel.profileDeletion.cancel()
             }
@@ -1261,9 +1263,8 @@ Column {
             motion: panel.motion
             compact: true
             horizontalCompact: true
-            icon: DesktopIcons.actionGlyph("confirm")
+            icon: panel.previewActive ? DesktopIcons.actionGlyph("confirm") : "󰈈"
             title: panel.previewActive ? "Keep change" : "Preview layout"
-            essentialLabel: true
             activeColor: panel.previewActive ? panel.theme.positive : panel.theme.commandColor
             shortcut: panel.runtime.shellHint("DisplaySettings.apply")
             prominentAction: enabled

@@ -916,6 +916,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Apply size"
+                        icon: "󰄬"
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleSizeApply")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running
                         onActivated: overview.updateAppRule("size", overview.ruleSizeWidth + "x" + overview.ruleSizeHeight)
@@ -978,6 +979,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Restore Nix defaults for this app"
+                        icon: "󰁯"
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleReset")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running && Object.keys(overview.classRule).length > 0
                         onActivated: overview.clearAppRules()
@@ -1096,6 +1098,7 @@ Item {
                     compact: true
                     horizontalCompact: true
                     title: "Join left"
+                    icon: "󰄱"
                     shortcut: overview.runtime.shellHint("OverviewPanel.joinGroupLeft")
                     enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
                     onActivated: overview.joinGroup("l")
@@ -1110,6 +1113,7 @@ Item {
                     compact: true
                     horizontalCompact: true
                     title: "Join right"
+                    icon: "󰄲"
                     shortcut: overview.runtime.shellHint("OverviewPanel.joinGroupRight")
                     enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
                     onActivated: overview.joinGroup("r")
@@ -1124,6 +1128,7 @@ Item {
                     compact: true
                     horizontalCompact: true
                     title: "Previous tab"
+                    icon: "󰁍"
                     shortcut: overview.runtime.shellHint("OverviewPanel.groupPrevious")
                     enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
                     onActivated: overview.cycleGroup(false)
@@ -1138,6 +1143,7 @@ Item {
                     compact: true
                     horizontalCompact: true
                     title: "Next tab"
+                    icon: "󰁔"
                     shortcut: overview.runtime.shellHint("OverviewPanel.groupNext")
                     enabled: !overview.moveMode && !overview.movePending && !overview.actionPending
                     onActivated: overview.cycleGroup(true)

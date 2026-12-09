@@ -788,6 +788,7 @@ Item {
                             compact: true
                             horizontalCompact: true
                             title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
+                            icon: panel.pendingProcessAction === "pause" ? DesktopIcons.actionGlyph("confirm") : panel.selectedProcess?.state === "T" ? "󰐊" : "󰏤"
                             shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
                             enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
                             onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
@@ -801,6 +802,7 @@ Item {
                             compact: true
                             horizontalCompact: true
                             title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
+                            icon: DesktopIcons.actionGlyph(panel.pendingProcessAction === "terminate" ? "confirm" : "delete")
                             shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
                             enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
                             onActivated: panel.requestProcessAction("terminate")
