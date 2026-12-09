@@ -916,7 +916,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Apply size"
-                        icon: "󰄬"
+                        icon: DesktopIcons.actionGlyph("confirm")
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleSizeApply")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running
                         onActivated: overview.updateAppRule("size", overview.ruleSizeWidth + "x" + overview.ruleSizeHeight)
@@ -979,7 +979,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Restore Nix defaults for this app"
-                        icon: "󰁯"
+                        icon: DesktopIcons.actionGlyph("reset")
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleReset")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running && Object.keys(overview.classRule).length > 0
                         onActivated: overview.clearAppRules()
