@@ -52,6 +52,53 @@ class ReleaseMetadataTests(unittest.TestCase):
             'build = "20261124164959";\nupdateGroup = pname;\n',
         )
 
+    def test_multiple_asset_patterns(self):
+        """Combine fields from distinct assets independent of response order."""
+        contents = "asset=linux-v3.2.1-567.zip asset=mac-v3.2.1-123.dmg"
+        version, fields = update_version.release_values(
+            contents,
+            [
+                r"mac-v(?P<version>[0-9.]+)-(?P<macBuild>[0-9]+)\.dmg",
+                r"linux-v(?P<version>[0-9.]+)-(?P<linuxBuild>[0-9]+)\.zip",
+            ],
+        )
+        self.assertEqual((version, fields), ("3.2.1", {"macBuild": "123", "linuxBuild": "567"}))
+
+    def test_multiple_asset_patterns_must_agree_on_version(self):
+        """Reject inconsistent version identifiers across required assets."""
+        with self.assertRaisesRegex(ValueError, "different versions"):
+            update_version.release_values(
+                "mac-v3.2.1-123 linux-v3.2.2-567",
+                [
+                    r"mac-v(?P<version>[0-9.]+)-(?P<macBuild>[0-9]+)",
+                    r"linux-v(?P<version>[0-9.]+)-(?P<linuxBuild>[0-9]+)",
+                ],
+            )
+
+    def test_multiple_asset_patterns_require_every_asset(self):
+        """Do not accept partial matches when an asset disappears."""
+        with self.assertRaisesRegex(ValueError, "No matching vendor release"):
+            update_version.release_values(
+                "mac-v3.2.1-123",
+                [r"mac-v(?P<version>[0-9.]+)-(?P<macBuild>[0-9]+)", r"linux-v(?P<version>[0-9.]+)"],
+            )
+
+    def test_multiple_asset_patterns_reject_overlapping_fields(self):
+        """Avoid overwriting named release fields from another pattern."""
+        with self.assertRaisesRegex(ValueError, "Duplicate release field"):
+            update_version.release_values(
+                "mac-v3.2.1-123 linux-v3.2.1-567",
+                [
+                    r"mac-v(?P<version>[0-9.]+)-(?P<build>[0-9]+)",
+                    r"linux-v(?P<version>[0-9.]+)-(?P<build>[0-9]+)",
+                ],
+            )
+
+    def test_multiple_asset_patterns_cannot_be_empty(self):
+        """Require an explicit release selection pattern."""
+        with self.assertRaisesRegex(ValueError, "At least one release pattern"):
+            update_version.release_values("", [])
+
     def test_latest_numeric_version(self):
         """Choose the numerically newest archive release."""
         self.assertEqual(
