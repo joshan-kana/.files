@@ -842,6 +842,29 @@
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
                 touch "$out"
               '';
+          desktop-contracts =
+            pkgs.runCommand "desktop-contracts"
+              {
+                nativeBuildInputs = with pkgs; [
+                  nodejs
+                  nix
+                  glslang
+                  (python3.withPackages (ps: [ ps.pyyaml ]))
+                ];
+              }
+              ''
+                export HOME="$TMPDIR/home"
+                export NIX_CONFIG='experimental-features = nix-command flakes'
+                mkdir -p "$HOME"
+                cd ${self.outPath}
+                python3 tests/test-lyrics-contracts.py
+                node --test tests/test-lyrics-clock.js
+                python3 tests/test-window-rule-contracts.py
+                python3 tests/test-shortcut-collisions.py
+                python3 tests/test-clipboard-contracts.py
+                python3 tests/test-screen-effect-compilation.py glslangValidator
+                touch "$out"
+              '';
           git-attributes =
             assert lib.assertMsg (
               builtins.readFile ./.gitattributes == gitAttributesText

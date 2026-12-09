@@ -1,0 +1,62 @@
+"""Timed lyric parsing and recording-identity contracts."""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1] / "modules/desktop/hyprland/shell/scripts/lyrics-resolve.py"
+spec = importlib.util.spec_from_file_location("lyrics_resolve", SOURCE)
+lyrics = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lyrics)
+
+
+class LyricsContracts(unittest.TestCase):
+    """Check the timing and identity of parsed lyric records."""
+
+    def test_enhanced_lrc_preserves_timestamps_and_silence(self):
+        """Preserve explicit word timing and vocal breaks."""
+        source = "[00:02.00]<00:02.00>First <00:02.40>phrase<00:02.85>\n[00:04.00]\n[00:06.00]After the break"
+        lines = lyrics.parse_lrc(source)
+        self.assertEqual([entry["at"] for entry in lines], [2, 4, 6])
+        self.assertEqual(lines[0]["text"], "First phrase")
+        self.assertEqual([word["from"] for word in lines[0]["words"]], [2, 2.4])
+        self.assertEqual(lines[0]["words"][-1]["to"], 2.85)
+        self.assertTrue(lines[1]["silent"])
+        self.assertEqual(lines[1]["text"], "")
+
+    def test_plain_lrc_does_not_invent_word_timing(self):
+        """Never synthesize per-word timestamps for ordinary LRC."""
+        lines = lyrics.parse_lrc("[00:01.15]One untimed sentence\n[00:04.00]Another")
+        self.assertEqual(lines[0]["at"], 1.15)
+        self.assertEqual(lines[0]["words"], [])
+
+    def test_ttml_preserves_explicit_word_boundaries(self):
+        """Preserve source-provided TTML span timing."""
+        source = (
+            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<p begin="1s" end="3s">'
+            '<span begin="1s" end="2s">Hello </span>'
+            '<span begin="2s" end="3s">world</span>'
+            "</p></div></body></tt>"
+        )
+        lines = lyrics.parse_ttml(source)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["text"], "Hello world")
+        self.assertEqual([(word["from"], word["to"]) for word in lines[0]["words"]], [(1, 2), (2, 3)])
+
+    def test_ttml_rejects_entities_and_unmarked_words(self):
+        """Reject XML entities and avoid fabricated word timing."""
+        self.assertEqual(lyrics.parse_ttml("<!DOCTYPE tt [<!ENTITY secret 'leak'>]><tt/>"), [])
+        source = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="2s" end="4s">Plain line</p></div></body></tt>'
+        self.assertEqual(lyrics.parse_ttml(source)[0]["words"], [])
+
+    def test_unrelated_recordings_are_not_substituted(self):
+        """Reject records whose identity or duration does not match."""
+        record = {"trackName": "Song", "artistName": "Singer", "albumName": "Album", "duration": 180}
+        self.assertIsNone(lyrics.candidate_score(record, "Song", "Another Singer", "Album", 180))
+        self.assertIsNone(lyrics.candidate_score(record, "Song", "Singer", "Album", 230))
+        self.assertIsNone(lyrics.candidate_score(record, "Song (Live)", "Singer", "Album", 180))
+
+
+if __name__ == "__main__":
+    unittest.main()
