@@ -178,7 +178,17 @@ Item {
             right: parent.right
             topMargin: panel.theme.spacing2
         }
-        visible: panel.resetMode
+        opacity: panel.resetMode ? 1 : 0
+        visible: panel.resetMode || opacity > 0.01
+        enabled: panel.resetMode
+        z: panel.resetMode ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.contentFade
+                easing.type: panel.resetMode ? panel.motion.enterType : panel.motion.exitType
+                easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
+            }
+        }
         clip: true
         contentHeight: resetList.implicitHeight
         ResetList {
@@ -196,7 +206,17 @@ Item {
 
     ListView {
         id: appList
-        visible: !panel.resetMode
+        opacity: panel.resetMode ? 0 : 1
+        visible: !panel.resetMode || opacity > 0.01
+        enabled: !panel.resetMode
+        z: panel.resetMode ? 0 : 1
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.contentFade
+                easing.type: panel.resetMode ? panel.motion.exitType : panel.motion.enterType
+                easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
+            }
+        }
         anchors {
             top: snoozeEditor.bottom
             bottom: parent.bottom
