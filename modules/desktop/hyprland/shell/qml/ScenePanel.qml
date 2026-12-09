@@ -19,13 +19,16 @@ Column {
     readonly property var selectedScene: scenes.profiles[selectedIndex] || null
     signal keyboardRequested
     signal revealSelection(real top, real bottom)
-    onSelectedIndexChanged: {
-        deleteConfirmation.cancel();
+    function revealSelectedScene(): void {
         const row = sceneRows.itemAt(selectedIndex);
         if (engaged && row) {
             const top = row.mapToItem(panel, 0, 0).y;
             revealSelection(top, top + row.height);
         }
+    }
+    onSelectedIndexChanged: {
+        deleteConfirmation.cancel();
+        revealSelectedScene();
     }
 
     spacing: theme.spacing2
@@ -33,8 +36,11 @@ Column {
         if (!engaged) {
             naming = false;
             deleteConfirmation.cancel();
-        } else
+        } else {
             selectedIndex = Math.max(0, Math.min(selectedIndex, scenes.profiles.length - 1));
+            // Reveal after the detail host resets its scroll on navigation.
+            Qt.callLater(() => panel.revealSelectedScene());
+        }
         error = "";
     }
 
