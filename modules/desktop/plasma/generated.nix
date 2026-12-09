@@ -503,7 +503,6 @@ _: {
       plasma-localerc.Formats.LC_MONETARY = "en_AU.UTF-8";
       plasma-localerc.Formats.LC_TELEPHONE = "en_AU.UTF-8";
       plasmanotifyrc."Applications/firefox".Seen = true;
-      plasmanotifyrc."Applications/floorp".Seen = true;
       plasmarc.Wallpapers.usersWallpapers = "";
       systemsettingsrc."KFileDialog Settings".detailViewIconSize = 16;
     };
