@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "DesktopIcons.js" as DesktopIcons
 
 ShellSurface {
     id: card
@@ -10,15 +9,12 @@ ShellSurface {
     property string description: ""
     property string unit: ""
     property string adjustShortcut: ""
-    property string resetShortcut: ""
-    property string resetTitle: "Restore " + title.toLowerCase() + " default"
     property real value: 0
     property real minimum: 0
     property real maximum: 100
     property real step: 1
     property bool valueAvailable: false
     property bool supported: true
-    property bool resetAvailable: false
     property bool busy: false
     property bool dragging: false
     property bool liveUpdates: false
@@ -32,7 +28,6 @@ ShellSurface {
     readonly property bool editing: exactValue.editing
     readonly property string formattedValue: valueAvailable ? Number(displayValue.toFixed(2)) + (unit ? (unit === "×" ? unit : " " + unit) : "") : "Unavailable"
     signal valueCommitted(real next)
-    signal resetRequested
     signal editEnded
     signal selectedRequested
     onEditingChanged: if (editing)
@@ -81,9 +76,6 @@ ShellSurface {
             keyboardTarget = next;
         valueCommitted(next);
     }
-    function reset(): void {
-        resetAction.trigger();
-    }
     function cancel(): bool {
         return exactValue.cancel();
     }
@@ -103,7 +95,7 @@ ShellSurface {
             width: parent.width
             height: childrenRect.height
             spacing: card.theme.spacing2
-            readonly property real controlsWidth: Math.min(width, valueControls.naturalWidth + resetAction.implicitWidth + spacing)
+            readonly property real controlsWidth: Math.min(width, valueControls.naturalWidth)
             readonly property bool sameLine: width >= card.theme.fontSize(155) + controlsWidth + spacing
             Column {
                 id: copy
@@ -171,20 +163,6 @@ ShellSurface {
                         }
                         onEditEnded: card.editEnded()
                     }
-                }
-                ShellUtilityAction {
-                    id: resetAction
-                    width: Math.min(implicitWidth, header.width)
-                    runtime: card.runtime
-                    theme: card.theme
-                    motion: card.motion
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Reset"
-                    quietAction: true
-                    Accessible.name: card.resetTitle
-                    shortcut: card.resetShortcut
-                    enabled: card.resetAvailable && !card.busy
-                    onActivated: card.resetRequested()
                 }
             }
         }

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "DesktopIcons.js" as DesktopIcons
 
 ShellSurface {
     id: card
@@ -16,19 +15,13 @@ ShellSurface {
     property bool temperatureTrack: false
     property bool exactWholeNumber: false
     property bool exactTimeOfDay: false
-    property bool resetAvailable: true
     property string adjustShortcut: ""
-    property string resetShortcut: ""
     property bool selectedParameter: false
     readonly property bool editing: valueReadback.editing
     signal selectedRequested
     signal valueRequested(real next)
     signal exactValueRequested(real next)
     signal editFinished
-    signal resetRequested
-    function triggerReset(): void {
-        resetAction.trigger();
-    }
     function beginKeyboardAdjustment(): void {
         parameterSlider.beginKeyboardAdjustment();
     }
@@ -112,34 +105,6 @@ ShellSurface {
                 enabled: card.adjustable
                 onValueCommitted: next => card.exactValueRequested(next)
                 onEditEnded: card.editFinished()
-            }
-
-            Item {
-                id: resetSlot
-                visible: card.selectedParameter && card.resetShortcut.length > 0
-                implicitWidth: resetAction.implicitWidth
-                width: visible ? Math.min(implicitWidth, parameterHeading.width) : 0
-                height: visible ? resetAction.implicitHeight : 0
-
-                ShellAction {
-                    id: resetAction
-                    visible: card.selectedParameter && card.resetShortcut.length > 0
-                    enabled: card.resetAvailable
-                    width: implicitWidth
-                    height: implicitHeight
-                    runtime: card.runtime
-                    theme: card.theme
-                    motion: card.motion
-                    compact: true
-                    iconOnly: true
-                    inlineIconHint: true
-                    quietAction: true
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Reset"
-                    Accessible.name: "Restore " + card.title.toLowerCase()
-                    shortcut: card.resetShortcut
-                    onActivated: card.resetRequested()
-                }
             }
         }
 

@@ -59,7 +59,7 @@ Column {
             return !hexEntry.activeFocus;
         if (sources.handleKey(key, modifiers, autoRepeat))
             return true;
-        const actions = [["LyricsDetail.online", onlineToggle], ["LyricsDetail.onlineReset", onlineReset], ["LyricsDetail.refresh", refreshAction], ["LyricsDetail.highlightMode", highlightAction], ["LyricsDetail.colorMode", colorModeAction], ["LyricsDetail.pickColor", pickColorAction], ["LyricsDetail.resetColor", colorResetAction], ["LyricsDetail.position", positionAction], ["LyricsDetail.alignment", alignmentAction], ["LyricsDetail.translation", translationAction], ["LyricsDetail.romanization", romanizationAction], ["LyricsDetail.background", backgroundAction], ["LyricsDetail.duet", duetAction]];
+        const actions = [["LyricsDetail.online", onlineToggle], ["LyricsDetail.refresh", refreshAction], ["LyricsDetail.highlightMode", highlightAction], ["LyricsDetail.colorMode", colorModeAction], ["LyricsDetail.pickColor", pickColorAction], ["LyricsDetail.position", positionAction], ["LyricsDetail.alignment", alignmentAction], ["LyricsDetail.translation", translationAction], ["LyricsDetail.romanization", romanizationAction], ["LyricsDetail.background", backgroundAction], ["LyricsDetail.duet", duetAction]];
         const action = actions.find(([id, button]) => runtime.shellMatchesHint(id, key, modifiers));
         if (action) {
             if (!autoRepeat)
@@ -147,7 +147,7 @@ Column {
                 spacing: lyricsDetail.theme.spacing2
 
                 Column {
-                    width: Math.max(1, parent.width - onlineToggle.width - onlineResetSlot.width - parent.spacing * 2)
+                    width: Math.max(1, parent.width - onlineToggle.width - parent.spacing * 2)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: lyricsDetail.theme.spacing1
                     ShellText {
@@ -182,25 +182,6 @@ Column {
                     iconOnly: true
                     compact: true
                     onActivated: lyricsDetail.appearance.toggleLyricsOnline()
-                }
-                Item {
-                    id: onlineResetSlot
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: onlineReset.implicitWidth
-                    height: onlineToggle.height
-
-                    ShellUtilityAction {
-                        id: onlineReset
-                        anchors.centerIn: parent
-                        enabled: lyricsDetail.appearance.hasOverride("lyricsOnlineEnabled")
-                        runtime: lyricsDetail.runtime
-                        theme: lyricsDetail.theme
-                        motion: lyricsDetail.motion
-                        icon: DesktopIcons.actionGlyph("reset")
-                        title: "Restore default online lyrics"
-                        shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.onlineReset")
-                        onActivated: lyricsDetail.appearance.clearOverride("lyricsOnlineEnabled")
-                    }
                 }
             }
         }
@@ -286,7 +267,7 @@ Column {
 
             ShellAction {
                 id: colorModeAction
-                width: parent.width - pickColorAction.width - colorResetAction.width - parent.spacing * (pickColorAction.visible ? 2 : 1)
+                width: Math.max(1, parent.width - pickColorAction.width - (pickColorAction.visible ? parent.spacing : 0))
                 height: implicitHeight
                 runtime: lyricsDetail.runtime
                 theme: lyricsDetail.theme
@@ -326,21 +307,6 @@ Column {
                 active: true
                 shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.pickColor")
                 onActivated: lyricsDetail.openColorEditor()
-            }
-
-            ShellUtilityAction {
-                id: colorResetAction
-                runtime: lyricsDetail.runtime
-                theme: lyricsDetail.theme
-                motion: lyricsDetail.motion
-                icon: DesktopIcons.actionGlyph("reset")
-                title: "Restore declared lyric highlight colour"
-                shortcut: lyricsDetail.runtime.shellHint("LyricsDetail.resetColor")
-                enabled: lyricsDetail.appearance.hasOverride("lyricsHighlightColor")
-                onActivated: {
-                    lyricsDetail.appearance.clearOverride("lyricsHighlightColor");
-                    lyricsDetail.closeColorEditor();
-                }
             }
         }
 

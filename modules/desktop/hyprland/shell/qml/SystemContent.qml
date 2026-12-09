@@ -211,17 +211,17 @@ FocusScope {
         return entries;
     }
     readonly property string helpTitle: settingsPanel.open ? "Settings" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
-    readonly property var helpBindings: settingsPanel.open ? [...(settingsPanel.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.back"),
-            action: "Back to Controls"
-        }
-    ] : vhsPanel.open ? [...(vhsPanel.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.back"),
-            action: root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : statusOpen ? [...statusContent.helpBindings,
+    readonly property var helpBindings: settingsPanel.open ? [...(settingsPanel.panel?.helpBindings || []), ...(settingsPanel.panel?.resetMode ? [] : [
+                {
+                    key: root.runtime.shellHint("SystemContent.legend.back"),
+                    action: "Back to Controls"
+                }
+            ])] : vhsPanel.open ? [...(vhsPanel.panel?.helpBindings || []), ...(vhsPanel.panel?.resetMode ? [] : [
+                {
+                    key: root.runtime.shellHint("SystemContent.legend.back"),
+                    action: root.returnToControls ? "Back to Controls" : "Close"
+                }
+            ])] : statusOpen ? [...statusContent.helpBindings,
         {
             key: root.runtime.shellHint("StatusContent.close"),
             action: root.returnToControls ? "Back to Controls" : "Close"
@@ -229,7 +229,7 @@ FocusScope {
     ] : recordingsPanel.open ? [...(recordingsPanel.panel?.helpBindings || [])] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
+            action: wallpaperPanel.panel?.resetMode ? "Return to atmosphere" : wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
         }
     ] : mixerOpen ? [...(mixerView.panel?.helpBindings || []),
         {
@@ -384,6 +384,9 @@ FocusScope {
         } else if (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.view !== "gallery") {
             wallpaperPanel.invoke("showGallery");
         } else if (settingsPanel.open && settingsPanel.panel && settingsPanel.panel.cancelNested()) {
+            return;
+        } else if (vhsPanel.open && vhsPanel.panel?.resetMode) {
+            vhsPanel.panel.resetMode = false;
             return;
         } else if (resourcesPanel.open && resourcesPanel.panel && resourcesPanel.panel.cancelNested()) {
             return;
@@ -1187,8 +1190,7 @@ FocusScope {
                                     compact: true
                                     horizontalCompact: true
                                     title: "Confirm restore"
-                                    essentialLabel: true
-                                    icon: DesktopIcons.actionGlyph("reset")
+                                    icon: DesktopIcons.actionGlyph("confirm")
                                     shortcut: root.runtime.shellHint("SystemContent.resetConfirm")
                                     onActivated: root.startDefaultReset()
                                 }
@@ -1971,7 +1973,7 @@ FocusScope {
             // Parameter editing owns focus traversal while selected. Otherwise
             // unassigned dashboard navigation remains native to Qt.
             Keys.onShortcutOverride: event => {
-                if (!root.textEditorFocused && ((root.sliderNavigationEnabled && root.selectedSlider.length > 0) || root.mixerOpen || vhsPanel.open || settingsPanel.open) && (event.key === root.runtime.shellKeyCode("controls", "Tab") || event.key === root.runtime.shellKeyCode("controls", "Backtab")))
+                if (!root.textEditorFocused && !(settingsPanel.panel?.resetMode || vhsPanel.panel?.resetMode) && ((root.sliderNavigationEnabled && root.selectedSlider.length > 0) || root.mixerOpen || vhsPanel.open || settingsPanel.open) && (event.key === root.runtime.shellKeyCode("controls", "Tab") || event.key === root.runtime.shellKeyCode("controls", "Backtab")))
                     event.accepted = true;
             }
 
@@ -1992,7 +1994,7 @@ FocusScope {
                 // presentation action here, before local widget shortcuts,
                 // while the host handles other tabs through its Shortcut.
                 // Modal confirmations and editors retain higher priority.
-                if (!root.helpOpen && !root.modalConfirmationPending && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
+                if (!root.helpOpen && !root.modalConfirmationPending && !(settingsPanel.panel?.resetMode || vhsPanel.panel?.resetMode) && root.runtime.shellMatchesHint("ShellExpansionHost.labels", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.appearance.toggleLabels();
                     event.accepted = true;
@@ -2072,7 +2074,10 @@ FocusScope {
 
                 if (vhsPanel.open) {
                     if (event.key === root.runtime.shellKeyCode("controls", "Backspace")) {
-                        root.backFromDetail();
+                        if (vhsPanel.panel?.resetMode)
+                            vhsPanel.panel.resetMode = false;
+                        else
+                            root.backFromDetail();
                         event.accepted = true;
                     } else if (vhsPanel.invoke("handleKey", event.key, event.modifiers, event.isAutoRepeat)) {
                         event.accepted = true;

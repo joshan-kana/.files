@@ -39,6 +39,8 @@ Item {
     property string kind: ""
     property bool open: false
     property int selectedIndex: 0
+    property bool resetMode: false
+    property string pendingResetKey: ""
     property double clockMs: Date.now()
     readonly property bool inspectingInhibitors: open && kind === "stay"
     property var inhibitorEntries: []
@@ -91,7 +93,12 @@ Item {
     implicitWidth: kind === "displays" ? theme.controlsDetailWidth : kind === "input" ? theme.richDetailWidth : reactiveTuning || spectrumTuning || screenTuning || kind === "alerts" || kind === "nightLight" || kind === "lyrics" ? theme.richDetailWidth : theme.compactDetailWidth
     implicitHeight: content.implicitHeight
 
-    readonly property var helpBindings: [
+    readonly property var helpBindings: resetMode ? [...resetList.helpBindings,
+        {
+            key: runtime.shellHint("ResetList.close"),
+            action: "Return to settings"
+        }
+    ] : [
         {
             key: runtime.shellHint("SettingsDetail.toggle"),
             action: screenTuning ? "Enable or disable " + titleText : "Enable / disable",
@@ -113,9 +120,9 @@ Item {
             visible: !!hasReset
         },
         {
-            key: runtime.shellHint("SettingsDetail.resetParameter"),
-            action: "Restore selected parameter",
-            visible: (parameters.length || 0) > 1
+            key: runtime.shellHint("ResetList.open"),
+            action: "Restore individual settings",
+            visible: resetFields.length > 0
         },
         ...(kind === "input" ? inputDetails.helpBindings : []), ...(kind === "textScale" ? labelHelp : []), ...(kind === "scenes" ? [
                 {
@@ -178,6 +185,123 @@ Item {
                         key: runtime.shellHint(mode.action),
                         action: "Set visualiser to " + mode.title
                     }))) : [])].filter(entry => entry.visible !== false)
+    readonly property var resetFields: {
+        if (kind === "input")
+            return inputDetails.resetFields;
+        const fields = [];
+        const add = (key, title, modified, readback) => fields.push({
+                key,
+                title,
+                modified,
+                enabled: modified && !foregroundBusy,
+                readback: readback || ""
+            });
+        if (hasMaster && kind !== "stay")
+            add("master", titleText + " state", masterOverridden, masterState ? "On" : "Off");
+        if (hasBlur)
+            add("blurEnabled", "Compositor blur", appearance.hasOverride("blurEnabled"), appearance.blurEnabled ? "On" : "Off");
+        for (const parameter of parameters)
+            add(parameter.key, parameter.title, parameterOverridden(parameter.key), valueLabel(parameter));
+        if (kind === "textScale")
+            add("showActionNames", "Action labels", appearance.hasOverride("showActionNames"), appearance.effective("showActionNames") ? "Named" : "Minimal");
+        if (reactiveTuning)
+            add("musicReactiveEmphasis", "Frequency emphasis", appearance.hasOverride("musicReactiveEmphasis"));
+        if (kind === "lyrics") {
+            add("lyricsOnlineEnabled", "Online lyrics", appearance.hasOverride("lyricsOnlineEnabled"), appearance.lyricsOnlineEnabled ? "On" : "Off");
+            add("lyricsHighlightColor", "Lyric highlight colour", appearance.hasOverride("lyricsHighlightColor"), appearance.lyricsHighlightColor.mode);
+            for (const entry of [
+                {
+                    key: "lyricsHighlightMode",
+                    title: "Highlight timing"
+                },
+                {
+                    key: "lyricsPosition",
+                    title: "Lyric position"
+                },
+                {
+                    key: "lyricsAlignment",
+                    title: "Lyric alignment"
+                },
+                {
+                    key: "lyricsShowTranslation",
+                    title: "Translations"
+                },
+                {
+                    key: "lyricsShowRomanization",
+                    title: "Romanization"
+                },
+                {
+                    key: "lyricsShowBackgroundVocals",
+                    title: "Background vocals"
+                },
+                {
+                    key: "lyricsDuetLayout",
+                    title: "Duet layout"
+                },
+                {
+                    key: "lyricsPreferredRecords",
+                    title: "Preferred recording sources"
+                }
+            ])
+                add(entry.key, entry.title, appearance.hasOverride(entry.key), entry.key === "lyricsPreferredRecords" ? "Saved source choices" : String(appearance[entry.key]));
+        }
+        if (spectrumTuning) {
+            for (const surface of appearance.spectrumSurfaces)
+                add("spectrum." + surface.key, surface.title + " visualiser", appearance.spectrumPresentationOverridden(surface.key), appearance.spectrumPresentation(surface.key));
+        }
+        if (kind === "alerts") {
+            const quiet = notifications.quietOverrides || {};
+            add("quietEnabled", "Quiet hours", Object.prototype.hasOwnProperty.call(quiet, "enabled"));
+            add("quietDays", "Active quiet days", Object.prototype.hasOwnProperty.call(quiet, "days"));
+            add("presentation", "Presentation mode", notifications.sceneDelivery === null && notifications.preferences.has("presentation"));
+            add("history", "Notification history", notifications.preferences.has("historyEnabled"));
+        }
+        return fields;
+    }
+    onResetFieldsChanged: {
+        if (resetMode && pendingResetKey.length > 0 && !resetFields.some(field => field.key === pendingResetKey && field.modified)) {
+            pendingResetKey = "";
+            resetMode = false;
+        }
+    }
+    function restoreField(key: string): void {
+        const field = resetFields.find(entry => entry.key === key);
+        if (!field?.enabled)
+            return;
+        pendingResetKey = key;
+        if (kind === "input")
+            inputDetails.resetField(key);
+        else if (key === "master")
+            resetMaster();
+        else if (key === "blurEnabled") {
+            appearance.clearOverride("blurEnabled");
+            appearance.applyBlurSize();
+            appearance.applyWindowTransparency();
+            appearance.applyShellGlass();
+        } else if (key === "showActionNames")
+            appearance.resetActionNames();
+        else if (key === "musicReactiveEmphasis")
+            appearance.clearOverride("musicReactiveEmphasis");
+        else if (key === "lyricsOnlineEnabled")
+            appearance.clearOverride("lyricsOnlineEnabled");
+        else if (key === "lyricsHighlightColor") {
+            appearance.clearOverride("lyricsHighlightColor");
+            lyricsDetails.closeColorEditor();
+        } else if (key.startsWith("spectrum."))
+            appearance.resetSpectrumPresentation(key.slice("spectrum.".length));
+        else if (kind === "lyrics" && !parameters.some(parameter => parameter.key === key) && appearance.lyricsPreferenceKeys.includes(key))
+            appearance.clearOverride(key);
+        else if (key === "quietEnabled")
+            notifications.resetQuietField("enabled");
+        else if (key === "quietDays")
+            notifications.resetQuietField("days");
+        else if (key === "presentation")
+            notifications.resetPresentation();
+        else if (key === "history")
+            notifications.resetHistory();
+        else
+            resetParameter(key);
+    }
     readonly property bool hasMaster: screenTuning || ["windows", "glass", "nightLight", "alerts", "stay", "reactive", "bar", "frame", "motion", "lyrics"].includes(kind)
     readonly property bool hasBlur: ["windows", "glass"].includes(kind)
     readonly property bool reactiveTuning: kind === "reactive"
@@ -717,10 +841,9 @@ Item {
         }
     }
 
-    function resetParameter(): void {
-        if (!parameters.length || !parameterOverridden(parameters[selectedIndex].key))
+    function resetParameter(key: string): void {
+        if (!parameterOverridden(key))
             return;
-        const key = parameters[selectedIndex].key;
         if (kind === "nightLight") {
             nightLight.change("reset-field", ({
                     temperature: "temperature",
@@ -820,11 +943,6 @@ Item {
             key: labelNamed.shortcut,
             action: labelNamed.title,
             state: appearance.effective("showActionNames") ? "Saved default" : "Available"
-        },
-        {
-            key: resetLabels.shortcut,
-            action: resetLabels.title,
-            available: resetLabels.enabled
         }
     ]
 
@@ -893,6 +1011,11 @@ Item {
     }
 
     function cancelNested(): bool {
+        if (resetMode) {
+            resetMode = false;
+            pendingResetKey = "";
+            return true;
+        }
         const card = parameterCard(selectedIndex) as ParameterCard;
         if (card?.editing)
             return card.cancelExactEntry();
@@ -904,11 +1027,18 @@ Item {
     }
 
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
+        if (resetMode)
+            return resetList.handleKey(key, modifiers, autoRepeat);
         const card = parameterCard(selectedIndex) as ParameterCard;
-        if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing)
+        if (card?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing || kind === "input" && inputDetails.editing || kind === "lyrics" && lyricsDetails.colorEditing)
             return false;
+        if (runtime.shellMatchesHint("ResetList.open", key, modifiers) && resetFields.length > 0) {
+            if (!autoRepeat && resetList.canRestore)
+                resetMode = true;
+            return true;
+        }
         if (kind === "textScale") {
-            const labelAction = [["SettingsDetail.labelsMinimal", labelMinimal], ["SettingsDetail.labelsNamed", labelNamed], ["SettingsDetail.labelsReset", resetLabels]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
+            const labelAction = [["SettingsDetail.labelsMinimal", labelMinimal], ["SettingsDetail.labelsNamed", labelNamed]].find(([id]) => runtime.shellMatchesHint(id, key, modifiers));
             if (labelAction) {
                 if (!autoRepeat)
                     labelAction[1].trigger();
@@ -951,26 +1081,11 @@ Item {
                 refreshInhibitorsAction.trigger();
             return true;
         }
-        // Each visible reset affordance retains its own scoped shortcut.
-        // Route through the same ShellAction as a pointer click, so feedback
-        // and availability cannot diverge between input methods.
-        const resetActions = [["SettingsDetail.resetMaster", resetMasterAction], ["SettingsDetail.resetBlur", resetBlurAction], ["SettingsDetail.resetEmphasis", resetEmphasisAction], ["SettingsDetail.resetQuietHours", resetQuietHoursAction], ["SettingsDetail.resetQuietDays", resetQuietDaysAction], ["SettingsDetail.resetPresentation", resetPresentationAction], ["SettingsDetail.resetHistory", resetHistoryAction]];
-        const targetedReset = resetActions.find(([action, button]) => button.visible && runtime.shellMatchesHint(action, key, modifiers));
-        if (targetedReset) {
-            if (!autoRepeat)
-                targetedReset[1].trigger();
-            return true;
-        }
         if (autoRepeat) {
-            const repeatedAction = ["SettingsDetail.toggle", "SettingsDetail.blur", "SettingsDetail.reset", "SettingsDetail.resetParameter", "SettingsDetail.presentation", "SettingsDetail.history", "SettingsDetail.quietHours", "SettingsDetail.nightResume", "SettingsDetail.nightPauseUntil"].some(name => runtime.shellMatchesHint(name, key, modifiers));
+            const repeatedAction = ["SettingsDetail.toggle", "SettingsDetail.blur", "SettingsDetail.reset", "SettingsDetail.presentation", "SettingsDetail.history", "SettingsDetail.quietHours", "SettingsDetail.nightResume", "SettingsDetail.nightPauseUntil"].some(name => runtime.shellMatchesHint(name, key, modifiers));
             const choice = runtime.shellChoiceIndex(key, modifiers, choiceCount);
             if (repeatedAction || choice >= 0)
                 return true;
-        }
-        if (spectrumTuning && runtime.shellMatchesHint("SpectrumDetail.resetPresentation", key, modifiers)) {
-            if (!autoRepeat)
-                spectrumDetails.resetSelectedPresentation();
-            return true;
         }
         if (spectrumTuning) {
             const mode = spectrumModeActions.findIndex(mode => runtime.shellMatchesHint(mode.action, key, modifiers));
@@ -986,10 +1101,6 @@ Item {
         }
         if (runtime.shellMatchesHint("SettingsDetail.blur", key, modifiers) && hasBlur) {
             blurSwitch.trigger();
-            return true;
-        }
-        if (runtime.shellMatchesHint("SettingsDetail.resetParameter", key, modifiers) && parameters.length > 0) {
-            (parameterCard(selectedIndex) as ParameterCard)?.triggerReset();
             return true;
         }
         if (runtime.shellMatchesHint("SettingsDetail.reset", key, modifiers) && hasReset) {
@@ -1055,6 +1166,8 @@ Item {
     }
 
     function openView(): void {
+        resetMode = false;
+        pendingResetKey = "";
         selectedIndex = 0;
         if (spectrumTuning)
             spectrumDetails.previewIndex = 0;
@@ -1062,6 +1175,8 @@ Item {
         keyboardRequested();
     }
     function closeView(): void {
+        resetMode = false;
+        pendingResetKey = "";
         open = false;
     }
 
@@ -1101,18 +1216,19 @@ Item {
                     onActivated: panel.toggleMaster()
                 },
                 ShellUtilityAction {
-                    id: resetMasterAction
-                    visible: panel.hasMaster && panel.kind !== "stay"
-                    enabled: panel.masterOverridden
+                    id: restoreFieldsAction
+                    visible: panel.resetFields.length > 0
+                    enabled: resetList.canRestore
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
                     theme: panel.theme
                     motion: panel.motion
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Restore declared " + panel.titleText.toLowerCase() + " state"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.resetMaster")
-                    onActivated: panel.resetMaster()
+                    icon: DesktopIcons.actionGlyph(panel.resetMode ? "cancel" : "reset")
+                    title: panel.resetMode ? "Back" : "Restore…"
+                    Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
+                    shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
+                    onActivated: panel.resetMode = !panel.resetMode
                 },
                 ShellUtilityAction {
                     id: appearanceReset
@@ -1182,1199 +1298,584 @@ Item {
                 }
             ]
         }
-
-        // Labels are a presentation preference, not a different keybinding
-        // mode. The footer toggle changes only the current session; these
-        // choices set the durable Appearance override declared in Nix.
-        ShellSection {
-            visible: panel.kind === "textScale"
+        ResetList {
+            id: resetList
             width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            title: "Action labels"
-            detail: "Presentation of names on interactive actions"
-            actions: [
-                ShellUtilityAction {
-                    id: resetLabels
-                    width: implicitWidth
-                    height: implicitHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Restore declared action labels"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsReset")
-                    enabled: panel.appearance.hasOverride("showActionNames")
-                    onActivated: panel.appearance.resetActionNames()
-                }
-            ]
-            Row {
-                width: parent.width
-                spacing: panel.theme.spacing2
-                ShellChoice {
-                    id: labelMinimal
-                    width: Math.max(1, (parent.width - parent.spacing) / 2)
-                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    compact: true
-                    horizontalCompact: true
-                    title: "Minimal"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsMinimal")
-                    active: !panel.appearance.effective("showActionNames")
-                    onActivated: panel.appearance.setActionNames(false)
-                }
-                ShellChoice {
-                    id: labelNamed
-                    width: Math.max(1, (parent.width - parent.spacing) / 2)
-                    height: Math.max(panel.theme.minActionTarget, implicitHeight)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    compact: true
-                    horizontalCompact: true
-                    title: "Named"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.labelsNamed")
-                    active: panel.appearance.effective("showActionNames")
-                    onActivated: panel.appearance.setActionNames(true)
-                }
-            }
-            ShellText {
-                visible: panel.appearance.labelsFlipped
-                width: parent.width
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Temporary: " + (panel.appearance.showActionNames ? "Named" : "Minimal") + " · Saved: " + (panel.appearance.effective("showActionNames") ? "Named" : "Minimal")
-                textRole: ShellText.Supporting
-                wrapMode: Text.WordWrap
-                color: panel.theme.textMuted
-            }
-        }
-
-        ScenePanel {
-            id: sceneDetails
-            visible: panel.kind === "scenes"
-            width: parent.width
-            engaged: panel.open && visible
+            visible: panel.resetMode
+            height: visible ? implicitHeight : 0
             runtime: panel.runtime
             theme: panel.theme
             motion: panel.motion
-            scenes: panel.scenes
-            onKeyboardRequested: panel.keyboardRequested()
-            onRevealSelection: (top, bottom) => panel.revealSelection(sceneDetails.y + top, sceneDetails.y + bottom)
+            active: panel.resetMode
+            fields: panel.resetFields
+            feedback: panel.kind === "input" && !inputDetails.busy ? inputDetails.feedback : ""
+            onRestoreRequested: key => panel.restoreField(key)
+            onCloseRequested: panel.resetMode = false
         }
-
-        InputSettings {
-            id: inputDetails
-            visible: panel.kind === "input"
+        Column {
+            id: normalBody
             width: parent.width
-            engaged: panel.open && visible
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            onKeyboardRequested: panel.keyboardRequested()
-            onRevealSelection: (top, bottom) => panel.revealSelection(inputDetails.y + top, inputDetails.y + bottom)
-        }
+            visible: !panel.resetMode
+            height: visible ? implicitHeight : 0
+            spacing: panel.theme.spacing3
 
-        DisplaySettings {
-            id: displayDetails
-            visible: panel.kind === "displays"
-            width: parent.width
-            engaged: panel.open && visible
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            onRefreshRequested: refreshDisplayAction.trigger()
-            onNativeRequested: nativeDisplayAction.trigger()
-            onKeyboardRequested: panel.keyboardRequested()
-        }
-
-        Row {
-            visible: panel.hasBlur
-            width: parent.width
-            height: visible ? Math.max(blurLabel.implicitHeight, blurSwitch.implicitHeight) : 0
-            spacing: panel.theme.spacing2
-            ShellText {
-                id: blurLabel
-                width: Math.max(1, parent.width - blurSwitch.width - blurResetSlot.width - parent.spacing * 2)
-                anchors.verticalCenter: parent.verticalCenter
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Compositor blur"
-                textRole: ShellText.Action
-                wrapMode: Text.WordWrap
-            }
-            ShellAction {
-                id: blurSwitch
-                width: implicitWidth
-                height: implicitHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                iconOnly: true
-                switchControl: true
-                title: panel.appearance.blurEnabled ? "Disable compositor blur" : "Enable compositor blur"
-                active: panel.appearance.blurEnabled
-                shortcut: panel.runtime.shellHint("SettingsDetail.blur")
-                onActivated: panel.appearance.toggleBlur()
-            }
-            Item {
-                id: blurResetSlot
-                width: resetBlurAction.visible ? resetBlurAction.implicitWidth : panel.theme.minActionTarget
-                height: blurSwitch.height
-                ShellUtilityAction {
-                    id: resetBlurAction
-                    anchors.centerIn: parent
-                    visible: panel.hasBlur
-                    enabled: panel.appearance.hasOverride("blurEnabled")
-                    width: visible ? implicitWidth : 0
-                    height: visible ? implicitHeight : 0
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    icon: DesktopIcons.actionGlyph("reset")
-                    title: "Restore declared compositor blur state"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.resetBlur")
-                    onActivated: {
-                        panel.appearance.clearOverride("blurEnabled");
-                        panel.appearance.applyBlurSize();
-                        panel.appearance.applyWindowTransparency();
-                        panel.appearance.applyShellGlass();
-                    }
-                }
-            }
-        }
-
-        ShellSection {
-            visible: panel.kind === "spacing"
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            title: "Starting points"
-            detail: "Adjust the spacing parameter below for custom values"
-            Flow {
+            // Labels are a presentation preference, not a different keybinding
+            // mode. The footer toggle changes only the current session; these
+            // choices set the durable Appearance override declared in Nix.
+            ShellSection {
+                visible: panel.kind === "textScale"
                 width: parent.width
-                spacing: panel.theme.spacing2
-                Repeater {
-                    id: spacingChoices
-                    model: [
-                        {
-                            title: "Compact",
-                            pixels: 3.5
-                        },
-                        {
-                            title: "Default",
-                            pixels: null
-                        },
-                        {
-                            title: "Spacious",
-                            pixels: 5
-                        }
-                    ]
-                    delegate: ShellChoice {
-                        required property int index
-                        required property var modelData
-                        width: Math.max(implicitWidth, (parent.width - panel.theme.spacing2 * 2) / 3)
+                runtime: panel.runtime
+                theme: panel.theme
+                title: "Action labels"
+                detail: "Presentation of names on interactive actions"
+                actions: []
+                Row {
+                    width: parent.width
+                    spacing: panel.theme.spacing2
+                    ShellChoice {
+                        id: labelMinimal
+                        width: Math.max(1, (parent.width - parent.spacing) / 2)
                         height: Math.max(panel.theme.minActionTarget, implicitHeight)
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
                         compact: true
                         horizontalCompact: true
-                        choices: spacingChoices
-                        choiceIndex: index
-                        title: modelData.title
-                        shortcut: panel.runtime.shellChoiceHint(index)
-                        active: modelData.pixels === null ? !panel.appearance.hasOverride("interfaceSpacingPx") : panel.appearance.hasOverride("interfaceSpacingPx") && panel.appearance.interfaceSpacingPx === modelData.pixels
-                        onActivated: {
-                            if (modelData.pixels === null)
-                                panel.appearance.clearOverride("interfaceSpacingPx");
-                            else
-                                panel.appearance.setInterfaceSpacingPx(modelData.pixels);
-                        }
+                        title: "Minimal"
+                        shortcut: panel.runtime.shellHint("SettingsDetail.labelsMinimal")
+                        active: !panel.appearance.effective("showActionNames")
+                        onActivated: panel.appearance.setActionNames(false)
                     }
-                }
-            }
-        }
-
-        Column {
-            visible: panel.screenTuning
-            width: parent.width
-            spacing: panel.theme.spacing2
-            Row {
-                width: parent.width
-                spacing: panel.theme.spacing2
-                Repeater {
-                    id: screenPresets
-                    model: ["Subtle", "Default", "Intense"]
-                    delegate: ShellChoice {
-                        required property int index
-                        required property string modelData
-                        width: (parent.width - panel.theme.spacing2 * 2) / 3
-                        height: implicitHeight
+                    ShellChoice {
+                        id: labelNamed
+                        width: Math.max(1, (parent.width - parent.spacing) / 2)
+                        height: Math.max(panel.theme.minActionTarget, implicitHeight)
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
                         compact: true
-                        choices: screenPresets
-                        choiceIndex: index
-                        title: modelData
-                        shortcut: panel.runtime.shellChoiceHint(index)
-                        active: panel.appearance.screenEffectPreset(panel.screenKind) === modelData
-                        onActivated: panel.appearance.applyScreenEffectPreset(panel.screenKind, modelData)
+                        horizontalCompact: true
+                        title: "Named"
+                        shortcut: panel.runtime.shellHint("SettingsDetail.labelsNamed")
+                        active: panel.appearance.effective("showActionNames")
+                        onActivated: panel.appearance.setActionNames(true)
                     }
                 }
+                ShellText {
+                    visible: panel.appearance.labelsFlipped
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Temporary: " + (panel.appearance.showActionNames ? "Named" : "Minimal") + " · Saved: " + (panel.appearance.effective("showActionNames") ? "Named" : "Minimal")
+                    textRole: ShellText.Supporting
+                    wrapMode: Text.WordWrap
+                    color: panel.theme.textMuted
+                }
             }
-        }
 
-        LyricsDetail {
-            id: lyricsDetails
-            width: parent.width
-            visible: panel.kind === "lyrics"
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            appearance: panel.appearance
-            lyrics: panel.lyrics
-        }
-
-        Column {
-            visible: panel.reactiveTuning || panel.spectrumTuning
-            width: parent.width
-            spacing: panel.theme.spacing2
-
-            ShellSurface {
+            ScenePanel {
+                id: sceneDetails
+                visible: panel.kind === "scenes"
                 width: parent.width
-                height: liveSignal.implicitHeight + panel.theme.spacing4 * 2
+                engaged: panel.open && panel.kind === "input"
+                runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                surfaceLayer: ShellSurface.Group
-                cornerRadius: panel.theme.radiusLarge
-                fillColor: panel.theme.reactiveColor(panel.theme.groupBase, 0.5)
-                Column {
-                    id: liveSignal
-                    width: parent.width - panel.theme.spacing4 * 2
-                    anchors.centerIn: parent
+                scenes: panel.scenes
+                onKeyboardRequested: panel.keyboardRequested()
+                onRevealSelection: (top, bottom) => panel.revealSelection(sceneDetails.y + top, sceneDetails.y + bottom)
+            }
+
+            InputSettings {
+                id: inputDetails
+                visible: panel.kind === "input"
+                width: parent.width
+                engaged: panel.open && panel.kind === "input"
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                onKeyboardRequested: panel.keyboardRequested()
+                onRevealSelection: (top, bottom) => panel.revealSelection(inputDetails.y + top, inputDetails.y + bottom)
+            }
+
+            DisplaySettings {
+                id: displayDetails
+                visible: panel.kind === "displays"
+                width: parent.width
+                engaged: panel.open && visible
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                onRefreshRequested: refreshDisplayAction.trigger()
+                onNativeRequested: nativeDisplayAction.trigger()
+                onKeyboardRequested: panel.keyboardRequested()
+            }
+
+            Row {
+                visible: panel.hasBlur
+                width: parent.width
+                height: visible ? Math.max(blurLabel.implicitHeight, blurSwitch.implicitHeight) : 0
+                spacing: panel.theme.spacing2
+                ShellText {
+                    id: blurLabel
+                    width: Math.max(1, parent.width - blurSwitch.width - parent.spacing * 2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Compositor blur"
+                    textRole: ShellText.Action
+                    wrapMode: Text.WordWrap
+                }
+                ShellAction {
+                    id: blurSwitch
+                    width: implicitWidth
+                    height: implicitHeight
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    iconOnly: true
+                    switchControl: true
+                    title: panel.appearance.blurEnabled ? "Disable compositor blur" : "Enable compositor blur"
+                    active: panel.appearance.blurEnabled
+                    shortcut: panel.runtime.shellHint("SettingsDetail.blur")
+                    onActivated: panel.appearance.toggleBlur()
+                }
+            }
+
+            ShellSection {
+                visible: panel.kind === "spacing"
+                width: parent.width
+                runtime: panel.runtime
+                theme: panel.theme
+                title: "Starting points"
+                detail: "Adjust the spacing parameter below for custom values"
+                Flow {
+                    width: parent.width
                     spacing: panel.theme.spacing2
-                    Row {
-                        width: parent.width
-                        ShellText {
+                    Repeater {
+                        id: spacingChoices
+                        model: [
+                            {
+                                title: "Compact",
+                                pixels: 3.5
+                            },
+                            {
+                                title: "Default",
+                                pixels: null
+                            },
+                            {
+                                title: "Spacious",
+                                pixels: 5
+                            }
+                        ]
+                        delegate: ShellChoice {
+                            required property int index
+                            required property var modelData
+                            width: Math.max(implicitWidth, (parent.width - panel.theme.spacing2 * 2) / 3)
+                            height: Math.max(panel.theme.minActionTarget, implicitHeight)
                             runtime: panel.runtime
                             theme: panel.theme
-                            text: (panel.spectrumTuning ? "Preview · " + (spectrumDetails.previewSurface?.title || "Wallpaper") + " · " : "") + (panel.spectrum.connected ? panel.spectrum.hasEnergy ? "Live audio" : "Listening · silence" : "Analyser disconnected")
-                            textRole: ShellText.Section
-                        }
-                    }
-                    Item {
-                        width: parent.width
-                        height: panel.theme.fontSize(76)
-                        SpectrumVisualizer {
-                            anchors.fill: parent
-                            enabled: panel.open && (panel.spectrumTuning || panel.reactiveTuning)
-                            theme: panel.theme
-                            spectrum: panel.spectrum
                             motion: panel.motion
-                            surfaceKey: panel.spectrumTuning ? spectrumDetails.previewKey : "wallpaperVisualizerMode"
-                            previewMode: panel.reactiveTuning ? "curve" : ""
-                        }
-                        ShellText {
-                            anchors.centerIn: parent
-                            visible: !panel.spectrum.connected || !panel.spectrum.hasEnergy || (panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off")
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            text: !panel.spectrum.connected ? "Analyser disconnected" : panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off" ? "Visualiser off" : "Play audio to preview"
-                            textRole: ShellText.Supporting
-                        }
-                    }
-                    Row {
-                        width: parent.width
-                        spacing: panel.theme.spacing3
-                        Repeater {
-                            model: [
-                                {
-                                    name: "Bass",
-                                    amount: panel.spectrum.bass
-                                },
-                                {
-                                    name: "Mid",
-                                    amount: panel.spectrum.mid
-                                },
-                                {
-                                    name: "Treble",
-                                    amount: panel.spectrum.high
-                                }
-                            ]
-                            delegate: Column {
-                                id: bandMetric
-                                required property int index
-                                required property var modelData
-                                width: (liveSignal.width - panel.theme.spacing3 * 2) / 3
-                                spacing: panel.theme.spacing1
-                                ShellText {
-                                    runtime: panel.runtime
-                                    theme: panel.theme
-                                    text: bandMetric.modelData.name
-                                    textRole: ShellText.Utility
-                                }
-                                LevelTrack {
-                                    width: parent.width
-                                    height: panel.theme.standardTrack
-                                    theme: panel.theme
-                                    motion: panel.motion
-                                    known: panel.spectrum.connected
-                                    fraction: bandMetric.modelData.amount
-                                    accentColor: panel.theme.spectrumColor(bandMetric.index / 2)
-                                }
+                            compact: true
+                            horizontalCompact: true
+                            choices: spacingChoices
+                            choiceIndex: index
+                            title: modelData.title
+                            shortcut: panel.runtime.shellChoiceHint(index)
+                            active: modelData.pixels === null ? !panel.appearance.hasOverride("interfaceSpacingPx") : panel.appearance.hasOverride("interfaceSpacingPx") && panel.appearance.interfaceSpacingPx === modelData.pixels
+                            onActivated: {
+                                if (modelData.pixels === null)
+                                    panel.appearance.clearOverride("interfaceSpacingPx");
+                                else
+                                    panel.appearance.setInterfaceSpacingPx(modelData.pixels);
                             }
                         }
                     }
                 }
             }
 
-            SpectrumDetail {
-                id: spectrumDetails
-                visible: panel.spectrumTuning
+            Column {
+                visible: panel.screenTuning
                 width: parent.width
+                spacing: panel.theme.spacing2
+                Row {
+                    width: parent.width
+                    spacing: panel.theme.spacing2
+                    Repeater {
+                        id: screenPresets
+                        model: ["Subtle", "Default", "Intense"]
+                        delegate: ShellChoice {
+                            required property int index
+                            required property string modelData
+                            width: (parent.width - panel.theme.spacing2 * 2) / 3
+                            height: implicitHeight
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            choices: screenPresets
+                            choiceIndex: index
+                            title: modelData
+                            shortcut: panel.runtime.shellChoiceHint(index)
+                            active: panel.appearance.screenEffectPreset(panel.screenKind) === modelData
+                            onActivated: panel.appearance.applyScreenEffectPreset(panel.screenKind, modelData)
+                        }
+                    }
+                }
+            }
+
+            LyricsDetail {
+                id: lyricsDetails
+                width: parent.width
+                visible: panel.kind === "lyrics"
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
                 appearance: panel.appearance
-                reactive: panel.reactive
-            }
-            ShellText {
-                visible: panel.reactiveTuning
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Preset · " + panel.appearance.musicReactivePreset
-                color: panel.theme.textMuted
-                font.pixelSize: panel.theme.fontSize(10)
+                lyrics: panel.lyrics
             }
 
-            Row {
-                visible: panel.reactiveTuning
+            Column {
+                visible: panel.reactiveTuning || panel.spectrumTuning
                 width: parent.width
-                height: visible ? 44 : 0
-                spacing: Math.max(2, panel.theme.spacing1 / 2)
-                Repeater {
-                    id: reactivePresets
-                    model: panel.appearance.reactivePresetNames
-                    delegate: ShellChoice {
-                        required property int index
-                        required property string modelData
-                        width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (reactivePresets.count - 1)) / Math.max(1, reactivePresets.count)
-                        height: 44
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: modelData
-                        shortcut: panel.runtime.shellChoiceHint(index)
-                        compact: true
-                        horizontalCompact: true
-                        choices: reactivePresets
-                        choiceIndex: index
-                        active: panel.appearance.musicReactivePreset === modelData
-                        onActivated: panel.appearance.applyReactivePreset(modelData)
+                spacing: panel.theme.spacing2
+
+                ShellSurface {
+                    width: parent.width
+                    height: liveSignal.implicitHeight + panel.theme.spacing4 * 2
+                    theme: panel.theme
+                    motion: panel.motion
+                    surfaceLayer: ShellSurface.Group
+                    cornerRadius: panel.theme.radiusLarge
+                    fillColor: panel.theme.reactiveColor(panel.theme.groupBase, 0.5)
+                    Column {
+                        id: liveSignal
+                        width: parent.width - panel.theme.spacing4 * 2
+                        anchors.centerIn: parent
+                        spacing: panel.theme.spacing2
+                        Row {
+                            width: parent.width
+                            ShellText {
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: (panel.spectrumTuning ? "Preview · " + (spectrumDetails.previewSurface?.title || "Wallpaper") + " · " : "") + (panel.spectrum.connected ? panel.spectrum.hasEnergy ? "Live audio" : "Listening · silence" : "Analyser disconnected")
+                                textRole: ShellText.Section
+                            }
+                        }
+                        Item {
+                            width: parent.width
+                            height: panel.theme.fontSize(76)
+                            SpectrumVisualizer {
+                                anchors.fill: parent
+                                enabled: panel.open && (panel.spectrumTuning || panel.reactiveTuning)
+                                theme: panel.theme
+                                spectrum: panel.spectrum
+                                motion: panel.motion
+                                surfaceKey: panel.spectrumTuning ? spectrumDetails.previewKey : "wallpaperVisualizerMode"
+                                previewMode: panel.reactiveTuning ? "curve" : ""
+                            }
+                            ShellText {
+                                anchors.centerIn: parent
+                                visible: !panel.spectrum.connected || !panel.spectrum.hasEnergy || (panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off")
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: !panel.spectrum.connected ? "Analyser disconnected" : panel.spectrumTuning && panel.appearance.spectrumPresentation(spectrumDetails.previewKey) === "off" ? "Visualiser off" : "Play audio to preview"
+                                textRole: ShellText.Supporting
+                            }
+                        }
+                        Row {
+                            width: parent.width
+                            spacing: panel.theme.spacing3
+                            Repeater {
+                                model: [
+                                    {
+                                        name: "Bass",
+                                        amount: panel.spectrum.bass
+                                    },
+                                    {
+                                        name: "Mid",
+                                        amount: panel.spectrum.mid
+                                    },
+                                    {
+                                        name: "Treble",
+                                        amount: panel.spectrum.high
+                                    }
+                                ]
+                                delegate: Column {
+                                    id: bandMetric
+                                    required property int index
+                                    required property var modelData
+                                    width: (liveSignal.width - panel.theme.spacing3 * 2) / 3
+                                    spacing: panel.theme.spacing1
+                                    ShellText {
+                                        runtime: panel.runtime
+                                        theme: panel.theme
+                                        text: bandMetric.modelData.name
+                                        textRole: ShellText.Utility
+                                    }
+                                    LevelTrack {
+                                        width: parent.width
+                                        height: panel.theme.standardTrack
+                                        theme: panel.theme
+                                        motion: panel.motion
+                                        known: panel.spectrum.connected
+                                        fraction: bandMetric.modelData.amount
+                                        accentColor: panel.theme.spectrumColor(bandMetric.index / 2)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            Row {
-                visible: panel.reactiveTuning
-                width: parent.width
-                height: visible ? Math.max(panel.theme.minActionTarget, emphasisLabel.implicitHeight) : 0
-                spacing: panel.theme.spacing2
-                ShellText {
-                    id: emphasisLabel
-                    width: Math.max(1, parent.width - emphasisResetSlot.width - parent.spacing)
-                    anchors.verticalCenter: parent.verticalCenter
+                SpectrumDetail {
+                    id: spectrumDetails
+                    visible: panel.spectrumTuning
+                    width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
-                    text: "Frequency emphasis"
+                    motion: panel.motion
+                    appearance: panel.appearance
+                    reactive: panel.reactive
+                }
+                ShellText {
+                    visible: panel.reactiveTuning
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Preset · " + panel.appearance.musicReactivePreset
                     color: panel.theme.textMuted
                     font.pixelSize: panel.theme.fontSize(10)
                 }
-                Item {
-                    id: emphasisResetSlot
-                    width: resetEmphasisAction.visible ? resetEmphasisAction.implicitWidth : panel.theme.minActionTarget
-                    height: parent.height
-                    ShellUtilityAction {
-                        id: resetEmphasisAction
-                        anchors.centerIn: parent
-                        visible: panel.reactiveTuning
-                        enabled: panel.appearance.hasOverride("musicReactiveEmphasis")
-                        width: visible ? implicitWidth : 0
-                        height: visible ? implicitHeight : 0
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: DesktopIcons.actionGlyph("reset")
-                        title: "Restore declared frequency emphasis"
-                        shortcut: panel.runtime.shellHint("SettingsDetail.resetEmphasis")
-                        onActivated: panel.appearance.clearOverride("musicReactiveEmphasis")
-                    }
-                }
-            }
 
-            Row {
-                visible: panel.reactiveTuning
-                width: parent.width
-                height: visible ? 44 : 0
-                spacing: Math.max(2, panel.theme.spacing1 / 2)
-                Repeater {
-                    id: reactiveEmphases
-                    model: panel.runtime.constraints.appearance.musicReactiveEmphasis.values
-                    delegate: ShellChoice {
-                        required property int index
-                        required property string modelData
-                        width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (reactiveEmphases.count - 1)) / Math.max(1, reactiveEmphases.count)
-                        height: 44
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: modelData.charAt(0).toUpperCase() + modelData.slice(1)
-                        shortcut: panel.runtime.shellChoiceHint(index + reactivePresets.count)
-                        compact: true
-                        horizontalCompact: true
-                        choices: reactiveEmphases
-                        choiceIndex: index
-                        active: panel.appearance.musicReactiveEmphasis === modelData
-                        onActivated: panel.appearance.setReactiveEmphasis(modelData)
-                    }
-                }
-            }
-        }
-
-        ScheduleBand {
-            visible: panel.kind === "alerts" || panel.kind === "nightLight" && panel.nightLight.mode === "custom"
-            width: parent.width
-            height: visible ? implicitHeight : 0
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            label: panel.kind === "alerts" ? "Quiet hours" : "Night Light schedule"
-            startMinute: panel.kind === "alerts" ? panel.notifications.quietStart : panel.nightLight.startMinute
-            endMinute: panel.kind === "alerts" ? panel.notifications.quietEnd : panel.nightLight.endMinute
-            scheduleEnabled: panel.kind === "alerts" ? panel.notifications.quietEnabled : panel.nightLight.mode === "custom"
-            phaseColor: panel.theme.roleColor(panel.kind === "alerts" ? "schedule" : "warmth")
-        }
-
-        Component {
-            id: parameterCardDelegate
-            ParameterCard {
-                id: parameterCard
-                required property int index
-                required property var modelData
-                readonly property int parameterIndex: panel.parameters.findIndex(entry => entry.key === modelData.key)
-                readonly property bool timingParameter: modelData.key === "lyricsTrackOffsets" || modelData.key === "lyricsTimingOffsetMs"
-                readonly property int columns: timingParameter ? timingFlow.columns : parameterFlow.columns
-                readonly property real flowWidth: timingParameter ? timingFlow.width : parameterFlow.width
-                readonly property real flowSpacing: timingParameter ? timingFlow.spacing : parameterFlow.spacing
-                readonly property int groupLength: panel.kind === "lyrics" && !timingParameter ? panel.appearance.lyricsParameters.length : panel.parameters.length
-                width: modelData.key === "temperature" || !timingParameter && parameterIndex === groupLength - 1 && groupLength % columns === 1 ? flowWidth : Math.floor((flowWidth - (columns - 1) * flowSpacing) / columns)
-                height: implicitHeight
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                title: modelData.title
-                description: modelData.description
-                readback: panel.valueLabel(modelData)
-                from: modelData.minimum
-                to: modelData.maximum
-                value: panel.currentValue(modelData.key)
-                referencePositions: panel.kind === "lyrics" && modelData.suffix === " ms" ? [(0 - modelData.minimum) / (modelData.maximum - modelData.minimum)] : []
-                temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
-                exactTimeOfDay: modelData.suffix === "time"
-                exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
-                selectedParameter: panel.selectedIndex === parameterIndex
-                adjustable: (panel.kind !== "nightLight" || panel.nightLight.supported) && (modelData.key !== "lyricsTrackOffsets" || panel.lyrics.media.available)
-                adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
-                resetShortcut: panel.runtime.shellHint("SettingsDetail.resetParameter")
-                resetAvailable: panel.parameterOverridden(modelData.key)
-                onSelectedRequested: panel.selectParameter(parameterIndex)
-                onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
-                onExactValueRequested: next => panel.setValue(modelData.key, next)
-                onEditFinished: panel.keyboardRequested()
-                onResetRequested: panel.resetParameter()
-                Connections {
-                    target: panel
-                    function onParameterAdjustmentRequested(index: int): void {
-                        if (index === parameterCard.parameterIndex)
-                            parameterCard.beginKeyboardAdjustment();
-                    }
-                }
-            }
-        }
-
-        Flow {
-            id: parameterFlow
-            width: parent.width
-            readonly property int columns: panel.kind === "lyrics" ? Math.max(1, Math.min(3, Math.floor((width + spacing) / (panel.theme.fontSize(285) + spacing)))) : (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight") && width >= panel.theme.fontSize(750) ? 2 : 1
-            spacing: panel.theme.spacing3
-            Repeater {
-                id: parameterRepeater
-                model: panel.kind === "lyrics" ? panel.appearance.lyricsParameters : panel.parameters
-                delegate: parameterCardDelegate
-            }
-        }
-
-        ShellSection {
-            visible: panel.kind === "lyrics"
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            title: "Timing"
-            Flow {
-                id: timingFlow
-                width: parent.width
-                readonly property int columns: Math.min(2, parameterFlow.columns)
-                spacing: parameterFlow.spacing
-                Repeater {
-                    id: timingParameterRepeater
-                    model: panel.lyricsTimingParameters
-                    delegate: parameterCardDelegate
-                }
-            }
-        }
-
-        Column {
-            visible: panel.kind === "nightLight"
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellText {
-                width: parent.width
-                runtime: panel.runtime
-                theme: panel.theme
-                text: panel.nightLight.statusLabel
-                color: panel.theme.textMuted
-                wrapMode: Text.WordWrap
-            }
-            Row {
-                width: parent.width
-                height: 40
-                spacing: Math.max(2, panel.theme.spacing1 / 2)
-                Repeater {
-                    id: nightModes
-                    model: panel.runtime.constraints.nightLight.mode.values.map(mode => ({
-                                id: mode,
-                                title: ({
-                                        off: "Off",
-                                        manual: "Manual",
-                                        custom: "Schedule",
-                                        solar: "Sunset"
-                                    })[mode]
-                            }))
-                    delegate: ShellChoice {
-                        required property int index
-                        required property var modelData
-                        width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (nightModes.count - 1)) / Math.max(1, nightModes.count)
-                        height: 40
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: modelData.title
-                        shortcut: panel.runtime.shellChoiceHint(index)
-                        choices: nightModes
-                        choiceIndex: index
-                        active: panel.nightLight.mode === modelData.id
-                        enabled: panel.masterAvailable && (modelData.id !== "solar" || panel.nightLight.solarAvailable)
-                        onActivated: panel.nightLight.setMode(modelData.id)
-                    }
-                }
-            }
-            ShellText {
-                visible: !panel.nightLight.solarAvailable
-                width: parent.width
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Sunset mode requires explicit Night Light latitude and longitude in Nix."
-                color: panel.theme.textMuted
-                font.pixelSize: panel.theme.fontSize(10)
-                wrapMode: Text.WordWrap
-            }
-            Row {
-                visible: panel.nightLight.mode === "custom"
-                width: parent.width
-                height: visible ? 40 : 0
-                spacing: Math.max(2, panel.theme.spacing1 / 2)
-                Repeater {
-                    id: nightDays
-                    model: [
-                        {
-                            title: "Every day",
-                            days: 127
-                        },
-                        {
-                            title: "Weekdays",
-                            days: 62
-                        },
-                        {
-                            title: "Weekends",
-                            days: 65
+                Row {
+                    visible: panel.reactiveTuning
+                    width: parent.width
+                    height: visible ? 44 : 0
+                    spacing: Math.max(2, panel.theme.spacing1 / 2)
+                    Repeater {
+                        id: reactivePresets
+                        model: panel.appearance.reactivePresetNames
+                        delegate: ShellChoice {
+                            required property int index
+                            required property string modelData
+                            width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (reactivePresets.count - 1)) / Math.max(1, reactivePresets.count)
+                            height: 44
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: modelData
+                            shortcut: panel.runtime.shellChoiceHint(index)
+                            compact: true
+                            horizontalCompact: true
+                            choices: reactivePresets
+                            choiceIndex: index
+                            active: panel.appearance.musicReactivePreset === modelData
+                            onActivated: panel.appearance.applyReactivePreset(modelData)
                         }
-                    ]
-                    delegate: ShellChoice {
-                        required property int index
-                        required property var modelData
-                        width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * 2) / 3
-                        height: 40
+                    }
+                }
+
+                Row {
+                    visible: panel.reactiveTuning
+                    width: parent.width
+                    height: visible ? Math.max(panel.theme.minActionTarget, emphasisLabel.implicitHeight) : 0
+                    spacing: panel.theme.spacing2
+                    ShellText {
+                        id: emphasisLabel
+                        width: Math.max(1, parent.width - parent.spacing)
+                        anchors.verticalCenter: parent.verticalCenter
                         runtime: panel.runtime
                         theme: panel.theme
-                        motion: panel.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: modelData.title
-                        choices: nightDays
-                        choiceIndex: index
-                        active: panel.nightLight.days === modelData.days
-                        shortcut: panel.runtime.shellChoiceHint(index + nightModes.count)
-                        enabled: panel.masterAvailable
-                        onActivated: panel.nightLight.change("days", String(modelData.days))
+                        text: "Frequency emphasis"
+                        color: panel.theme.textMuted
+                        font.pixelSize: panel.theme.fontSize(10)
+                    }
+                }
+
+                Row {
+                    visible: panel.reactiveTuning
+                    width: parent.width
+                    height: visible ? 44 : 0
+                    spacing: Math.max(2, panel.theme.spacing1 / 2)
+                    Repeater {
+                        id: reactiveEmphases
+                        model: panel.runtime.constraints.appearance.musicReactiveEmphasis.values
+                        delegate: ShellChoice {
+                            required property int index
+                            required property string modelData
+                            width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (reactiveEmphases.count - 1)) / Math.max(1, reactiveEmphases.count)
+                            height: 44
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                            shortcut: panel.runtime.shellChoiceHint(index + reactivePresets.count)
+                            compact: true
+                            horizontalCompact: true
+                            choices: reactiveEmphases
+                            choiceIndex: index
+                            active: panel.appearance.musicReactiveEmphasis === modelData
+                            onActivated: panel.appearance.setReactiveEmphasis(modelData)
+                        }
                     }
                 }
             }
-            Flow {
-                id: nightPauseRow
+
+            ScheduleBand {
+                visible: panel.kind === "alerts" || panel.kind === "nightLight" && panel.nightLight.mode === "custom"
                 width: parent.width
-                readonly property int columns: width >= panel.theme.fontSize(600) ? 4 : 2
-                readonly property real cellWidth: Math.max(1, (width - (columns - 1) * spacing) / columns)
-                spacing: panel.theme.spacing2
-                Repeater {
-                    id: nightPauses
-                    model: [30, 60]
-                    delegate: ShellAction {
-                        required property int index
-                        required property int modelData
-                        width: nightPauseRow.cellWidth
-                        height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Pause " + modelData + " min"
-                        shortcut: panel.runtime.shellChoiceHint(index + nightModes.count + nightDays.count)
-                        compact: true
-                        horizontalCompact: true
-                        enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
-                        onActivated: panel.nightLight.change("pause", String(modelData))
-                    }
-                }
-                ShellEditableAction {
-                    id: customPauseMinutes
-                    width: nightPauseRow.cellWidth
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Custom pause duration"
-                    minimumHeight: 40
-                    readbackText: "Custom · " + customPauseMinutes.value + " min"
-                    editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                    unit: "min"
-                    value: 30
-                    minimum: 1
-                    maximum: 525600
-                    enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
-                    onValueCommitted: minutes => panel.nightLight.change("pause", String(minutes))
-                    onEditEnded: panel.keyboardRequested()
-                }
-                ShellAction {
-                    id: resumeAction
-                    width: nightPauseRow.cellWidth
-                    height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    title: "Resume"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.nightResume")
-                    compact: true
-                    horizontalCompact: true
-                    enabled: panel.masterAvailable && panel.nightLight.temporaryOverride.length > 0
-                    onActivated: panel.nightLight.change("resume", "")
-                }
-            }
-            ShellAction {
-                id: pauseUntilAction
-                visible: panel.nightLight.mode === "custom" || panel.nightLight.mode === "solar"
-                width: implicitWidth
                 height: visible ? implicitHeight : 0
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
-                title: "Pause until next transition"
-                shortcut: panel.runtime.shellHint("SettingsDetail.nightPauseUntil")
-                compact: true
-                horizontalCompact: true
-                enabled: panel.masterAvailable
-                onActivated: panel.nightLight.change("pause", "0")
+                label: panel.kind === "alerts" ? "Quiet hours" : "Night Light schedule"
+                startMinute: panel.kind === "alerts" ? panel.notifications.quietStart : panel.nightLight.startMinute
+                endMinute: panel.kind === "alerts" ? panel.notifications.quietEnd : panel.nightLight.endMinute
+                scheduleEnabled: panel.kind === "alerts" ? panel.notifications.quietEnabled : panel.nightLight.mode === "custom"
+                phaseColor: panel.theme.roleColor(panel.kind === "alerts" ? "schedule" : "warmth")
             }
-        }
 
-        Column {
-            visible: panel.kind === "power"
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellSurface {
-                id: batteryCard
-                visible: panel.powerProfile.batteryAvailable
-                width: parent.width
-                height: visible ? batteryContent.implicitHeight + panel.theme.spacing3 * 2 : 0
-                theme: panel.theme
-                motion: panel.motion
-                surfaceLayer: ShellSurface.Group
-                cornerRadius: panel.theme.radiusLarge
-                readonly property real charge: panel.powerProfile.batteryAvailable ? panel.powerProfile.battery.percentage : 0
-                readonly property color chargeColor: charge <= 0.2 ? panel.theme.warning : panel.theme.positive
-                fillColor: panel.theme.blend(panel.theme.groupBase, chargeColor, 0.09)
-                Column {
-                    id: batteryContent
-                    width: parent.width - panel.theme.spacing3 * 2
-                    anchors.centerIn: parent
-                    spacing: panel.theme.spacing1
-                    Row {
-                        width: parent.width
-                        spacing: panel.theme.spacing3
-                        Item {
-                            width: panel.theme.fontSize(76)
-                            height: panel.theme.fontSize(34)
-                            anchors.verticalCenter: parent.verticalCenter
-                            Rectangle {
-                                width: parent.width - panel.theme.spacing2
-                                height: parent.height
-                                radius: panel.theme.radiusSmall
-                                color: panel.theme.layer3
-                                border.color: batteryCard.chargeColor
-                                border.width: panel.theme.borderThin
-                                Rectangle {
-                                    x: panel.theme.spacing1
-                                    y: panel.theme.spacing1
-                                    width: Math.max(0, (parent.width - panel.theme.spacing1 * 2) * batteryCard.charge)
-                                    height: parent.height - panel.theme.spacing1 * 2
-                                    radius: Math.max(0, parent.radius - panel.theme.spacing1)
-                                    color: batteryCard.chargeColor
-                                }
-                            }
-                            Rectangle {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: panel.theme.spacing1
-                                height: parent.height * 0.42
-                                radius: width / 2
-                                color: batteryCard.chargeColor
-                            }
-                        }
-                        Column {
-                            width: Math.max(1, parent.width - panel.theme.fontSize(76) - parent.spacing)
-                            anchors.verticalCenter: parent.verticalCenter
-                            ShellText {
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: Math.round(batteryCard.charge * 100) + "%"
-                                textRole: ShellText.Readback
-                                color: batteryCard.chargeColor
-                            }
-                            ShellText {
-                                width: parent.width
-                                runtime: panel.runtime
-                                theme: panel.theme
-                                text: panel.powerProfile.batteryAvailable ? panel.powerProfile.onBattery ? "Battery power · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToEmpty) + " remaining" : "External power" + (panel.powerProfile.battery.timeToFull > 0 ? " · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToFull) + " to full" : "") : ""
-                                textRole: ShellText.Supporting
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                    }
-                    ShellText {
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: panel.powerProfile.batteryAvailable ? panel.powerProfile.battery.energy.toFixed(1) + " / " + panel.powerProfile.battery.energyCapacity.toFixed(1) + " Wh" : ""
-                        textRole: ShellText.Supporting
-                    }
-                }
-            }
-            Repeater {
-                model: panel.powerProfile.physicalBatteries
-                delegate: ShellText {
+            Component {
+                id: parameterCardDelegate
+                ParameterCard {
+                    id: parameterCard
+                    required property int index
                     required property var modelData
-                    width: panel.width
+                    readonly property int parameterIndex: panel.parameters.findIndex(entry => entry.key === modelData.key)
+                    readonly property bool timingParameter: modelData.key === "lyricsTrackOffsets" || modelData.key === "lyricsTimingOffsetMs"
+                    readonly property int columns: timingParameter ? timingFlow.columns : parameterFlow.columns
+                    readonly property real flowWidth: timingParameter ? timingFlow.width : parameterFlow.width
+                    readonly property real flowSpacing: timingParameter ? timingFlow.spacing : parameterFlow.spacing
+                    readonly property int groupLength: panel.kind === "lyrics" && !timingParameter ? panel.appearance.lyricsParameters.length : panel.parameters.length
+                    width: modelData.key === "temperature" || !timingParameter && parameterIndex === groupLength - 1 && groupLength % columns === 1 ? flowWidth : Math.floor((flowWidth - (columns - 1) * flowSpacing) / columns)
+                    height: implicitHeight
                     runtime: panel.runtime
                     theme: panel.theme
-                    text: (modelData.model || "Battery") + " · Health " + (modelData.healthSupported ? Math.round(modelData.healthPercentage) + "%" : "unavailable")
-                    color: panel.theme.textMuted
+                    motion: panel.motion
+                    title: modelData.title
+                    description: modelData.description
+                    readback: panel.valueLabel(modelData)
+                    from: modelData.minimum
+                    to: modelData.maximum
+                    value: panel.currentValue(modelData.key)
+                    referencePositions: panel.kind === "lyrics" && modelData.suffix === " ms" ? [(0 - modelData.minimum) / (modelData.maximum - modelData.minimum)] : []
+                    temperatureTrack: modelData.key === "temperature" && panel.kind === "nightLight"
+                    exactTimeOfDay: modelData.suffix === "time"
+                    exactWholeNumber: Number.isInteger(modelData.minimum) && Number.isInteger(modelData.maximum) && Number.isInteger(modelData.step) && modelData.step >= 1
+                    selectedParameter: panel.selectedIndex === parameterIndex
+                    adjustable: (panel.kind !== "nightLight" || panel.nightLight.supported) && (modelData.key !== "lyricsTrackOffsets" || panel.lyrics.media.available)
+                    adjustShortcut: panel.runtime.shellHint("SettingsDetail.adjust")
+                    onSelectedRequested: panel.selectParameter(parameterIndex)
+                    onValueRequested: next => panel.setValue(modelData.key, panel.snappedParameter(modelData, next))
+                    onExactValueRequested: next => panel.setValue(modelData.key, next)
+                    onEditFinished: panel.keyboardRequested()
+                    Connections {
+                        target: panel
+                        function onParameterAdjustmentRequested(index: int): void {
+                            if (index === parameterCard.parameterIndex)
+                                parameterCard.beginKeyboardAdjustment();
+                        }
+                    }
                 }
             }
+
             Flow {
-                id: profileFlow
+                id: parameterFlow
+                width: parent.width
+                readonly property int columns: panel.kind === "lyrics" ? Math.max(1, Math.min(3, Math.floor((width + spacing) / (panel.theme.fontSize(285) + spacing)))) : (panel.reactiveTuning || panel.spectrumTuning || panel.screenTuning || panel.kind === "alerts" || panel.kind === "nightLight") && width >= panel.theme.fontSize(750) ? 2 : 1
+                spacing: panel.theme.spacing3
+                Repeater {
+                    id: parameterRepeater
+                    model: panel.kind === "lyrics" ? panel.appearance.lyricsParameters : panel.parameters
+                    delegate: parameterCardDelegate
+                }
+            }
+
+            ShellSection {
+                visible: panel.kind === "lyrics"
+                width: parent.width
+                runtime: panel.runtime
+                theme: panel.theme
+                title: "Timing"
+                Flow {
+                    id: timingFlow
+                    width: parent.width
+                    readonly property int columns: Math.min(2, parameterFlow.columns)
+                    spacing: parameterFlow.spacing
+                    Repeater {
+                        id: timingParameterRepeater
+                        model: panel.lyricsTimingParameters
+                        delegate: parameterCardDelegate
+                    }
+                }
+            }
+
+            Column {
+                visible: panel.kind === "nightLight"
                 width: parent.width
                 spacing: panel.theme.spacing2
-                readonly property int columns: width >= panel.theme.fontSize(360) ? Math.max(1, panel.powerProfile.profiles.length) : 1
-                Repeater {
-                    id: powerProfiles
-                    model: panel.powerProfile.profiles
-                    delegate: ShellChoice {
-                        required property int index
-                        required property string modelData
-                        width: Math.floor((profileFlow.width - (profileFlow.columns - 1) * profileFlow.spacing) / profileFlow.columns)
-                        height: Math.max(panel.theme.fontSize(60), implicitHeight)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: DesktopIcons.powerProfileGlyph(modelData)
-                        title: panel.powerProfile.label(modelData)
-                        shortcut: panel.runtime.shellChoiceHint(index)
-                        choices: powerProfiles
-                        choiceIndex: index
-                        joined: profileFlow.columns > 1
-                        active: panel.powerProfile.current === modelData
-                        enabled: panel.powerProfile.available && !panel.powerProfile.applying
-                        onActivated: panel.powerProfile.setProfile(modelData)
-                    }
-                }
-            }
-            ShellText {
-                visible: panel.powerProfile.performanceDegraded
-                width: parent.width
-                runtime: panel.runtime
-                theme: panel.theme
-                text: "Performance restricted · " + panel.powerProfile.degradation
-                color: panel.theme.warning
-                wrapMode: Text.WordWrap
-            }
-            Repeater {
-                model: panel.powerProfile.holds
-                delegate: ShellText {
-                    required property var modelData
-                    width: panel.width
+                ShellText {
+                    width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
-                    text: "Profile held by " + modelData.applicationId + " · " + modelData.reason
+                    text: panel.nightLight.statusLabel
                     color: panel.theme.textMuted
                     wrapMode: Text.WordWrap
-                }
-            }
-        }
-
-        Column {
-            visible: panel.kind === "stay"
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellSurface {
-                width: parent.width
-                height: awakeContent.implicitHeight + panel.theme.spacing4 * 2
-                theme: panel.theme
-                motion: panel.motion
-                surfaceLayer: ShellSurface.Group
-                cornerRadius: panel.theme.radiusLarge
-                fillColor: panel.theme.blend(panel.theme.groupBase, panel.theme.roleColor("inhibition"), panel.system.idleInhibited ? 0.13 : 0.04)
-                Row {
-                    id: awakeContent
-                    width: parent.width - panel.theme.spacing4 * 2
-                    anchors.centerIn: parent
-                    spacing: panel.theme.spacing4
-                    readonly property bool finite: panel.system.idleInhibited && panel.system.idleInhibitDeadline > 0 && panel.system.idleInhibitMinutes > 0
-                    ResourceGauge {
-                        id: countdown
-                        visible: awakeContent.finite
-                        width: visible ? panel.theme.fontSize(124) : 0
-                        height: visible ? width : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        theme: panel.theme
-                        motion: panel.motion
-                        value: Math.max(0, (panel.system.idleInhibitDeadline - panel.clockMs) / Math.max(1, panel.system.idleInhibitMinutes * 60000))
-                        readback: Math.max(0, Math.ceil((panel.system.idleInhibitDeadline - panel.clockMs) / 60000)) + "m"
-                        label: "Remaining"
-                    }
-                    Column {
-                        width: Math.max(1, awakeContent.width - countdown.width - (countdown.visible ? awakeContent.spacing : 0))
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: panel.theme.spacing2
-                        ShellText {
-                            width: parent.width
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            text: awakeContent.finite ? "Stay awake" : panel.idleStatus
-                            textRole: ShellText.Display
-                            color: panel.theme.readableRoleColor("inhibition")
-                            wrapMode: Text.WordWrap
-                        }
-                        ShellText {
-                            visible: awakeContent.finite
-                            width: parent.width
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            text: "Ends at " + ClockFormatting.wallClock(new Date(panel.system.idleInhibitDeadline))
-                            textRole: ShellText.Supporting
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-            }
-            ShellSection {
-                runtime: panel.runtime
-                theme: panel.theme
-                title: "Duration"
-                emphasized: true
-                Flow {
-                    id: durationFlow
-                    width: parent.width
-                    readonly property int columns: width >= panel.theme.fontSize(480) ? 4 : 2
-                    spacing: panel.theme.spacing2
-                    Repeater {
-                        id: stayDurations
-                        model: [15, 30, 60, 120, 0]
-                        delegate: ShellChoice {
-                            required property int index
-                            required property int modelData
-                            width: modelData === 0 ? Math.floor((durationFlow.width - durationFlow.spacing) / 2) : Math.floor((durationFlow.width - (durationFlow.columns - 1) * durationFlow.spacing) / durationFlow.columns)
-                            height: Math.max(panel.theme.fontSize(44), implicitHeight)
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            horizontalCompact: true
-                            title: modelData === 0 ? "Until disabled" : modelData + " minutes"
-                            shortcut: panel.runtime.shellChoiceHint(index)
-                            joined: false
-                            active: panel.system.idleInhibited && panel.system.idleInhibitMinutes === modelData
-                            onActivated: panel.system.setIdleInhibitMinutes(modelData)
-                        }
-                    }
-                    ShellEditableAction {
-                        id: customStayMinutes
-                        width: durationFlow.width - Math.floor((durationFlow.width - durationFlow.spacing) / 2) - durationFlow.spacing
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Custom stay-awake duration"
-                        minimumHeight: panel.theme.fontSize(44)
-                        readbackText: "Custom · " + customStayMinutes.value + " min"
-                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                        unit: "min"
-                        value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
-                        minimum: 1
-                        maximum: 100000000
-                        onValueCommitted: minutes => panel.system.setIdleInhibitMinutes(minutes)
-                        onEditEnded: panel.keyboardRequested()
-                    }
-                }
-            }
-            ShellSection {
-                runtime: panel.runtime
-                theme: panel.theme
-                title: "System inhibitor locks"
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: "System locks come from systemd-logind. Hyprland independently reports which window surfaces inhibit idle; other surfaces may not be attributable."
-                    textRole: ShellText.Supporting
-                    wrapMode: Text.WordWrap
-                }
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: panel.inhibitorStatus
-                    textRole: ShellText.Supporting
-                }
-                Repeater {
-                    model: panel.inhibitorEntries
-                    delegate: Column {
-                        id: inhibitorEntry
-                        required property var modelData
-                        width: parent.width
-                        spacing: panel.theme.spacing1
-                        ShellText {
-                            width: parent.width
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            textFormat: Text.PlainText
-                            text: inhibitorEntry.modelData.who + " · " + inhibitorEntry.modelData.mode
-                            wrapMode: Text.Wrap
-                        }
-                        ShellText {
-                            width: parent.width
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            textFormat: Text.PlainText
-                            text: inhibitorEntry.modelData.what + " · " + inhibitorEntry.modelData.why
-                            textRole: ShellText.Supporting
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-            }
-            ShellSection {
-                runtime: panel.runtime
-                theme: panel.theme
-                title: "Wayland window inhibitors"
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: panel.waylandInhibitors.length > 0 ? panel.waylandInhibitors.length + " Hyprland window" + (panel.waylandInhibitors.length === 1 ? "" : "s") + " currently inhibiting idle" : "No inhibiting application window reported by Hyprland"
-                    textRole: ShellText.Supporting
-                    wrapMode: Text.WordWrap
-                }
-                Repeater {
-                    model: panel.waylandInhibitors
-                    delegate: ShellText {
-                        required property var modelData
-                        width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        textFormat: Text.PlainText
-                        text: modelData.name + " · " + modelData.title + " · workspace " + modelData.workspace
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-        }
-
-        Column {
-            visible: panel.kind === "alerts"
-            width: parent.width
-            spacing: panel.theme.spacing2
-            ShellText {
-                runtime: panel.runtime
-                theme: panel.theme
-                text: panel.notifications.suppressionLabel
-                color: panel.theme.textMuted
-            }
-            ShellSection {
-                runtime: panel.runtime
-                theme: panel.theme
-                title: "Temporary silence"
-                emphasized: true
-                Row {
-                    id: alertDurationRow
-                    width: parent.width
-                    height: Math.max(40, customSilenceMinutes.implicitHeight)
-                    spacing: panel.theme.spacing2
-                    Repeater {
-                        id: alertPauses
-                        model: [15, 30, 60]
-                        delegate: ShellAction {
-                            required property int index
-                            required property int modelData
-                            width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
-                            height: alertDurationRow.height
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            title: modelData + " min"
-                            shortcut: panel.runtime.shellChoiceHint(index)
-                            compact: true
-                            horizontalCompact: true
-                            onActivated: panel.notifications.silenceFor(modelData)
-                        }
-                    }
-                    ShellEditableAction {
-                        id: customSilenceMinutes
-                        width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Custom silence duration"
-                        minimumHeight: 40
-                        readbackText: "Custom · " + customSilenceMinutes.value + " min"
-                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
-                        unit: "min"
-                        value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
-                        minimum: 1
-                        maximum: 100000000
-                        onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
-                        onEditEnded: panel.keyboardRequested()
-                    }
-                }
-            }
-            ShellSection {
-                runtime: panel.runtime
-                theme: panel.theme
-                title: "Quiet hours"
-                emphasized: true
-                Row {
-                    width: parent.width
-                    spacing: panel.theme.spacing2
-                    ShellText {
-                        width: Math.max(1, parent.width - quietHoursSwitch.width - quietHoursSwitchResetSlot.width - parent.spacing * 2)
-                        anchors.verticalCenter: parent.verticalCenter
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Quiet hours"
-                        textRole: ShellText.Action
-                        wrapMode: Text.WordWrap
-                    }
-                    ShellAction {
-                        id: quietHoursSwitch
-                        width: implicitWidth
-                        height: implicitHeight
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        compact: true
-                        iconOnly: true
-                        switchControl: true
-                        title: (active ? "Disable " : "Enable ") + "quiet hours"
-                        active: panel.notifications.quietEnabled
-                        enabled: true
-                        shortcut: panel.runtime.shellHint("SettingsDetail.quietHours")
-                        onActivated: panel.notifications.setQuietPreference("enabled", !panel.notifications.quietEnabled)
-                    }
-                    Item {
-                        id: quietHoursSwitchResetSlot
-                        width: resetQuietHoursAction.visible ? resetQuietHoursAction.implicitWidth : panel.theme.minActionTarget
-                        height: quietHoursSwitch.height
-                        ShellUtilityAction {
-                            id: resetQuietHoursAction
-                            anchors.centerIn: parent
-                            visible: panel.kind === "alerts"
-                            enabled: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "enabled")
-                            width: visible ? implicitWidth : 0
-                            height: visible ? implicitHeight : 0
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            icon: DesktopIcons.actionGlyph("reset")
-                            title: "Restore declared quiet hours"
-                            shortcut: panel.runtime.shellHint("SettingsDetail.resetQuietHours")
-                            onActivated: panel.notifications.resetQuietField("enabled")
-                        }
-                    }
-                }
-                Row {
-                    visible: panel.kind === "alerts"
-                    width: parent.width
-                    height: visible ? panel.theme.minActionTarget : 0
-                    spacing: panel.theme.spacing2
-                    ShellText {
-                        width: Math.max(1, parent.width - resetQuietDaysAction.width - parent.spacing)
-                        anchors.verticalCenter: parent.verticalCenter
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days") ? "Active days · custom" : "Active days · declared"
-                        textRole: ShellText.Supporting
-                    }
-                    ShellUtilityAction {
-                        id: resetQuietDaysAction
-                        enabled: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days")
-                        width: implicitWidth
-                        height: implicitHeight
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        icon: DesktopIcons.actionGlyph("reset")
-                        title: "Restore declared quiet days"
-                        shortcut: panel.runtime.shellHint("SettingsDetail.resetQuietDays")
-                        onActivated: panel.notifications.resetQuietField("days")
-                    }
                 }
                 Row {
                     width: parent.width
                     height: 40
                     spacing: Math.max(2, panel.theme.spacing1 / 2)
                     Repeater {
-                        id: quietDays
+                        id: nightModes
+                        model: panel.runtime.constraints.nightLight.mode.values.map(mode => ({
+                                    id: mode,
+                                    title: ({
+                                            off: "Off",
+                                            manual: "Manual",
+                                            custom: "Schedule",
+                                            solar: "Sunset"
+                                        })[mode]
+                                }))
+                        delegate: ShellChoice {
+                            required property int index
+                            required property var modelData
+                            width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * (nightModes.count - 1)) / Math.max(1, nightModes.count)
+                            height: 40
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: modelData.title
+                            shortcut: panel.runtime.shellChoiceHint(index)
+                            choices: nightModes
+                            choiceIndex: index
+                            active: panel.nightLight.mode === modelData.id
+                            enabled: panel.masterAvailable && (modelData.id !== "solar" || panel.nightLight.solarAvailable)
+                            onActivated: panel.nightLight.setMode(modelData.id)
+                        }
+                    }
+                }
+                ShellText {
+                    visible: !panel.nightLight.solarAvailable
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Sunset mode requires explicit Night Light latitude and longitude in Nix."
+                    color: panel.theme.textMuted
+                    font.pixelSize: panel.theme.fontSize(10)
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    visible: panel.nightLight.mode === "custom"
+                    width: parent.width
+                    height: visible ? 40 : 0
+                    spacing: Math.max(2, panel.theme.spacing1 / 2)
+                    Repeater {
+                        id: nightDays
                         model: [
                             {
                                 title: "Every day",
@@ -2397,135 +1898,636 @@ Item {
                             runtime: panel.runtime
                             theme: panel.theme
                             motion: panel.motion
-                            title: modelData.title
-                            shortcut: panel.runtime.shellChoiceHint(index + alertPauses.count)
                             compact: true
                             horizontalCompact: true
-                            choices: quietDays
+                            title: modelData.title
+                            choices: nightDays
                             choiceIndex: index
-                            active: panel.notifications.quietDays === modelData.days
-                            onActivated: panel.notifications.setQuietPreference("days", modelData.days)
+                            active: panel.nightLight.days === modelData.days
+                            shortcut: panel.runtime.shellChoiceHint(index + nightModes.count)
+                            enabled: panel.masterAvailable
+                            onActivated: panel.nightLight.change("days", String(modelData.days))
+                        }
+                    }
+                }
+                Flow {
+                    id: nightPauseRow
+                    width: parent.width
+                    readonly property int columns: width >= panel.theme.fontSize(600) ? 4 : 2
+                    readonly property real cellWidth: Math.max(1, (width - (columns - 1) * spacing) / columns)
+                    spacing: panel.theme.spacing2
+                    Repeater {
+                        id: nightPauses
+                        model: [30, 60]
+                        delegate: ShellAction {
+                            required property int index
+                            required property int modelData
+                            width: nightPauseRow.cellWidth
+                            height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Pause " + modelData + " min"
+                            shortcut: panel.runtime.shellChoiceHint(index + nightModes.count + nightDays.count)
+                            compact: true
+                            horizontalCompact: true
+                            enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
+                            onActivated: panel.nightLight.change("pause", String(modelData))
+                        }
+                    }
+                    ShellEditableAction {
+                        id: customPauseMinutes
+                        width: nightPauseRow.cellWidth
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Custom pause duration"
+                        minimumHeight: 40
+                        readbackText: "Custom · " + customPauseMinutes.value + " min"
+                        editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                        unit: "min"
+                        value: 30
+                        minimum: 1
+                        maximum: 525600
+                        enabled: panel.masterAvailable && panel.nightLight.mode !== "off"
+                        onValueCommitted: minutes => panel.nightLight.change("pause", String(minutes))
+                        onEditEnded: panel.keyboardRequested()
+                    }
+                    ShellAction {
+                        id: resumeAction
+                        width: nightPauseRow.cellWidth
+                        height: Math.max(40, customPauseMinutes.implicitHeight, implicitHeight)
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        motion: panel.motion
+                        title: "Resume"
+                        shortcut: panel.runtime.shellHint("SettingsDetail.nightResume")
+                        compact: true
+                        horizontalCompact: true
+                        enabled: panel.masterAvailable && panel.nightLight.temporaryOverride.length > 0
+                        onActivated: panel.nightLight.change("resume", "")
+                    }
+                }
+                ShellAction {
+                    id: pauseUntilAction
+                    visible: panel.nightLight.mode === "custom" || panel.nightLight.mode === "solar"
+                    width: implicitWidth
+                    height: visible ? implicitHeight : 0
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    title: "Pause until next transition"
+                    shortcut: panel.runtime.shellHint("SettingsDetail.nightPauseUntil")
+                    compact: true
+                    horizontalCompact: true
+                    enabled: panel.masterAvailable
+                    onActivated: panel.nightLight.change("pause", "0")
+                }
+            }
+
+            Column {
+                visible: panel.kind === "power"
+                width: parent.width
+                spacing: panel.theme.spacing2
+                ShellSurface {
+                    id: batteryCard
+                    visible: panel.powerProfile.batteryAvailable
+                    width: parent.width
+                    height: visible ? batteryContent.implicitHeight + panel.theme.spacing3 * 2 : 0
+                    theme: panel.theme
+                    motion: panel.motion
+                    surfaceLayer: ShellSurface.Group
+                    cornerRadius: panel.theme.radiusLarge
+                    readonly property real charge: panel.powerProfile.batteryAvailable ? panel.powerProfile.battery.percentage : 0
+                    readonly property color chargeColor: charge <= 0.2 ? panel.theme.warning : panel.theme.positive
+                    fillColor: panel.theme.blend(panel.theme.groupBase, chargeColor, 0.09)
+                    Column {
+                        id: batteryContent
+                        width: parent.width - panel.theme.spacing3 * 2
+                        anchors.centerIn: parent
+                        spacing: panel.theme.spacing1
+                        Row {
+                            width: parent.width
+                            spacing: panel.theme.spacing3
+                            Item {
+                                width: panel.theme.fontSize(76)
+                                height: panel.theme.fontSize(34)
+                                anchors.verticalCenter: parent.verticalCenter
+                                Rectangle {
+                                    width: parent.width - panel.theme.spacing2
+                                    height: parent.height
+                                    radius: panel.theme.radiusSmall
+                                    color: panel.theme.layer3
+                                    border.color: batteryCard.chargeColor
+                                    border.width: panel.theme.borderThin
+                                    Rectangle {
+                                        x: panel.theme.spacing1
+                                        y: panel.theme.spacing1
+                                        width: Math.max(0, (parent.width - panel.theme.spacing1 * 2) * batteryCard.charge)
+                                        height: parent.height - panel.theme.spacing1 * 2
+                                        radius: Math.max(0, parent.radius - panel.theme.spacing1)
+                                        color: batteryCard.chargeColor
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: panel.theme.spacing1
+                                    height: parent.height * 0.42
+                                    radius: width / 2
+                                    color: batteryCard.chargeColor
+                                }
+                            }
+                            Column {
+                                width: Math.max(1, parent.width - panel.theme.fontSize(76) - parent.spacing)
+                                anchors.verticalCenter: parent.verticalCenter
+                                ShellText {
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    text: Math.round(batteryCard.charge * 100) + "%"
+                                    textRole: ShellText.Readback
+                                    color: batteryCard.chargeColor
+                                }
+                                ShellText {
+                                    width: parent.width
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    text: panel.powerProfile.batteryAvailable ? panel.powerProfile.onBattery ? "Battery power · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToEmpty) + " remaining" : "External power" + (panel.powerProfile.battery.timeToFull > 0 ? " · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToFull) + " to full" : "") : ""
+                                    textRole: ShellText.Supporting
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                        ShellText {
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: panel.powerProfile.batteryAvailable ? panel.powerProfile.battery.energy.toFixed(1) + " / " + panel.powerProfile.battery.energyCapacity.toFixed(1) + " Wh" : ""
+                            textRole: ShellText.Supporting
+                        }
+                    }
+                }
+                Repeater {
+                    model: panel.powerProfile.physicalBatteries
+                    delegate: ShellText {
+                        required property var modelData
+                        width: panel.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: (modelData.model || "Battery") + " · Health " + (modelData.healthSupported ? Math.round(modelData.healthPercentage) + "%" : "unavailable")
+                        color: panel.theme.textMuted
+                    }
+                }
+                Flow {
+                    id: profileFlow
+                    width: parent.width
+                    spacing: panel.theme.spacing2
+                    readonly property int columns: width >= panel.theme.fontSize(360) ? Math.max(1, panel.powerProfile.profiles.length) : 1
+                    Repeater {
+                        id: powerProfiles
+                        model: panel.powerProfile.profiles
+                        delegate: ShellChoice {
+                            required property int index
+                            required property string modelData
+                            width: Math.floor((profileFlow.width - (profileFlow.columns - 1) * profileFlow.spacing) / profileFlow.columns)
+                            height: Math.max(panel.theme.fontSize(60), implicitHeight)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            icon: DesktopIcons.powerProfileGlyph(modelData)
+                            title: panel.powerProfile.label(modelData)
+                            shortcut: panel.runtime.shellChoiceHint(index)
+                            choices: powerProfiles
+                            choiceIndex: index
+                            joined: profileFlow.columns > 1
+                            active: panel.powerProfile.current === modelData
+                            enabled: panel.powerProfile.available && !panel.powerProfile.applying
+                            onActivated: panel.powerProfile.setProfile(modelData)
+                        }
+                    }
+                }
+                ShellText {
+                    visible: panel.powerProfile.performanceDegraded
+                    width: parent.width
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Performance restricted · " + panel.powerProfile.degradation
+                    color: panel.theme.warning
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: panel.powerProfile.holds
+                    delegate: ShellText {
+                        required property var modelData
+                        width: panel.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "Profile held by " + modelData.applicationId + " · " + modelData.reason
+                        color: panel.theme.textMuted
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            Column {
+                visible: panel.kind === "stay"
+                width: parent.width
+                spacing: panel.theme.spacing2
+                ShellSurface {
+                    width: parent.width
+                    height: awakeContent.implicitHeight + panel.theme.spacing4 * 2
+                    theme: panel.theme
+                    motion: panel.motion
+                    surfaceLayer: ShellSurface.Group
+                    cornerRadius: panel.theme.radiusLarge
+                    fillColor: panel.theme.blend(panel.theme.groupBase, panel.theme.roleColor("inhibition"), panel.system.idleInhibited ? 0.13 : 0.04)
+                    Row {
+                        id: awakeContent
+                        width: parent.width - panel.theme.spacing4 * 2
+                        anchors.centerIn: parent
+                        spacing: panel.theme.spacing4
+                        readonly property bool finite: panel.system.idleInhibited && panel.system.idleInhibitDeadline > 0 && panel.system.idleInhibitMinutes > 0
+                        ResourceGauge {
+                            id: countdown
+                            visible: awakeContent.finite
+                            width: visible ? panel.theme.fontSize(124) : 0
+                            height: visible ? width : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            theme: panel.theme
+                            motion: panel.motion
+                            value: Math.max(0, (panel.system.idleInhibitDeadline - panel.clockMs) / Math.max(1, panel.system.idleInhibitMinutes * 60000))
+                            readback: Math.max(0, Math.ceil((panel.system.idleInhibitDeadline - panel.clockMs) / 60000)) + "m"
+                            label: "Remaining"
+                        }
+                        Column {
+                            width: Math.max(1, awakeContent.width - countdown.width - (countdown.visible ? awakeContent.spacing : 0))
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: panel.theme.spacing2
+                            ShellText {
+                                width: parent.width
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: awakeContent.finite ? "Stay awake" : panel.idleStatus
+                                textRole: ShellText.Display
+                                color: panel.theme.readableRoleColor("inhibition")
+                                wrapMode: Text.WordWrap
+                            }
+                            ShellText {
+                                visible: awakeContent.finite
+                                width: parent.width
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: "Ends at " + ClockFormatting.wallClock(new Date(panel.system.idleInhibitDeadline))
+                                textRole: ShellText.Supporting
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "Duration"
+                    emphasized: true
+                    Flow {
+                        id: durationFlow
+                        width: parent.width
+                        readonly property int columns: width >= panel.theme.fontSize(480) ? 4 : 2
+                        spacing: panel.theme.spacing2
+                        Repeater {
+                            id: stayDurations
+                            model: [15, 30, 60, 120, 0]
+                            delegate: ShellChoice {
+                                required property int index
+                                required property int modelData
+                                width: modelData === 0 ? Math.floor((durationFlow.width - durationFlow.spacing) / 2) : Math.floor((durationFlow.width - (durationFlow.columns - 1) * durationFlow.spacing) / durationFlow.columns)
+                                height: Math.max(panel.theme.fontSize(44), implicitHeight)
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                title: modelData === 0 ? "Until disabled" : modelData + " minutes"
+                                shortcut: panel.runtime.shellChoiceHint(index)
+                                joined: false
+                                active: panel.system.idleInhibited && panel.system.idleInhibitMinutes === modelData
+                                onActivated: panel.system.setIdleInhibitMinutes(modelData)
+                            }
+                        }
+                        ShellEditableAction {
+                            id: customStayMinutes
+                            width: durationFlow.width - Math.floor((durationFlow.width - durationFlow.spacing) / 2) - durationFlow.spacing
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Custom stay-awake duration"
+                            minimumHeight: panel.theme.fontSize(44)
+                            readbackText: "Custom · " + customStayMinutes.value + " min"
+                            editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                            unit: "min"
+                            value: panel.system.idleInhibited && panel.system.idleInhibitMinutes > 0 ? panel.system.idleInhibitMinutes : 30
+                            minimum: 1
+                            maximum: 100000000
+                            onValueCommitted: minutes => panel.system.setIdleInhibitMinutes(minutes)
+                            onEditEnded: panel.keyboardRequested()
+                        }
+                    }
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "System inhibitor locks"
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: "System locks come from systemd-logind. Hyprland independently reports which window surfaces inhibit idle; other surfaces may not be attributable."
+                        textRole: ShellText.Supporting
+                        wrapMode: Text.WordWrap
+                    }
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: panel.inhibitorStatus
+                        textRole: ShellText.Supporting
+                    }
+                    Repeater {
+                        model: panel.inhibitorEntries
+                        delegate: Column {
+                            id: inhibitorEntry
+                            required property var modelData
+                            width: parent.width
+                            spacing: panel.theme.spacing1
+                            ShellText {
+                                width: parent.width
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                textFormat: Text.PlainText
+                                text: inhibitorEntry.modelData.who + " · " + inhibitorEntry.modelData.mode
+                                wrapMode: Text.Wrap
+                            }
+                            ShellText {
+                                width: parent.width
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                textFormat: Text.PlainText
+                                text: inhibitorEntry.modelData.what + " · " + inhibitorEntry.modelData.why
+                                textRole: ShellText.Supporting
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "Wayland window inhibitors"
+                    ShellText {
+                        width: parent.width
+                        runtime: panel.runtime
+                        theme: panel.theme
+                        text: panel.waylandInhibitors.length > 0 ? panel.waylandInhibitors.length + " Hyprland window" + (panel.waylandInhibitors.length === 1 ? "" : "s") + " currently inhibiting idle" : "No inhibiting application window reported by Hyprland"
+                        textRole: ShellText.Supporting
+                        wrapMode: Text.WordWrap
+                    }
+                    Repeater {
+                        model: panel.waylandInhibitors
+                        delegate: ShellText {
+                            required property var modelData
+                            width: parent.width
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            textFormat: Text.PlainText
+                            text: modelData.name + " · " + modelData.title + " · workspace " + modelData.workspace
+                            wrapMode: Text.Wrap
                         }
                     }
                 }
             }
-            ShellSection {
+
+            Column {
+                visible: panel.kind === "alerts"
+                width: parent.width
+                spacing: panel.theme.spacing2
+                ShellText {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: panel.notifications.suppressionLabel
+                    color: panel.theme.textMuted
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "Temporary silence"
+                    emphasized: true
+                    Row {
+                        id: alertDurationRow
+                        width: parent.width
+                        height: Math.max(40, customSilenceMinutes.implicitHeight)
+                        spacing: panel.theme.spacing2
+                        Repeater {
+                            id: alertPauses
+                            model: [15, 30, 60]
+                            delegate: ShellAction {
+                                required property int index
+                                required property int modelData
+                                width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
+                                height: alertDurationRow.height
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                title: modelData + " min"
+                                shortcut: panel.runtime.shellChoiceHint(index)
+                                compact: true
+                                horizontalCompact: true
+                                onActivated: panel.notifications.silenceFor(modelData)
+                            }
+                        }
+                        ShellEditableAction {
+                            id: customSilenceMinutes
+                            width: Math.max(1, (alertDurationRow.width - alertDurationRow.spacing * 3) / 4)
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Custom silence duration"
+                            minimumHeight: 40
+                            readbackText: "Custom · " + customSilenceMinutes.value + " min"
+                            editShortcut: panel.runtime.shellHint("SettingsDetail.editDuration")
+                            unit: "min"
+                            value: panel.notifications.temporarilySilent ? Math.ceil((panel.notifications.temporarySilentUntil - panel.notifications.clockMs) / 60000) : 30
+                            minimum: 1
+                            maximum: 100000000
+                            onValueCommitted: minutes => panel.notifications.silenceFor(minutes)
+                            onEditEnded: panel.keyboardRequested()
+                        }
+                    }
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "Quiet hours"
+                    emphasized: true
+                    Row {
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        ShellText {
+                            width: Math.max(1, parent.width - quietHoursSwitch.width - parent.spacing * 2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: "Quiet hours"
+                            textRole: ShellText.Action
+                            wrapMode: Text.WordWrap
+                        }
+                        ShellAction {
+                            id: quietHoursSwitch
+                            width: implicitWidth
+                            height: implicitHeight
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            iconOnly: true
+                            switchControl: true
+                            title: (active ? "Disable " : "Enable ") + "quiet hours"
+                            active: panel.notifications.quietEnabled
+                            enabled: true
+                            shortcut: panel.runtime.shellHint("SettingsDetail.quietHours")
+                            onActivated: panel.notifications.setQuietPreference("enabled", !panel.notifications.quietEnabled)
+                        }
+                    }
+                    Row {
+                        visible: panel.kind === "alerts"
+                        width: parent.width
+                        height: visible ? panel.theme.minActionTarget : 0
+                        spacing: panel.theme.spacing2
+                        ShellText {
+                            width: Math.max(1, parent.width - parent.spacing)
+                            anchors.verticalCenter: parent.verticalCenter
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: Object.prototype.hasOwnProperty.call(panel.notifications.quietOverrides || {}, "days") ? "Active days · custom" : "Active days · declared"
+                            textRole: ShellText.Supporting
+                        }
+                    }
+                    Row {
+                        width: parent.width
+                        height: 40
+                        spacing: Math.max(2, panel.theme.spacing1 / 2)
+                        Repeater {
+                            id: quietDays
+                            model: [
+                                {
+                                    title: "Every day",
+                                    days: 127
+                                },
+                                {
+                                    title: "Weekdays",
+                                    days: 62
+                                },
+                                {
+                                    title: "Weekends",
+                                    days: 65
+                                }
+                            ]
+                            delegate: ShellChoice {
+                                required property int index
+                                required property var modelData
+                                width: (panel.width - Math.max(2, panel.theme.spacing1 / 2) * 2) / 3
+                                height: 40
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                title: modelData.title
+                                shortcut: panel.runtime.shellChoiceHint(index + alertPauses.count)
+                                compact: true
+                                horizontalCompact: true
+                                choices: quietDays
+                                choiceIndex: index
+                                active: panel.notifications.quietDays === modelData.days
+                                onActivated: panel.notifications.setQuietPreference("days", modelData.days)
+                            }
+                        }
+                    }
+                }
+                ShellSection {
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    title: "Delivery and history"
+                    emphasized: true
+                    Row {
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        ShellText {
+                            width: Math.max(1, parent.width - presentationSwitch.width - parent.spacing * 2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: "Presentation mode"
+                            textRole: ShellText.Action
+                            wrapMode: Text.WordWrap
+                        }
+                        ShellAction {
+                            id: presentationSwitch
+                            width: implicitWidth
+                            height: implicitHeight
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            iconOnly: true
+                            switchControl: true
+                            title: (active ? "Disable " : "Enable ") + "presentation mode"
+                            active: panel.notifications.presentation
+                            enabled: true
+                            shortcut: panel.runtime.shellHint("SettingsDetail.presentation")
+                            onActivated: panel.notifications.togglePresentation()
+                        }
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        ShellText {
+                            width: Math.max(1, parent.width - historySwitch.width - parent.spacing * 2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: "Save notification history"
+                            textRole: ShellText.Action
+                            wrapMode: Text.WordWrap
+                        }
+                        ShellAction {
+                            id: historySwitch
+                            width: implicitWidth
+                            height: implicitHeight
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            compact: true
+                            iconOnly: true
+                            switchControl: true
+                            title: (active ? "Disable " : "Enable ") + "save notification history"
+                            active: panel.notifications.historyEnabled
+                            enabled: true
+                            shortcut: panel.runtime.shellHint("SettingsDetail.history")
+                            onActivated: panel.notifications.toggleHistory()
+                        }
+                    }
+                }
+            }
+
+            KeyHintStrip {
+                visible: panel.parameters.length > 0
+                width: parent.width
                 runtime: panel.runtime
                 theme: panel.theme
-                title: "Delivery and history"
-                emphasized: true
-                Row {
-                    width: parent.width
-                    spacing: panel.theme.spacing2
-                    ShellText {
-                        width: Math.max(1, parent.width - presentationSwitch.width - presentationSwitchResetSlot.width - parent.spacing * 2)
-                        anchors.verticalCenter: parent.verticalCenter
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Presentation mode"
-                        textRole: ShellText.Action
-                        wrapMode: Text.WordWrap
+                hints: [
+                    {
+                        shortcut: panel.runtime.shellHint("SettingsDetail.select"),
+                        label: "Select parameter"
                     }
-                    ShellAction {
-                        id: presentationSwitch
-                        width: implicitWidth
-                        height: implicitHeight
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        compact: true
-                        iconOnly: true
-                        switchControl: true
-                        title: (active ? "Disable " : "Enable ") + "presentation mode"
-                        active: panel.notifications.presentation
-                        enabled: true
-                        shortcut: panel.runtime.shellHint("SettingsDetail.presentation")
-                        onActivated: panel.notifications.togglePresentation()
-                    }
-                    Item {
-                        id: presentationSwitchResetSlot
-                        width: resetPresentationAction.visible ? resetPresentationAction.implicitWidth : panel.theme.minActionTarget
-                        height: presentationSwitch.height
-                        ShellUtilityAction {
-                            id: resetPresentationAction
-                            anchors.centerIn: parent
-                            visible: panel.kind === "alerts"
-                            enabled: panel.notifications.sceneDelivery === null && panel.notifications.preferences.has("presentation")
-                            width: visible ? implicitWidth : 0
-                            height: visible ? implicitHeight : 0
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            icon: DesktopIcons.actionGlyph("reset")
-                            title: "Restore declared presentation mode"
-                            shortcut: panel.runtime.shellHint("SettingsDetail.resetPresentation")
-                            onActivated: panel.notifications.resetPresentation()
-                        }
-                    }
-                }
-                Row {
-                    width: parent.width
-                    spacing: panel.theme.spacing2
-                    ShellText {
-                        width: Math.max(1, parent.width - historySwitch.width - historySwitchResetSlot.width - parent.spacing * 2)
-                        anchors.verticalCenter: parent.verticalCenter
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Save notification history"
-                        textRole: ShellText.Action
-                        wrapMode: Text.WordWrap
-                    }
-                    ShellAction {
-                        id: historySwitch
-                        width: implicitWidth
-                        height: implicitHeight
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        compact: true
-                        iconOnly: true
-                        switchControl: true
-                        title: (active ? "Disable " : "Enable ") + "save notification history"
-                        active: panel.notifications.historyEnabled
-                        enabled: true
-                        shortcut: panel.runtime.shellHint("SettingsDetail.history")
-                        onActivated: panel.notifications.toggleHistory()
-                    }
-                    Item {
-                        id: historySwitchResetSlot
-                        width: resetHistoryAction.visible ? resetHistoryAction.implicitWidth : panel.theme.minActionTarget
-                        height: historySwitch.height
-                        ShellUtilityAction {
-                            id: resetHistoryAction
-                            anchors.centerIn: parent
-                            visible: panel.kind === "alerts"
-                            enabled: panel.notifications.preferences.has("historyEnabled")
-                            width: visible ? implicitWidth : 0
-                            height: visible ? implicitHeight : 0
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            icon: DesktopIcons.actionGlyph("reset")
-                            title: "Restore declared notification history"
-                            shortcut: panel.runtime.shellHint("SettingsDetail.resetHistory")
-                            onActivated: panel.notifications.resetHistory()
-                        }
-                    }
-                }
+                ]
             }
-        }
-
-        KeyHintStrip {
-            visible: panel.parameters.length > 0
-            width: parent.width
-            runtime: panel.runtime
-            theme: panel.theme
-            hints: [
-                {
-                    shortcut: panel.runtime.shellHint("SettingsDetail.select"),
-                    label: "Select parameter"
-                }
-            ]
         }
     }
 }
