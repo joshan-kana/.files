@@ -133,12 +133,6 @@ in
       environment.sessionVariables.MOZ_DISABLE_SAFE_MODE_KEY = disableSafeModeKey;
     };
 
-  floorp = _: {
-    home = _: {
-      programs.floorp = { };
-    };
-  };
-
   kitty = _: {
     home = { config, pkgs, ... }: {
       programs.kitty = {

@@ -725,22 +725,6 @@ in
           };
         };
       };
-      floorp = {
-        home = _: {
-          programs.floorp.policies.Preferences = browserFontPolicy;
-          stylix.targets.floorp.profileNames = [ "themed" ];
-          stylix.targets.floorp.colorTheme.enable = true;
-          programs.floorp.profiles.themed = {
-            extensions.force = true;
-          }
-          // lib.optionalAttrs isLinux {
-            settings."toolkit.legacyUserProfileCustomizations.stylesheets" = true;
-            userChrome = ''
-              .titlebar-buttonbox-container, .titlebar-buttonbox { display: none !important; }
-            '';
-          };
-        };
-      };
     };
   };
 }
