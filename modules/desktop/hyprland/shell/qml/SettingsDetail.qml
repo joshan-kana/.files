@@ -1392,7 +1392,7 @@ Item {
             height: implicitHeight
             spacing: panel.theme.spacing3
 
-            // The footer and detailed presentation controls share the same
+            // The header and detailed presentation controls share the same
             // durable appearance preference and inherit its Nix default.
             ShellSection {
                 visible: panel.kind === "textScale"
