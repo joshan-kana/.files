@@ -1,0 +1,81 @@
+"""Verify private clipboard-pin storage through the command interface."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1] / "modules/desktop/hyprland/shell/scripts/clipboard-operations.py"
+PAYLOAD = b"Private clipboard entry"
+
+
+class ClipboardContracts(unittest.TestCase):
+    """Exercise the pin command without using the user's clipboard."""
+
+    def setUp(self):
+        """Isolate clipboard history, retained data, and external commands."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        cliphist = self.bin / "cliphist"
+        cliphist.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in\n'
+            "  decode) [ \"$2\" = 42 ] || exit 2; printf 'Private clipboard entry' ;;\n"
+            "  list) printf '42\\tPrivate clipboard entry\\n' ;;\n"
+            "  delete) cat >/dev/null ;;\n"
+            "  *) exit 2 ;;\n"
+            "esac\n"
+        )
+        cliphist.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "HOME": str(self.root),
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+        }
+
+    def run_command(self, *arguments):
+        """Invoke the production command with private state and bounded time."""
+        return subprocess.run(
+            [sys.executable, str(SOURCE), *arguments],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+
+    def test_pin_roundtrip_has_private_permissions_and_scoped_removal(self):
+        """Pins remain private and can only be removed by valid identity."""
+        created = self.run_command("pin", "42", "TEXT")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        directory = self.root / "state" / "desktop-shell" / "clipboard-pins"
+        listing = self.run_command("list")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        identifier = next(line.split("\t", 1)[0] for line in listing.stdout.splitlines() if line.startswith("pin:"))
+        files = list(directory.iterdir())
+        self.assertGreater(len(files), 0)
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        for file in files:
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        self.assertIn(PAYLOAD, [file.read_bytes() for file in files])
+        invalid = self.run_command("unpin", "pin:../../escape")
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertEqual(set(directory.iterdir()), set(files))
+        removed = self.run_command("unpin", identifier)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertEqual(list(directory.iterdir()), [])
+
+    def test_unrecognized_history_identifier_never_reaches_cliphist(self):
+        """Reject malformed history identifiers before accessing native history."""
+        result = self.run_command("pin", "../42", "TEXT")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "state" / "desktop-shell" / "clipboard-pins").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
