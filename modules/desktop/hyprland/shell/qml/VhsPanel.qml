@@ -264,7 +264,7 @@ Item {
     Column {
         id: content
         width: parent.width
-        spacing: panel.theme.spacing3
+        spacing: 0
 
         DetailHero {
             width: parent.width
@@ -292,7 +292,8 @@ Item {
                     active: panel.appearance.vhsEnabled
                     title: "VHS effect"
                     Accessible.name: active ? "Disable VHS effect" : "Enable VHS effect"
-                    shortcut: panel.runtime.shellHint("VhsPanel.toggle")
+                    enabled: !panel.resetMode
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("VhsPanel.toggle")
                     onActivated: panel.appearance.toggleVhs()
                 },
                 ShellUtilityAction {
@@ -306,7 +307,7 @@ Item {
                     title: panel.resetMode ? "Back" : "Restore…"
                     Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
                     shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
-                    enabled: resetList.canRestore
+                    enabled: panel.resetMode || resetList.canRestore
                     onActivated: panel.resetMode = !panel.resetMode
                 },
                 ShellUtilityAction {
@@ -318,17 +319,31 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: "Restore defaults"
-                    shortcut: panel.runtime.shellHint("VhsPanel.defaults")
-                    enabled: panel.appearance.settings.hasAnyOverrides(panel.parameters.map(parameter => parameter.key))
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("VhsPanel.defaults")
+                    enabled: !panel.resetMode && panel.appearance.settings.hasAnyOverrides(panel.parameters.map(parameter => parameter.key))
                     onActivated: panel.appearance.resetVhs()
                 }
             ]
         }
+        Item {
+            width: 1
+            height: panel.theme.spacing3
+        }
         ResetList {
             id: resetList
             width: parent.width
-            visible: panel.resetMode
-            height: visible ? implicitHeight : 0
+            opacity: panel.resetMode ? 1 : 0
+            visible: panel.resetMode || opacity > 0.01
+            enabled: panel.resetMode
+            z: panel.resetMode ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.contentFade
+                    easing.type: panel.resetMode ? panel.motion.enterType : panel.motion.exitType
+                    easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
+                }
+            }
+            height: panel.resetMode ? implicitHeight : 0
             runtime: panel.runtime
             theme: panel.theme
             motion: panel.motion
@@ -340,8 +355,21 @@ Item {
         Column {
             id: normalBody
             width: parent.width
-            visible: !panel.resetMode
-            height: visible ? implicitHeight : 0
+            opacity: panel.resetMode ? 0 : 1
+            visible: !panel.resetMode || opacity > 0.01
+            enabled: !panel.resetMode
+            z: panel.resetMode ? 0 : 1
+            transform: Translate {
+                y: -resetList.height
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.contentFade
+                    easing.type: panel.resetMode ? panel.motion.exitType : panel.motion.enterType
+                    easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
+                }
+            }
+            height: !panel.resetMode ? implicitHeight : 0
             spacing: panel.theme.spacing3
 
             Row {

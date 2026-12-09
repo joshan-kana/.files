@@ -60,6 +60,10 @@ Column {
         // No reset-mode key can activate an ordinary setting behind the list.
         return true;
     }
+    onActiveChanged: {
+        if (active)
+            selectedIndex = Math.max(0, fields.findIndex(field => field.enabled));
+    }
     onFieldsChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, fields.length - 1))
 
     ShellText {

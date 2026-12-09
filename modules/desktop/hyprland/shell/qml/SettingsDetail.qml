@@ -200,8 +200,40 @@ Item {
             add("master", titleText + " state", masterOverridden, masterState ? "On" : "Off");
         if (hasBlur)
             add("blurEnabled", "Compositor blur", appearance.hasOverride("blurEnabled"), appearance.blurEnabled ? "On" : "Off");
-        for (const parameter of parameters)
-            add(parameter.key, parameter.title, parameterOverridden(parameter.key), valueLabel(parameter));
+        if (kind === "nightLight") {
+            // Saved schedule overrides remain addressable while their normal
+            // controls are conditional on the active night-light mode.
+            for (const entry of [
+                {
+                    key: "temperature",
+                    title: "Colour temperature",
+                    stateKey: "temperature",
+                    unit: " K"
+                },
+                {
+                    key: "nightStart",
+                    title: "Schedule start",
+                    stateKey: "startMinute",
+                    unit: ""
+                },
+                {
+                    key: "nightEnd",
+                    title: "Schedule end",
+                    stateKey: "endMinute",
+                    unit: ""
+                },
+                {
+                    key: "nightTransition",
+                    title: "Transition duration",
+                    stateKey: "transitionMinutes",
+                    unit: " min"
+                }
+            ])
+                add(entry.key, entry.title, nightLight.overrideFields.includes(entry.stateKey), String(nightLight[entry.stateKey]) + entry.unit);
+        } else {
+            for (const parameter of parameters)
+                add(parameter.key, parameter.title, parameterOverridden(parameter.key), valueLabel(parameter));
+        }
         if (kind === "textScale")
             add("showActionNames", "Action labels", appearance.hasOverride("showActionNames"), appearance.effective("showActionNames") ? "Named" : "Minimal");
         if (reactiveTuning)
@@ -1183,7 +1215,7 @@ Item {
     Column {
         id: content
         width: parent.width
-        spacing: panel.theme.spacing3
+        spacing: 0
 
         DetailHero {
             width: parent.width
@@ -1210,15 +1242,15 @@ Item {
                     switchControl: true
                     icon: DesktopIcons.toggleGlyph(panel.masterState)
                     title: (panel.masterState ? "Disable " : "Enable ") + panel.titleText
-                    shortcut: panel.runtime.shellHint("SettingsDetail.toggle")
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("SettingsDetail.toggle")
                     active: panel.masterState
-                    enabled: panel.masterAvailable
+                    enabled: !panel.resetMode && panel.masterAvailable
                     onActivated: panel.toggleMaster()
                 },
                 ShellUtilityAction {
                     id: restoreFieldsAction
                     visible: panel.resetFields.length > 0
-                    enabled: resetList.canRestore
+                    enabled: panel.resetMode || resetList.canRestore
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
@@ -1233,7 +1265,7 @@ Item {
                 ShellUtilityAction {
                     id: appearanceReset
                     visible: panel.hasReset
-                    enabled: panel.canReset
+                    enabled: !panel.resetMode && panel.canReset
                     width: visible ? implicitWidth : 0
                     height: visible ? implicitHeight : 0
                     runtime: panel.runtime
@@ -1241,7 +1273,7 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("reset")
                     title: panel.kind === "input" ? "Restore input defaults" : "Restore defaults"
-                    shortcut: panel.runtime.shellHint(panel.kind === "input" ? "InputSettings.defaults" : "SettingsDetail.reset")
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint(panel.kind === "input" ? "InputSettings.defaults" : "SettingsDetail.reset")
                     onActivated: panel.resetAppearance()
                 },
                 ShellUtilityAction {
@@ -1253,8 +1285,8 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("settings")
                     title: "Advanced display editor"
-                    shortcut: panel.runtime.shellHint("DisplaySettings.native")
-                    enabled: displayDetails.canOpenNative
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("DisplaySettings.native")
+                    enabled: !panel.resetMode && displayDetails.canOpenNative
                     onActivated: panel.nativeDisplayEditorRequested()
                 },
                 ShellUtilityAction {
@@ -1266,8 +1298,8 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("refresh")
                     title: "Refresh input devices"
-                    shortcut: panel.runtime.shellHint("InputSettings.refresh")
-                    enabled: inputDetails.canRefresh
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("InputSettings.refresh")
+                    enabled: !panel.resetMode && inputDetails.canRefresh
                     onActivated: inputDetails.refresh()
                 },
                 ShellUtilityAction {
@@ -1279,8 +1311,8 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("refresh")
                     title: "Refresh display state"
-                    shortcut: panel.runtime.shellHint("DisplaySettings.refresh")
-                    enabled: displayDetails.canRefresh
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("DisplaySettings.refresh")
+                    enabled: !panel.resetMode && displayDetails.canRefresh
                     onActivated: displayDetails.refresh()
                 },
                 ShellUtilityAction {
@@ -1292,17 +1324,31 @@ Item {
                     motion: panel.motion
                     icon: DesktopIcons.actionGlyph("refresh")
                     title: "Refresh system inhibitor locks"
-                    shortcut: panel.runtime.shellHint("SettingsDetail.inhibitorsRefresh")
-                    enabled: panel.inspectingInhibitors && !inhibitorQuery.running
+                    shortcut: panel.resetMode ? "" : panel.runtime.shellHint("SettingsDetail.inhibitorsRefresh")
+                    enabled: !panel.resetMode && panel.inspectingInhibitors && !inhibitorQuery.running
                     onActivated: panel.refreshInhibitors()
                 }
             ]
         }
+        Item {
+            width: 1
+            height: panel.theme.spacing3
+        }
         ResetList {
             id: resetList
             width: parent.width
-            visible: panel.resetMode
-            height: visible ? implicitHeight : 0
+            opacity: panel.resetMode ? 1 : 0
+            visible: panel.resetMode || opacity > 0.01
+            enabled: panel.resetMode
+            z: panel.resetMode ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.contentFade
+                    easing.type: panel.resetMode ? panel.motion.enterType : panel.motion.exitType
+                    easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
+                }
+            }
+            height: panel.resetMode ? implicitHeight : 0
             runtime: panel.runtime
             theme: panel.theme
             motion: panel.motion
@@ -1315,8 +1361,21 @@ Item {
         Column {
             id: normalBody
             width: parent.width
-            visible: !panel.resetMode
-            height: visible ? implicitHeight : 0
+            opacity: panel.resetMode ? 0 : 1
+            visible: !panel.resetMode || opacity > 0.01
+            enabled: !panel.resetMode
+            z: panel.resetMode ? 0 : 1
+            transform: Translate {
+                y: -resetList.height
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.contentFade
+                    easing.type: panel.resetMode ? panel.motion.exitType : panel.motion.enterType
+                    easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
+                }
+            }
+            height: !panel.resetMode ? implicitHeight : 0
             spacing: panel.theme.spacing3
 
             // Labels are a presentation preference, not a different keybinding

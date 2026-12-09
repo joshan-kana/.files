@@ -154,7 +154,7 @@ Column {
     readonly property string mode: appearance.atmosphereMode
     readonly property var style: appearance.atmosphereStyle(mode)
 
-    spacing: theme.spacing3
+    spacing: 0
 
     function activateChoice(index: int): void {
         if (index < 0 || index >= modes.length)
@@ -265,7 +265,8 @@ Column {
                 active: panel.audioDetailsOpen ? panel.appearance.atmosphereAudioEnabled : panel.appearance.atmosphereEnabled
                 title: panel.audioDetailsOpen ? "Audio sync" : "Atmospheres"
                 Accessible.name: panel.audioDetailsOpen ? active ? "Disable audio sync" : "Enable audio sync" : active ? "Disable atmospheres" : "Enable atmospheres"
-                shortcut: panel.runtime.shellHint(panel.audioDetailsOpen ? "WallpaperAtmosphere.audio" : "WallpaperAtmosphere.toggle")
+                enabled: !panel.resetMode
+                shortcut: panel.resetMode ? "" : panel.runtime.shellHint(panel.audioDetailsOpen ? "WallpaperAtmosphere.audio" : "WallpaperAtmosphere.toggle")
                 onActivated: {
                     if (panel.audioDetailsOpen)
                         panel.appearance.toggleAtmosphereAudio();
@@ -284,7 +285,7 @@ Column {
                 title: panel.resetMode ? "Back" : "Restore…"
                 Accessible.name: panel.resetMode ? "Return to settings" : "Restore individual settings"
                 shortcut: panel.runtime.shellHint(panel.resetMode ? "ResetList.close" : "ResetList.open")
-                enabled: resetList.canRestore
+                enabled: panel.resetMode || resetList.canRestore
                 onActivated: panel.resetMode = !panel.resetMode
             },
             ShellUtilityAction {
@@ -296,8 +297,8 @@ Column {
                 motion: panel.motion
                 icon: DesktopIcons.actionGlyph("reset")
                 title: "Restore selected atmosphere defaults"
-                shortcut: panel.runtime.shellHint("WallpaperAtmosphere.reset")
-                enabled: panel.audioDetailsOpen ? panel.appearance.hasOverride("atmosphereReactive") : panel.appearance.hasOverride("atmosphereTuning") && Object.prototype.hasOwnProperty.call(panel.appearance.settings.overrides.atmosphereTuning || {}, panel.mode)
+                shortcut: panel.resetMode ? "" : panel.runtime.shellHint("WallpaperAtmosphere.reset")
+                enabled: !panel.resetMode && (panel.audioDetailsOpen ? panel.appearance.hasOverride("atmosphereReactive") : panel.appearance.hasOverride("atmosphereTuning") && Object.prototype.hasOwnProperty.call(panel.appearance.settings.overrides.atmosphereTuning || {}, panel.mode))
                 onActivated: {
                     if (panel.audioDetailsOpen)
                         panel.appearance.clearOverride("atmosphereReactive");
@@ -307,11 +308,25 @@ Column {
             }
         ]
     }
+    Item {
+        width: 1
+        height: panel.theme.spacing3
+    }
     ResetList {
         id: resetList
         width: parent.width
-        visible: panel.resetMode
-        height: visible ? implicitHeight : 0
+        opacity: panel.resetMode ? 1 : 0
+        visible: panel.resetMode || opacity > 0.01
+        enabled: panel.resetMode
+        z: panel.resetMode ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.contentFade
+                easing.type: panel.resetMode ? panel.motion.enterType : panel.motion.exitType
+                easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
+            }
+        }
+        height: panel.resetMode ? implicitHeight : 0
         runtime: panel.runtime
         theme: panel.theme
         motion: panel.motion
@@ -323,8 +338,21 @@ Column {
     Column {
         id: normalBody
         width: parent.width
-        visible: !panel.resetMode
-        height: visible ? implicitHeight : 0
+        opacity: panel.resetMode ? 0 : 1
+        visible: !panel.resetMode || opacity > 0.01
+        enabled: !panel.resetMode
+        z: panel.resetMode ? 0 : 1
+        transform: Translate {
+            y: -resetList.height
+        }
+        Behavior on opacity {
+            NumberAnimation {
+                duration: panel.motion.contentFade
+                easing.type: panel.resetMode ? panel.motion.exitType : panel.motion.enterType
+                easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
+            }
+        }
+        height: !panel.resetMode ? implicitHeight : 0
         spacing: panel.theme.spacing3
 
         ShellText {
