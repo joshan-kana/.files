@@ -204,6 +204,17 @@ Item {
     }
     Connections {
         target: flow.motion
+        function onNavigationPreparingChanged(): void {
+            if (!flow.motion.navigationPreparing)
+                return;
+            // A prewarmed page can carry an unfinished layout animation into
+            // navigation. Settle all tiles before its content is exposed.
+            reshape.stop();
+            flow.sharedLabelMorph = false;
+            flow.departure = flow.layout;
+            flow.destination = flow.layout;
+            flow.progress = 1;
+        }
         function onLabelMorphStarting(): void {
             // Freeze what is actually painted, even when reversing an earlier
             // morph. Retargeting later cannot read a partially updated label.
