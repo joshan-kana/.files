@@ -269,6 +269,7 @@ PanelWindow {
                             motion: overlay.motion
                             shortcut: modelData.key
                             title: modelData.title
+                            icon: modelData.x < 0 ? "󰁍" : modelData.x > 0 ? "󰁔" : modelData.y < 0 ? "󰁝" : "󰁅"
                             onActivated: overlay.resizeWindow(modelData.x, modelData.y)
                         }
                     }

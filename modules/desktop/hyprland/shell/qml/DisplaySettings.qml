@@ -877,6 +877,13 @@ Column {
                     compact: true
                     horizontalCompact: true
                     title: moveAction.modelData.title
+                    icon: ({
+                            moveLeft: "󰁍",
+                            moveDown: "󰁅",
+                            moveUp: "󰁝",
+                            moveRight: "󰁔"
+                        })[moveAction.modelData.key] || ""
+                    readback: panel.theme.showActionNames ? "" : "100"
                     shortcut: panel.runtime.shellHint(moveAction.modelData.action)
                     enabled: panel.editable && panel.monitors.length > 1
                     onActivated: {
@@ -1032,6 +1039,8 @@ Column {
                     compact: true
                     horizontalCompact: true
                     title: "−" + panel.externalBrightnessStep + "%"
+                    icon: DesktopIcons.actionGlyph("decrease")
+                    readback: panel.theme.showActionNames ? "" : panel.externalBrightnessStep + "%"
                     shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessDown")
                     enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent > 0
                     onActivated: panel.changeExternalBrightness(Math.max(0, panel.externalBrightness.percent - panel.externalBrightnessStep))
@@ -1067,6 +1076,8 @@ Column {
                     compact: true
                     horizontalCompact: true
                     title: "+" + panel.externalBrightnessStep + "%"
+                    icon: DesktopIcons.actionGlyph("increase")
+                    readback: panel.theme.showActionNames ? "" : panel.externalBrightnessStep + "%"
                     shortcut: panel.runtime.shellHint("DisplaySettings.externalBrightnessUp")
                     enabled: panel.externalBrightness.supported && !panel.externalBrightnessBusy && panel.externalBrightness.percent < 100
                     onActivated: panel.changeExternalBrightness(Math.min(100, panel.externalBrightness.percent + panel.externalBrightnessStep))

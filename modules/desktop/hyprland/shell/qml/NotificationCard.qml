@@ -428,6 +428,8 @@ SquircleSurface {
                         compact: true
                         horizontalCompact: true
                         title: card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? "Resume" : "Snooze 15m"
+                        icon: card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? "󰐊" : "󰏤"
+                        readback: card.theme.showActionNames || card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? "" : "15m"
                         shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeShort") : ""
                         onActivated: card.notificationState.snoozeApplication(card.notification, card.notificationState.applicationSnoozeRemaining(card.notification) > 0 ? 0 : 15)
                     }
@@ -439,6 +441,8 @@ SquircleSurface {
                         compact: true
                         horizontalCompact: true
                         title: "Snooze 1h"
+                        icon: "󰏤"
+                        readback: card.theme.showActionNames ? "" : "1h"
                         shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeHour") : ""
                         onActivated: card.notificationState.snoozeApplication(card.notification, 60)
                     }
@@ -449,6 +453,7 @@ SquircleSurface {
                         compact: true
                         horizontalCompact: true
                         title: "Custom time"
+                        icon: DesktopIcons.actionGlyph("edit")
                         shortcut: card.selected ? card.runtime.shellHint("NotificationCard.snoozeCustom") : ""
                         onActivated: card.customSnoozeRequested()
                     }
