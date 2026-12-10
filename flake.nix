@@ -845,7 +845,7 @@
                 chmod +x scripts/nix-options-fzf.sh
                 patchShebangs scripts
                 git init -q
-                bash tests/nix-options-fzf.sh --host-cache-only
+                bash tests/nix-options-fzf.sh
                 touch "$out"
               '';
         }
