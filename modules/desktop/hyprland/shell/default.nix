@@ -809,7 +809,7 @@ in
       options = {
         showActionNames = lib.mkOption {
           type = lib.types.bool;
-          default = true;
+          default = false;
           description = "Show action names alongside glyphs and keyhints across the desktop.";
         };
         wallpaperSpectrumEnabled = lib.mkOption {
