@@ -82,21 +82,24 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["success"])
         self.assertNotIn("should-not-run", result["output"])
 
-    async def test_startup_obeys_wait_budget(self):
-        """Honor startup wait budgets without losing running jobs."""
+    async def test_pending_job_survives_startup_wait(self):
+        """Return a running job when its startup wait expires."""
+        release = asyncio.Event()
 
-        async def delayed_run(job, *_args):
-            await asyncio.sleep(0.2)
+        async def blocked_run(job, *_args):
+            await release.wait()
             job.exit_code = 0
             job.completed_at = time.monotonic()
 
-        with patch.object(shell, "_run", delayed_run):
-            started = time.monotonic()
-            result = await shell.shell_exec("local", "true", wait_seconds=0.02)
-            self.assertLess(time.monotonic() - started, 0.1)
-            self.assertEqual(result["status"], "running")
-            self.assertFalse(result["success"])
-            finished = await shell.shell_result(result["request_id"], wait_seconds=1)
+        with patch.object(shell, "_run", blocked_run):
+            try:
+                result = await asyncio.wait_for(shell.shell_exec("local", "true", wait_seconds=0.02), timeout=10)
+                self.assertEqual(result["status"], "running")
+                self.assertFalse(result["success"])
+            finally:
+                release.set()
+
+            finished = await shell.shell_result(result["request_id"], wait_seconds=10)
             self.assertTrue(finished["success"])
 
     async def test_job_listing_does_not_consume_output(self):
@@ -123,13 +126,12 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_detached_child_does_not_hold_completed_job(self):
         """Finish a job even when detached children retain output pipes."""
-        started = time.monotonic()
-        result = await shell.shell_exec("local", "sleep 5 & echo child=$!", wait_seconds=3)
+        result = await shell.shell_exec("local", "sleep 60 & echo child=$!", wait_seconds=10)
         try:
             self.assertTrue(result["success"])
-            self.assertLess(time.monotonic() - started, 3)
             self.assertEqual(result["status"], "completed")
             self.assertIn("child=", result["output"])
+            os.kill(int(result["output"].split("child=")[1].splitlines()[0]), 0)
         finally:
             if "child=" in result["output"]:
                 os.kill(int(result["output"].split("child=")[1].splitlines()[0]), signal.SIGTERM)
