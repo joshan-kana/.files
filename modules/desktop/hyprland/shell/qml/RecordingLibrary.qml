@@ -1492,16 +1492,6 @@ Item {
                 }
             }
         }
-        ShellText {
-            visible: !library.ocrVisible
-            width: parent.width
-            runtime: library.runtime
-            theme: library.theme
-            text: "Changing destinations will not move existing captures."
-            color: library.theme.textMuted
-            wrapMode: Text.WordWrap
-            font.pixelSize: library.theme.fontSize(10)
-        }
         KeyHintStrip {
             width: parent.width
             runtime: library.runtime
