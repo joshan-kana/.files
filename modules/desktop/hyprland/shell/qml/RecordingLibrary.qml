@@ -1472,7 +1472,7 @@ Item {
                     {
                         action: "RecordingLibrary.destinationDefaults",
                         kind: "",
-                        title: "Locations defaults"
+                        title: "Reset locations"
                     }
                 ]
                 delegate: ShellAction {
