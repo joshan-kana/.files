@@ -96,7 +96,22 @@ ShellSurface {
             height: childrenRect.height
             spacing: card.theme.spacing2
             readonly property real controlsWidth: Math.min(width, valueControls.naturalWidth)
-            readonly property bool sameLine: width >= card.theme.fontSize(155) + controlsWidth + spacing
+            // Measure the actual title/readback in their rendered fonts.
+            // A long description may wrap, but the value editor stays whole.
+            readonly property real minCopyWidth: Math.max(card.theme.fontSize(135), Math.min(card.theme.fontSize(260), Math.max(titleMeasure.advanceWidth, descriptionMeasure.advanceWidth) + card.theme.spacing3 * 2))
+            readonly property bool sameLine: width >= minCopyWidth + controlsWidth + spacing
+            TextMetrics {
+                id: titleMeasure
+                text: card.title
+                font.family: card.runtime.fontSans
+                font.pixelSize: card.theme.fontAction
+            }
+            TextMetrics {
+                id: descriptionMeasure
+                text: card.description
+                font.family: card.runtime.fontSans
+                font.pixelSize: card.theme.fontSupporting
+            }
             Column {
                 id: copy
                 width: header.sameLine ? Math.max(1, header.width - header.controlsWidth - header.spacing) : header.width
@@ -127,7 +142,7 @@ ShellSurface {
                     id: valueControls
                     readonly property real naturalWidth: (adjustHint.visible ? adjustHint.implicitWidth + spacing : 0) + Math.max(card.theme.fontSize(85), exactValue.preferredWidth)
                     width: Math.min(parent.width, naturalWidth)
-                    height: Math.max(exactValue.implicitHeight, adjustHint.implicitHeight)
+                    height: Math.max(card.theme.minActionTarget, exactValue.implicitHeight, adjustHint.implicitHeight)
                     spacing: header.spacing
                     KeyHint {
                         id: adjustHint
@@ -153,7 +168,7 @@ ShellSurface {
                         wholeNumber: card.step === 1
                         unit: card.unit
                         inlineReadback: true
-                        inlineMinimumHeight: card.theme.fontSize(36)
+                        inlineMinimumHeight: card.theme.minActionTarget
                         readbackText: card.formattedValue
                         editShortcut: card.runtime.shellHint(card.action)
                         enabled: card.valueAvailable && card.supported && !card.busy
