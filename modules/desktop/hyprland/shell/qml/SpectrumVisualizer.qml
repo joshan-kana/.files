@@ -14,7 +14,7 @@ Item {
     property string previewMode: ""
     readonly property string mode: previewMode || spectrum.appearance.spectrumPresentation(surfaceKey)
     readonly property bool engaged: enabled && visible && width > 0 && height > 0 && opacity > 0
-    readonly property int density: Math.max(2, Math.min(Math.round(baseDensity * spectrum.appearance.spectrumDensity), Math.floor(width / 3), Math.max(2, spectrum.targetBands.length)))
+    readonly property int density: Math.max(2, Math.min(Math.round(baseDensity * spectrum.appearance.spectrumDensity), Math.floor(width / 3), Math.max(2, spectrum.bandCount)))
     property bool demandRegistered: false
     function syncDemand(): void {
         const needed = engaged && drivesDemand && mode !== "off";
