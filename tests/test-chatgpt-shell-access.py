@@ -187,13 +187,18 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict(
                 shell.REMOTE_TARGETS,
                 {
-                    "remote": shell.RemoteTarget("joshan@example", "key", "/bin/bash", True),
+                    "remote": shell.RemoteTarget("fixture-user@example.invalid", "fixture-key", "/bin/bash", True),
+                    "plain": shell.RemoteTarget("other-user@example.invalid", "other-key", "/bin/bash", False),
                 },
             ):
                 argv = shell._build_argv("remote", "id -u")
+                plain = shell._build_argv("plain", "id -u")
         finally:
             self.argv.start()
-        self.assertIn("-oForwardAgent=yes", argv)
+        self.assertEqual([arg for arg in argv if arg.startswith("-oForwardAgent=")], ["-oForwardAgent=yes"])
+        self.assertEqual([arg for arg in plain if arg.startswith("-oForwardAgent=")], ["-oForwardAgent=no"])
+        self.assertIn("fixture-user@example.invalid", argv)
+        self.assertIn("other-user@example.invalid", plain)
 
     def test_output_buffer_bounds(self):
         """Cap retained output without dropping the final result."""
