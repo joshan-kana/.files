@@ -377,6 +377,7 @@ in
           gs = "git status";
           gf = "git fetch --prune";
           gr = "gh pr create --fill-first";
+          gm = "gh pr merge --auto --delete-branch --squash";
           gl = "git log";
           gb = "git branch -avv";
           gw = "git switch";
