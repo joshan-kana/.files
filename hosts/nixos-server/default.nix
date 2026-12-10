@@ -378,27 +378,23 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
             # 192.168.1.0/24 route wins on roaming clients by longest-prefix match.
             homeAdvertisedRoutes = "192.168.0.0/23,fd7a:115c:a1e0:b1a:0:1:c0a8:100/120";
 
-            tailscaleUp = pkgs.writeShellScript "tailscale-up" ''
-              set -euo pipefail
-              key="$(<${lib.escapeShellArg config.services.tailscale.authKeyFile})"
-              if [[ -z "$key" ]]; then
-                echo "Tailscale authentication key is empty" >&2
-                exit 1
-              fi
+            # Shell functions keep arguments inside Bash; only the file reference reaches the CLI.
+            tailscaleFileAuth = ''
+              tailscale() {
+                if [[ "$1" != up ]]; then
+                  ${lib.getExe config.services.tailscale.package} "$@"
+                  return
+                fi
 
-              printf '%s%s' "$key" ${
-                lib.escapeShellArg (
-                  lib.pipe config.services.tailscale.authKeyParameters [
-                    (lib.filterAttrs (_: value: value != null))
-                    (lib.mapAttrsToList (
-                      name: value: "${name}=${if builtins.isBool value then lib.boolToString value else value}"
-                    ))
-                    (lib.concatStringsSep "&")
-                    (query: lib.optionalString (query != "") "?${query}")
-                  ]
-                )
-              } |
-                ${lib.getExe config.services.tailscale.package} up --auth-key=file:/dev/stdin ${lib.escapeShellArgs config.services.tailscale.extraUpFlags} "$@"
+                if [[ $# -lt 3 || "$2" != --auth-key || -z "$3" || "$3" == \?* ]]; then
+                  echo "Tailscale authentication key missing or unexpected authentication arguments" >&2
+                  return 1
+                fi
+
+                local key="$3"
+                shift 3
+                printf '%s' "$key" | ${lib.getExe config.services.tailscale.package} up --auth-key=file:/dev/stdin "$@"
+              }
             '';
           in
           {
@@ -482,36 +478,8 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
                   done
               '';
 
-              # The upstream autoconnect script expands the key into a process argument.
-              # Remove this override when the module uses file-based authentication.
-              script = lib.mkForce ''
-                getState() {
-                  tailscale status --json --peers=false | jq -r '.BackendState'
-                }
-
-                lastState=""
-                while state="$(getState)"; do
-                  if [[ "$state" != "$lastState" ]]; then
-                    case "$state" in
-                      NeedsLogin|NeedsMachineAuth|Stopped)
-                        echo "Server needs authentication, sending auth key"
-                        ${tailscaleUp}
-                        ;;
-                      Running)
-                        echo "Tailscale is running"
-                        systemd-notify --ready
-                        exit 0
-                        ;;
-                      *)
-                        echo "Waiting for Tailscale State = Running or systemd timeout"
-                        ;;
-                    esac
-                    echo "State = $state"
-                  fi
-                  lastState="$state"
-                  sleep .5
-                done
-              '';
+              # Intercept the upstream shell invocation until nixpkgs uses file-based authentication.
+              script = lib.mkBefore tailscaleFileAuth;
               serviceConfig = {
                 Restart = "on-failure";
                 RestartSec = "10s";
@@ -539,7 +507,17 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
                   exit 0
                 fi
 
-                ${tailscaleUp} --force-reauth --timeout=30s
+                ${tailscaleFileAuth}
+                tailscale up --auth-key "$(cat ${lib.escapeShellArg config.services.tailscale.authKeyFile})${
+                  lib.pipe config.services.tailscale.authKeyParameters [
+                    (lib.filterAttrs (_: value: value != null))
+                    (lib.mapAttrsToList (
+                      name: value: "${name}=${if builtins.isBool value then lib.boolToString value else toString value}"
+                    ))
+                    (lib.concatStringsSep "&")
+                    (query: lib.optionalString (query != "") "?${query}")
+                  ]
+                }" --force-reauth --timeout=30s ${lib.escapeShellArgs config.services.tailscale.extraUpFlags}
               '';
             };
 
