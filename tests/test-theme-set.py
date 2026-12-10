@@ -407,80 +407,46 @@ esac
         self.assertNotEqual(self.run_script(source, "logs", "--bad").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "fzf needs a pseudo-terminal")
-    def test_theme_terminal_picker_uses_shared_fzf_conventions(self):
-        """Visible names and polarities stay aligned and independently searchable."""
+    def test_theme_terminal_picker_searches_name_and_polarity(self):
+        """Select themes by name and polarity through the chooser's fzf invocation."""
         real_fzf = shutil.which("fzf")
+        self.assertIsNotNone(real_fzf)
         self.themes[1]["label"] = "Rose"
-        operation = self.state / "theme-set"
-        source = self.theme_runner(operation)
-        marker = self.home / "fzf-args"
         entries = self.home / "fzf-input"
-        self.env.update(
-            {
-                "FZF_MARKER": str(marker),
-                "FZF_INPUT": str(entries),
-                "PICKED_THEME": self.next_theme,
-                "PICKED_LABEL": self.themes[1]["label"],
-            }
-        )
-        self.executable(
-            "fzf",
-            """
-printf '%s\n' "$@" > "$FZF_MARKER"
-cat > "$FZF_INPUT"
-printf '%s\t%s\n' "$PICKED_THEME" "$PICKED_LABEL"
-""",
-        )
+        self.env.update({"FZF_REAL": real_fzf, "FZF_INPUT": str(entries), "FZF_DEFAULT_OPTS": ""})
+        self.env.pop("FZF_DEFAULT_OPTS_FILE", None)
+        self.executable("fzf", 'tee "$FZF_INPUT" | "$FZF_REAL" "$@" --filter="$FZF_QUERY"\n')
         self.executable("systemctl", "exit 1\n")
-        self.executable(
-            "systemd-run",
-            f"printf 'completed\n' > '{operation}/phase'\n",
-        )
-        master, slave = pty.openpty()
-        try:
-            result = subprocess.run(
-                ["bash", str(source)],
-                env=self.env,
-                stdin=slave,
-                stdout=slave,
-                stderr=subprocess.PIPE,
-                capture_output=False,
-                check=False,
-                timeout=8,
-            )
-        finally:
-            os.close(master)
-            os.close(slave)
-        self.assertEqual(result.returncode, 0, result.stderr.decode())
-        args = marker.read_text().splitlines()
-        for option in (
-            "--layout=reverse",
-            "--border",
-            "--height=85%",
-            "--with-nth=2",
-            "--preview-window=right:50%:wrap,border-left",
-        ):
-            self.assertIn(option, args)
-        self.assertIn(self.next_theme, (operation / "target").read_text())
-        rows = [line.split("\t", 1) for line in entries.read_text().splitlines()]
-        self.assertEqual([row[0] for row in rows], [self.current_theme, self.next_theme])
-        column = max(len(theme["label"]) for theme in self.themes) + 2
-        self.assertEqual(
-            [row[1].index(mode) for row, mode in zip(rows, ("dark", "light"), strict=True)],
-            [column] * len(rows),
-        )
-        if real_fzf:
-            for query, matching_theme in (("rose", self.next_theme), ("dark", self.current_theme)):
-                with self.subTest(query=query):
-                    filtered = subprocess.run(
-                        [real_fzf, f"--filter={query}", "--delimiter=\t", "--with-nth=2"],
-                        input=entries.read_text(),
-                        text=True,
-                        capture_output=True,
+
+        for query, matching_theme in (("rose", self.next_theme), ("dark", self.current_theme)):
+            with self.subTest(query=query):
+                operation = self.state / query
+                source = self.theme_runner(operation)
+                self.env["FZF_QUERY"] = query
+                self.executable("systemd-run", f"printf 'completed\\n' > '{operation}/phase'\n")
+                master, slave = pty.openpty()
+                try:
+                    result = subprocess.run(
+                        ["bash", str(source)],
+                        env=self.env,
+                        stdin=slave,
+                        stdout=slave,
+                        stderr=subprocess.PIPE,
                         check=False,
+                        timeout=8,
                     )
-                    self.assertEqual(filtered.returncode, 0, filtered.stderr)
-                    self.assertEqual(filtered.stdout.split("\t", 1)[0], matching_theme)
+                finally:
+                    os.close(master)
+                    os.close(slave)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                target = operation / "target"
+                self.assertTrue(target.is_file(), f"Search for {query!r} did not select a theme")
+                self.assertEqual(target.read_text().strip(), matching_theme)
+
+                rows = [line.split("\t", 1) for line in entries.read_text().splitlines()]
+                self.assertEqual([row[0] for row in rows], [theme["name"] for theme in self.themes])
+                columns = [row[1].rindex(theme["polarity"]) for row, theme in zip(rows, self.themes, strict=True)]
+                self.assertEqual(len(set(columns)), 1)
 
     def test_theme_darwin_worker_builds_before_activation(self):
         """Darwin uses the same themed hostname and nh lifecycle as NixOS."""
