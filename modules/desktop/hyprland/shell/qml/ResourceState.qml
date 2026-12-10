@@ -131,10 +131,17 @@ QtObject {
     property bool showProcesses: false
     property var processes: []
     property bool processesAvailable: false
+    property bool processRefreshPending: false
     property StdioCollector processOutput: StdioCollector {}
     property Process processProbe: Process {
         stdout: root.processOutput
         onExited: (code, status) => {
+            if (root.processRefreshPending) {
+                root.processRefreshPending = false;
+                if (root.active && root.showProcesses)
+                    Qt.callLater(() => root.refreshProcesses());
+                return;
+            }
             if (!root.active || !root.showProcesses)
                 return;
             root.processesAvailable = code === 0;
@@ -152,8 +159,16 @@ QtObject {
         if (active && showProcesses && !processProbe.running)
             processProbe.exec([runtime.resourceProcess, "list", sortByMemory ? "memory" : "cpu"]);
     }
-    onShowProcessesChanged: if (showProcesses)
-        refreshProcesses()
+    onShowProcessesChanged: {
+        processRefreshPending = false;
+        if (showProcesses) {
+            processesAvailable = false;
+            if (processProbe.running)
+                processRefreshPending = true;
+            else
+                refreshProcesses();
+        }
+    }
     onSortByMemoryChanged: refreshProcesses()
 
     function kibString(value: real): string {

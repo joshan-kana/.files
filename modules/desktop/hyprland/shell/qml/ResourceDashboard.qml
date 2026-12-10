@@ -34,8 +34,10 @@ Item {
     property real detailsProgress: showCores || showProcesses ? 1 : 0
     property real coreReveal: showCores ? 1 : 0
     property real processReveal: showProcesses ? 1 : 0
-    onProcessRevealChanged: if (!showProcesses && processReveal <= 0.001)
-        resourceState.processes = []
+    onProcessRevealChanged: if (!showProcesses && processReveal <= 0.001) {
+        clearProcessSelection();
+        resourceState.processes = [];
+    }
     Behavior on coreReveal {
         NumberAnimation {
             duration: panel.motion.morph
@@ -87,6 +89,8 @@ Item {
     }
     property int selectedProcessPid: 0
     property int selectedProcessStart: 0
+    // An outgoing row can remain painted without staying actionable.
+    property bool processSelectionActive: false
     readonly property var selectedProcess: resourceState.processes.find(row => row.pid === selectedProcessPid && row.start === selectedProcessStart) || null
     property string processStatus: ""
     property string pendingProcessAction: ""
@@ -96,21 +100,24 @@ Item {
         stdout: panel.processActionOutput
         stderr: panel.processActionError
         onExited: (code, status) => {
+            if (!panel.open || !panel.showProcesses)
+                return;
             panel.processStatus = code === 0 ? "PROCESS ACTION SENT · READBACK REFRESHED" : panel.processActionError.text.trim().slice(0, 120) || "PROCESS ACTION FAILED";
             panel.resourceState.refreshProcesses();
         }
     }
     function chooseProcess(row): void {
-        if (!row)
+        if (!row || !open || !showProcesses)
             return;
         selectedProcessPid = row.pid;
         selectedProcessStart = row.start;
+        processSelectionActive = true;
         pendingProcessAction = "";
         processStatus = row.name + " · PID " + row.pid + " · " + row.state + " · priority " + row.nice;
     }
     function requestProcessAction(action: string, value = 0): void {
         const process = selectedProcess;
-        if (!process || !process.owned || processAction.running || !["pause", "resume", "terminate", "priority"].includes(action))
+        if (!open || !showProcesses || !processSelectionActive || !resourceState.active || !resourceState.showProcesses || !process || !process.owned || processAction.running || !["pause", "resume", "terminate", "priority"].includes(action))
             return;
         if (action === "pause" || action === "terminate") {
             if (pendingProcessAction !== action) {
@@ -131,10 +138,24 @@ Item {
         pendingProcessAction = "";
         processStatus = "";
     }
-    onShowProcessesChanged: resourceState.showProcesses = open && showProcesses
+    function clearProcessSelection(): void {
+        cancelProcessAction();
+        selectedProcessPid = 0;
+        selectedProcessStart = 0;
+        processSelectionActive = false;
+    }
+    onShowProcessesChanged: {
+        resourceState.showProcesses = open && showProcesses;
+        if (!showProcesses) {
+            processSelectionActive = false;
+            cancelProcessAction();
+        }
+    }
     onOpenChanged: {
         resourceState.showProcesses = open && showProcesses;
         if (!open) {
+            processSelectionActive = false;
+            cancelProcessAction();
             healthOpen = false;
             driveHealth = [];
         }
@@ -144,8 +165,10 @@ Item {
         showCores = !showCores;
     }
     visible: open
-    onVisibleChanged: if (!visible && !open)
-        resourceState.processes = []
+    onVisibleChanged: if (!visible && !open) {
+        clearProcessSelection();
+        resourceState.processes = [];
+    }
     implicitHeight: layout.implicitHeight
 
     signal keyboardRequested
@@ -227,7 +250,7 @@ Item {
                 cancelProcessAction();
             return true;
         }
-        if (showProcesses && selectedProcess) {
+        if (showProcesses && processSelectionActive && selectedProcess) {
             for (const [id, action] of [["ResourceDashboard.pause", "pause"], ["ResourceDashboard.resume", "resume"], ["ResourceDashboard.terminate", "terminate"]]) {
                 if (runtime.shellMatchesHint(id, key, modifiers)) {
                     if (!autoRepeat)
@@ -801,7 +824,7 @@ Item {
                                 compact: true
                                 horizontalCompact: true
                                 title: modelData.pid + " · " + modelData.name + " · CPU " + modelData.cpu.toFixed(1) + "% · RAM " + modelData.memory.toFixed(1) + "%" + (modelData.vramBytes === null ? "" : " · VRAM " + (modelData.vramBytes / 1048576).toFixed(1) + " MiB")
-                                active: modelData.pid === panel.selectedProcessPid && modelData.start === panel.selectedProcessStart
+                                active: panel.processSelectionActive && modelData.pid === panel.selectedProcessPid && modelData.start === panel.selectedProcessStart
                                 Accessible.name: "Select process " + modelData.name + ", PID " + modelData.pid
                                 onActivated: panel.chooseProcess(modelData)
                             }
@@ -830,7 +853,7 @@ Item {
                                 title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
                                 icon: panel.pendingProcessAction === "pause" ? DesktopIcons.actionGlyph("confirm") : panel.selectedProcess?.state === "T" ? "󰐊" : "󰏤"
                                 shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
-                                enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.owned && !panel.processAction.running
                                 onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
                             }
                             ShellAction {
@@ -844,12 +867,13 @@ Item {
                                 title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
                                 icon: DesktopIcons.actionGlyph(panel.pendingProcessAction === "terminate" ? "confirm" : "delete")
                                 shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
-                                enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.owned && !panel.processAction.running
                                 onActivated: panel.requestProcessAction("terminate")
                             }
                         }
                         ShellEditableAction {
                             id: processPriority
+                            enabled: panel.processSelectionActive
                             visible: !!panel.selectedProcess?.owned
                             width: parent.width
                             runtime: panel.runtime
