@@ -486,8 +486,8 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
               };
             };
 
-            # When an ephemeral node is removed remotely, tailscaled can keep
-            # reporting Running while map polls fail with 404 indefinitely.
+            # A removed ephemeral node can report Running or NeedsLogin
+            # while map polls fail with 404.
             # Reauthenticate only for this explicit error, not a WAN outage.
             systemd.services.tailscaled-recover = {
               description = "Recover a deleted Tailscale ephemeral node";
@@ -498,7 +498,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
               serviceConfig.Type = "oneshot";
               script = ''
                 if ! ${config.services.tailscale.package}/bin/tailscale status --json 2>/dev/null |
-                  ${pkgs.jq}/bin/jq -e '.BackendState == "Running" and .Self.Online == false' >/dev/null; then
+                  ${pkgs.jq}/bin/jq -e '(.BackendState == "Running" and .Self.Online == false) or .BackendState == "NeedsLogin"' >/dev/null; then
                   exit 0
                 fi
 
