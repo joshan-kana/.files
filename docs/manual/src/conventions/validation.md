@@ -36,7 +36,7 @@ Automated tests must reliably pass correct behavior and fail the regression they
 
 Exercise production interfaces with independently specified expected results. Verify new regression tests against the defect as well as the corrected implementation. Use observable completion rather than fixed sleeps, repeat checks when timing or concurrency could affect results, and do not report skipped cases as passes.
 
-Use synthetic fixtures independent of the current repository state and personal preferences. Vary relevant names, paths, applications, and values, including non-default settings; use a fixed seed when randomizing. Fleet integration checks derive their inventory and effective values from the configuration. Exact values are appropriate for deliberate contracts, safety requirements, and fixture inputs, not incidental defaults or implementation details.
+Use synthetic fixtures independent of the current repository state and personal preferences. Vary relevant names, paths, applications, and values, including non-default settings; use a fixed seed when randomizing. Fleet integration checks derive targets and expected inputs from their authoritative configuration, independently of the output under test. Exact values are appropriate for deliberate contracts, safety requirements, and fixture inputs, not incidental defaults or implementation details.
 
 Keep deterministic, self-contained checks in the flake. Reuse existing test infrastructure and keep live hardware or service validation separate.
 

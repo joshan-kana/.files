@@ -4,4 +4,4 @@ Maintain runbooks and conventions under `docs/manual/src/`; navigation is assemb
 
 Derive inventories, paths, defaults, and other mutable configuration facts from their authoritative definitions. Use independent, illustrative names and values in examples rather than assuming the current fleet, installed applications, or personal preferences. Exact host settings belong in generated reference or host-specific runbooks where they are operationally necessary.
 
-Keep durable decisions in their owning documentation, with change history in Git and pull requests. Link to the infrastructure handbook for cross-project policy.
+Document behavior, decisions, and rationale rather than the requests or discussions that produced them. Keep change history in Git and pull requests. Link to the infrastructure handbook for cross-project policy.
