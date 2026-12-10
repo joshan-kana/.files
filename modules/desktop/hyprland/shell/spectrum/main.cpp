@@ -131,6 +131,7 @@ public:
         std::exp(-1.0F / (static_cast<float>(sampleRateHz) * kRmsSeconds));
     publishEveryFrames_ = std::max<uint32_t>(1, sampleRateHz / kPublishHz);
     framesSincePublish_ = 0;
+    settledSilence_ = false;
     configured_.store(true, std::memory_order_release);
   }
 
@@ -139,32 +140,49 @@ public:
         clientCount_.load(std::memory_order_relaxed) == 0 || channels_ == 0)
       return;
 
-    float localPeak = peakEnvelope_;
+    const bool zeroSamples =
+        std::all_of(samples, samples + frames * channels_,
+                    [](float sample) { return sample == 0.0F; });
+    if (!zeroSamples || !settledSilence_) {
+      float localPeak = peakEnvelope_;
 
-    for (std::size_t frame = 0; frame < frames; ++frame) {
-      float mono = 0.0F;
-      for (uint32_t channel = 0; channel < channels_; ++channel)
-        mono += samples[frame * channels_ + channel];
-      mono /= static_cast<float>(channels_);
+      for (std::size_t frame = 0; frame < frames; ++frame) {
+        float mono = 0.0F;
+        for (uint32_t channel = 0; channel < channels_; ++channel)
+          mono += samples[frame * channels_ + channel];
+        mono /= static_cast<float>(channels_);
 
-      const float absolute = std::abs(mono);
-      const float peakAlpha =
-          absolute > localPeak ? attackAlpha_ : releaseAlpha_;
-      localPeak += (absolute - localPeak) * peakAlpha;
-      rmsPower_ += (mono * mono - rmsPower_) * rmsAlpha_;
+        const float absolute = std::abs(mono);
+        const float peakAlpha =
+            absolute > localPeak ? attackAlpha_ : releaseAlpha_;
+        localPeak += (absolute - localPeak) * peakAlpha;
+        rmsPower_ += (mono * mono - rmsPower_) * rmsAlpha_;
 
-      for (std::size_t band = 0; band < kBandCount; ++band) {
-        const float filtered = std::abs(filters_[band].process(mono));
-        const bool bassBand = centers_[band] < kBassCutoffHz;
-        const float alpha =
-            filtered > envelopes_[band]
-                ? (bassBand ? bassAttackAlpha_ : attackAlpha_)
-                : (bassBand ? bassReleaseAlpha_ : releaseAlpha_);
-        envelopes_[band] += (filtered - envelopes_[band]) * alpha;
+        for (std::size_t band = 0; band < kBandCount; ++band) {
+          const float filtered = std::abs(filters_[band].process(mono));
+          const bool bassBand = centers_[band] < kBassCutoffHz;
+          const float alpha =
+              filtered > envelopes_[band]
+                  ? (bassBand ? bassAttackAlpha_ : attackAlpha_)
+                  : (bassBand ? bassReleaseAlpha_ : releaseAlpha_);
+          envelopes_[band] += (filtered - envelopes_[band]) * alpha;
+        }
+      }
+
+      peakEnvelope_ = localPeak;
+      if (zeroSamples && belowVisibleFloor()) {
+        for (std::size_t i = 0; i < kBandCount; ++i) {
+          filters_[i].z1 = 0.0F;
+          filters_[i].z2 = 0.0F;
+          envelopes_[i] = 0.0F;
+        }
+        peakEnvelope_ = 0.0F;
+        rmsPower_ = 0.0F;
+        settledSilence_ = true;
+      } else if (!zeroSamples) {
+        settledSilence_ = false;
       }
     }
-
-    peakEnvelope_ = localPeak;
     framesSincePublish_ += static_cast<uint32_t>(frames);
     if (framesSincePublish_ < publishEveryFrames_)
       return;
@@ -201,6 +219,19 @@ public:
   }
 
 private:
+  bool belowVisibleFloor() const {
+    // Below the display's -72 dB normalisation floor.
+    constexpr float epsilon = 1.0e-7F;
+    if (peakEnvelope_ > epsilon || rmsPower_ > epsilon * epsilon)
+      return false;
+    for (std::size_t i = 0; i < kBandCount; ++i) {
+      if (envelopes_[i] > epsilon || std::abs(filters_[i].z1) > epsilon ||
+          std::abs(filters_[i].z2) > epsilon)
+        return false;
+    }
+    return true;
+  }
+
   static float normalize(float amplitude) {
     const float db = 20.0F * std::log10(std::max(amplitude, 1.0e-7F));
     return std::clamp((db - kFloorDb) / -kFloorDb, 0.0F, 1.0F);
@@ -262,6 +293,7 @@ private:
 
   int eventFd_;
   std::atomic<bool> configured_{false};
+  bool settledSilence_ = false;
   std::atomic<std::size_t> clientCount_{0};
   std::atomic<uint64_t> sequence_{0};
 
