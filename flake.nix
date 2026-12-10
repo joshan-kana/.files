@@ -877,6 +877,10 @@
             in
             matchingHost.pkgs.technitium-roaming-dns;
           roaming-dns-tests = pkgs.callPackage ./tests/technitium-roaming { };
+          tailscale-auth = import ./tests/tailscale-auth.nix {
+            configuration = self.nixosConfigurations.nixos-server;
+            inherit pkgs lib;
+          };
           nixos-server-vm-eval = builtins.seq self.nixosConfigurations.nixos-server.config.system.build.vm.drvPath pkgs.emptyFile;
           semantic-scopes = builtins.seq semanticTest pkgs.emptyFile;
         }
