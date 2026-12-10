@@ -376,7 +376,7 @@ in
         home.shellAliases = {
           gs = "git status";
           gf = "git fetch --prune";
-          gr = "gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
+          gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
           gm = "gh pr merge --auto --delete-branch --squash";
           gl = "git log";
           gb = "git branch -avv";
