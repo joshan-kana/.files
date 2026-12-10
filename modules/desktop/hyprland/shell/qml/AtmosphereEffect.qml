@@ -37,7 +37,20 @@ ShaderEffect {
         })[mode] ?? -1
     readonly property bool soft: style === 0 || style === 1 || style === 2
     property real phase: 0.65
+    property real phaseOrigin: 0.65
+    property real phaseRate: 0
+    property double phaseStartedAt: 0
     readonly property bool animating: enabled && visible && motion.enabled && width > 0 && height > 0
+
+    // Scene-graph animator values are not reflected into QML while running.
+    // Reconstruct the phase only when pausing or changing the animation speed.
+    function settlePhase(): void {
+        if (phaseStartedAt > 0) {
+            phaseOrigin = (phaseOrigin + (Date.now() - phaseStartedAt) / 1000 * phaseRate * 0.105) % (Math.PI * 2);
+            phaseStartedAt = 0;
+        }
+        phase = phaseOrigin;
+    }
 
     property bool demandRegistered: false
     function syncDemand(): void {
@@ -47,9 +60,34 @@ ShaderEffect {
         reactive.effectSubscribers += needed ? 1 : -1;
         demandRegistered = needed;
     }
-    onAnimatingChanged: syncDemand()
+    function restartPhase(): void {
+        if (animating)
+            phaseAnimator.restart();
+    }
+    onAnimatingChanged: {
+        syncDemand();
+        if (animating)
+            phaseStartedAt = Date.now();
+        else
+            settlePhase();
+    }
+    onSpeedChanged: {
+        settlePhase();
+        phaseRate = speed;
+        if (animating) {
+            phaseStartedAt = Date.now();
+            // Let the updated duration binding reach the render-thread job.
+            Qt.callLater(restartPhase);
+        }
+    }
     onAudioSyncChanged: syncDemand()
-    Component.onCompleted: syncDemand()
+    Component.onCompleted: {
+        syncDemand();
+        if (phaseRate === 0)
+            phaseRate = speed;
+        if (animating && phaseStartedAt === 0)
+            phaseStartedAt = Date.now();
+    }
     Component.onDestruction: {
         if (demandRegistered && reactive)
             reactive.effectSubscribers--;
@@ -64,8 +102,12 @@ ShaderEffect {
     layer.smooth: true
     layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
 
-    FrameAnimation {
+    UniformAnimator on phase {
+        id: phaseAnimator
+        from: effect.phaseOrigin
+        to: effect.phaseOrigin + Math.PI * 2
+        duration: Math.round(Math.PI * 2 / (effect.speed * 0.105) * 1000)
+        loops: Animation.Infinite
         running: effect.animating
-        onTriggered: effect.phase = (effect.phase + Math.min(frameTime, 0.05) * effect.speed * 0.105) % (Math.PI * 2)
     }
 }
