@@ -225,7 +225,7 @@ in
 
   pycharm = _: {
     home = _: {
-      home.packages = [ pkgs.jetbrains.pycharm ];
+      home.packages = [ pkgs.pycharm ];
     };
   };
 
