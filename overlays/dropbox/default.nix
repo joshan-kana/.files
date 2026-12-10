@@ -6,8 +6,8 @@ _: {
         dropbox = import ../../lib/mac-app.nix { inherit prev; } {
           pname = "dropbox";
           release = {
-            version = "281.4.5455";
-            hash = "sha256-t+a78mV48M0WJzJS5t9UdGpFsoxR3z3FvKkJTVy291A=";
+            version = "282.4.9012";
+            hash = "sha256-dFHIsP2scox8akOZADq9wGHFVg3Q2dKhJ8oQL9RWMdA=";
           };
           appName = "Dropbox.app";
           homepage = "https://dropbox.com/";

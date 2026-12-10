@@ -1,9 +1,10 @@
 _:
 let
   release = {
-    version = "02.09.02.62";
-    build = "20261124164959";
-    hash = "sha256-vNi77EuV5nO62xVt5W/mqdhph0JafPfYmAd3E3OiAhM=";
+    version = "02.09.02.65";
+    macBuild = "20261207204539";
+    linuxBuild = "20261208150728";
+    hash = "sha256-nnt5o/ePoVE/yVIdtfjTi42WFAZgsxjN/peN9T4C8cg=";
   };
 in
 {
@@ -18,7 +19,10 @@ in
         passthru = rec {
           autoUpdate = true;
           updateUrl = "https://api.github.com/repos/bambulab/BambuStudio/releases/latest";
-          updateRegex = ''"name"\s*:\s*"Bambu_Studio_mac-v(?P<version>[0-9.]+)-(?P<build>[0-9]+)\.dmg"'';
+          updateRegex = [
+            ''"name"\s*:\s*"Bambu_Studio_(?:mac-)?v(?P<version>[0-9.]+)-(?P<macBuild>[0-9]+)\.dmg"''
+            ''"name"\s*:\s*"BambuStudio_(?:ubu22|ubuntu22\.04)-v(?P<version>[0-9.]+)-(?P<linuxBuild>[0-9]+)\.AppImage"''
+          ];
           updateGroup = pname;
           updateFilename = "overlays/bambu-studio/default.nix";
           updateScript = [
@@ -39,7 +43,7 @@ in
           inherit passthru;
           url =
             r:
-            "https://github.com/bambulab/BambuStudio/releases/download/v${r.version}/Bambu_Studio_mac-v${r.version}-${r.build}.dmg";
+            "https://github.com/bambulab/BambuStudio/releases/download/v${r.version}/Bambu_Studio_v${r.version}-${r.macBuild}.dmg";
         };
       }
       // prev.lib.optionalAttrs (system == "x86_64-linux") {
@@ -47,8 +51,8 @@ in
           inherit pname;
           inherit (release) version;
           src = prev.fetchurl {
-            url = "https://github.com/bambulab/BambuStudio/releases/download/v${release.version}/BambuStudio_ubu22-v${release.version}-${release.build}.AppImage";
-            hash = "sha256-EyTlWqrJgF3AtIZn49qfeJoUncrdBO+M7yP+lFWDj+c=";
+            url = "https://github.com/bambulab/BambuStudio/releases/download/v${release.version}/BambuStudio_ubuntu22.04-v${release.version}-${release.linuxBuild}.AppImage";
+            hash = "sha256-MkwlyDJWF375F8x66syrVk6bZpqnTSMpc6/9x+6O8Jk=";
           };
           inherit passthru;
           meta = {

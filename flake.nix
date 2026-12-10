@@ -228,6 +228,11 @@
 
             formatter = {
               statix.priority = 1;
+              csharpier.command = toString (
+                pkgs.writeShellScript "csharpier-with-stdin" ''
+                  exec ${lib.getExe pkgs.csharpier} "$@" </dev/null
+                ''
+              );
               nixfmt.priority = 2;
               clang-format = {
                 priority = 1;
