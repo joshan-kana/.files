@@ -268,12 +268,14 @@ Item {
             enabled: !panel.busy && panel.wallpaperOverridden
         }
     ]
-    readonly property var scheduleActions: [
-        {
-            action: "WallpaperPolicy.mode",
-            glyph: policy.mode === "dayNight" ? "󰖔" : policy.mode === "interval" ? "󰥔" : "󰜺",
-            title: policy.mode === "dayNight" ? "Day/night" : policy.mode === "interval" ? "Interval" : "Off"
-        },
+    readonly property var scheduleActions: [...runtime.constraints.wallpaperRotation.mode.values.map(mode => ({
+                    action: "WallpaperPolicy.mode." + mode,
+                    title: ({
+                            off: "Off",
+                            interval: "Interval",
+                            dayNight: "Day/night"
+                        })[mode]
+                })),
         {
             action: "WallpaperPolicy.target",
             activeOnly: true,
@@ -382,10 +384,13 @@ Item {
         if (!policyActionEnabled(action))
             return;
         switch (action) {
-        case "WallpaperPolicy.mode":
+        case "WallpaperPolicy.mode.off":
+        case "WallpaperPolicy.mode.interval":
+        case "WallpaperPolicy.mode.dayNight":
             {
-                const modes = runtime.constraints.wallpaperRotation.mode.values;
-                setPolicy("mode", modes[(modes.indexOf(policy.mode) + 1) % modes.length]);
+                const mode = action.slice("WallpaperPolicy.mode.".length);
+                if (policy.mode !== mode)
+                    setPolicy("mode", mode);
                 break;
             }
         case "WallpaperPolicy.target":
@@ -441,12 +446,11 @@ Item {
         case "WallpaperPolicy.defaults":
             scheduleReset.trigger();
             break;
-        case "WallpaperPolicy.mode":
-            {
-                const modes = runtime.constraints.wallpaperRotation.mode.values;
-                (wallpaperModeChoices.itemAt((modes.indexOf(policy.mode) + 1) % modes.length) as ShellChoice)?.trigger();
-                break;
-            }
+        case "WallpaperPolicy.mode.off":
+        case "WallpaperPolicy.mode.interval":
+        case "WallpaperPolicy.mode.dayNight":
+            (wallpaperModeChoices.itemAt(runtime.constraints.wallpaperRotation.mode.values.indexOf(action.slice("WallpaperPolicy.mode.".length))) as ShellChoice)?.trigger();
+            break;
         case "WallpaperPolicy.period":
             rotationIntervalSelector.toggle();
             break;
@@ -1319,25 +1323,12 @@ Item {
                 width: parent.width - panel.theme.spacing3 * 2
                 anchors.centerIn: parent
                 spacing: panel.theme.spacing2
-                Row {
+                ShellText {
                     width: parent.width
-                    spacing: panel.theme.spacing2
-                    ShellText {
-                        width: Math.max(1, parent.width - cycleHint.implicitWidth - parent.spacing)
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Schedule mode"
-                        textRole: ShellText.Section
-                        wrapMode: Text.WordWrap
-                    }
-                    KeyHint {
-                        id: cycleHint
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        shortcut: panel.runtime.shellHint("WallpaperPolicy.mode")
-                        label: "Cycle"
-                        compact: true
-                    }
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    text: "Schedule mode"
+                    textRole: ShellText.Section
                 }
                 Flow {
                     id: modeChoices
@@ -1363,7 +1354,8 @@ Item {
                             required property int index
                             required property var modelData
                             width: Math.floor((modeChoices.width - (modeChoices.columns - 1) * modeChoices.spacing) / modeChoices.columns)
-                            height: Math.max(panel.theme.fontSize(58), implicitHeight)
+                            height: Math.max(panel.theme.fontSize(66), implicitHeight)
+                            shortcut: panel.runtime.shellHint("WallpaperPolicy.mode." + modelData.id)
                             runtime: panel.runtime
                             theme: panel.theme
                             motion: panel.motion
@@ -1374,7 +1366,7 @@ Item {
                             choices: wallpaperModeChoices
                             choiceIndex: index
                             active: panel.policy.mode === modelData.id
-                            enabled: panel.policyActionEnabled("WallpaperPolicy.mode")
+                            enabled: panel.policyActionEnabled("WallpaperPolicy.mode." + modelData.id)
                             onActivated: if (panel.policy.mode !== modelData.id)
                                 panel.setPolicy("mode", modelData.id)
                         }
@@ -1394,7 +1386,7 @@ Item {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            message: panel.policyError || (panel.policyBusy && panel.activePolicyCommand !== "status" ? "Applying schedule…" : "")
+            message: panel.policyError
             motion: panel.motion
             phase: panel.policyError.length > 0 ? "error" : "busy"
             visible: message.length > 0
@@ -1403,29 +1395,64 @@ Item {
         Item {
             id: modeDetails
             width: parent.width
-            readonly property bool intervalActive: panel.policyKnown && panel.policy.mode === "interval"
-            readonly property bool dailyActive: panel.policyKnown && panel.policy.mode === "dayNight"
-            height: intervalActive ? intervalCard.height : dailyActive ? dailyCard.height : 0
-            visible: intervalActive || dailyActive || height > 0.5
+            readonly property string requestedMode: panel.policyKnown ? panel.policy.mode : "off"
+            property string currentMode: "off"
+            property real previousIntervalOpacity: 0
+            property real previousDailyOpacity: 0
+            property real startHeight: 0
+            property real progress: 1
+            readonly property real destinationHeight: currentMode === "interval" ? intervalCard.height : currentMode === "dayNight" ? dailyCard.height : 0
+            readonly property real fromHint: Math.max(previousIntervalOpacity, previousDailyOpacity)
+            readonly property real hintFraction: fromHint + ((currentMode !== "off" ? 1 : 0) - fromHint) * progress
+            height: startHeight + (destinationHeight - startHeight) * progress
+            visible: height > 0.5 || currentMode !== "off"
             clip: true
-            Behavior on height {
-                NumberAnimation {
-                    duration: panel.motion.morph
-                    easing.type: panel.motion.morphType
-                    easing.bezierCurve: panel.motion.morphCurve
+
+            // A single height clock owns the changing content and its footer.
+            // Capture the painted state before retargeting so rapid choices
+            // continue from the current frame without restarting from zero.
+            function opacityFor(mode: string): real {
+                const from = mode === "interval" ? previousIntervalOpacity : previousDailyOpacity;
+                if (mode === currentMode) {
+                    const begin = fromHint > 0.01 && from < 0.01 ? 0.32 : 0;
+                    return Math.min(1, from + (1 - from) * Math.max(0, (progress - begin) / (fromHint > 0.01 && from < 0.01 ? 0.38 : 0.4)));
                 }
+                const end = currentMode === "off" ? 1 : 0.32;
+                return Math.max(0, from * (1 - Math.min(1, progress / end)));
+            }
+
+            function updateMode(): void {
+                if (requestedMode === currentMode)
+                    return;
+                const fromHeight = height;
+                const fromInterval = opacityFor("interval");
+                const fromDaily = opacityFor("dayNight");
+                modeTransition.stop();
+                startHeight = fromHeight;
+                previousIntervalOpacity = fromInterval;
+                previousDailyOpacity = fromDaily;
+                currentMode = requestedMode;
+                progress = panel.open && panel.policyView && panel.motion.morph > 0 ? 0 : 1;
+                if (progress === 0)
+                    modeTransition.start();
+            }
+            onRequestedModeChanged: updateMode()
+            NumberAnimation {
+                id: modeTransition
+                target: modeDetails
+                property: "progress"
+                from: 0
+                to: 1
+                duration: panel.motion.morph
+                easing.type: panel.motion.morphType
+                easing.bezierCurve: panel.motion.morphCurve
             }
 
             ShellSurface {
                 id: intervalCard
-                visible: modeDetails.intervalActive || opacity > 0.01
-                enabled: modeDetails.intervalActive
-                opacity: modeDetails.intervalActive ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: panel.motion.contentFade
-                    }
-                }
+                visible: opacity > 0.01 || modeDetails.currentMode === "interval"
+                enabled: modeDetails.currentMode === "interval"
+                opacity: modeDetails.opacityFor("interval")
                 width: parent.width
                 height: intervalContent.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
@@ -1540,14 +1567,9 @@ Item {
 
             ShellSurface {
                 id: dailyCard
-                visible: modeDetails.dailyActive || opacity > 0.01
-                enabled: modeDetails.dailyActive
-                opacity: modeDetails.dailyActive ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: panel.motion.contentFade
-                    }
-                }
+                visible: opacity > 0.01 || modeDetails.currentMode === "dayNight"
+                enabled: modeDetails.currentMode === "dayNight"
+                opacity: modeDetails.opacityFor("dayNight")
                 width: parent.width
                 height: dailyContent.implicitHeight + panel.theme.spacing3 * 2
                 theme: panel.theme
@@ -1585,7 +1607,7 @@ Item {
                         readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
                         Repeater {
                             id: phaseRepeater
-                            model: policyLayout.visible && dailyCard.visible ? 2 : 0
+                            model: panel.open ? 2 : 0
                             delegate: SchedulePhase {}
                         }
                     }
@@ -1611,22 +1633,9 @@ Item {
             onActionRequested: action => panel.invokePolicyAction(action)
         }
         ShellText {
-            readonly property bool expanded: panel.policy.mode !== "off"
-            visible: expanded || height > 0.5
-            height: expanded ? implicitHeight : 0
-            opacity: expanded ? 1 : 0
-            Behavior on height {
-                NumberAnimation {
-                    duration: panel.motion.morph
-                    easing.type: panel.motion.morphType
-                    easing.bezierCurve: panel.motion.morphCurve
-                }
-            }
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: panel.motion.contentFade
-                }
-            }
+            visible: modeDetails.hintFraction > 0
+            height: implicitHeight * modeDetails.hintFraction
+            opacity: modeDetails.hintFraction
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
@@ -1725,6 +1734,7 @@ Item {
             ShellStepper {
                 id: phaseStepper
                 width: Math.min(implicitWidth, parent.width)
+                height: Math.max(implicitHeight, panel.theme.fontSize(76))
                 anchors.horizontalCenter: parent.horizontalCenter
                 runtime: panel.runtime
                 theme: panel.theme
