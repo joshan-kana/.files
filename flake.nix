@@ -425,11 +425,6 @@
                   "--quiet"
                 ];
               };
-              lua-lint = {
-                command = lib.getExe pkgs.lua54Packages.luacheck;
-                includes = [ "*.lua" ];
-                priority = 2;
-              };
               actionlint = {
                 command = lib.getExe pkgs.actionlint;
                 includes = [
@@ -494,8 +489,7 @@
         };
 
       treefmtBaseFor =
-        system:
-        treefmt-nix.lib.evalModule (pkgsFor { inherit system; }) (treefmtModuleFor system);
+        system: treefmt-nix.lib.evalModule (pkgsFor { inherit system; }) (treefmtModuleFor system);
 
       treefmtFor =
         system:
