@@ -8,6 +8,7 @@ let
       modules = [
         {
           my.server = {
+            secretsDir = "/var/lib/fixture-secrets";
             storage = {
               appData = {
                 root = "/var/lib/alternate-apps";
@@ -15,7 +16,7 @@ let
               };
               dataRoot.path = "/srv/alternate-vault";
             };
-            lan.gateway = "192.168.1.254";
+            lan.gateway = "192.0.2.254";
           };
           my.backups.secrets.credentialsDir = "/var/lib/alternate-credentials";
         }
@@ -33,15 +34,31 @@ let
     "docker-n8n"
     "openclaw-gateway"
   ]
-  ++ lib.filter (lib.hasPrefix "matrix-bridge-") (builtins.attrNames cfg.systemd.services);
+  ++ lib.filter (lib.hasPrefix "matrix-bridge-") (builtins.attrNames alternate.systemd.services);
 
-  hasRequiredPathAssertion =
-    unit: lib.attrByPath [ unit "unitConfig" "AssertPathExists" ] null cfg.systemd.services != null;
+  assertsConsumedCredentials =
+    unit:
+    let
+      service = alternate.systemd.services.${unit};
+      paths =
+        lib.toList (service.serviceConfig.EnvironmentFile or [ ])
+        ++ map (credential: lib.last (lib.splitString ":" credential)) (
+          lib.toList (service.serviceConfig.LoadCredential or [ ])
+        )
+        ++ lib.optionals (
+          unit == "docker-n8n"
+        ) alternate.virtualisation.oci-containers.containers.n8n.environmentFiles;
+      required = lib.filter (lib.hasPrefix "/") paths;
+      assertions = lib.toList (service.unitConfig.AssertPathExists or [ ]);
+    in
+    required != [ ]
+    && builtins.all (path: lib.elem path assertions) required
+    && lib.any (lib.hasPrefix "${alternate.my.server.secretsDir}/") required;
 in
 assert lib.elem tailscaleInterface cfg.networking.firewall.trustedInterfaces;
 assert lib.attrByPath [ "allowedTCPPorts" ] [ ] tailscaleFirewall == [ ];
 assert lib.attrByPath [ "allowedUDPPorts" ] [ ] tailscaleFirewall == [ ];
-assert builtins.all hasRequiredPathAssertion requiredSecretUnits;
+assert builtins.all assertsConsumedCredentials requiredSecretUnits;
 assert builtins.all (
   name: lib.elem "docker.service" cfg.systemd.services."docker-${name}".requires
 ) (builtins.attrNames cfg.virtualisation.oci-containers.containers);
