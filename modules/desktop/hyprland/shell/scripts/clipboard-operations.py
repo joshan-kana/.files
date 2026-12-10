@@ -142,11 +142,15 @@ def mime_for(kind, data):
 
 
 def private_copy(ident, kind):
-    """Remove a retained history row, then offer its bytes as paste-once sensitive data."""
+    """Offer history as sensitive paste-once data before removing its stored entry."""
     data = decoded_history(ident)
     mime = mime_for(kind, data)
-    delete_history(ident)
     subprocess.run(["wl-copy", "--type", mime, "--sensitive", "--paste-once"], input=data, check=True, timeout=8)
+    try:
+        delete_history(ident)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        print(f"clipboard copy succeeded, but history removal failed: {error}", file=sys.stderr)
+        raise SystemExit(3) from None
 
 
 def expire_history(ident, seconds):

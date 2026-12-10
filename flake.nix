@@ -842,8 +842,8 @@
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
                 touch "$out"
               '';
-          desktop-contracts =
-            pkgs.runCommand "desktop-contracts"
+          desktop-tests =
+            pkgs.runCommand "desktop-tests"
               {
                 nativeBuildInputs = with pkgs; [
                   nodejs

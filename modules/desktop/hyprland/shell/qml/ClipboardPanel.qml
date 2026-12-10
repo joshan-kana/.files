@@ -134,11 +134,14 @@ Item {
             Quickshell.execDetached([runtime.clipboardPreview, "clear"]);
     }
 
+    property bool privateCopyPending: false
     property Process copyProcess: Process {
         stderr: panel.copyError
         onExited: (exitCode, exitStatus) => {
             const success = exitCode === 0;
-            panel.copyFeedback = success ? "COPIED" : "COPY FAILED";
+            const incomplete = panel.privateCopyPending && exitCode === 3;
+            panel.privateCopyPending = false;
+            panel.copyFeedback = incomplete ? "COPIED · HISTORY NOT REMOVED" : success ? "COPIED" : "COPY FAILED";
             panel.copyCompleted(success);
             if (success && panel.hideAfterCopy)
                 panel.hide();
@@ -340,7 +343,8 @@ Item {
             if (entry.pinned || entry.kind === "BINARY" || copyProcess.running || !runtime.clipboardOperations)
                 return;
             hideAfterCopy = true;
-            copyFeedback = "REMOVING HISTORY · COPYING ONCE";
+            privateCopyPending = true;
+            copyFeedback = "COPYING ONCE · REMOVING HISTORY";
             copyProcess.exec([runtime.clipboardOperations, "private-copy", String(entry.id), entry.kind]);
             return;
         }
@@ -855,7 +859,7 @@ Item {
                         runtime: panel.runtime
                         theme: panel.theme
                         text: panel.copyFeedback
-                        color: panel.copyFeedback === "COPY FAILED" ? panel.theme.readableRoleColor("critical") : panel.theme.textMuted
+                        color: panel.copyFeedback === "COPY FAILED" || panel.copyFeedback === "COPIED · HISTORY NOT REMOVED" ? panel.theme.readableRoleColor("critical") : panel.theme.textMuted
                         font.pixelSize: panel.theme.fontSize(10)
                         elide: Text.ElideRight
                     }
