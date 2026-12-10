@@ -377,6 +377,25 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
             # Advertise a broader IPv4 route so the directly connected home
             # 192.168.1.0/24 route wins on roaming clients by longest-prefix match.
             homeAdvertisedRoutes = "192.168.0.0/23,fd7a:115c:a1e0:b1a:0:1:c0a8:100/120";
+
+            # Shell functions keep arguments inside Bash; only the file reference reaches the CLI.
+            tailscaleFileAuth = ''
+              tailscale() {
+                if [[ "$1" != up ]]; then
+                  ${lib.getExe config.services.tailscale.package} "$@"
+                  return
+                fi
+
+                if [[ $# -lt 3 || "$2" != --auth-key || -z "$3" || "$3" == \?* ]]; then
+                  echo "Tailscale authentication key missing or unexpected authentication arguments" >&2
+                  return 1
+                fi
+
+                local key="$3"
+                shift 3
+                printf '%s' "$key" | ${lib.getExe config.services.tailscale.package} up --auth-key=file:/dev/stdin "$@"
+              }
+            '';
           in
           {
             networking.firewall.trustedInterfaces = [ config.services.tailscale.interfaceName ];
@@ -429,23 +448,38 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
                   exit 0
                 fi
 
+                clientId="$(<${lib.escapeShellArg "${server.secretsDir}/tailscale-oauth-client-id"})"
+                clientSecret="$(<${lib.escapeShellArg config.services.tailscale.authKeyFile})"
+                if [[ -z "$clientId" || -z "$clientSecret" ]]; then
+                  echo "Tailscale OAuth credentials are empty" >&2
+                  exit 1
+                fi
+
                 token="$(${pkgs.curl}/bin/curl -fsS --max-time 5 \
-                  --data-urlencode "client_id=$(cat ${server.secretsDir}/tailscale-oauth-client-id)" \
-                  --data-urlencode "client_secret=$(cat ${server.secretsDir}/tailscale-oauth-client-secret)" \
+                  --data-urlencode client_id@<(printf '%s' "$clientId") \
+                  --data-urlencode client_secret@<(printf '%s' "$clientSecret") \
                   --data-urlencode "scope=devices:core" \
                   --data-urlencode "tags=tag:nixos-server" \
                   https://api.tailscale.com/api/v2/oauth/token | \
-                  ${pkgs.jq}/bin/jq -er .access_token)"
+                  ${pkgs.jq}/bin/jq -er '.access_token | strings | select(length > 0)')"
 
-                ${pkgs.curl}/bin/curl -fsS --max-time 5 -u "$token:" \
+                auth="$(printf '%s:' "$token" | ${pkgs.coreutils}/bin/base64 -w0)"
+                authenticatedCurl() {
+                  printf 'Authorization: Basic %s\n' "$auth" |
+                    ${pkgs.curl}/bin/curl -fsS --max-time 5 --header @- "$@"
+                }
+
+                authenticatedCurl \
                   'https://api.tailscale.com/api/v2/tailnet/-/devices?isEphemeral=true&tags=tag%3Anixos-server' | \
                   ${pkgs.jq}/bin/jq -r \
                     '.devices[] | select(.hostname == "${config.networking.hostName}") | .nodeId' | \
                   while read -r id; do
-                    ${pkgs.curl}/bin/curl -fsS --max-time 5 -X DELETE -u "$token:" \
-                      "https://api.tailscale.com/api/v2/device/$id" >/dev/null
+                    authenticatedCurl -X DELETE "https://api.tailscale.com/api/v2/device/$id" >/dev/null
                   done
               '';
+
+              # Intercept the upstream shell invocation until nixpkgs uses file-based authentication.
+              script = lib.mkBefore tailscaleFileAuth;
               serviceConfig = {
                 Restart = "on-failure";
                 RestartSec = "10s";
@@ -473,9 +507,17 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
                   exit 0
                 fi
 
-                ${config.services.tailscale.package}/bin/tailscale up --force-reauth --timeout=30s \
-                  --auth-key="$(cat ${config.services.tailscale.authKeyFile})?ephemeral=true&preauthorized=true" \
-                  ${lib.escapeShellArgs config.services.tailscale.extraUpFlags}
+                ${tailscaleFileAuth}
+                tailscale up --auth-key "$(cat ${lib.escapeShellArg config.services.tailscale.authKeyFile})${
+                  lib.pipe config.services.tailscale.authKeyParameters [
+                    (lib.filterAttrs (_: value: value != null))
+                    (lib.mapAttrsToList (
+                      name: value: "${name}=${if builtins.isBool value then lib.boolToString value else toString value}"
+                    ))
+                    (lib.concatStringsSep "&")
+                    (query: lib.optionalString (query != "") "?${query}")
+                  ]
+                }" --force-reauth --timeout=30s ${lib.escapeShellArgs config.services.tailscale.extraUpFlags}
               '';
             };
 
