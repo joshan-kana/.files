@@ -68,6 +68,55 @@ class PaletteIndexContracts(unittest.TestCase):
                 with self.subTest(query=query):
                     self.assertEqual(json.loads(run("search", query)), [])
 
+    def test_search_roots_never_index_or_preview_private_directories(self):
+        """Configured traversal and symlink ancestors cannot bypass private exclusions."""
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            selected = home / "Documents"
+            selected.mkdir(parents=True)
+            public = selected / "visible-public-note.txt"
+            public.write_text("public")
+            private = home / ".ssh"
+            nested = private / "inside"
+            nested.mkdir(parents=True)
+            secret = nested / "private-hidden-note.txt"
+            secret.write_text("private")
+            (home / "shortcut").symlink_to(private, target_is_directory=True)
+
+            runtime = home / ".config/desktop-shell/runtime.json"
+            runtime.parent.mkdir(parents=True)
+            runtime.write_text(
+                json.dumps(
+                    {
+                        "palette": {
+                            "fileRoots": [
+                                "Documents",
+                                "Documents/../.ssh",
+                                ".ssh",
+                                "shortcut/inside",
+                            ]
+                        }
+                    }
+                )
+            )
+            env = {
+                **os.environ,
+                "HOME": str(home),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "XDG_CACHE_HOME": str(home / "cache"),
+                "XDG_DATA_HOME": str(home / "data"),
+                "DESKTOP_SHELL_RUNTIME": str(runtime),
+            }
+            with patch.dict(os.environ, env), patch("pathlib.Path.home", return_value=home):
+                spec = importlib.util.spec_from_file_location("palette_private_roots", SOURCE)
+                indexer = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(indexer)
+                indexer.index()
+
+                self.assertEqual([item["path"] for item in indexer.query("visible-public-note")], [str(public)])
+                self.assertEqual(indexer.query("private-hidden-note"), [])
+                self.assertIsNone(indexer.preview_indexed_file(str(secret)))
+
     def test_incremental_changes_respect_the_same_global_limit_as_a_clean_scan(self):
         """Directory events must not evade the file cap or strand emptied slots."""
         with tempfile.TemporaryDirectory() as directory:

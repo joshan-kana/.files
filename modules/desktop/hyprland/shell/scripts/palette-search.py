@@ -66,20 +66,26 @@ def declared_roots():
 
 
 def search_roots():
-    """Return existing safe search roots for local file discovery."""
-    home = Path.home()
+    """Return canonical roots without private directories or traversal."""
+    home = Path.home().resolve()
     store = Path("/nix/store")
-    result = [
-        root
-        for root in declared_roots()
-        if root.is_absolute()
-        and root.is_dir()
-        and not root.is_symlink()
-        and root != home
-        and root != store
-        and root not in store.parents
-        and store not in root.parents
-    ]
+    result = []
+    for candidate in declared_roots():
+        if not candidate.is_absolute() or ".." in candidate.parts or candidate.is_symlink():
+            continue
+        try:
+            root = candidate.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if (
+            not root.is_dir()
+            or any(part.startswith(".") for part in root.parts)
+            or root in (home, store)
+            or root in store.parents
+            or store in root.parents
+        ):
+            continue
+        result.append(root)
     return list(dict.fromkeys(result))
 
 
@@ -519,16 +525,15 @@ def launch_url_with_application(desktop_id, url):
 def preview_indexed_file(filename):
     """Only inspect currently indexed local paths, never arbitrary user input."""
     path = Path(filename)
-    roots = [root for root in search_roots() if is_indexable(path, root)]
-    if not path.is_absolute() or not roots:
-        return None
     try:
+        if not path.is_absolute() or path != path.resolve(strict=True):
+            return None
+        roots = [root for root in search_roots() if is_indexable(path, root)]
+        if not roots:
+            return None
         with contextlib.closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=0.25)) as db:
             indexed = db.execute("SELECT kind FROM items WHERE path = ? LIMIT 1", (str(path),)).fetchone()
         if indexed is None or indexed[0] == 2:
-            return None
-        relative = path.relative_to(roots[0])
-        if any((roots[0] / Path(*relative.parts[:index])).is_symlink() for index in range(1, len(relative.parts) + 1)):
             return None
         details = path.stat()
         if not (path.is_dir() or path.is_file()):
@@ -550,7 +555,7 @@ def preview_indexed_file(filename):
             with path.open("rb") as source:
                 info["excerpt"] = source.read(768).decode("utf-8", errors="replace").replace("\r", "").replace("\n", " ↵ ").strip()[:480]
         return info
-    except (OSError, sqlite3.Error, ValueError):
+    except (OSError, sqlite3.Error, ValueError, RuntimeError):
         return None
 
 
