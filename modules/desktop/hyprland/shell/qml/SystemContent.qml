@@ -181,6 +181,22 @@ FocusScope {
     // Collection details consume U/D and PgUp/PgDn themselves rather than
     // delegating to the hub viewport. The shared footer still names their keys.
     readonly property bool detailUsesLocalPaging: recordingsOpen || themeOpen || (networkOpen && !networkPanel.panel?.profileEditing) || bluetoothOpen || trayMenuOpen || (wallpaperOpen && wallpaperPanel.panel?.view === "gallery")
+    // Only advertise local page keys if the selected collection can move.
+    readonly property bool detailPageNavigationUseful: {
+        if (recordingsOpen)
+            return (recordingsPanel.panel?.entries?.length || 0) > 1 && !recordingsPanel.panel?.ocrVisible && !recordingsPanel.panel?.exportOptionsOpen;
+        if (themeOpen)
+            return (themePanel.panel?.filteredThemes?.length || 0) > 1;
+        if (networkOpen)
+            return !networkPanel.panel?.profileEditing && !networkPanel.panel?.detailView && (networkPanel.panel?.savedView ? (networkPanel.panel?.savedProfiles?.length || 0) : (networkPanel.panel?.networks?.length || 0)) > 1;
+        if (bluetoothOpen)
+            return !bluetoothPanel.panel?.deviceDetail && (bluetoothPanel.panel?.devices?.length || 0) > 1;
+        if (trayMenuOpen)
+            return !!trayMenu.panel?.pageNavigationUseful;
+        if (wallpaperOpen && wallpaperPanel.panel?.view === "gallery")
+            return (wallpaperPanel.panel?.filteredEntries?.length || 0) > 1;
+        return false;
+    }
     // Session keeps its positional six-action grid; collections page locally.
     readonly property bool detailReservesScrollLetters: mixerOpen
     readonly property bool recordingsOpen: recordingsPanel.open

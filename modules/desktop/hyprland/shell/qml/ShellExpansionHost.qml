@@ -205,7 +205,7 @@ PanelWindow {
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
     // Nested collections own their paging. All owners yield to focused text
     // input, while non-text modes keep their own explicit constraints.
-    readonly property bool localPageKeysAvailable: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "activity" || expansionState.currentName === "calendar" || (systemContent && systemContent.detailUsesLocalPaging))
+    readonly property bool localPageKeysAvailable: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "activity" && !!activityContent?.pageNavigationUseful || expansionState.currentName === "calendar" && !!calendarContent?.pageNavigationUseful || (systemContent && systemContent.detailUsesLocalPaging && systemContent.detailPageNavigationUseful))
     readonly property bool footerPageKeysAvailable: (hostPageKeysAvailable || localPageKeysAvailable) && !(calendarContent && calendarContent.calendarPickerOpen) && !(systemContent && (systemContent.mixerOpen || systemContent.audioChooserOpen))
     readonly property bool footerScrollLettersAvailable: footerPageKeysAvailable && (localPageKeysAvailable || hostScrollLettersAvailable)
     readonly property bool detailVisible: !!systemContent && systemContent.detailsVisible
@@ -519,7 +519,8 @@ PanelWindow {
         function onDetailSubviewTransitionStarting(): void {
             if (!host.expansionState.hasCurrent || host.expansionState.currentName !== "system" || !host.contentExpanded || host.closing)
                 return;
-            host.beginNavigationMorph(host.motion.morph);
+            if (!host.navigationMorphActive)
+                host.beginNavigationMorph(host.motion.morph);
             geometryUpdate.restart();
         }
         function onCurrentDetailChanged(): void {
@@ -532,7 +533,10 @@ PanelWindow {
             // Detail views reuse the Controls loader. Capture the current
             // silhouette before their new implicit sizes can restart a height
             // Behavior, then reveal the settled target in one shared phase.
-            host.beginNavigationMorph(host.motion.normal);
+            // A detail subview can already own this morph. Continue that
+            // transaction rather than restarting from an intermediate frame.
+            if (!host.navigationMorphActive)
+                host.beginNavigationMorph(host.motion.normal);
             // Commit after the detail's new layout has propagated. Starting
             // immediately can consume animation time against the old height.
             geometryUpdate.restart();
@@ -576,17 +580,8 @@ PanelWindow {
             host.updateContentGeometry(true);
             host.labelMorphToWidth = host.targetWidth;
             host.labelMorphToHeight = host.targetHeight;
-            // Nested destinations are recomputed as a result of the mode
-            // change. Read them once after QML settles that binding pass;
-            // the surface and every row then share the same painted phase.
-            const revision = host.motion.labelMorphRevision;
-            Qt.callLater(() => {
-                if (revision !== host.motion.labelMorphRevision || !host.labelMorphSurfaceActive)
-                    return;
-                host.updateContentGeometry(true);
-                host.labelMorphToWidth = host.targetWidth;
-                host.labelMorphToHeight = host.targetHeight;
-            });
+            // The destination is committed once. A later binding pass must
+            // not move the endpoint while tiles and contour share this phase.
         }
         function onLabelMorphFinished(): void {
             // The committed endpoint is already measured. A finished signal
@@ -1253,12 +1248,7 @@ PanelWindow {
                                     shortcut: host.runtime.shortcutHint("hubNext"),
                                     label: "Next"
                                 }
-                            ].filter(item => item.shortcut.length > 0) : []).concat(host.textEditorFocused ? [] : [
-                            {
-                                shortcut: host.runtime.shellHint("ShellExpansionHost.back"),
-                                label: host.escapeHintLabel
-                            }
-                        ]).concat([
+                            ].filter(item => item.shortcut.length > 0) : []).concat([
                             {
                                 shortcut: host.runtime.shellHint("ShellExpansionHost.closeAll"),
                                 label: "Close all"

@@ -46,6 +46,7 @@ FocusScope {
 
     implicitWidth: 780
     implicitHeight: content.implicitHeight
+    readonly property bool pageNavigationUseful: !calendarPickerOpen && qmlAgenda.events.length > agendaView.pageSize
     // Wider dates and compact rows use the whole calendar card without
     // inflating Home. Selection becomes a deliberate horizontal pill.
     readonly property real daySize: Math.min(38, Math.max(23, (leftColumn.width - 126 - theme.spacing4 * 2 - theme.spacing1 * 6) / 7))
