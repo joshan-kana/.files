@@ -88,6 +88,9 @@ Item {
     readonly property var collections: ["", ...new Set(entries.map(path => path.startsWith(libraryRoot) ? path.slice(libraryRoot.length, path.lastIndexOf("/")) : "").filter(value => value.length > 0))].sort()
     property string view: "gallery"
     readonly property bool policyView: view === "schedule"
+    // Schedule cards animate their layout; the enclosing hub follows that
+    // painted height instead of independently animating a stale destination.
+    readonly property bool animatesContentHeight: policyView
     property var policy: runtime.configData.wallpaperRotation
     property bool policyKnown: false
     property bool policyOverridden: false
@@ -1397,170 +1400,202 @@ Item {
             visible: message.length > 0
             height: visible ? implicitHeight : 0
         }
-        ShellSurface {
-            id: intervalCard
-            visible: panel.policyKnown && panel.policy.mode === "interval"
+        Item {
+            id: modeDetails
             width: parent.width
-            height: intervalContent.implicitHeight + panel.theme.spacing3 * 2
-            theme: panel.theme
-            motion: panel.motion
-            surfaceLayer: ShellSurface.Group
-            cornerRadius: panel.theme.radiusLarge
-            property double clockSeconds: Date.now() / 1000
-            Timer {
-                running: panel.open && panel.policyView && intervalCard.visible
-                interval: 1000
-                repeat: true
-                triggeredOnStart: true
-                onTriggered: intervalCard.clockSeconds = Date.now() / 1000
+            readonly property bool intervalActive: panel.policyKnown && panel.policy.mode === "interval"
+            readonly property bool dailyActive: panel.policyKnown && panel.policy.mode === "dayNight"
+            height: intervalActive ? intervalCard.height : dailyActive ? dailyCard.height : 0
+            visible: intervalActive || dailyActive || height > 0.5
+            clip: true
+            Behavior on height {
+                NumberAnimation {
+                    duration: panel.motion.morph
+                    easing.type: panel.motion.morphType
+                    easing.bezierCurve: panel.motion.morphCurve
+                }
             }
-            Column {
-                id: intervalContent
-                width: parent.width - panel.theme.spacing3 * 2
-                anchors.centerIn: parent
-                spacing: panel.theme.spacing3
-                Row {
-                    width: parent.width
-                    spacing: panel.theme.spacing2
-                    Column {
-                        width: Math.max(1, parent.width - rotationIntervalSelector.width - parent.spacing)
-                        anchors.verticalCenter: parent.verticalCenter
-                        ShellText {
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            text: panel.nextDue > 0 ? Math.max(0, Math.ceil((panel.nextDue - intervalCard.clockSeconds) / 60)) + " min" : "Not scheduled"
-                            textRole: ShellText.Display
-                            color: panel.theme.readableRoleColor("wallpaper")
+
+            ShellSurface {
+                id: intervalCard
+                visible: modeDetails.intervalActive || opacity > 0.01
+                enabled: modeDetails.intervalActive
+                opacity: modeDetails.intervalActive ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: panel.motion.contentFade
+                    }
+                }
+                width: parent.width
+                height: intervalContent.implicitHeight + panel.theme.spacing3 * 2
+                theme: panel.theme
+                motion: panel.motion
+                surfaceLayer: ShellSurface.Group
+                cornerRadius: panel.theme.radiusLarge
+                property double clockSeconds: Date.now() / 1000
+                Timer {
+                    running: panel.open && panel.policyView && intervalCard.visible
+                    interval: 1000
+                    repeat: true
+                    triggeredOnStart: true
+                    onTriggered: intervalCard.clockSeconds = Date.now() / 1000
+                }
+                Column {
+                    id: intervalContent
+                    width: parent.width - panel.theme.spacing3 * 2
+                    anchors.centerIn: parent
+                    spacing: panel.theme.spacing3
+                    Row {
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        Column {
+                            width: Math.max(1, parent.width - rotationIntervalSelector.width - parent.spacing)
+                            anchors.verticalCenter: parent.verticalCenter
+                            ShellText {
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: panel.nextDue > 0 ? Math.max(0, Math.ceil((panel.nextDue - intervalCard.clockSeconds) / 60)) + " min" : "Not scheduled"
+                                textRole: ShellText.Display
+                                color: panel.theme.readableRoleColor("wallpaper")
+                            }
+                            ShellText {
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                text: panel.nextDue > 0 ? "Next change · " + ClockFormatting.wallClock(new Date(panel.nextDue * 1000)) : "No next change reported"
+                                textRole: ShellText.Supporting
+                            }
                         }
-                        ShellText {
+                        ShellValueSelector {
+                            id: rotationIntervalSelector
+                            width: Math.min(panel.theme.fontSize(295), Math.max(panel.theme.fontSize(160), parent.width * 0.47))
                             runtime: panel.runtime
                             theme: panel.theme
-                            text: panel.nextDue > 0 ? "Next change · " + ClockFormatting.wallClock(new Date(panel.nextDue * 1000)) : "No next change reported"
-                            textRole: ShellText.Supporting
+                            motion: panel.motion
+                            title: "Rotation interval"
+                            shortcut: panel.runtime.shellHint("WallpaperPolicy.period")
+                            confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
+                            exactEditable: true
+                            editShortcut: panel.runtime.shellHint("WallpaperPolicy.editPeriod")
+                            readonly property var values: [...new Set([...panel.runtime.constraints.wallpaperRotation.intervalMinutes.values, panel.policy.intervalMinutes])].sort((a, b) => a - b)
+                            options: values.map(minutes => minutes + " min")
+                            selectedIndex: values.indexOf(panel.policy.intervalMinutes)
+                            exactText: panel.policy.intervalMinutes + " min"
+                            editText: String(panel.policy.intervalMinutes)
+                            validateExact: text => NumericValue.parse(text, panel.runtime.constraints.wallpaperRotation.intervalMinutes.min, panel.runtime.constraints.wallpaperRotation.intervalMinutes.max, true)
+                            enabled: panel.policyActionEnabled("WallpaperPolicy.period")
+                            onExactCommitted: minutes => panel.setPolicy("intervalMinutes", Number(minutes))
+                            onChosen: index => panel.setPolicy("intervalMinutes", values[index])
+                            onEditEnded: panel.keyboardRequested()
                         }
                     }
-                    ShellValueSelector {
-                        id: rotationIntervalSelector
-                        width: Math.min(panel.theme.fontSize(295), Math.max(panel.theme.fontSize(160), parent.width * 0.47))
+                    LevelTrack {
+                        width: parent.width
+                        theme: panel.theme
+                        motion: panel.motion
+                        known: panel.nextDue > 0
+                        fraction: Math.max(0, Math.min(1, (panel.nextDue - intervalCard.clockSeconds) / (panel.policy.intervalMinutes * 60)))
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        ShellText {
+                            width: Math.max(1, parent.width - favoriteSwitch.width - parent.spacing)
+                            anchors.verticalCenter: parent.verticalCenter
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: "Favourites only"
+                            textRole: ShellText.Action
+                            wrapMode: Text.WordWrap
+                        }
+                        ShellAction {
+                            id: favoriteSwitch
+                            width: implicitWidth
+                            height: implicitHeight
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Schedule favourite wallpapers only"
+                            iconOnly: true
+                            switchControl: true
+                            compact: true
+                            active: panel.policy.favoritesOnly
+                            shortcut: panel.runtime.shellHint("WallpaperPolicy.favorites")
+                            enabled: panel.policyActionEnabled("WallpaperPolicy.favorites")
+                            onActivated: panel.invokePolicyAction("WallpaperPolicy.favorites")
+                        }
+                    }
+                    GalleryActionBar {
+                        id: intervalActions
+                        width: parent.width
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
-                        title: "Rotation interval"
-                        shortcut: panel.runtime.shellHint("WallpaperPolicy.period")
-                        confirmShortcut: panel.runtime.shellHint("SystemContent.legend.activate_confirm")
-                        exactEditable: true
-                        editShortcut: panel.runtime.shellHint("WallpaperPolicy.editPeriod")
-                        readonly property var values: [...new Set([...panel.runtime.constraints.wallpaperRotation.intervalMinutes.values, panel.policy.intervalMinutes])].sort((a, b) => a - b)
-                        options: values.map(minutes => minutes + " min")
-                        selectedIndex: values.indexOf(panel.policy.intervalMinutes)
-                        exactText: panel.policy.intervalMinutes + " min"
-                        editText: String(panel.policy.intervalMinutes)
-                        validateExact: text => NumericValue.parse(text, panel.runtime.constraints.wallpaperRotation.intervalMinutes.min, panel.runtime.constraints.wallpaperRotation.intervalMinutes.max, true)
-                        enabled: panel.policyActionEnabled("WallpaperPolicy.period")
-                        onExactCommitted: minutes => panel.setPolicy("intervalMinutes", Number(minutes))
-                        onChosen: index => panel.setPolicy("intervalMinutes", values[index])
-                        onEditEnded: panel.keyboardRequested()
+                        entries: panel.scheduleActions.filter(entry => ["WallpaperPolicy.collection", "WallpaperPolicy.next"].includes(entry.action)).map(entry => Object.assign({}, entry, {
+                                enabled: panel.policyActionEnabled(entry.action)
+                            }))
+                        onActionRequested: action => panel.invokePolicyAction(action)
                     }
                 }
-                LevelTrack {
-                    width: parent.width
-                    theme: panel.theme
-                    motion: panel.motion
-                    known: panel.nextDue > 0
-                    fraction: Math.max(0, Math.min(1, (panel.nextDue - intervalCard.clockSeconds) / (panel.policy.intervalMinutes * 60)))
+            }
+
+            ShellSurface {
+                id: dailyCard
+                visible: modeDetails.dailyActive || opacity > 0.01
+                enabled: modeDetails.dailyActive
+                opacity: modeDetails.dailyActive ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: panel.motion.contentFade
+                    }
                 }
-                Row {
-                    width: parent.width
-                    spacing: panel.theme.spacing2
+                width: parent.width
+                height: dailyContent.implicitHeight + panel.theme.spacing3 * 2
+                theme: panel.theme
+                motion: panel.motion
+                surfaceLayer: ShellSurface.Group
+                cornerRadius: panel.theme.radiusLarge
+                Column {
+                    id: dailyContent
+                    width: parent.width - panel.theme.spacing3 * 2
+                    anchors.centerIn: parent
+                    spacing: panel.theme.spacing3
                     ShellText {
-                        width: Math.max(1, parent.width - favoriteSwitch.width - parent.spacing)
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
                         runtime: panel.runtime
                         theme: panel.theme
-                        text: "Favourites only"
-                        textRole: ShellText.Action
+                        text: panel.policyPhase ? "Current phase · " + panel.policyPhase : "Daily schedule"
+                        textRole: ShellText.Section
                         wrapMode: Text.WordWrap
                     }
-                    ShellAction {
-                        id: favoriteSwitch
-                        width: implicitWidth
+                    ScheduleBand {
+                        width: parent.width
                         height: implicitHeight
                         runtime: panel.runtime
                         theme: panel.theme
                         motion: panel.motion
-                        title: "Schedule favourite wallpapers only"
-                        iconOnly: true
-                        switchControl: true
-                        compact: true
-                        active: panel.policy.favoritesOnly
-                        shortcut: panel.runtime.shellHint("WallpaperPolicy.favorites")
-                        enabled: panel.policyActionEnabled("WallpaperPolicy.favorites")
-                        onActivated: panel.invokePolicyAction("WallpaperPolicy.favorites")
+                        label: "Night wallpaper phase"
+                        startMinute: panel.policy.nightStart
+                        endMinute: panel.policy.dayStart
+                        phaseColor: panel.theme.roleColor("night")
                     }
-                }
-                GalleryActionBar {
-                    id: intervalActions
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    entries: panel.scheduleActions.filter(entry => ["WallpaperPolicy.collection", "WallpaperPolicy.next"].includes(entry.action)).map(entry => Object.assign({}, entry, {
-                            enabled: panel.policyActionEnabled(entry.action)
-                        }))
-                    onActionRequested: action => panel.invokePolicyAction(action)
-                }
-            }
-        }
-
-        ShellSurface {
-            visible: panel.policyKnown && panel.policy.mode === "dayNight"
-            width: parent.width
-            height: dailyContent.implicitHeight + panel.theme.spacing3 * 2
-            theme: panel.theme
-            motion: panel.motion
-            surfaceLayer: ShellSurface.Group
-            cornerRadius: panel.theme.radiusLarge
-            Column {
-                id: dailyContent
-                width: parent.width - panel.theme.spacing3 * 2
-                anchors.centerIn: parent
-                spacing: panel.theme.spacing3
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: panel.policyPhase ? "Current phase · " + panel.policyPhase : "Daily schedule"
-                    textRole: ShellText.Section
-                    wrapMode: Text.WordWrap
-                }
-                ScheduleBand {
-                    width: parent.width
-                    height: implicitHeight
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    label: "Night wallpaper phase"
-                    startMinute: panel.policy.nightStart
-                    endMinute: panel.policy.dayStart
-                    phaseColor: panel.theme.roleColor("night")
-                }
-                Flow {
-                    id: phaseFlow
-                    width: parent.width
-                    spacing: panel.theme.spacing2
-                    readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
-                    Repeater {
-                        id: phaseRepeater
-                        model: policyLayout.visible && panel.policy.mode === "dayNight" ? 2 : 0
-                        delegate: SchedulePhase {}
+                    Flow {
+                        id: phaseFlow
+                        width: parent.width
+                        spacing: panel.theme.spacing2
+                        readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
+                        Repeater {
+                            id: phaseRepeater
+                            model: policyLayout.visible && dailyCard.visible ? 2 : 0
+                            delegate: SchedulePhase {}
+                        }
                     }
-                }
-                MarqueeText {
-                    width: parent.width
-                    text: "Selected wallpaper · " + (panel.scheduleCandidate ? panel.scheduleCandidate.split("/").pop() : "None")
-                    color: panel.theme.textMuted
-                    font.family: panel.runtime.fontSans
-                    font.pixelSize: panel.theme.fontSupporting
+                    MarqueeText {
+                        width: parent.width
+                        text: "Selected wallpaper · " + (panel.scheduleCandidate ? panel.scheduleCandidate.split("/").pop() : "None")
+                        color: panel.theme.textMuted
+                        font.family: panel.runtime.fontSans
+                        font.pixelSize: panel.theme.fontSupporting
+                    }
                 }
             }
         }
@@ -1576,7 +1611,22 @@ Item {
             onActionRequested: action => panel.invokePolicyAction(action)
         }
         ShellText {
-            visible: panel.policy.mode !== "off"
+            readonly property bool expanded: panel.policy.mode !== "off"
+            visible: expanded || height > 0.5
+            height: expanded ? implicitHeight : 0
+            opacity: expanded ? 1 : 0
+            Behavior on height {
+                NumberAnimation {
+                    duration: panel.motion.morph
+                    easing.type: panel.motion.morphType
+                    easing.bezierCurve: panel.motion.morphCurve
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.contentFade
+                }
+            }
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme

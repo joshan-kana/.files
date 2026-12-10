@@ -30,6 +30,7 @@ Loader {
     }
 
     readonly property var panel: item
+    readonly property bool animatesContentHeight: !!panel && panel.animatesContentHeight === true
     property bool pendingOpen: false
     property var pendingMenuItem: null
     readonly property bool open: panel && panel.open !== undefined ? !!panel.open : pendingOpen
