@@ -47,7 +47,7 @@ Column {
                 fields.push({
                     key: "audio." + parameter.key,
                     title: parameter.title,
-                    readback: parameter.timingRate ? "Restore declared timing" : "Restore declared response",
+                    readback: parameter.timingRate ? "Default timing" : "Default response",
                     modified,
                     enabled: modified
                 });
