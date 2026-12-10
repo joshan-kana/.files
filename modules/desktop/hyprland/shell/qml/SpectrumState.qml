@@ -19,6 +19,7 @@ QtObject {
 
     property var bands: []
     property var targetBands: []
+    property int bandCount: 0
     // Reuse alternating output buffers. Each published frame has a different
     // identity so QML bindings are notified without allocating a new array.
     property var frameA: []
@@ -51,6 +52,8 @@ QtObject {
 
     function updateBands(values: var): void {
         const next = values || [];
+        if (bandCount !== next.length)
+            bandCount = next.length;
         const incomingEnergy = next.some(value => value > 0.002);
 
         // Native visualisers interpolate the full target independently of
@@ -138,6 +141,7 @@ QtObject {
                 decaying = false;
                 bands = [];
                 targetBands = [];
+                bandCount = 0;
                 hasEnergy = false;
             }
         }
@@ -155,6 +159,7 @@ QtObject {
         if (!decaying) {
             bands = [];
             targetBands = [];
+            bandCount = 0;
             hasEnergy = false;
         }
         rms = 0;

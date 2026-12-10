@@ -15,7 +15,7 @@ Item {
     // Hidden, prewarmed hub pages retain their models but do no visualizer
     // calculations. Enabled is inherited from the owning inactive Loader.
     readonly property bool rendering: enabled && visible && opacity > 0 && width > 0 && height > 0 && spectrum.hasEnergy
-    readonly property int count: Math.min(barCount, spectrum.targetBands.length)
+    readonly property int count: Math.min(barCount, spectrum.bandCount)
 
     // Analyser bands are logarithmic. The inverse-warped sampling boundaries
     // change only when the display scale or bar count changes.
