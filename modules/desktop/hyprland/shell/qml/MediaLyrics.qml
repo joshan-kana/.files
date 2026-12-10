@@ -85,6 +85,7 @@ Item {
             readonly property string backgroundLyrics: backgrounds.map(voice => voice.text).join("  ")
             readonly property bool backgroundActive: backgrounds.some(voice => root.lyrics.position >= voice.at && root.lyrics.position < voice.end)
             readonly property bool duet: root.duetLayout && modelData.duet === true
+            readonly property real nextLineAt: root.lyrics.displayLines[index + 1]?.at ?? NaN
             readonly property var segments: hasWords && highlight === "word" ? modelData.words : [
                 {
                     text: modelData.text,
@@ -146,7 +147,15 @@ Item {
                     delegate: Item {
                         id: word
                         required property var modelData
-                        readonly property real fill: Lyrics.lyricFill(lineRow.highlight, modelData.from, modelData.to, root.lyrics.position, lineRow.current)
+                        readonly property real fill: {
+                            if (lineRow.highlight === "word") {
+                                if (lineRow.index < root.currentLine && Number.isFinite(modelData.to) && modelData.to <= lineRow.nextLineAt)
+                                    return 1;
+                                if (lineRow.index > root.currentLine && Number.isFinite(modelData.from) && Number.isFinite(modelData.to) && modelData.to >= modelData.from && modelData.from >= lineRow.modelData.at)
+                                    return 0;
+                            }
+                            return Lyrics.lyricFill(lineRow.highlight, modelData.from, modelData.to, root.lyrics.position, lineRow.current);
+                        }
                         readonly property bool singing: lineRow.highlight === "word" && root.lyrics.playing && lineRow.current && fill > 0 && fill < 1
                         implicitWidth: baseText.implicitWidth
                         implicitHeight: baseText.implicitHeight
