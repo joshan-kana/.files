@@ -1,7 +1,5 @@
 # Documentation
 
-Maintain runbooks and conventions under `docs/manual/src/`; navigation is assembled in `docs/default.nix`. Keep generated reference pages and build outputs out of Git. Track generated inputs only when required by the implementation.
+Runbooks and conventions live under `docs/manual/src/`; navigation is assembled by `docs/default.nix`. Generated reference pages and build outputs are not committed, while inputs required to generate them remain tracked.
 
-Derive inventories, paths, defaults, and other mutable configuration facts from their authoritative definitions. Use independent, illustrative names and values in examples rather than assuming the current fleet, installed applications, or personal preferences. Exact host settings belong in generated reference or host-specific runbooks where they are operationally necessary.
-
-Document behavior, decisions, and rationale rather than the requests or discussions that produced them. Keep change history in Git and pull requests. Link to the infrastructure handbook for cross-project policy.
+Inventories, paths, defaults, and other mutable configuration facts come from their authoritative definitions rather than manually maintained copies. Illustrative examples use independent names and values instead of current fleet settings or personal preferences. Operational host-specific facts belong in generated references or the relevant runbook.

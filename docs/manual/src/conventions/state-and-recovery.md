@@ -1,23 +1,9 @@
 # State and recovery
 
-Persistent data requires defined storage, ownership, backup coverage, and a tested restoration path.
+Application scopes declare their persistent paths, identities, permissions, and backup participation. The storage scope owns filesystems and mounts. Paths derive from the shared host storage policy, including account-state requirements needed to restore ownership.
 
-## Storage ownership
+## Persistent data changes
 
-Use the owning host's shared storage policy for application state and large data. An application scope declares its required paths, permissions, and backup participation; the storage scope owns filesystems and mounts.
+Repository-owned data migrations are one-time operations performed manually on affected hosts. Declarative configuration describes the final state; runtime and activation code must not retain migration scripts, legacy-format readers, or transitional cleanup. Application-native schema migrations remain the application's responsibility.
 
-Derive application paths from shared storage policy. Use declarative state directories and identities, and include identity databases needed to restore permissions.
-
-## Recovery boundaries
-
-Keep configuration rollback, application-state restoration, filesystem snapshots, and encrypted offsite backups separate. None alone substitutes for a complete recovery plan.
-
-Protect encrypted recovery material and verify backup coverage against actual persistent paths, including volumes and bind mounts.
-
-## Changes to persistent data
-
-Perform repository-owned migrations manually on affected hosts; declare only the intended final state. Do not retain migration scripts, legacy-format readers, or transitional cleanup in runtime code or activation. Use application-native schema migrations when required.
-
-Inspect mounted paths, service ownership, backup state, and recovery options before a migration. Configuration refactors preserve existing data. Data migrations require an explicit recovery plan.
-
-When state moves, test ownership, application startup and restoration. Use the applicable host's recovery runbooks for procedures and the [backup policy](https://github.com/joshan-kana/infrastructure-docs/blob/main/docs/NIXOS_SERVER_BACKUPS.md) for overarching recovery requirements.
+Configuration refactors preserve existing data. A data migration requires a recoverable source and a way to verify the restored application state. Recovery procedures belong in the host runbooks, with shared backup policy in the [infrastructure handbook](https://github.com/joshan-kana/infrastructure-docs/blob/main/docs/NIXOS_SERVER_BACKUPS.md).

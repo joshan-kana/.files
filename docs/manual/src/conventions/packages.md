@@ -21,7 +21,6 @@ Prefer a narrow override of the existing nixpkgs derivation over replacing it. A
 
 - For a broken nixpkgs revision, use a file-local, immutable `builtins.getFlake` reference to the latest known-good (or fixed) nixpkgs revision and select the target system's `legacyPackages`. Do not turn a temporary compatibility pin into a permanent flake input.
 - If the stock derivation only needs a newer source or a small fix, override the relevant attributes or apply a patch.
-- If nixpkgs cannot provide the required functionality, use the upstream flake, official binary, or source-build fallback in that order.
 
 ### Temporary compatibility overrides
 
@@ -40,5 +39,3 @@ Remove a temporary layer and its import once the normal package satisfies the re
 Stock packages follow the nixpkgs lock; packages sourced from flake inputs follow their input locks. Independently maintained source and binary releases use immutable revisions or versions and hashes. Resolve mutable release metadata during updates rather than evaluation. Refresh downstream dependency hashes when required by the selected source.
 
 Package update eligibility is defined by `passthru.autoUpdate`: `true` for routine updates, `false` for explicit selection, and absent for packages without an independent update contract or downstream patches. Patched packages and temporary overrides of independently updated packages must declare `false`. Flake lock updates are independent of this flag and still require compatibility review. Use `passthru.updateFilename` when the maintained source is defined outside the overlay entry point.
-
-Validate proposed revisions on the relevant architectures, including patch application and launch behavior where applicable. Keep the last verified lock or pin recoverable when an update fails.

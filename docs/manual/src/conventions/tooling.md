@@ -1,26 +1,15 @@
 # Tooling
 
-## Toolchain
-
-Use `nix develop` for repository work and Nix-provided tools for missing temporary dependencies. Keep formatter and linter definitions in the shared tooling configuration. Extend the shared toolchain for additional languages.
-
 ## Formatting and linting
 
-Use one authoritative formatter for each file type. Linters may inspect the same files and apply compatible automatic fixes, but their rules must not undo or compete with the formatter's output. Preserve stable formatting across repeated runs.
+Formatting and linting have one authoritative configuration in the flake. Each file type has one formatter; linters may apply complementary fixes, but must not compete with the formatter. Formatting is stable across repeated runs.
 
-Prefer native language extensions and tool defaults for source discovery. When a runtime requires an extensionless configuration filename, keep the source identifiable to language tools and install it under the required destination name. Do not maintain per-file allowlists for ordinary source files.
+Use native file extensions and language-tool source discovery. When a runtime requires an extensionless filename, keep the source identifiable to language tools and install it under the required destination name, rather than maintaining per-file source allowlists.
 
-Enable actionable lint rules compatible with the language and formatter. Python public modules, classes, methods, and functions should follow PEP 257 docstring conventions and naming rules. Keep formatter-owned choices, such as Python line wrapping, out of competing lint enforcement.
+Python docstrings follow PEP 257 through Ruff's docstring rules; naming conventions are checked separately. The formatter owns line wrapping. Exceptions for external naming contracts or generated files are narrow and specific to the affected rule.
 
-Use narrow, explained exceptions for external API naming contracts, intentionally generated content, and rules that conflict with an authoritative formatter or with repository behavior. Scope lint exceptions to the affected rule and source.
+## Executable interfaces
 
-## Commands and scripts
+Native modules, flake apps, and service units expose the same owned executable implementation. Reusable command builders are appropriate when several consumers share an interface. Executables declare their runtime dependencies and interpreter requirements rather than relying on an interactive shell environment.
 
-Follow [file ownership](repository-structure.md) for executable source. Nix wrappers, flake outputs and runtime units expose the same implementation.
-
-- Prefer small, readable, directly runnable commands over opaque wrappers.
-- Use native module options for shell settings when possible.
-- Reuse an executable or parameterized package builder when several consumers need the same command. Declare inputs at the command interface.
-- Declare executable runtime dependencies and interpreter requirements rather than depending on an interactive user's shell or `$PATH`.
-- Prefer supported native tools and protocols before writing glue. Keep operations safe to repeat; separate dry-run/reporting paths from destructive actions where appropriate.
-- Preserve observable CLI behavior and help text when refactoring command implementation. Distinguish intentional cancellation or empty results from discovery and execution failures.
+Commands preserve observable CLI behavior, including exit status and help text. Cancellation and empty results are distinct from discovery or execution errors. Repeated execution must be safe; destructive operations have a clear reporting or dry-run boundary where applicable.

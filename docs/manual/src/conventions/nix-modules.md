@@ -24,16 +24,7 @@ Distinguish enforced declarative policy from defaults for runtime-adjustable pre
 
 ## Conditionals
 
-Use the expression appropriate to what is conditional:
-
-| Intent                                 | Expression          |
-| -------------------------------------- | ------------------- |
-| Include or omit attributes             | `lib.optionalAttrs` |
-| Include or omit list elements          | `lib.optionals`     |
-| Conditionally apply module definitions | `lib.mkIf`          |
-| Select between values                  | `if … then … else`  |
-
-Exclude unsupported option namespaces from the module structure before evaluation. Use `lib.mkIf` for conditional definitions of options that exist in the evaluator, rather than to hide unknown options.
+Omit optional attributes with `lib.optionalAttrs` and list elements with `lib.optionals`. Use `lib.mkIf` only for conditional definitions of options supported by the evaluator; unsupported namespaces must be excluded before evaluation. Ordinary value selection uses `if … then … else`.
 
 ## Precedence and checks
 

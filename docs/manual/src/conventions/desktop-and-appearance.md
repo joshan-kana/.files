@@ -17,7 +17,7 @@ Prefer event-driven updates and on-demand queries over unconditional polling, du
 
 ## Theme isolation
 
-Prefer runtime theme assets and native user configuration to build-time modifications of libraries or applications. Theme variants should not change unrelated package derivations; only modify package inputs when the appearance requires it. Compare affected package derivations across theme variants when changing theme integration.
+Prefer runtime theme assets and native user configuration to build-time modifications of libraries or applications. Theme variants should not change unrelated package derivations; only modify package inputs when the appearance requires it.
 
 ## Defaults and behavior
 

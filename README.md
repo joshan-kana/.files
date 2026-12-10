@@ -61,13 +61,3 @@ For an existing checkout:
 ```sh
 git submodule update --init --recursive
 ```
-
-## Validation
-
-```sh
-nix fmt
-git diff --check
-nix flake check
-```
-
-See [validation](docs/manual/src/conventions/validation.md) for pull-request checks.
