@@ -37,8 +37,8 @@ applyConfig() {
 
 verifyConfig() {
   [[ "$(optionValue debug:damage_tracking int)" == "$1" &&
-  "$(optionValue debug:vfr bool)" == "$2" &&
-  "$(optionValue decoration:screen_shader str)" == "$3" ]]
+    "$(optionValue debug:vfr bool)" == "$2" &&
+    "$(optionValue decoration:screen_shader str)" == "$3" ]]
 }
 
 managedShader() {
