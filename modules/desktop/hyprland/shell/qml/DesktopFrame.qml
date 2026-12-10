@@ -71,6 +71,12 @@ Variants {
                 points: []
             })
         property var renderedHub: null
+        property bool refreshingContour: false
+
+        function invalidateContour(): void {
+            refreshingContour = true;
+            refreshingContour = false;
+        }
 
         function hubGeometryChanged(): bool {
             const hub = geometryInputs[6];
@@ -83,7 +89,14 @@ Variants {
             const args = geometryInputs;
             output.geometry = FrameGeometry.contour(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], null, [args[9], args[10], args[11]], false);
             const hub = args[6];
+            const refreshContour = renderedHub && (!hub || !hub.visible || Math.abs(hub.height - renderedHub[3]) > 0.1 || Math.abs(hub.width - renderedHub[2]) > 0.1);
             renderedHub = hub && hub.visible ? [hub.x, hub.y, hub.width, hub.height] : null;
+            // Qt can retain an outdated full-screen Shape while a connected
+            // hub resizes. Invalidate it after the new contour is committed,
+            // not while its path binding is still being updated. The toggle
+            // completes before another frame is painted.
+            if (refreshContour)
+                Qt.callLater(output.invalidateContour);
         }
 
         onGeometryInputsChanged: {
@@ -136,7 +149,7 @@ Variants {
                 // instantly and made bar islands jump between visual modes.
                 // After the fade finishes, remove the hidden Shape from the
                 // scene graph without ever recreating the Wayland surface.
-                visible: opacity > 0
+                visible: opacity > 0 && !output.refreshingContour
                 opacity: output.exposed ? 1 : 0
                 Behavior on opacity {
                     NumberAnimation {

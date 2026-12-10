@@ -460,7 +460,11 @@ PanelWindow {
     // sizes while a prewarmed page or nested detail changes its layout.
     property size measuredContentSize: Qt.size(0, 0)
     readonly property real contentWidth: measuredContentSize.width > 0 ? measuredContentSize.width : expansionState.originWidth
-    readonly property real contentHeight: measuredContentSize.height > 0 ? measuredContentSize.height : expansionState.originHeight
+    // A detail which animates its own layout is the height owner. Bypassing
+    // the cached destination avoids a second, delayed bottom-edge animation.
+    readonly property bool inlineHeightActive: contentRevealed && !closing && !navigationMorphActive && !labelMorphSurfaceActive && (loadedContent?.animatedContentHeight || 0) > 0
+    readonly property real contentChromeHeight: tabs.implicitHeight + hubFooter.implicitHeight + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance
+    readonly property real contentHeight: inlineHeightActive ? loadedContent.animatedContentHeight + contentChromeHeight : measuredContentSize.height > 0 ? measuredContentSize.height : expansionState.originHeight
 
     function updateContentGeometry(force: bool): void {
         // The shared label phase already owns the silhouette. Layout
@@ -472,7 +476,7 @@ PanelWindow {
             return;
         const width = Math.max(loadedContent.implicitWidth, 600) + theme.spacing4 * 2;
         const destinationHeight = loadedContent.layoutDestinationHeight !== undefined ? loadedContent.layoutDestinationHeight : loadedContent.implicitHeight;
-        const height = destinationHeight + tabs.implicitHeight + hubFooter.implicitHeight + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance;
+        const height = destinationHeight + contentChromeHeight;
         measuredContentSize = Qt.size(width, height);
         // First reveal waits for real destination geometry, never a compact
         // or partially measured fallback. Ordinary page changes stay expanded.
@@ -1064,7 +1068,7 @@ PanelWindow {
             }
         }
         Behavior on height {
-            enabled: !host.labelMorphSurfaceActive && !host.navigationMorphActive && !host.labelMorphReleasing
+            enabled: !host.labelMorphSurfaceActive && !host.navigationMorphActive && !host.labelMorphReleasing && !host.inlineHeightActive
             NumberAnimation {
                 duration: host.motion.morph
                 easing.type: host.motion.morphType

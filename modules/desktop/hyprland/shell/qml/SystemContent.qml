@@ -341,6 +341,7 @@ FocusScope {
     readonly property Item currentDetail: settingsPanel.open ? settingsPanel : vhsPanel.open ? vhsPanel : statusOpen ? statusPanel : recordingsPanel.open ? recordingsPanel : wallpaperPanel.open ? wallpaperPanel : mixerOpen ? mixerView : sessionPanel.open ? sessionPanel : resourcesPanel.open ? resourcesPanel : networkPanel.open ? networkPanel : bluetoothPanel.open ? bluetoothPanel : themePanel.open ? themePanel : null
     implicitWidth: currentDetail ? currentDetail.width : detailsVisible ? theme.controlsDetailWidth : dashboardWidthBudget
     implicitHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight
+    readonly property real animatedContentHeight: (currentDetail as DeferredDetail)?.animatesContentHeight ? currentDetail.implicitHeight : 0
     // The dashboard paints its tile rows at an interpolated height. Its
     // destination is the settled layout, not that intermediate painted size.
     readonly property real layoutDestinationHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight + controlsHeading.destination.height - controlsHeading.height + actionTiles.destination.height - actionTiles.height + visualTiles.destination.height - visualTiles.height
