@@ -94,8 +94,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
         };
       })
       {
-        };
-
         homebrew = _: {
           homebrew = {
             enable = true;
