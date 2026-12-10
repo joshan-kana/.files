@@ -382,9 +382,7 @@ private:
     }
   }
 
-  std::string frame() {
-    const auto bands = analyzer_.bands();
-
+  std::string frame(const std::array<float, kBandCount> &bands) {
     std::ostringstream output;
     output << std::fixed << std::setprecision(4);
     output << "{\"seq\":" << analyzer_.nextSequence();
@@ -420,6 +418,7 @@ private:
       }
 
       clients_.push_back(client);
+      silenceDelivered_ = false;
     }
 
     updateSubscribers();
@@ -433,8 +432,18 @@ private:
     if (!running_.load(std::memory_order_acquire) || clients_.empty())
       return;
 
-    const std::string payload = frame();
+    const auto bands = analyzer_.bands();
+    const auto rate = analyzer_.sampleRate();
+    const bool silent = analyzer_.rms() == 0.0F && analyzer_.peak() == 0.0F &&
+                        analyzer_.sub() == 0.0F && analyzer_.bass() == 0.0F &&
+                        analyzer_.mid() == 0.0F && analyzer_.high() == 0.0F &&
+                        std::all_of(bands.begin(), bands.end(),
+                                    [](float value) { return value == 0.0F; });
+    if (silent && silenceDelivered_ && rate == silentRate_)
+      return;
 
+    const std::string payload = frame(bands);
+    bool delivered = true;
     auto it = clients_.begin();
     while (it != clients_.end()) {
       const ssize_t written = ::send(*it, payload.data(), payload.size(),
@@ -446,6 +455,7 @@ private:
       }
 
       if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        delivered = false;
         ++it;
         continue;
       }
@@ -454,6 +464,8 @@ private:
       it = clients_.erase(it);
     }
 
+    silenceDelivered_ = silent && delivered;
+    silentRate_ = rate;
     updateSubscribers();
   }
 
@@ -507,6 +519,8 @@ private:
   std::vector<int> clients_;
   std::size_t clientCount_ = 0;
   bool captureRequested_ = false;
+  bool silenceDelivered_ = false;
+  uint32_t silentRate_ = 0;
   std::function<void(bool)> onSubscription_;
   std::atomic<bool> running_{false};
   std::thread thread_;
