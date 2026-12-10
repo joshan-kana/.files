@@ -121,6 +121,7 @@ FocusScope {
         return total;
     }
     readonly property real layoutDestinationHeight: header.implicitHeight - actions.height + actions.implicitHeight + footer.implicitHeight + theme.spacing4 + theme.spacing2 + (appSettingsOpen ? theme.fontSize(360) : groups.length === 0 ? emptyState.implicitHeight : Math.min(theme.fontSize(510), Math.max(theme.fontSize(80), listDestinationContentHeight)))
+    readonly property bool pageNavigationUseful: !appSettingsOpen && !replyEditing && !policyOpen && groups.length > 1
     focus: engaged
 
     function focusRequested(): void {

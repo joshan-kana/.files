@@ -17,6 +17,14 @@ Item {
     readonly property string currentTitle: open && stack.length > 0 ? stack[stack.length - 1].label : "Tray"
     readonly property var items: opener.children ? opener.children.values : []
     readonly property int itemCount: items.length
+    readonly property bool pageNavigationUseful: {
+        let selectableCount = 0;
+        for (let index = 0; index < itemCount; index++) {
+            if (selectable(index))
+                selectableCount++;
+        }
+        return selectableCount > 1;
+    }
 
     visible: open
 
