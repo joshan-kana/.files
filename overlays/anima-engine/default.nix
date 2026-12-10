@@ -14,7 +14,7 @@ _: {
             hash = "sha256-VdFLcealZeCfhYnYTgVBuwR646/0EJOhX/7koMLpapQ=";
           };
 
-          cargoLock.lockFile = "${src}/Cargo.lock";
+          cargoHash = "sha256-vjgHj0dlL+X/cepX9Obwu6Uch66EMQ/6DlvsMZ2lkS8=";
           # Release-profile tests link large GPU test binaries. Check the installed executable instead.
           doCheck = false;
           nativeBuildInputs = with prev; [
