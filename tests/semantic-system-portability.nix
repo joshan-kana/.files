@@ -5,7 +5,7 @@ let
   semantic = import ../lib/semantic-scopes.nix { inherit lib; };
 
   gitSettings = {
-    init.defaultBranch = "main";
+    init.defaultBranch = "portable-fixture";
     user.name = "Portable Semantic Test";
   };
 
