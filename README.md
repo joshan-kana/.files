@@ -28,7 +28,7 @@ Use native NixOS/Home Manager options inside semantic scopes. Shared behaviour b
 
 `docs` builds reference pages from evaluated Nix together with operational runbooks. Generated reference pages are build artifacts and are not committed.
 
-See the [contributor conventions](docs/manual/src/conventions/index.md).
+See the [contributor conventions](docs/manual/src/conventions/).
 
 The cross-project operating handbook is included as the `docs/infrastructure-docs` submodule.
 
