@@ -5,13 +5,13 @@ let
   semantic = import ../lib/semantic-scopes.nix { inherit lib; };
 
   gitSettings = {
-    init.defaultBranch = "main";
+    init.defaultBranch = "fixture-trunk";
     user.name = "Semantic Test";
-    core.editor = "nvim";
+    core.editor = "fixture-editor";
   };
 
   sharedZshConfig = _: {
-    programs.zsh.enableCompletion = true;
+    programs.zsh.enableCompletion = false;
   };
 
   callableChild = lib.setFunctionArgs (args: {
@@ -679,7 +679,7 @@ let
             environment.variables.SEMANTIC_HOME_ZSH_SYSTEM_LEAK = "bad";
 
             home = _: {
-              programs.zsh.enableCompletion = true;
+              programs.zsh.enableCompletion = false;
             };
           };
         };
@@ -758,7 +758,7 @@ assert !(cfg.environment.variables ? SEMANTIC_DISABLED);
 assert !(cfg.environment.variables ? SEMANTIC_CASCADE);
 assert cfg.programs.zsh.enable;
 assert hm.programs.zsh.enable;
-assert cfg.programs.zsh.enableCompletion;
+assert !cfg.programs.zsh.enableCompletion;
 assert !builtins.isFunction callableChild;
 assert lib.isFunction callableChild;
 assert cfg.environment.variables.SEMANTIC_CALLABLE_PKGS == system;
@@ -813,7 +813,7 @@ assert
     "add.service"
   ];
 assert lib.hasInfix "echo host" cfg.systemd.services.semantic-edit-test.script;
-assert hm.programs.zsh.enableCompletion;
+assert !hm.programs.zsh.enableCompletion;
 assert !(cfg.environment.variables ? SEMANTIC_EXTERNAL_DISABLED);
 assert !(hm.home.sessionVariables ? SEMANTIC_EXTERNAL_DISABLED);
 assert cfg.environment.variables.SEMANTIC_SOURCE_REENABLED == "yes";
@@ -850,7 +850,7 @@ assert standaloneHomeCfg.my.resolvedScopes.standalone.childDefaults.explicit.ena
 assert !standaloneHomeCfg.my.resolvedScopes.standalone.hostDisabled.enable;
 assert standaloneHomeCfg.my.resolvedScopes.standalone.disabled.enable;
 assert standaloneHomeCfg.programs.zsh.enable;
-assert standaloneHomeCfg.programs.zsh.enableCompletion;
+assert !standaloneHomeCfg.programs.zsh.enableCompletion;
 assert !(integratedOverrideHomeCfg.home.sessionVariables ? SEMANTIC_HOME_OS_DISABLED);
 assert integratedOverrideHomeCfg.home.sessionVariables.SEMANTIC_HOME_OS_ENABLED == "yes";
 assert !integratedOverrideHomeCfg.my.resolvedScopes.integrated.osDisabled.enable;
