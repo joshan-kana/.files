@@ -852,7 +852,9 @@
                   nodejs
                   nix
                   glslang
-                  (python3.withPackages (ps: [ ps.pyyaml ]))
+                  (python3.withPackages (
+                    ps: [ ps.pyyaml ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
+                  ))
                 ];
               }
               ''
@@ -866,6 +868,7 @@
                 python3 tests/test-shortcut-collisions.py
                 python3 tests/test-clipboard-contracts.py
                 python3 tests/test-palette-index-contracts.py
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-palette-watcher.py"}
                 python3 tests/test-screen-effect-compilation.py glslangValidator
                 touch "$out"
               '';

@@ -121,12 +121,16 @@ def browser_profile_roots():
         if root in seen or root.name in EXCLUDED or not root.is_dir() or root.is_symlink():
             return False
         seen.add(root)
-        return (
-            (root / "profiles.ini").is_file()
-            or (root / "Default/Bookmarks").is_file()
-            or any(root.glob("Profile */Bookmarks"))
-            or any(root.glob("*.default*/places.sqlite"))
-        )
+        try:
+            return (
+                (root / "profiles.ini").is_file()
+                or (root / "Default/Bookmarks").is_file()
+                or any(root.glob("Profile */Bookmarks"))
+                or any(root.glob("*.default*/places.sqlite"))
+            )
+        except OSError:
+            # Another application's private profile is not searchable.
+            return False
 
     for base in bases:
         if not base.is_dir() or base.is_symlink():
@@ -154,30 +158,15 @@ def browser_profile_roots():
 
 
 def browser_watch_containers():
-    """Watch XDG roots and top-level hidden homes without per-app trees.
-
-    XDG roots are watched recursively with one inotify emitter each. Only
-    hidden home directories need individual nonrecursive watchers; known
-    browser profiles are watched recursively by their discovered root.
-    """
+    """Watch the shared profile locations without subscribing to every app."""
     home = Path.home()
     config = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config")))
     data = Path(os.environ.get("XDG_DATA_HOME", str(home / ".local/share")))
-    flatpak = home / ".var/app"
-    roots = (home, config, data, flatpak)
-    for root in roots:
+    # Watch XDG/Flatpak roots recursively to discover profiles inside apps
+    # installed before startup. Only the home root remains shallow.
+    for root in (home, config, data, home / ".var/app"):
         if root.is_dir() and not root.is_symlink():
             yield root
-    # The home-directory watcher sees creation of a new hidden application
-    # directory. The next event-driven layout refresh subscribes to its
-    # immediate children without scanning arbitrary non-browser file trees.
-    try:
-        children = sorted(home.iterdir())[:512]
-    except OSError:
-        return
-    for child in children:
-        if child.name.startswith(".") and child.name not in EXCLUDED and child.is_dir() and not child.is_symlink() and child not in roots:
-            yield child
 
 
 def bookmark_sources():
@@ -400,21 +389,60 @@ def ensure_unicode_index():
             temp.unlink(missing_ok=True)
 
 
-def update_changed_files(paths, roots):
-    """Update ordinary files from inotify events without rescanning each root."""
+def update_changed_files(paths, roots, directories=()):
+    """Update changed file subtrees, preserving the global file-index limit."""
     if not DB.is_file():
         index()
         return
+
+    selected = sorted(
+        (path for path in paths if any(is_indexable(path, root) for root in roots)),
+        key=lambda path: (len(path.parts), str(path)),
+    )
+    directories = set(directories)
     with contextlib.closing(sqlite3.connect(DB, timeout=2.0)) as connection, connection:
-        for path in paths:
-            if not any(is_indexable(path, root) for root in roots):
-                continue
+        initial_count = connection.execute("SELECT COUNT(*) FROM items WHERE kind != 2").fetchone()[0]
+        for path in selected:
             connection.execute("DELETE FROM items WHERE path = ? AND kind != 2", (str(path),))
-            if path.is_file() and not path.is_symlink():
-                connection.execute(
-                    "INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?)",
-                    (str(path), path.name, 0, ""),
-                )
+            if path in directories:
+                prefix = str(path).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
+                connection.execute("DELETE FROM items WHERE path LIKE ? ESCAPE '\\' AND kind != 2", (prefix,))
+
+        remaining = max(0, MAX_ITEMS - connection.execute("SELECT COUNT(*) FROM items WHERE kind != 2").fetchone()[0])
+        for path in selected:
+            if remaining == 0:
+                break
+            if path in directories and path.is_dir() and not path.is_symlink():
+                remaining -= connection.execute("INSERT OR IGNORE INTO items VALUES (?, ?, ?, ?)", (str(path), path.name, 1, "")).rowcount
+                # A directory rename cannot leave old descendants searchable.
+                # Revisit the affected subtree, not unrelated selected roots.
+                for directory, folders, names in os.walk(path, followlinks=False):
+                    folders[:] = sorted(
+                        name
+                        for name in folders
+                        if not name.startswith(".") and name not in EXCLUDED and not (Path(directory) / name).is_symlink()
+                    )
+                    for name in folders + sorted(names):
+                        entry = Path(directory) / name
+                        if name.startswith(".") or name in EXCLUDED or entry.is_symlink():
+                            continue
+                        inserted = connection.execute(
+                            "INSERT OR IGNORE INTO items VALUES (?, ?, ?, ?)",
+                            (str(entry), name, int(name in folders), ""),
+                        ).rowcount
+                        remaining -= inserted
+                        if remaining == 0:
+                            break
+                    if remaining == 0:
+                        break
+            elif path.is_file() and not path.is_symlink():
+                remaining -= connection.execute("INSERT OR IGNORE INTO items VALUES (?, ?, ?, ?)", (str(path), path.name, 0, "")).rowcount
+
+        # Once saturated, update ordering must be identical to a clean scan.
+        # This also backfills entries after deletes in a previously full index.
+        if initial_count >= MAX_ITEMS or remaining == 0:
+            connection.execute("DELETE FROM items WHERE kind != 2")
+            connection.executemany("INSERT OR IGNORE INTO items VALUES (?, ?, ?, ?)", files())
 
 
 def update_bookmarks():
@@ -673,17 +701,19 @@ def watch_changes(search_server, home, config):
     from watchdog.observers import Observer
 
     while True:
-        index()
-        search_server.notify()
         roots = search_roots()
         notifications = Queue()
         observer = Observer()
         watch_paths = set()
-        browser_layout = set(browser_watch_containers())
+        browser_layout = set(browser_watch_containers()) | set(browser_profile_roots())
 
         class Changes(FileSystemEventHandler):
             def on_any_event(self, event, roots=roots, notifications=notifications, browser_layout=browser_layout):
-                if event.event_type in ("opened", "closed_no_write"):
+                # A child file event already describes ordinary directory
+                # mutations. Rewalking its parent would defeat incremental indexing.
+                if event.event_type in ("opened", "closed_no_write") or (
+                    event.is_directory and event.event_type not in ("created", "deleted", "moved")
+                ):
                     return
                 source = Path(event.src_path)
                 paths = (source, Path(event.dest_path)) if getattr(event, "dest_path", "") else (source,)
@@ -691,43 +721,60 @@ def watch_changes(search_server, home, config):
                     if path == config or any(is_indexable(path, root) for root in roots):
                         notifications.put(event)
                         return
-                    if is_bookmark_change(path):
+                    # SQLite readers can close an unchanged WAL file and
+                    # rewrite the shared-memory index. Neither means bookmarks
+                    # changed; reacting to them would continually re-read all
+                    # profiles and trigger the same events again.
+                    if is_bookmark_change(path) and not (path.name == "places.sqlite-wal" and event.event_type == "closed"):
                         notifications.put(event)
                         return
-                    if event.is_directory and (path.parent in browser_layout or is_watch_layout_change(path, roots)):
+                    if event.is_directory and (
+                        is_watch_layout_change(path, roots)
+                        or (
+                            event.event_type == "created"
+                            and path.parent in browser_layout
+                            and (path.parent != home or path.name.startswith("."))
+                            and not path.is_symlink()
+                        )
+                    ):
                         notifications.put(event)
                         return
 
         handler = Changes()
 
         def add(path, recursive, observer=observer, handler=handler, watch_paths=watch_paths):
-            if path.is_dir() and not path.is_symlink() and (str(path), recursive) not in watch_paths:
+            if not path.is_dir() or path.is_symlink():
+                return
+            if any(
+                existing_recursive and (path == existing or path.is_relative_to(existing)) for existing, existing_recursive in watch_paths
+            ):
+                return
+            if (path, recursive) not in watch_paths:
                 observer.schedule(handler, str(path), recursive=recursive)
-                watch_paths.add((str(path), recursive))
+                watch_paths.add((path, recursive))
 
-        add(home, False)
+        # Existing application directories can acquire a profile without
+        # creating any new entry in their XDG parent. Recursively observe the
+        # shared XDG trees; keep $HOME shallow so unrelated home data is not
+        # subscribed. Reuse the ancestor watcher for nested profile stores.
+        for base in browser_watch_containers():
+            add(base, base != home)
         add(config.parent, False)
         for root in roots:
             add(root, True)
-        # A handful of recursive XDG observers covers any installed browser
-        # layout. Avoid one watchdog emitter (thread, pipe and FD) per app or
-        # profile directory, which exhausts the normal 1024-FD service limit.
-        xdg_roots = (
-            Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))),
-            Path(os.environ.get("XDG_DATA_HOME", str(home / ".local/share"))),
-            home / ".var/app",
-        )
-        for base in xdg_roots:
-            add(base, True)
         for base in browser_profile_roots():
-            if not any(base == root or base.is_relative_to(root) for root in xdg_roots if root.is_dir()):
+            if base != home:
                 add(base, True)
-        for base in browser_layout:
-            if not any(base == root or base.is_relative_to(root) for root in xdg_roots if root.is_dir()):
-                add(base, False)
+        # Sources outside a discovered store still need direct parent watches.
+        for source, _, _ in bookmark_sources():
+            add(source.parent, False)
 
         observer.start()
         try:
+            # Subscribe before rebuilding so changes during the initial scan
+            # cannot fall into a blind window between indexing and watching.
+            index()
+            search_server.notify()
             while True:
                 event = notifications.get()
                 batch = [event]
@@ -737,13 +784,40 @@ def watch_changes(search_server, home, config):
                         batch.append(notifications.get(timeout=0.35))
                     except Empty:
                         break
-                change_layout = any(event.is_directory or Path(event.src_path) == config for event in batch)
-                if change_layout:
-                    break
                 changed = {Path(path) for event in batch for path in (event.src_path, getattr(event, "dest_path", "")) if path}
-                if any(is_bookmark_change(path) for path in changed):
+                if config in changed or any(
+                    event.is_directory
+                    and any(
+                        is_watch_layout_change(path, roots)
+                        for path in (Path(event.src_path), Path(getattr(event, "dest_path", "") or event.src_path))
+                    )
+                    for event in batch
+                ):
+                    break
+                # Subscribe to a newly created app container before its first
+                # profile files arrive. The new watch covers later mutations
+                # without adding per-app watches to pre-existing unrelated dirs.
+                candidate_dirs = {
+                    Path(event.src_path)
+                    for event in batch
+                    if event.is_directory
+                    and event.event_type == "created"
+                    and Path(event.src_path).parent in browser_layout
+                    and (Path(event.src_path).parent != home or Path(event.src_path).name.startswith("."))
+                    and not Path(event.src_path).is_symlink()
+                }
+                for directory in candidate_dirs:
+                    add(directory, True)
+                if candidate_dirs or any(is_bookmark_change(path) for path in changed):
                     update_bookmarks()
-                update_changed_files(changed, roots)
+                directories = {
+                    Path(path)
+                    for event in batch
+                    if event.is_directory and event.event_type in ("created", "deleted", "moved")
+                    for path in (event.src_path, getattr(event, "dest_path", ""))
+                    if path
+                }
+                update_changed_files(changed, roots, directories)
                 search_server.notify()
         finally:
             observer.stop()
@@ -761,18 +835,13 @@ def is_indexable(path, root):
 
 def is_bookmark_change(path):
     """Recognize browser bookmark files that require reindexing."""
-    return path.name in {"Bookmarks", "places.sqlite", "profiles.ini"} or path.name.startswith("places.sqlite-")
+    return path.name in {"Bookmarks", "places.sqlite", "places.sqlite-wal", "profiles.ini"}
 
 
 def is_watch_layout_change(path, roots):
-    """Detect filesystem changes that require rebuilding the watcher layout."""
-    if path in roots:
-        return True
-    if path.parent == Path.home() and path in declared_roots():
-        return True
-    config = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    data = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
-    return path.parent in {Path.home(), config, data, Path.home() / ".var/app"} or path in set(browser_profile_roots())
+    """Only resubscribe when a watched root or home profile container changes."""
+    home = Path.home()
+    return path in roots or (path.parent == home and path in declared_roots())
 
 
 if __name__ == "__main__":
