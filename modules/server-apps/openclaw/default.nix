@@ -119,15 +119,6 @@ in
     ];
   };
 
-  system.activationScripts.openclawNativeStateOwnership = {
-    deps = [ "users" ];
-    text = ''
-      if [ -e ${lib.escapeShellArg openclawConfigFile} ] && [ "$(${pkgs.coreutils}/bin/stat -c %u ${lib.escapeShellArg openclawConfigFile})" = "$(${pkgs.coreutils}/bin/id -u ${primary.name})" ]; then
-        ${pkgs.coreutils}/bin/chown -R ${openclawUser}:${appDataGroup} ${lib.escapeShellArg openclawStateDir}
-      fi
-    '';
-  };
-
   services.nginx = {
     enable = true;
     recommendedProxySettings = true;
