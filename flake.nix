@@ -247,6 +247,22 @@
               prettier.priority = 1;
               qmlformat.priority = 1;
               biome.priority = 2;
+              qml-js-unused = {
+                command = lib.getExe' pkgs.eslint "eslint";
+                includes = [ "modules/desktop/hyprland/shell/qml/*.js" ];
+                options = [
+                  "--config"
+                  (toString (
+                    pkgs.writeText "qml-eslint.config.mjs" ''
+                      export default [{
+                        languageOptions: { sourceType: "script" },
+                        rules: { "no-unused-vars": ["error", { vars: "local", caughtErrors: "none" }] }
+                      }];
+                    ''
+                  ))
+                ];
+                priority = 2;
+              };
               quick-lint-js = {
                 command = lib.getExe pkgs.quick-lint-js;
                 includes = [
