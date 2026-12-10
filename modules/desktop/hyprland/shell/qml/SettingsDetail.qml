@@ -40,6 +40,7 @@ Item {
     property bool open: false
     property int selectedIndex: 0
     property bool resetMode: false
+    readonly property bool animatesContentHeight: resetMode || bodyTransition.resetProgress > 0.001
     property string pendingResetKey: ""
     property double clockMs: Date.now()
     readonly property bool inspectingInhibitors: open && kind === "stay"
@@ -1345,24 +1346,26 @@ Item {
         Item {
             id: bodyTransition
             width: parent.width
-            implicitHeight: panel.resetMode ? resetList.implicitHeight : normalBody.implicitHeight
-            height: implicitHeight
+            property real resetProgress: panel.resetMode ? 1 : 0
+            implicitHeight: height
+            height: normalBody.implicitHeight * (1 - resetProgress) + resetList.implicitHeight * resetProgress
+            clip: true
+            Behavior on resetProgress {
+                NumberAnimation {
+                    duration: panel.motion.morph
+                    easing.type: panel.motion.morphType
+                    easing.bezierCurve: panel.motion.morphCurve
+                }
+            }
         }
         ResetList {
             id: resetList
             parent: bodyTransition
             width: parent.width
-            opacity: panel.resetMode ? 1 : 0
+            opacity: Math.max(0, Math.min(1, (bodyTransition.resetProgress - 0.55) / 0.45))
             visible: panel.resetMode || opacity > 0.01
             enabled: panel.resetMode
             z: panel.resetMode ? 1 : 0
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: panel.motion.contentFade
-                    easing.type: panel.resetMode ? panel.motion.enterType : panel.motion.exitType
-                    easing.bezierCurve: panel.resetMode ? panel.motion.enterCurve : panel.motion.exitCurve
-                }
-            }
             height: implicitHeight
             runtime: panel.runtime
             theme: panel.theme
@@ -1378,17 +1381,10 @@ Item {
             id: normalBody
             parent: bodyTransition
             width: parent.width
-            opacity: panel.resetMode ? 0 : 1
+            opacity: Math.max(0, 1 - bodyTransition.resetProgress / 0.45)
             visible: !panel.resetMode || opacity > 0.01
             enabled: !panel.resetMode
             z: panel.resetMode ? 0 : 1
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: panel.motion.contentFade
-                    easing.type: panel.resetMode ? panel.motion.exitType : panel.motion.enterType
-                    easing.bezierCurve: panel.resetMode ? panel.motion.exitCurve : panel.motion.enterCurve
-                }
-            }
             height: implicitHeight
             spacing: panel.theme.spacing3
 

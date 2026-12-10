@@ -90,7 +90,7 @@ Item {
     readonly property bool policyView: view === "schedule"
     // Schedule cards animate their layout; the enclosing hub follows that
     // painted height instead of independently animating a stale destination.
-    readonly property bool animatesContentHeight: policyView
+    readonly property bool animatesContentHeight: policyView || view === "atmosphere" && atmosphereLayout.animatesContentHeight
     property var policy: runtime.configData.wallpaperRotation
     property bool policyKnown: false
     property bool policyOverridden: false
@@ -102,7 +102,9 @@ Item {
     readonly property bool foregroundBusy: busy || (policyBusy && activePolicyCommand !== "status")
     readonly property bool policyBusy: policyProcess.running
     property bool refreshPolicyPending: false
-    property string queuedMode: ""
+    property var queuedPolicySets: ({})
+    property string inFlightPolicyKey: ""
+    property var inFlightPolicyValue: undefined
 
     property Process policyProcess: Process {
         stdout: StdioCollector {
@@ -130,6 +132,7 @@ Item {
             } else {
                 panel.policyError = policyErrors.text.trim() || "Wallpaper policy failed";
             }
+            panel.inFlightPolicyKey = "";
             Qt.callLater(() => panel.flushPolicyQueue());
         }
     }
@@ -158,16 +161,27 @@ Item {
         }
         runPolicy("status");
     }
+    function requestedPolicyValue(key: string): var {
+        return Object.prototype.hasOwnProperty.call(queuedPolicySets, key) ? queuedPolicySets[key] : inFlightPolicyKey === key ? inFlightPolicyValue : policy[key];
+    }
     function flushPolicyQueue(): void {
-        if (policyBusy)
+        if (policyBusy || !runtime.wallpaperPolicy)
             return;
-        if (queuedMode !== "") {
-            const mode = queuedMode;
-            queuedMode = "";
-            if (mode !== policy.mode) {
-                runPolicy("set", ["mode", JSON.stringify(mode)]);
+        const keys = Object.keys(queuedPolicySets);
+        if (keys.length > 0) {
+            const key = keys[0];
+            const value = queuedPolicySets[key];
+            const pending = Object.assign({}, queuedPolicySets);
+            delete pending[key];
+            queuedPolicySets = pending;
+            if (policy[key] !== value) {
+                inFlightPolicyKey = key;
+                inFlightPolicyValue = value;
+                runPolicy("set", [key, JSON.stringify(value)]);
                 return;
             }
+            Qt.callLater(flushPolicyQueue);
+            return;
         }
         if (refreshPolicyPending) {
             refreshPolicyPending = false;
@@ -175,14 +189,12 @@ Item {
         }
     }
     function setPolicy(key: string, value: var): void {
-        if (key === "mode") {
-            // Keep the latest explicit selection while the policy service is
-            // running; otherwise the shortcut is consumed but silently lost.
-            queuedMode = value;
-            flushPolicyQueue();
-            return;
-        }
-        runPolicy("set", [key, JSON.stringify(value)]);
+        // Coalesce independent settings and preserve consecutive time steps
+        // while a foreground policy command is still running.
+        queuedPolicySets = Object.assign({}, queuedPolicySets, {
+            [key]: value
+        });
+        flushPolicyQueue();
     }
     function cycleCollection(): void {
         selectionPath = "";
@@ -362,9 +374,11 @@ Item {
     function policyActionEnabled(action: string): bool {
         if (action === "WallpaperPanel.rotation")
             return true;
+        if (!policyKnown || !runtime.wallpaperPolicy)
+            return false;
         if (action.startsWith("WallpaperPolicy.mode."))
-            return policyKnown && !!runtime.wallpaperPolicy;
-        if (!policyKnown || policyBusy)
+            return true;
+        if (policyBusy && (action === "WallpaperPolicy.next" || action === "WallpaperPolicy.defaults"))
             return false;
         if (action === "WallpaperPolicy.defaults")
             return policyOverridden;
@@ -425,7 +439,7 @@ Item {
                 break;
             }
         case "WallpaperPolicy.favorites":
-            setPolicy("favoritesOnly", !policy.favoritesOnly);
+            setPolicy("favoritesOnly", !requestedPolicyValue("favoritesOnly"));
             break;
         case "WallpaperPolicy.collection":
             setPolicy("collection", collections[(collections.indexOf(policy.collection) + 1) % collections.length]);
@@ -437,16 +451,16 @@ Item {
             setPolicy("nightWallpaper", scheduleCandidate);
             break;
         case "WallpaperPolicy.dayEarlier":
-            setPolicy("dayStart", (policy.dayStart + 1410) % 1440);
+            setPolicy("dayStart", (requestedPolicyValue("dayStart") + 1410) % 1440);
             break;
         case "WallpaperPolicy.dayLater":
-            setPolicy("dayStart", (policy.dayStart + 30) % 1440);
+            setPolicy("dayStart", (requestedPolicyValue("dayStart") + 30) % 1440);
             break;
         case "WallpaperPolicy.nightEarlier":
-            setPolicy("nightStart", (policy.nightStart + 1410) % 1440);
+            setPolicy("nightStart", (requestedPolicyValue("nightStart") + 1410) % 1440);
             break;
         case "WallpaperPolicy.nightLater":
-            setPolicy("nightStart", (policy.nightStart + 30) % 1440);
+            setPolicy("nightStart", (requestedPolicyValue("nightStart") + 30) % 1440);
             break;
         case "WallpaperPolicy.next":
             runPolicy("next");
@@ -1409,9 +1423,22 @@ Item {
             theme: panel.theme
             message: panel.policyError
             motion: panel.motion
-            phase: panel.policyError.length > 0 ? "error" : "busy"
-            visible: message.length > 0
-            height: visible ? implicitHeight : 0
+            phase: panel.policyError.length > 0 ? "error" : "idle"
+            visible: height > 0.5 || message.length > 0
+            height: message.length > 0 ? implicitHeight : 0
+            opacity: message.length > 0 ? 1 : 0
+            Behavior on height {
+                NumberAnimation {
+                    duration: panel.motion.morph
+                    easing.type: panel.motion.morphType
+                    easing.bezierCurve: panel.motion.morphCurve
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: panel.motion.morph
+                }
+            }
         }
         Item {
             id: modeDetails
@@ -1628,7 +1655,7 @@ Item {
                         readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
                         Repeater {
                             id: phaseRepeater
-                            model: panel.open ? 2 : 0
+                            model: panel.open && panel.policyView ? 2 : 0
                             delegate: SchedulePhase {}
                         }
                     }

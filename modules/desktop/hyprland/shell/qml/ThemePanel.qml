@@ -204,6 +204,7 @@ Item {
 
     implicitHeight: operationBanner.y + operationBanner.height + panel.theme.spacing3 * 2 + Math.min(505, Math.max(280, Math.ceil(filteredThemes.length / Math.max(1, themeList.columnCount)) * themeList.cellHeight)) + qmlFooter.height
     visible: open
+    readonly property bool animatesContentHeight: operationBanner.hasLog
     onFilteredThemesChanged: selectedIndex = Math.max(0, Math.min(selectedIndex, filteredThemes.length - 1))
 
     property StdioCollector registryOutput: StdioCollector {}
@@ -585,6 +586,7 @@ Item {
 
     PanelStatus {
         id: operationBanner
+        animateLogHeight: true
         anchors {
             top: galleryButtons.bottom
             left: parent.left

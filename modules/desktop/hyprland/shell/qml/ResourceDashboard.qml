@@ -30,6 +30,31 @@ Item {
     property bool open: false
     property bool showCores: false
     property bool showProcesses: false
+    readonly property bool animatesContentHeight: showCores || showProcesses || detailsProgress > 0.001
+    property real detailsProgress: showCores || showProcesses ? 1 : 0
+    property real coreReveal: showCores ? 1 : 0
+    property real processReveal: showProcesses ? 1 : 0
+    Behavior on coreReveal {
+        NumberAnimation {
+            duration: panel.motion.morph
+            easing.type: panel.motion.morphType
+            easing.bezierCurve: panel.motion.morphCurve
+        }
+    }
+    Behavior on processReveal {
+        NumberAnimation {
+            duration: panel.motion.morph
+            easing.type: panel.motion.morphType
+            easing.bezierCurve: panel.motion.morphCurve
+        }
+    }
+    Behavior on detailsProgress {
+        NumberAnimation {
+            duration: panel.motion.morph
+            easing.type: panel.motion.morphType
+            easing.bezierCurve: panel.motion.morphCurve
+        }
+    }
     property bool healthOpen: false
     property var driveHealth: []
     property string healthStatus: ""
@@ -702,9 +727,11 @@ Item {
         }
 
         ShellSurface {
-            visible: panel.showCores || panel.showProcesses
+            visible: panel.detailsProgress > 0.001
             width: parent.width
-            height: visible ? historyContent.implicitHeight + panel.theme.spacing3 * 2 : 0
+            height: panel.detailsProgress * (historyContent.implicitHeight + panel.theme.spacing3 * 2)
+            opacity: Math.min(1, panel.detailsProgress * 2)
+            clipContentToShape: true
             theme: panel.theme
             motion: panel.motion
             surfaceLayer: ShellSurface.Group
@@ -727,171 +754,182 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Column {
-                    visible: panel.showProcesses
+                Item {
+                    id: historyBody
                     width: parent.width
-                    spacing: 3
-                    Row {
-                        id: processHeader
+                    height: processBody.implicitHeight * panel.processReveal + coreGrid.implicitHeight * panel.coreReveal
+                    implicitHeight: height
+                    clip: true
+                    Column {
+                        id: processBody
+                        enabled: panel.showProcesses
+                        visible: panel.processReveal > 0.001
+                        opacity: Math.max(0, Math.min(1, (panel.processReveal - 0.15) / 0.65))
                         width: parent.width
-                        spacing: panel.theme.spacing2
+                        spacing: 3
+                        Row {
+                            id: processHeader
+                            width: parent.width
+                            spacing: panel.theme.spacing2
+                            Repeater {
+                                model: ["PID", "Process", "CPU avg", "Memory"]
+                                delegate: ShellText {
+                                    required property int index
+                                    required property string modelData
+                                    width: index === 1 ? Math.max(1, processHeader.width - panel.theme.fontSize(230) - processHeader.spacing * 3) : panel.theme.fontSize(index === 0 ? 80 : 75)
+                                    runtime: panel.runtime
+                                    theme: panel.theme
+                                    text: modelData
+                                    textRole: ShellText.Utility
+                                }
+                            }
+                        }
                         Repeater {
-                            model: ["PID", "Process", "CPU avg", "Memory"]
-                            delegate: ShellText {
-                                required property int index
-                                required property string modelData
-                                width: index === 1 ? Math.max(1, processHeader.width - panel.theme.fontSize(230) - processHeader.spacing * 3) : panel.theme.fontSize(index === 0 ? 80 : 75)
+                            model: panel.processReveal > 0.001 ? panel.resourceState.processes : []
+                            delegate: ShellAction {
+                                id: processRow
+                                required property var modelData
+                                width: parent.width
+                                height: Math.max(40, implicitHeight)
                                 runtime: panel.runtime
                                 theme: panel.theme
-                                text: modelData
-                                textRole: ShellText.Utility
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                title: modelData.pid + " · " + modelData.name + " · CPU " + modelData.cpu.toFixed(1) + "% · RAM " + modelData.memory.toFixed(1) + "%" + (modelData.vramBytes === null ? "" : " · VRAM " + (modelData.vramBytes / 1048576).toFixed(1) + " MiB")
+                                active: modelData.pid === panel.selectedProcessPid && modelData.start === panel.selectedProcessStart
+                                Accessible.name: "Select process " + modelData.name + ", PID " + modelData.pid
+                                onActivated: panel.chooseProcess(modelData)
                             }
                         }
-                    }
-                    Repeater {
-                        model: panel.showProcesses ? panel.resourceState.processes : []
-                        delegate: ShellAction {
-                            id: processRow
-                            required property var modelData
+                        ShellText {
+                            visible: panel.selectedProcess !== null
                             width: parent.width
-                            height: Math.max(40, implicitHeight)
                             runtime: panel.runtime
                             theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            horizontalCompact: true
-                            title: modelData.pid + " · " + modelData.name + " · CPU " + modelData.cpu.toFixed(1) + "% · RAM " + modelData.memory.toFixed(1) + "%" + (modelData.vramBytes === null ? "" : " · VRAM " + (modelData.vramBytes / 1048576).toFixed(1) + " MiB")
-                            active: modelData.pid === panel.selectedProcessPid && modelData.start === panel.selectedProcessStart
-                            Accessible.name: "Select process " + modelData.name + ", PID " + modelData.pid
-                            onActivated: panel.chooseProcess(modelData)
+                            text: panel.processStatus || (panel.selectedProcess?.name || "") + " · " + (panel.selectedProcess?.owned ? "User owned" : "Read-only system process")
+                            textRole: ShellText.Utility
+                            wrapMode: Text.WordWrap
                         }
-                    }
-                    ShellText {
-                        visible: panel.selectedProcess !== null
-                        width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: panel.processStatus || (panel.selectedProcess?.name || "") + " · " + (panel.selectedProcess?.owned ? "User owned" : "Read-only system process")
-                        textRole: ShellText.Utility
-                        wrapMode: Text.WordWrap
-                    }
-                    Row {
-                        visible: panel.selectedProcess !== null
-                        width: parent.width
-                        spacing: panel.theme.spacing2
-                        ShellAction {
-                            width: Math.max(1, (parent.width - parent.spacing) / 2)
-                            height: Math.max(40, implicitHeight)
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            horizontalCompact: true
-                            title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
-                            icon: panel.pendingProcessAction === "pause" ? DesktopIcons.actionGlyph("confirm") : panel.selectedProcess?.state === "T" ? "󰐊" : "󰏤"
-                            shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
-                            enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
-                            onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
-                        }
-                        ShellAction {
-                            width: Math.max(1, (parent.width - parent.spacing) / 2)
-                            height: Math.max(40, implicitHeight)
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            motion: panel.motion
-                            compact: true
-                            horizontalCompact: true
-                            title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
-                            icon: DesktopIcons.actionGlyph(panel.pendingProcessAction === "terminate" ? "confirm" : "delete")
-                            shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
-                            enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
-                            onActivated: panel.requestProcessAction("terminate")
-                        }
-                    }
-                    ShellEditableAction {
-                        id: processPriority
-                        visible: !!panel.selectedProcess?.owned
-                        width: parent.width
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        motion: panel.motion
-                        title: "Process scheduling priority"
-                        readbackText: "Priority (nice) " + (panel.selectedProcess?.nice ?? "–")
-                        editShortcut: panel.runtime.shellHint("ResourceDashboard.priority")
-                        unit: ""
-                        value: panel.selectedProcess?.nice ?? 0
-                        minimum: -20
-                        maximum: 19
-                        wholeNumber: true
-                        onValueCommitted: next => panel.requestProcessAction("priority", next)
-                        onEditEnded: panel.keyboardRequested()
-                    }
-                    ShellText {
-                        visible: !panel.resourceState.processesAvailable
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        text: "Sampling process counters…"
-                        color: panel.theme.textMuted
-                    }
-                }
-
-                Grid {
-                    id: coreGrid
-                    visible: panel.showCores
-                    width: parent.width
-                    columns: Math.min(8, Math.max(1, panel.resourceState.coreUsage.length), Math.max(1, Math.floor(width / panel.theme.fontSize(88))))
-                    readonly property int rowCount: Math.max(1, Math.ceil(Math.min(32, panel.resourceState.coreUsage.length) / columns))
-                    columnSpacing: panel.theme.spacing2
-                    rowSpacing: panel.theme.spacing2
-                    Repeater {
-                        model: panel.showCores ? panel.resourceState.coreUsage.slice(0, 32) : []
-                        delegate: ShellSurface {
-                            id: coreTile
-                            required property var modelData
-                            readonly property bool hasSample: modelData.utilisation >= 0
-                            readonly property real usage: hasSample ? modelData.utilisation : 0
-                            width: (coreGrid.width - (coreGrid.columns - 1) * coreGrid.columnSpacing) / coreGrid.columns
-                            height: panel.theme.fontSize(36)
-                            theme: panel.theme
-                            motion: panel.motion
-                            surfaceLayer: ShellSurface.Control
-                            cornerRadius: panel.theme.radiusSmall
-                            fillColor: panel.theme.blend(panel.theme.controlBase, usage >= 0.8 ? panel.theme.warning : panel.theme.roleColor("resources"), 0.06 + usage * 0.30)
-                            Row {
-                                anchors {
-                                    fill: parent
-                                    leftMargin: panel.theme.spacing2
-                                    rightMargin: panel.theme.spacing2
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "C" + String(coreTile.modelData.index).padStart(2, "0")
-                                    color: panel.theme.textMuted
-                                    font.family: panel.runtime.fontMono
-                                    font.pixelSize: panel.theme.fontUtility
-                                }
-                                Item {
-                                    width: Math.max(0, parent.width - panel.theme.fontSize(66))
-                                    height: 1
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: coreTile.hasSample ? Math.round(coreTile.usage * 100) + "%" : "··"
-                                    color: coreTile.usage >= 0.8 ? panel.theme.readableRoleColor("warning") : panel.theme.textStrong
-                                    font.family: panel.runtime.fontMono
-                                    font.pixelSize: panel.theme.fontSize(coreGrid.rowCount <= 2 ? 10 : 9)
-                                    font.weight: Font.DemiBold
-                                }
+                        Row {
+                            visible: panel.selectedProcess !== null
+                            width: parent.width
+                            spacing: panel.theme.spacing2
+                            ShellAction {
+                                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                                height: Math.max(40, implicitHeight)
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
+                                icon: panel.pendingProcessAction === "pause" ? DesktopIcons.actionGlyph("confirm") : panel.selectedProcess?.state === "T" ? "󰐊" : "󰏤"
+                                shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
+                                enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                                onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
                             }
-                            Rectangle {
-                                anchors {
-                                    left: parent.left
-                                    bottom: parent.bottom
+                            ShellAction {
+                                width: Math.max(1, (parent.width - parent.spacing) / 2)
+                                height: Math.max(40, implicitHeight)
+                                runtime: panel.runtime
+                                theme: panel.theme
+                                motion: panel.motion
+                                compact: true
+                                horizontalCompact: true
+                                title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
+                                icon: DesktopIcons.actionGlyph(panel.pendingProcessAction === "terminate" ? "confirm" : "delete")
+                                shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
+                                enabled: !!panel.selectedProcess?.owned && !panel.processAction.running
+                                onActivated: panel.requestProcessAction("terminate")
+                            }
+                        }
+                        ShellEditableAction {
+                            id: processPriority
+                            visible: !!panel.selectedProcess?.owned
+                            width: parent.width
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            motion: panel.motion
+                            title: "Process scheduling priority"
+                            readbackText: "Priority (nice) " + (panel.selectedProcess?.nice ?? "–")
+                            editShortcut: panel.runtime.shellHint("ResourceDashboard.priority")
+                            unit: ""
+                            value: panel.selectedProcess?.nice ?? 0
+                            minimum: -20
+                            maximum: 19
+                            wholeNumber: true
+                            onValueCommitted: next => panel.requestProcessAction("priority", next)
+                            onEditEnded: panel.keyboardRequested()
+                        }
+                        ShellText {
+                            visible: !panel.resourceState.processesAvailable
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            text: "Sampling process counters…"
+                            color: panel.theme.textMuted
+                        }
+                    }
+
+                    Grid {
+                        id: coreGrid
+                        visible: panel.coreReveal > 0.001
+                        opacity: Math.max(0, Math.min(1, (panel.coreReveal - 0.15) / 0.65))
+                        width: parent.width
+                        columns: Math.min(8, Math.max(1, panel.resourceState.coreUsage.length), Math.max(1, Math.floor(width / panel.theme.fontSize(88))))
+                        readonly property int rowCount: Math.max(1, Math.ceil(Math.min(32, panel.resourceState.coreUsage.length) / columns))
+                        columnSpacing: panel.theme.spacing2
+                        rowSpacing: panel.theme.spacing2
+                        Repeater {
+                            model: panel.coreReveal > 0.001 ? panel.resourceState.coreUsage.slice(0, 32) : []
+                            delegate: ShellSurface {
+                                id: coreTile
+                                required property var modelData
+                                readonly property bool hasSample: modelData.utilisation >= 0
+                                readonly property real usage: hasSample ? modelData.utilisation : 0
+                                width: (coreGrid.width - (coreGrid.columns - 1) * coreGrid.columnSpacing) / coreGrid.columns
+                                height: panel.theme.fontSize(36)
+                                theme: panel.theme
+                                motion: panel.motion
+                                surfaceLayer: ShellSurface.Control
+                                cornerRadius: panel.theme.radiusSmall
+                                fillColor: panel.theme.blend(panel.theme.controlBase, usage >= 0.8 ? panel.theme.warning : panel.theme.roleColor("resources"), 0.06 + usage * 0.30)
+                                Row {
+                                    anchors {
+                                        fill: parent
+                                        leftMargin: panel.theme.spacing2
+                                        rightMargin: panel.theme.spacing2
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "C" + String(coreTile.modelData.index).padStart(2, "0")
+                                        color: panel.theme.textMuted
+                                        font.family: panel.runtime.fontMono
+                                        font.pixelSize: panel.theme.fontUtility
+                                    }
+                                    Item {
+                                        width: Math.max(0, parent.width - panel.theme.fontSize(66))
+                                        height: 1
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: coreTile.hasSample ? Math.round(coreTile.usage * 100) + "%" : "··"
+                                        color: coreTile.usage >= 0.8 ? panel.theme.readableRoleColor("warning") : panel.theme.textStrong
+                                        font.family: panel.runtime.fontMono
+                                        font.pixelSize: panel.theme.fontSize(coreGrid.rowCount <= 2 ? 10 : 9)
+                                        font.weight: Font.DemiBold
+                                    }
                                 }
-                                width: Math.min(parent.width, Math.max(0, parent.width * coreTile.usage))
-                                height: 3
-                                color: coreTile.usage >= 0.8 ? panel.theme.warning : panel.theme.roleColor("resources")
-                                radius: 1.5
+                                Rectangle {
+                                    anchors {
+                                        left: parent.left
+                                        bottom: parent.bottom
+                                    }
+                                    width: Math.min(parent.width, Math.max(0, parent.width * coreTile.usage))
+                                    height: 3
+                                    color: coreTile.usage >= 0.8 ? panel.theme.warning : panel.theme.roleColor("resources")
+                                    radius: 1.5
+                                }
                             }
                         }
                     }

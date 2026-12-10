@@ -22,6 +22,7 @@ Item {
     property string logTitle: "Recent output"
     property string logShortcut: ""
     property bool logExpanded: false
+    property bool animateLogHeight: false
     readonly property var logEntries: OperationLog.lines(logText)
     readonly property bool hasLog: logEntries.length > 0
     readonly property string visibleLog: (logExpanded ? logEntries : logEntries.slice(-5)).join("\n")
@@ -199,6 +200,14 @@ Item {
         }
         Accessible.name: status.logTitle
         height: status.logExpanded ? Math.min(status.theme.fontSize(170), Math.max(status.theme.fontSize(30), logTextItem.contentHeight)) : Math.min(status.theme.fontSize(80), Math.max(status.theme.fontSize(18), logTextItem.contentHeight))
+        Behavior on height {
+            enabled: status.animateLogHeight
+            NumberAnimation {
+                duration: status.motion.morph
+                easing.type: status.motion.morphType
+                easing.bezierCurve: status.motion.morphCurve
+            }
+        }
         contentWidth: width
         contentHeight: logTextItem.contentHeight
         boundsBehavior: Flickable.StopAtBounds
