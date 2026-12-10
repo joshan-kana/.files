@@ -7,7 +7,6 @@ local active = {
 }
 
 local state_dir = vim.fn.stdpath("state")
-local legacy_file = state_dir .. "/editor-profiles.json"
 local state_files = {
 	keymap = state_dir .. "/editor-keymap",
 	selection = state_dir .. "/editor-selection",
@@ -15,21 +14,6 @@ local state_files = {
 
 local function read_state()
 	local stored = { keymap = "positional", selection = false }
-	local legacy = io.open(legacy_file, "r")
-	if legacy then
-		local contents = legacy:read("*a")
-		legacy:close()
-		local ok, decoded = pcall(vim.json.decode, contents)
-		if ok and type(decoded) == "table" then
-			if decoded.keymap == "native" or decoded.keymap == "positional" then
-				stored.keymap = decoded.keymap
-			end
-			stored.selection = decoded.selection == true
-		else
-			vim.notify("Invalid saved editor preferences; using defaults", vim.log.levels.WARN)
-		end
-	end
-
 	for field, path in pairs(state_files) do
 		local file = io.open(path, "r")
 		if file then
