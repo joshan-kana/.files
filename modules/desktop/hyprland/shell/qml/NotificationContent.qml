@@ -33,21 +33,21 @@ FocusScope {
             action: markAllReadAction.title,
             key: markAllReadAction.shortcut,
             state: notificationState.unreadCount + " unread",
-            description: "Mark saved notifications read without deleting them.",
+            description: "Mark all saved notifications as read.",
             available: markAllReadAction.enabled
         },
         {
             action: markAllUnreadAction.title,
             key: markAllUnreadAction.shortcut,
             state: notificationState.count + " total",
-            description: "Mark saved notifications unread without clearing history.",
+            description: "Mark all saved notifications as unread.",
             available: markAllUnreadAction.enabled
         },
         {
             action: silentAction.title,
             key: silentAction.shortcut,
             state: notificationState.silent ? "Silent" : "Allowed",
-            description: "Manual silence is separate from saved history."
+            description: "Mute noncritical notification popups."
         },
         {
             action: presentationAction.title,
@@ -63,7 +63,7 @@ FocusScope {
             action: historyAction.title,
             key: historyAction.shortcut,
             state: notificationState.historyEnabled ? "Enabled" : "Disabled",
-            description: "Saved history retention, not deletion."
+            description: "Save incoming notifications in Activity."
         },
         {
             action: clearAllAction.title,

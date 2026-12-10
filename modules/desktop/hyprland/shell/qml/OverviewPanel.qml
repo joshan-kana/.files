@@ -801,7 +801,7 @@ Item {
                     Layout.fillWidth: true
                     runtime: overview.runtime
                     theme: overview.theme
-                    text: "Hyprland Lua rules affect all windows matching this exact application class. Nix rules remain separately declared; some placement rules apply when an application opens again."
+                    text: "Rules apply to all windows from this app. Some changes take effect when it reopens."
                     textRole: ShellText.Supporting
                     wrapMode: Text.WordWrap
                 }
@@ -815,7 +815,7 @@ Item {
                         motion: overview.motion
                         compact: true
                         horizontalCompact: true
-                        title: overview.classRule.float === undefined ? "Floating · Nix default" : overview.classRule.float ? "Always float" : "Always tile"
+                        title: overview.classRule.float === undefined ? "Floating · Default" : overview.classRule.float ? "Always float" : "Always tile"
                         active: overview.classRule.float !== undefined
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleFloat")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running
@@ -846,7 +846,7 @@ Item {
                         motion: overview.motion
                         title: "Preferred workspace"
                         editShortcut: overview.runtime.shellHint("OverviewPanel.ruleWorkspace")
-                        readbackText: "Workspace " + (overview.classRule.workspace || "Nix default")
+                        readbackText: "Workspace " + (overview.classRule.workspace || "Default")
                         value: Number(overview.classRule.workspace || overview.chosenWindow?.workspace?.id || 1)
                         minimum: 1
                         maximum: 10
@@ -862,7 +862,7 @@ Item {
                         motion: overview.motion
                         title: "Window opacity"
                         editShortcut: overview.runtime.shellHint("OverviewPanel.ruleOpacity")
-                        readbackText: "Opacity " + (overview.classRule.opacity ? Math.round(overview.classRule.opacity * 100) + "%" : "Nix default")
+                        readbackText: "Opacity " + (overview.classRule.opacity ? Math.round(overview.classRule.opacity * 100) + "%" : "Default")
                         value: Math.round((overview.classRule.opacity || 1) * 100)
                         minimum: 10
                         maximum: 100
@@ -978,7 +978,7 @@ Item {
                         motion: overview.motion
                         compact: true
                         horizontalCompact: true
-                        title: "Restore Nix defaults for this app"
+                        title: "Reset app rules"
                         icon: DesktopIcons.actionGlyph("reset")
                         shortcut: overview.runtime.shellHint("OverviewPanel.ruleReset")
                         enabled: overview.ruleClassValid && !overview.ruleProcess.running && Object.keys(overview.classRule).length > 0

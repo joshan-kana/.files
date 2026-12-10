@@ -153,7 +153,7 @@ Column {
                     width: parent.width
                     runtime: panel.runtime
                     theme: panel.theme
-                    text: panel.scenes.active ? "Temporary overrides · Preferences preserved" : "Save a reusable combination of visual and notification modes."
+                    text: panel.scenes.active ? "Active until stopped" : "Save a reusable combination of visual and notification modes."
                     textRole: ShellText.Supporting
                     wrapMode: Text.WordWrap
                 }
