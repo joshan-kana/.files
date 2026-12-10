@@ -247,16 +247,18 @@
               prettier.priority = 1;
               qmlformat.priority = 1;
               biome.priority = 2;
-              qml-js-unused = {
+              js-unused-locals = {
                 command = lib.getExe' pkgs.eslint "eslint";
-                includes = [ "modules/desktop/hyprland/shell/qml/*.js" ];
+                includes = [ "*.js" ];
                 options = [
                   "--config"
                   (toString (
-                    pkgs.writeText "qml-eslint.config.mjs" ''
+                    pkgs.writeText "js-unused-locals.config.mjs" ''
                       export default [{
-                        languageOptions: { sourceType: "script" },
                         rules: { "no-unused-vars": ["error", { vars: "local", caughtErrors: "none" }] }
+                      }, {
+                        files: ["**/qml/**/*.js"],
+                        languageOptions: { sourceType: "script" }
                       }];
                     ''
                   ))
