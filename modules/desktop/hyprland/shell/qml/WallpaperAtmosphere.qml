@@ -15,6 +15,13 @@ Column {
     signal revealSelection(real top, real bottom)
 
     property bool open: false
+    property bool previewReady: false
+    // First show the page, then create the shader preview on the next frame.
+    // Cold shader initialization must not block the navigation morph.
+    FrameAnimation {
+        running: panel.open && !panel.previewReady && !panel.motion.navigationPreparing
+        onTriggered: panel.previewReady = true
+    }
     onOpenChanged: if (!open)
         resetMode = false
     property int selectedParameter: 0
@@ -435,11 +442,9 @@ Column {
                     Loader {
                         anchors.fill: parent
                         anchors.margins: panel.theme.spacing2
-                        // Create the preview off the opening interaction's critical path.
-                        // Keep it instantiated while hidden so returning to Atmospheres
-                        // does not repeatedly rebuild the same shader item.
+                        // Keep the compiled preview alive across subview changes.
                         asynchronous: true
-                        active: true
+                        active: panel.previewReady
                         sourceComponent: AtmosphereEffect {
                             runtime: panel.runtime
                             theme: panel.theme
