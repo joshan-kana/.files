@@ -1647,7 +1647,7 @@ Item {
                             width: parent.width
                             spacing: panel.theme.spacing3
                             Repeater {
-                                model: 3
+                                model: panel.open && (panel.reactiveTuning || panel.spectrumTuning) ? 3 : 0
                                 delegate: Column {
                                     id: bandMetric
                                     required property int index
