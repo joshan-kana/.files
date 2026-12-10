@@ -1647,30 +1647,16 @@ Item {
                             width: parent.width
                             spacing: panel.theme.spacing3
                             Repeater {
-                                model: [
-                                    {
-                                        name: "Bass",
-                                        amount: panel.spectrum.bass
-                                    },
-                                    {
-                                        name: "Mid",
-                                        amount: panel.spectrum.mid
-                                    },
-                                    {
-                                        name: "Treble",
-                                        amount: panel.spectrum.high
-                                    }
-                                ]
+                                model: 3
                                 delegate: Column {
                                     id: bandMetric
                                     required property int index
-                                    required property var modelData
                                     width: (liveSignal.width - panel.theme.spacing3 * 2) / 3
                                     spacing: panel.theme.spacing1
                                     ShellText {
                                         runtime: panel.runtime
                                         theme: panel.theme
-                                        text: bandMetric.modelData.name
+                                        text: bandMetric.index === 0 ? "Bass" : bandMetric.index === 1 ? "Mid" : "Treble"
                                         textRole: ShellText.Utility
                                     }
                                     LevelTrack {
@@ -1679,7 +1665,7 @@ Item {
                                         theme: panel.theme
                                         motion: panel.motion
                                         known: panel.spectrum.connected
-                                        fraction: bandMetric.modelData.amount
+                                        fraction: bandMetric.index === 0 ? panel.spectrum.bass : bandMetric.index === 1 ? panel.spectrum.mid : panel.spectrum.high
                                         accentColor: panel.theme.spectrumColor(bandMetric.index / 2)
                                     }
                                 }
