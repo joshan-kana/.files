@@ -34,6 +34,8 @@ Item {
     property real detailsProgress: showCores || showProcesses ? 1 : 0
     property real coreReveal: showCores ? 1 : 0
     property real processReveal: showProcesses ? 1 : 0
+    onProcessRevealChanged: if (!showProcesses && processReveal <= 0.001)
+        resourceState.processes = []
     Behavior on coreReveal {
         NumberAnimation {
             duration: panel.motion.morph
@@ -142,6 +144,8 @@ Item {
         showCores = !showCores;
     }
     visible: open
+    onVisibleChanged: if (!visible && !open)
+        resourceState.processes = []
     implicitHeight: layout.implicitHeight
 
     signal keyboardRequested

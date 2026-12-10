@@ -152,12 +152,8 @@ QtObject {
         if (active && showProcesses && !processProbe.running)
             processProbe.exec([runtime.resourceProcess, "list", sortByMemory ? "memory" : "cpu"]);
     }
-    onShowProcessesChanged: {
-        if (showProcesses)
-            refreshProcesses();
-        else
-            processes = [];
-    }
+    onShowProcessesChanged: if (showProcesses)
+        refreshProcesses()
     onSortByMemoryChanged: refreshProcesses()
 
     function kibString(value: real): string {
