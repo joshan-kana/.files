@@ -11,5 +11,3 @@ Keep OS-specific native options within the matching platform branch. Use archite
 ## Host exceptions
 
 Hardware dependencies, virtualization limitations, and host-only services justify local differences. Keep these within the relevant host's semantic scope rather than imposing them globally.
-
-Evaluate affected hosts and validate packages and runtime behavior on the applicable platforms as described in [validation](validation.md).

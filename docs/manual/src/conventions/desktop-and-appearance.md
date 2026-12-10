@@ -26,7 +26,3 @@ Prefer native application modules and defaults. Application scopes retain profil
 Reusable application choices belong to shared policy inputs; shortcuts and integrations should consume those inputs rather than hard-code an executable.
 
 Share interaction primitives and actions with a common behavioral contract. Keep widget-specific presentation and behavior in the owning widget.
-
-## Verification
-
-Validate graphical changes on representative target clients: rendered appearance, focus, keyboard and pointer interaction, motion, responsiveness, labeling and accessibility. See [validation](validation.md).

@@ -7,11 +7,9 @@ Use the first suitable packaging source for the required functionality and suppo
 3. **Official binary release:** Package a reproducible, verified upstream artifact when neither earlier option suffices.
 4. **Source build:** Maintain a derivation when the preceding choices cannot meet the requirement.
 
-Prefer the least invasive override of a suitable upstream package.
-
 ## Package ownership
 
-Put independent package definitions and source pins under `overlays/<package>/default.nix`, registered in `overlays/default.nix`. Store downstream patch files in root `patches/<package>/` and reference them from the package definition. Keep self-contained derivations in the overlay entry point. Extract reusable builders into `lib/` only when genuinely shared.
+Put independent package definitions and source pins under `overlays/<package>/default.nix`, registered in `overlays/default.nix`. Store downstream patch files in root `patches/<package>/` and reference them from the package definition. Keep self-contained derivations in the overlay entry point.
 
 Keep package-specific native module imports and compatibility integration with the package when they depend on its source or pin. Consumers use `pkgs.<name>` and own service settings, application behavior, and platform enablement. Small launch wrappers and generated configuration need not become independent packages.
 
@@ -31,7 +29,7 @@ Keep maintained downstream patches, package variants, customizations and their p
 
 Prefer `overrideAttrs` for derivation adjustments and use package-specific override mechanisms when needed. Preserve the package interfaces consumed by downstream modules.
 
-Set `passthru.autoUpdate = false` on each temporary override of a package participating in the updater. A temporary layer applying a downstream patch must explicitly set it even when the durable definition already does. Merge with existing `passthru` metadata. Set the policy on the affected derivation. An unpatched stock-only build adjustment or generated environment without an independent update contract does not need update metadata.
+A temporary layer applying a downstream patch explicitly sets `passthru.autoUpdate = false` on the affected derivation, even when the durable definition already does. Merge existing `passthru` metadata.
 
 A temporary-only overlay retains its registered `default.nix` entry point. Explain the reason for the workaround and its removal condition beside the fix.
 
@@ -41,6 +39,6 @@ Remove a temporary layer and its import once the normal package satisfies the re
 
 Stock packages follow the nixpkgs lock; packages sourced from flake inputs follow their input locks. Independently maintained source and binary releases use immutable revisions or versions and hashes. Resolve mutable release metadata during updates rather than evaluation. Refresh downstream dependency hashes when required by the selected source.
 
-Package update eligibility is defined by `passthru.autoUpdate`: `true` for routine updates, `false` for explicit selection, and absent for packages without an independent update contract or downstream patches. Patched packages must declare `false` regardless of the patch lifecycle. Flake lock updates are independent of this flag and still require compatibility review. Use `passthru.updateFilename` when the maintained source is defined outside the overlay entry point.
+Package update eligibility is defined by `passthru.autoUpdate`: `true` for routine updates, `false` for explicit selection, and absent for packages without an independent update contract or downstream patches. Patched packages and temporary overrides of independently updated packages must declare `false`. Flake lock updates are independent of this flag and still require compatibility review. Use `passthru.updateFilename` when the maintained source is defined outside the overlay entry point.
 
 Validate proposed revisions on the relevant architectures, including patch application and launch behavior where applicable. Keep the last verified lock or pin recoverable when an update fails.

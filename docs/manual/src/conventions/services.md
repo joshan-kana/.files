@@ -8,8 +8,6 @@ Prefer an existing native service module when it supports the required behavior.
 
 Missing required runtime prerequisites must cause a clear failure. Optional integrations may be gated on their own optional dependencies; credential handling follows [networking and security](networking-and-security.md).
 
-Keep application-specific service and backup declarations with the application; consume shared storage, networking and authentication policy from their owners.
-
 Keep scheduling and dependency supervision in the native service manager when available. Use native units, timers, paths, and readiness dependencies instead of script-managed background supervisors. Prefer event-driven signals to redundant periodic checks; bound retries when a required external service can appear after startup.
 
 ## State and permissions
@@ -19,7 +17,3 @@ Prefer declarative service users/groups, systemd-managed directories, and tmpfil
 Reuse configurable values where several service settings must agree. Retain independent upstream defaults.
 
 Keep mutable application records and business state in the application's supported interface instead of reproducing them as Nix configuration.
-
-## Verification
-
-Validate service behavior and effective configuration as described in [validation](validation.md).

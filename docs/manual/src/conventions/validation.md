@@ -24,7 +24,7 @@ Cross-system evaluation must not require foreign-architecture builds. Perform ad
 - **Behavior-preserving refactor:** compare evaluated configurations and relevant system derivations before and after.
 - **Package change:** evaluate consumers, build on relevant architectures, and test execution or patch behavior where necessary.
 - **Service change:** inspect effective units, dependencies, credentials, ownership, network exposure, and startup behavior.
-- **Desktop change:** validate actual rendering, focus, input, performance, and accessibility.
+- **Desktop change:** validate rendered appearance, focus, keyboard and pointer input, motion, responsiveness, labeling, and accessibility.
 - **Security/network change:** verify listener bindings, firewall rules, authentication, and reachable paths.
 - **Storage change:** verify data preservation, permissions, backup coverage, and recovery.
 
@@ -32,9 +32,13 @@ An unexpected derivation change warrants investigation. A matching derivation is
 
 ## Tests and reporting
 
-Retain regression tests for plausible failures that existing checks do not reliably detect. Prioritize behavioral, security, data-integrity, recovery, and interface boundaries. Each test must distinguish correct behavior from the regression it covers. Repair or remove unreliable tests; use evaluation, builds, inspection, or live validation when a dependable automated check is impractical.
+Automated tests must reliably pass correct behavior and fail the regression they cover. No automated coverage is preferable to an unreliable test or one that passes broken behavior. Repair or remove such tests; use inspection, evaluation, builds, or live validation where a dependable automated test is impractical. Formatting and linting remain separate, mandatory checks.
 
-Exercise actual interfaces with independent fixtures. Keep deterministic, self-contained tests in flake checks and live service or hardware tests separate. Evaluate configured values at their source; assert exact values for protocols, safety constraints, and deliberate test inputs. Source assertions cover stable structural invariants only. Tests should survive behavior-preserving refactors and unrelated preference changes. Reuse existing test infrastructure.
+Exercise production interfaces with independently specified expected results. Verify new regression tests against the defect as well as the corrected implementation. Use observable completion rather than fixed sleeps, repeat checks when timing or concurrency could affect results, and do not report skipped cases as passes.
+
+Use synthetic fixtures independent of the current repository state and personal preferences. Vary relevant names, paths, applications, and values, including non-default settings; use a fixed seed when randomizing. Fleet integration checks derive their inventory and effective values from the configuration. Exact values are appropriate for deliberate contracts, safety requirements, and fixture inputs, not incidental defaults or implementation details.
+
+Keep deterministic, self-contained checks in the flake. Reuse existing test infrastructure and keep live hardware or service validation separate.
 
 For shared scope changes, check both enabled and disabled configurations and dependent scopes. Exercise non-default values when changing shared policy or its consumers. Derive fleet-wide validation targets from configuration outputs; use explicit host fixtures only for host-specific requirements.
 

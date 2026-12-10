@@ -16,14 +16,11 @@ Use narrow, explained exceptions for external API naming contracts, intentionall
 
 ## Commands and scripts
 
-Follow [file ownership](repository-structure.md#file-ownership-and-placement) for executable source. Nix wrappers, flake outputs and runtime units expose the same implementation.
+Follow [file ownership](repository-structure.md) for executable source. Nix wrappers, flake outputs and runtime units expose the same implementation.
 
 - Prefer small, readable, directly runnable commands over opaque wrappers.
 - Use native module options for shell settings when possible.
-- Package a private helper within its owning module. Reuse an executable or parameterized package builder when several consumers need the same command. Expose an independent package through the existing overlay interface when it has a standalone runtime contract.
-- Declare inputs at the command interface and keep private implementations within their owning scope.
+- Reuse an executable or parameterized package builder when several consumers need the same command. Declare inputs at the command interface.
 - Declare executable runtime dependencies and interpreter requirements rather than depending on an interactive user's shell or `$PATH`.
 - Prefer supported native tools and protocols before writing glue. Keep operations safe to repeat; separate dry-run/reporting paths from destructive actions where appropriate.
 - Preserve observable CLI behavior and help text when refactoring command implementation. Distinguish intentional cancellation or empty results from discovery and execution failures.
-
-Test commands in the environments in which they run.

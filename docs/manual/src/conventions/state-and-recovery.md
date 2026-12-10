@@ -16,7 +16,7 @@ Protect encrypted recovery material and verify backup coverage against actual pe
 
 ## Changes to persistent data
 
-Repository-owned migrations are explicit, one-time operational tasks. Do not embed migration code, legacy-state conversion, or transitional cleanup in declarative configuration, activation scripts, service startup, or retained migration scripts. Declare only the intended final state; perform the migration manually on affected hosts as part of the change. Use application-native schema migrations where required by the application.
+Perform repository-owned migrations manually on affected hosts; declare only the intended final state. Do not retain migration scripts, legacy-format readers, or transitional cleanup in runtime code or activation. Use application-native schema migrations when required.
 
 Inspect mounted paths, service ownership, backup state, and recovery options before a migration. Configuration refactors preserve existing data. Data migrations require an explicit recovery plan.
 

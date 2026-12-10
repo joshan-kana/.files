@@ -1,18 +1,7 @@
 # Documentation
 
-## Ownership
+Maintain runbooks and conventions under `docs/manual/src/`; navigation is assembled in `docs/default.nix`. Keep generated reference pages and build outputs out of Git. Track generated inputs only when required by the implementation.
 
-- **Conventions:** rules that guide future contributions and explain enduring ownership boundaries.
-- **Runbooks:** procedures for installation, recovery, deployment, and troubleshooting.
-- **Generated reference:** evaluated host configuration, scopes, options, package inventories, and other changeable facts.
-- **Infrastructure handbook:** cross-project architecture, security/recovery policy, and accepted operating decisions.
+Derive inventories, paths, defaults, and other mutable configuration facts from their authoritative definitions. Use independent, illustrative names and values in examples rather than assuming the current fleet, installed applications, or personal preferences. Exact host settings belong in generated reference or host-specific runbooks where they are operationally necessary.
 
-Derive host and package inventories, paths, and other mutable configuration facts from their authoritative definitions. Link to the generated reference instead of maintaining parallel inventories.
-
-## Manual authoring
-
-Maintain human-written pages under `docs/manual/src/`. Generated pages belong to the documentation build output, not Git. Manual navigation is assembled in `docs/default.nix`.
-
-Conventions describe established rules, their rationale, and applicable exceptions. Change history belongs in Git and pull requests.
-
-Validate the manual as described in [validation](validation.md).
+Keep durable decisions in their owning documentation, with change history in Git and pull requests. Link to the infrastructure handbook for cross-project policy.

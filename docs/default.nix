@@ -782,7 +782,6 @@ let
       - [Desktop and appearance](conventions/desktop-and-appearance.md)
       - [Tooling](conventions/tooling.md)
       - [Validation](conventions/validation.md)
-      - [Git and delivery](conventions/git-and-delivery.md)
       - [Documentation](conventions/documentation.md)
 
     # Runbooks

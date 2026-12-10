@@ -1,7 +1,5 @@
 # Semantic scopes
 
-Configuration belongs to the idea, application, or capability it implements. NixOS, nix-darwin, and Home Manager option namespaces describe how the configuration is applied, not who owns it.
-
 ## Scope ownership
 
 Keep native service options, packages, permissions, networking, and runtime settings together under their semantic owner. Shared behavior belongs in shared scopes; genuinely host-specific behavior belongs to the corresponding host scope.
@@ -24,4 +22,4 @@ Declare `scopeEdits` at the policy owner and target the existing consumer scope.
 
 Use `scopeOptions` for typed policy owned by a scope and `my.*` for durable inputs shared across scopes. Prefer native options for implementation details and host-local overrides for individual host exceptions.
 
-Validate parent enablement, shared/host merges, and effective results on affected hosts. See the [generated scope reference](../configuration/scopes.md) for evaluated options.
+See the [generated scope reference](../configuration/scopes.md) for evaluated options.

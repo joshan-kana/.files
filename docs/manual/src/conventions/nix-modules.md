@@ -38,5 +38,3 @@ Exclude unsupported option namespaces from the module structure before evaluatio
 ## Precedence and checks
 
 Use `lib.mkDefault` for overridable defaults and `lib.mkForce` for intentional priority overrides. Keep host exceptions local.
-
-See [validation](validation.md) for checks on effective configuration.
