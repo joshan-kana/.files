@@ -127,7 +127,7 @@ Item {
         theme: stepper.theme
         motion: stepper.motion
         iconOnly: true
-        inlineIconHint: false
+        inlineIconHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true
@@ -223,7 +223,7 @@ Item {
         theme: stepper.theme
         motion: stepper.motion
         iconOnly: true
-        inlineIconHint: false
+        inlineIconHint: true
         compact: true
         activeColor: stepper.theme.valueColor
         connectedGroup: true

@@ -808,7 +808,7 @@ Column {
                     Row {
                         id: orientationRow
                         width: orientationCellContent.oneLine ? Math.max(1, orientationCellContent.width - orientationHint.width - orientationCellContent.spacing) : orientationCellContent.width
-                        height: panel.theme.minActionTarget
+                        height: scaleStepper.stacked ? scaleStepper.buttonHeight : scaleStepper.height
                         spacing: Math.max(2, panel.theme.spacing1 / 2)
                         Repeater {
                             id: orientationChoices

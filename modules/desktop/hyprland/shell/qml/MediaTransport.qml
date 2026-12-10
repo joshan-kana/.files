@@ -156,7 +156,9 @@ Item {
                 horizontalCompact: true
                 iconOnly: true
                 iconHint: true
-                connectedGroup: true
+                // Rest at full size like other shell actions; neighbours still
+                // compress when this transport button is pressed.
+                connectedGroup: false
                 neighborPressed: root.pressedIndex >= 0 && Math.abs(root.pressedIndex - index) === 1
                 icon: modelData.action === "play" && root.media.playing ? "󰏤" : modelData.glyph
                 title: root.label(modelData.action)
