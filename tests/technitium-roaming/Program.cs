@@ -11,8 +11,8 @@ namespace RoamingDns.Tests;
 
 static class Test
 {
-    internal const string Name = "mac.home";
-    internal const string Alternate = "mac.alternate.test";
+    internal const string Name = "workstation-fixture.home";
+    internal const string Alternate = "workstation.alternate.test";
 
     internal static DnsDatagram Answer(string name, DnsResourceRecordType type, string address)
     {
@@ -83,6 +83,27 @@ static class Test
         return result ?? throw new InvalidOperationException("Unexpected dropped DNS response");
     }
 
+    internal static async Task<DnsDatagram> WaitForAddress(App app, string lan, string expected)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            var response = await Process(app, Name, DnsResourceRecordType.A, lan);
+            if (Address(response) == expected)
+                return response;
+            try
+            {
+                await Task.Delay(50, deadline.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new InvalidOperationException(
+                    $"Expected {expected}, last DNS address: {Address(response)}"
+                );
+            }
+        }
+    }
+
     internal static string Address(DnsDatagram response)
     {
         if (response.Answer.Count == 0)
@@ -140,9 +161,7 @@ public class FakeDns : DispatchProxy
         var address = question.Name.ToLowerInvariant() switch
         {
             Test.Name when question.Type == DnsResourceRecordType.A => LanIp,
-            Test.Alternate when question.Type == DnsResourceRecordType.A => "100.88.1.2",
-            Test.Alternate when question.Type == DnsResourceRecordType.AAAA =>
-                "fd7a:115c:a1e0::123",
+            Test.Alternate when question.Type == DnsResourceRecordType.A => "198.51.100.23",
             _ => throw new InvalidOperationException("Unexpected fake DNS question"),
         };
         return Test.Answer(question.Name, question.Type, address);
@@ -163,10 +182,10 @@ public static class Program
             new
             {
                 lanSubnet = "127.0.0.0/8",
-                remoteDnsSource = "192.168.1.3",
+                remoteDnsSource = "192.0.2.57",
                 pollSeconds = 5,
                 timeoutMs = 150,
-                answerTtl = 10,
+                answerTtl = 17,
                 devices = new[]
                 {
                     new
@@ -184,18 +203,16 @@ public static class Program
             Test.Name,
             DnsResourceRecordType.A,
             fake.LanIp,
-            "192.168.1.3"
+            "192.0.2.57"
         );
         Test.Check(
             starting.RCODE == DnsResponseCode.ServerFailure && starting.Answer.Count == 0,
             "Before the first health poll, remote A does not leak an unchecked LAN address"
         );
         fake.AllowQueries();
-        await Task.Delay(400);
-
-        var local = await Test.Process(app, Test.Name, DnsResourceRecordType.A, fake.LanIp);
+        var local = await Test.WaitForAddress(app, fake.LanIp, fake.LanIp);
         Test.Check(
-            Test.Address(local) == fake.LanIp && local.Answer[0].TTL == 10,
+            Test.Address(local) == fake.LanIp && local.Answer[0].TTL == 17,
             "Healthy home client uses dynamic LAN A with short TTL"
         );
 
@@ -204,24 +221,24 @@ public static class Program
             Test.Name,
             DnsResourceRecordType.A,
             fake.LanIp,
-            "192.168.1.3"
+            "192.0.2.57"
         );
         Test.Check(
-            Test.Address(remoteA) == "100.88.1.2",
+            Test.Address(remoteA) == "198.51.100.23",
             "Remote overlapping-subnet client does not receive LAN IPv4"
         );
 
-        const string mapped = "fd7a:115c:a1e0:b1a:0:1:7f00:1";
+        const string mapped = "fd7a:115c:a1e0:b1a:0:7:7f00:1";
         var remoteAAAA = await Test.Process(
             app,
             Test.Name,
             DnsResourceRecordType.AAAA,
             mapped,
-            "192.168.1.3"
+            "192.0.2.57"
         );
         Test.Check(
             Test.Address(remoteAAAA) == IPAddress.Parse(mapped).ToString()
-                && remoteAAAA.Answer[0].TTL == 10,
+                && remoteAAAA.Answer[0].TTL == 17,
             "Healthy remote AAAA preserves existing 4via6 mapping"
         );
 
@@ -232,11 +249,10 @@ public static class Program
         );
 
         listener.Stop();
-        await Task.Delay(5500);
-        var awayA = await Test.Process(app, Test.Name, DnsResourceRecordType.A, fake.LanIp);
+        var awayA = await Test.WaitForAddress(app, fake.LanIp, "198.51.100.23");
         var awayAAAA = await Test.Process(app, Test.Name, DnsResourceRecordType.AAAA, mapped);
         Test.Check(
-            Test.Address(awayA) == "100.88.1.2",
+            Test.Address(awayA) == "198.51.100.23",
             "LAN disconnect switches to alternate endpoint A"
         );
         Test.Check(
@@ -254,7 +270,7 @@ public static class Program
         );
         Test.Check(
             recovered is not null
-                && Test.Address(recovered) == "100.88.1.2"
+                && Test.Address(recovered) == "198.51.100.23"
                 && recovered.RCODE == DnsResponseCode.NoError,
             "Expired DHCP lease still resolves to alternate endpoint instead of NXDOMAIN"
         );
@@ -263,8 +279,7 @@ public static class Program
         resumed.Start();
         fake.LanIp = "127.0.0.2";
         fake.HasLease = true;
-        await Task.Delay(5500);
-        var rejoined = await Test.Process(app, Test.Name, DnsResourceRecordType.A, fake.LanIp);
+        var rejoined = await Test.WaitForAddress(app, fake.LanIp, "127.0.0.2");
         Test.Check(
             Test.Address(rejoined) == "127.0.0.2",
             "New DHCP IP restores direct LAN preference"
