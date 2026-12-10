@@ -621,7 +621,9 @@
           "WallpaperAtmosphere.reset" = "R";
           "WallpaperAtmosphere.adjust" = "NAV_HORIZONTAL";
           "WallpaperAtmosphere.select" = "NAV_VERTICAL";
-          "WallpaperPolicy.mode" = "M";
+          "WallpaperPolicy.mode.off" = "1";
+          "WallpaperPolicy.mode.interval" = "2";
+          "WallpaperPolicy.mode.dayNight" = "3";
           "WallpaperPolicy.target" = "G";
           "WallpaperPolicy.period" = "P";
           "WallpaperPolicy.editPeriod" = "SHIFT+P";
