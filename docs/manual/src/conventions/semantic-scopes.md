@@ -21,5 +21,3 @@ Distinguish three responsibilities: the **policy owner** chooses a value, the **
 Declare `scopeEdits` at the policy owner and target the existing consumer scope. Disabling an optional policy scope must not disable unrelated consumers or leave references to configuration artifacts that policy no longer generates.
 
 Use `scopeOptions` for typed policy owned by a scope and `my.*` for durable inputs shared across scopes. Prefer native options for implementation details and host-local overrides for individual host exceptions.
-
-See the [generated scope reference](../configuration/scopes.md) for evaluated options.
