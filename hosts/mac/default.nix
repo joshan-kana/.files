@@ -80,8 +80,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
         };
       })
       {
-        };
-
         homebrew = _: {
           homebrew = {
             enable = true;
