@@ -95,6 +95,9 @@ Item {
     property bool policyKnown: false
     property bool policyOverridden: false
     property string policyError: ""
+    property string fadingPolicyError: ""
+    onPolicyErrorChanged: if (policyError.length > 0)
+        fadingPolicyError = policyError
     property double nextDue: 0
     property string policyPhase: ""
     property string scheduleCandidate: ""
@@ -435,14 +438,14 @@ Item {
         case "WallpaperPolicy.period":
             {
                 const choices = runtime.constraints.wallpaperRotation.intervalMinutes.values;
-                setPolicy("intervalMinutes", choices[(choices.indexOf(policy.intervalMinutes) + 1) % choices.length]);
+                setPolicy("intervalMinutes", choices[(choices.indexOf(requestedPolicyValue("intervalMinutes")) + 1) % choices.length]);
                 break;
             }
         case "WallpaperPolicy.favorites":
             setPolicy("favoritesOnly", !requestedPolicyValue("favoritesOnly"));
             break;
         case "WallpaperPolicy.collection":
-            setPolicy("collection", collections[(collections.indexOf(policy.collection) + 1) % collections.length]);
+            setPolicy("collection", collections[(collections.indexOf(requestedPolicyValue("collection")) + 1) % collections.length]);
             break;
         case "WallpaperPolicy.day":
             setPolicy("dayWallpaper", scheduleCandidate);
@@ -1418,15 +1421,25 @@ Item {
             }
         }
         PanelStatus {
+            id: policyStatusBanner
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
-            message: panel.policyError
+            message: panel.fadingPolicyError
             motion: panel.motion
-            phase: panel.policyError.length > 0 ? "error" : "idle"
+            Connections {
+                target: panel
+                function onPolicyErrorChanged(): void {
+                    if (panel.policyError.length === 0 && policyStatusBanner.opacity < 0.001)
+                        panel.fadingPolicyError = "";
+                }
+            }
+            phase: message.length > 0 ? "error" : "idle"
             visible: height > 0.5 || message.length > 0
-            height: message.length > 0 ? implicitHeight : 0
-            opacity: message.length > 0 ? 1 : 0
+            height: panel.policyError.length > 0 ? implicitHeight : 0
+            opacity: panel.policyError.length > 0 ? 1 : 0
+            onOpacityChanged: if (opacity < 0.001 && panel.policyError.length === 0)
+                panel.fadingPolicyError = ""
             Behavior on height {
                 NumberAnimation {
                     duration: panel.motion.morph
@@ -1655,7 +1668,7 @@ Item {
                         readonly property int columns: width >= panel.theme.fontSize(480) ? 2 : 1
                         Repeater {
                             id: phaseRepeater
-                            model: panel.open && panel.policyView ? 2 : 0
+                            model: panel.visible && (panel.policyView || policyLayout.opacity > 0.01) ? 2 : 0
                             delegate: SchedulePhase {}
                         }
                     }
