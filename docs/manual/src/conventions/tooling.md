@@ -1,10 +1,8 @@
 # Tooling
 
-Use the repository's development environment and reproducible toolchain.
-
 ## Toolchain
 
-Use `nix develop` for repository work and Nix-provided tools for missing temporary dependencies. Keep formatter and linter definitions in the shared tooling configuration. Add language support through the same toolchain rather than introducing a separate ad hoc path for each feature.
+Use `nix develop` for repository work and Nix-provided tools for missing temporary dependencies. Keep formatter and linter definitions in the shared tooling configuration. Extend the shared toolchain for additional languages.
 
 ## Formatting and linting
 
@@ -12,9 +10,9 @@ Use one authoritative formatter for each file type. Linters may inspect the same
 
 Prefer native language extensions and tool defaults for source discovery. When a runtime requires an extensionless configuration filename, keep the source identifiable to language tools and install it under the required destination name. Do not maintain per-file allowlists for ordinary source files.
 
-Apply coherent, actionable lint rules rather than enabling every optional rule indiscriminately. Python public modules, classes, methods, and functions should follow PEP 257 docstring conventions and naming rules. Keep formatter-owned choices, such as Python line wrapping, out of competing lint enforcement.
+Enable actionable lint rules compatible with the language and formatter. Python public modules, classes, methods, and functions should follow PEP 257 docstring conventions and naming rules. Keep formatter-owned choices, such as Python line wrapping, out of competing lint enforcement.
 
-Use narrow, explained exceptions for external API naming contracts, intentionally generated content, and rules that conflict with an authoritative formatter or with repository behavior. Preserve accepted exceptions when extending lint coverage; avoid disabling an entire rule family to accommodate a single legitimate case.
+Use narrow, explained exceptions for external API naming contracts, intentionally generated content, and rules that conflict with an authoritative formatter or with repository behavior. Scope lint exceptions to the affected rule and source.
 
 ## Commands and scripts
 

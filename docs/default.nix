@@ -481,7 +481,7 @@ let
 
       ${if facts.isLinux then backupTable facts else darwinBackupMarkdown facts}
 
-      ## Enabled scopes
+      ## Selected scopes
 
       ${toString (builtins.length facts.enabledScopes)} scopes are selected, subject to platform conditions. Top-level scopes:
 

@@ -1,7 +1,5 @@
 # Documentation
 
-Keep durable policy, operational procedures, evaluated configuration, and change history in their respective sources.
-
 ## Ownership
 
 - **Conventions:** rules that guide future contributions and explain enduring ownership boundaries.
@@ -13,8 +11,8 @@ Derive host and package inventories, paths, and other mutable configuration fact
 
 ## Manual authoring
 
-Maintain human-written pages under `docs/manual/src/`. Generated pages belong to the documentation build output, not Git. Register navigation through the existing manual assembly rather than maintaining a competing sidebar.
+Maintain human-written pages under `docs/manual/src/`. Generated pages belong to the documentation build output, not Git. Manual navigation is assembled in `docs/default.nix`.
 
-Update conventions when an enduring rule changes. Record the rule and the technical rationale or exceptions needed to apply it.
+Conventions describe established rules, their rationale, and applicable exceptions. Change history belongs in Git and pull requests.
 
 Validate the manual as described in [validation](validation.md).

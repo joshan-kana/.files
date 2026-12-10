@@ -1,22 +1,21 @@
 # Validation
 
-Validate the behavioral effect of a change, not only the source syntax. Choose checks appropriate to the affected scopes, platforms, and risks.
+Validation covers the effective configuration and behavior on affected platforms.
 
 ## Baseline
 
-Every pull request must pass the formatter, whitespace check, native flake checks, and cross-system evaluation on its final revision. For local validation, run both flake commands with remote builders disabled:
+Run the baseline on the final pull request revision. Local checks use no remote builders; CI can use the configured fleet builders.
 
 ```sh
 nix fmt -- --ci
-git diff --check
-git diff --cached --check
+git diff --check origin/main...HEAD
 nix flake check --option builders ''
 nix flake check --no-build --all-systems --option builders ''
 ```
 
-After applying automatic fixes, run the complete formatter/linter pipeline again in check mode and verify that it produces no changes. Audit file-to-formatter assignments when changing tooling: each supported source type needs coverage, and no file should have competing formatters. Confirm deliberate exclusions remain excluded.
+For uncommitted edits, also check the working tree and index. Run the formatter in check mode after fixes. Tooling changes must preserve formatter coverage, exclusions, and idempotence.
 
-For manual changes, build the assembled documentation source and rendered book, check links/navigation, and inspect representative output.
+For manual changes, build `docs-source` and `docs`, verify links and navigation, and inspect rendered pages.
 
 Cross-system evaluation must not require foreign-architecture builds. Perform additional platform-specific builds and runtime checks separately.
 
@@ -33,9 +32,9 @@ An unexpected derivation change warrants investigation. A matching derivation is
 
 ## Tests and reporting
 
-Permanent regression tests are a maintenance commitment, not a requirement for every change. Add or retain them when they protect a meaningful, plausible failure that existing checks would not reliably detect, especially at behavioral, security, data-integrity, recovery, or interface boundaries. Prefer a few focused tests over exhaustive coverage of implementation details or redundant cases. When a permanent test adds little confidence, use appropriate evaluation, build, inspection, or runtime validation instead.
+Retain regression tests for plausible failures that existing checks do not reliably detect. Prioritize behavioral, security, data-integrity, recovery, and interface boundaries. Each test must distinguish correct behavior from the regression it covers. Repair or remove unreliable tests; use evaluation, builds, inspection, or live validation when a dependable automated check is impractical.
 
-Test behavior by exercising the component or executable through its actual interfaces. Keep useful deterministic, self-contained regression tests in the flake checks; keep tests requiring live services or hardware separate. Use representative, independent fixtures rather than copies of mutable defaults, preferences, or installed applications. When the configured value itself matters, evaluate its authoritative source instead of duplicating it in the test. Exact values remain appropriate for defined protocols, safety constraints, boundaries, and the inputs deliberately under test. Harmless refactors and ordinary preference changes should not require rewriting unrelated behavioral tests. Reserve source assertions for stable structural invariants, not subjective style or incidental implementation structure. Avoid adding test infrastructure when existing checks suffice.
+Exercise actual interfaces with independent fixtures. Keep deterministic, self-contained tests in flake checks and live service or hardware tests separate. Evaluate configured values at their source; assert exact values for protocols, safety constraints, and deliberate test inputs. Source assertions cover stable structural invariants only. Tests should survive behavior-preserving refactors and unrelated preference changes. Reuse existing test infrastructure.
 
 For shared scope changes, check both enabled and disabled configurations and dependent scopes. Exercise non-default values when changing shared policy or its consumers. Derive fleet-wide validation targets from configuration outputs; use explicit host fixtures only for host-specific requirements.
 

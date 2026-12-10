@@ -1,10 +1,10 @@
 # Git and delivery
 
-Keep changes isolated, reviewable, and recoverable. Follow the [GitHub project workflow](https://github.com/joshan-kana/infrastructure-docs/blob/main/docs/GITHUB_PROJECT_WORKFLOW.md) for issue, project, and pull-request relationships.
+Work items, pull requests, and completion follow the [repository work workflow](https://github.com/joshan-kana/infrastructure-docs/blob/main/docs/REPOSITORY_WORKFLOW.md).
 
 ## Working changes
 
-Use a topic branch for changes intended for review. Keep unrelated changes separate, coordinate overlapping edits, and preserve existing work when reconciling changes. Do not include temporary or generated artifacts in a change unless they are intentional deliverables.
+Use an isolated worktree and a topic branch for each change. Coordinate overlapping edits and preserve unrelated work. Commit only source and intentional deliverables.
 
 ## History and review
 
@@ -15,4 +15,4 @@ Use a topic branch for changes intended for review. Keep unrelated changes separ
 
 ## Delivery
 
-Review and record the checks described in [validation](validation.md) in the pull request. Deployment follows the applicable operational procedure.
+Record [validation](validation.md) results in the pull request. Follow the relevant deployment runbook.

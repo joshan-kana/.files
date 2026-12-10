@@ -6,11 +6,11 @@ The owning application scope controls service lifecycle, identities, permissions
 
 Prefer an existing native service module when it supports the required behavior. Otherwise choose the simplest reliable supported execution mechanism, including containers where appropriate.
 
-Required runtime prerequisites must fail clearly when absent. Optional integrations may be gated on their own optional dependencies; credential handling follows [networking and security](networking-and-security.md).
+Missing required runtime prerequisites must cause a clear failure. Optional integrations may be gated on their own optional dependencies; credential handling follows [networking and security](networking-and-security.md).
 
 Keep application-specific service and backup declarations with the application; consume shared storage, networking and authentication policy from their owners.
 
-Keep scheduling and dependency supervision in the native service manager when available. Use native units, timers, paths, and readiness dependencies rather than hiding a second background supervisor inside a shell script. Prefer event-driven signals to redundant periodic checks; bound retries when a required external service can appear after startup.
+Keep scheduling and dependency supervision in the native service manager when available. Use native units, timers, paths, and readiness dependencies instead of script-managed background supervisors. Prefer event-driven signals to redundant periodic checks; bound retries when a required external service can appear after startup.
 
 ## State and permissions
 

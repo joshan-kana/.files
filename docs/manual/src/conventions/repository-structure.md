@@ -18,7 +18,7 @@ Organize code by the capability or application that owns it. Native option names
 
 ## File ownership and placement
 
-Keep source with its semantic owner, independently of language, installation destination, or the number of consumers. Multiple interfaces can expose the same implementation.
+Keep source with its semantic owner, independently of language, installation destination, or the number of consumers.
 
 | Source                                                         | Location                                                                                    |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -33,13 +33,13 @@ Keep source with its semantic owner, independently of language, installation des
 
 For example, a command shared by a graphical theme picker and a CLI belongs to the theme scope. A recording helper belongs to the compositor shell. Repository updaters and standalone installation or recovery commands belong under root `scripts/`.
 
-Keep small readable commands inline when native options or Nix executable construction express them directly. Use a single Nix file for a self-contained implementation, or a directory when it has associated source, assets, or meaningful subcomponents. Group helpers by responsibility; a separate `scripts/` directory is optional. Split implementations along functional boundaries.
+Keep small readable commands inline when native options or Nix executable construction express them directly. Use a single Nix file for a self-contained implementation, or a directory when it has associated source, assets, or meaningful subcomponents. Group related helpers within their owning scope.
 
 Keep authored configuration and assets with their owner. Generate installed configuration and build outputs through Nix; track generated inputs only when required by the implementation.
 
 ## Registration and imports
 
-Register semantic scopes in the owning hierarchy and package overlays in the central overlay registry. Use native imports for ordinary native modules. A file or directory is not by itself a semantic scope.
+Register semantic scopes in the owning hierarchy and package overlays in the central overlay registry. Use native imports for ordinary native modules. Register only capabilities that require semantic scope selection.
 
 The flake composes hosts, locks inputs, and exposes packages, apps, checks, and development environments. Export commands through their existing executable interfaces; do not duplicate implementation in the flake. Alternate flake entry points reuse the canonical locked source and policy.
 

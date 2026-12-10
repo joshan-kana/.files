@@ -9,9 +9,9 @@ Keep nonempty semantic module bodies and Home Manager branches multiline. Separa
 ## Defaults and expressions
 
 - Rely on native defaults when their behavior is suitable; verify effective values before removing explicit assignments.
-- Use a local variable when a value is shared, derived, or conveys policy. Avoid `let` bindings that only rename a single expression.
+- Extract a binding when it removes meaningful duplication, clarifies an expression, or names policy. Keep simple expressions inline.
 - Derive repeated configurable values from one owner rather than copying constants across modules.
-- Use comments to explain non-obvious constraints and rationale, not to restate assignments.
+- Comments explain constraints and rationale that the expression itself does not convey.
 - Preserve the shared module's behavior when adding host-specific overrides.
 
 ## Scope and module boundaries
@@ -37,6 +37,6 @@ Exclude unsupported option namespaces from the module structure before evaluatio
 
 ## Precedence and checks
 
-Use `lib.mkDefault` and `lib.mkForce` only with their actual module merge semantics in mind. Prefer a local override to changing shared defaults for one exceptional host.
+Use `lib.mkDefault` for overridable defaults and `lib.mkForce` for intentional priority overrides. Keep host exceptions local.
 
 See [validation](validation.md) for checks on effective configuration.

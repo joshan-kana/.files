@@ -1,6 +1,6 @@
 # State and recovery
 
-Persistent data requires deliberate placement, ownership, backup coverage, and a restoration path. Rebuilding a host or restarting a service does not prove data is recoverable.
+Persistent data requires defined storage, ownership, backup coverage, and a tested restoration path.
 
 ## Storage ownership
 
@@ -16,6 +16,6 @@ Protect encrypted recovery material and verify backup coverage against actual pe
 
 ## Changes to persistent data
 
-Inspect mounted paths, service ownership, backup state, and recovery options before a migration. Preserve existing data across ordinary configuration refactors. Do not move, repair, or delete live state as a side effect of a documentation or formatting change.
+Inspect mounted paths, service ownership, backup state, and recovery options before a migration. Configuration refactors preserve existing data. Data migrations require an explicit recovery plan.
 
 When state moves, test ownership, application startup and restoration. Use the applicable host's recovery runbooks for procedures and the [backup policy](https://github.com/joshan-kana/infrastructure-docs/blob/main/docs/NIXOS_SERVER_BACKUPS.md) for overarching recovery requirements.

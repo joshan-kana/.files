@@ -6,7 +6,7 @@ Share behavior across supported operating systems and architectures, but do not 
 
 Inspect package availability, native module interfaces, and runtime requirements for each target system. Use system metadata and explicit conditions to exclude unsupported declarations.
 
-Keep OS-specific native options within the matching platform branch. Use architecture allowlists when a publisher supports only certain systems. Share data across differing option schemas instead of fabricating a universal native module interface.
+Keep OS-specific native options within the matching platform branch. Use architecture allowlists when a publisher supports only certain systems. Share underlying data across differing option schemas.
 
 ## Host exceptions
 

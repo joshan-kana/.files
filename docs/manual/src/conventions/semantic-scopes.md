@@ -18,9 +18,9 @@ Register upstream module schemas through the shared native module interface for 
 
 ## Cross-scope configuration
 
-Distinguish three responsibilities: the **policy owner** chooses a value, the **consumer** implements its runtime behavior, and the **host** supplies genuine local exceptions. A shared theme, for example, owns application color and font mappings; the application retains its controls and functional integrations. Do not move a shared policy into a consumer merely to shorten its import path.
+Distinguish three responsibilities: the **policy owner** chooses a value, the **consumer** implements its runtime behavior, and the **host** supplies genuine local exceptions. A shared theme, for example, owns application color and font mappings; the application retains its controls and functional integrations.
 
-Use `scopeEdits` when one semantic owner intentionally configures another. Apply cross-scope edits at the policy owner, addressed to the existing consumer scope, rather than introducing a parallel imported integration module or duplicating the same assignments in multiple scopes. The consumer retains responsibility for its functional configuration. Disabling an optional policy scope must not disable unrelated consumers or leave references to configuration artifacts that policy no longer generates.
+Declare `scopeEdits` at the policy owner and target the existing consumer scope. Disabling an optional policy scope must not disable unrelated consumers or leave references to configuration artifacts that policy no longer generates.
 
 Use `scopeOptions` for typed policy owned by a scope and `my.*` for durable inputs shared across scopes. Prefer native options for implementation details and host-local overrides for individual host exceptions.
 
