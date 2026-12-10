@@ -28,6 +28,8 @@ Use native NixOS/Home Manager options inside semantic scopes. Shared behaviour b
 
 `docs` builds reference pages from evaluated Nix together with operational runbooks. Generated reference pages are build artifacts and are not committed.
 
+See the [contributor conventions](docs/manual/src/conventions/).
+
 The cross-project operating handbook is included as the `docs/infrastructure-docs` submodule.
 
 ## Repository layout
@@ -39,6 +41,7 @@ profiles/                 Reusable host scope selections and defaults
 modules/                  Shared semantic configuration scopes
 lib/                      Semantic-scope and shared Nix helpers
 overlays/                 Package overlays
+patches/                  Downstream package patches
 scripts/                  Repository and operational commands
 tests/                    Evaluated and behavioural checks
 docs/manual/              Manual runbooks and generated-reference source
@@ -57,12 +60,4 @@ For an existing checkout:
 
 ```sh
 git submodule update --init --recursive
-```
-
-## Validation
-
-```sh
-nix fmt
-git diff --check
-nix flake check
 ```

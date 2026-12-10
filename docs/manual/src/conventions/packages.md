@@ -1,0 +1,41 @@
+# Packaging
+
+Use the first suitable packaging source for the required functionality and supported platforms:
+
+1. **nixpkgs:** Prefer the maintained stock derivation and native module package default.
+2. **Upstream flake:** Use the publisher's working flake package when nixpkgs is unsuitable.
+3. **Official binary release:** Package a reproducible, verified upstream artifact when neither earlier option suffices.
+4. **Source build:** Maintain a derivation when the preceding choices cannot meet the requirement.
+
+## Package ownership
+
+Put independent package definitions and source pins under `overlays/<package>/default.nix`, registered in `overlays/default.nix`. Store downstream patch files in root `patches/<package>/` and reference them from the package definition. Keep self-contained derivations in the overlay entry point.
+
+Keep package-specific native module imports and compatibility integration with the package when they depend on its source or pin. Consumers use `pkgs.<name>` and own service settings, application behavior, and platform enablement. Small launch wrappers and generated configuration need not become independent packages.
+
+Reusable artifact builders handle installation and packaging; release discovery and update policy are selected separately according to the source. Keep provider-specific update behavior out of general package builders.
+
+## nixpkgs compatibility exceptions
+
+Prefer a narrow override of the existing nixpkgs derivation over replacing it. A stale release, missing capability, upstream regression, or build failure may justify an exception.
+
+- For a broken nixpkgs revision, use a file-local, immutable `builtins.getFlake` reference to the latest known-good (or fixed) nixpkgs revision and select the target system's `legacyPackages`. Do not turn a temporary compatibility pin into a permanent flake input.
+- If the stock derivation only needs a newer source or a small fix, override the relevant attributes or apply a patch.
+
+### Temporary compatibility overrides
+
+Keep maintained downstream patches, package variants, customizations and their pins in the durable package definition. Temporary overrides have a defined removal condition. Compose `overlays/<package>/temporary.nix` after the durable overlay in the same `nixpkgs.overlays` list. Independent temporary fixes may use separate, descriptively named sibling files.
+
+Prefer `overrideAttrs` for derivation adjustments and use package-specific override mechanisms when needed. Preserve the package interfaces consumed by downstream modules.
+
+A temporary layer applying a downstream patch explicitly sets `passthru.autoUpdate = false` on the affected derivation, even when the durable definition already does. Merge existing `passthru` metadata.
+
+A temporary-only overlay retains its registered `default.nix` entry point. Explain the reason for the workaround and its removal condition beside the fix.
+
+Remove a temporary layer and its import once the normal package satisfies the requirement and passes affected build and runtime checks. Remove unused patch files and any empty overlay registration. The durable definition and its update policy remain intact.
+
+## Update policy
+
+Stock packages follow the nixpkgs lock; packages sourced from flake inputs follow their input locks. Independently maintained source and binary releases use immutable revisions or versions and hashes. Resolve mutable release metadata during updates rather than evaluation. Refresh downstream dependency hashes when required by the selected source.
+
+Package update eligibility is defined by `passthru.autoUpdate`: `true` for routine updates, `false` for explicit selection, and absent for packages without an independent update contract or downstream patches. Patched packages and temporary overrides of independently updated packages must declare `false`. Flake lock updates are independent of this flag and still require compatibility review. Use `passthru.updateFilename` when the maintained source is defined outside the overlay entry point.
