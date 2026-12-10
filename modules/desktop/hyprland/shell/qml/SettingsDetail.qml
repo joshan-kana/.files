@@ -509,7 +509,7 @@ Item {
                 {
                     key: "textScale",
                     title: "Text size",
-                    description: "Shared font scale; content reflows without shrinking hit targets",
+                    description: "Scale interface text",
                     minimum: runtime.constraints.appearance.textScale.min,
                     maximum: runtime.constraints.appearance.textScale.max,
                     step: runtime.constraints.appearance.textScale.step,
@@ -2303,7 +2303,7 @@ Item {
                         width: parent.width
                         runtime: panel.runtime
                         theme: panel.theme
-                        text: "System locks come from systemd-logind. Hyprland independently reports which window surfaces inhibit idle; other surfaces may not be attributable."
+                        text: "Some system locks cannot be linked to an app."
                         textRole: ShellText.Supporting
                         wrapMode: Text.WordWrap
                     }

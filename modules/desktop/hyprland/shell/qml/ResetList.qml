@@ -102,7 +102,7 @@ Column {
         width: parent.width
         runtime: list.runtime
         theme: list.theme
-        text: "Choose a setting to inherit its declared value. Escape returns to the detail."
+        text: "Select a setting to restore its default."
         textRole: ShellText.Supporting
         wrapMode: Text.WordWrap
     }
