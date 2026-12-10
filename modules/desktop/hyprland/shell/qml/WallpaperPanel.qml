@@ -102,6 +102,7 @@ Item {
     readonly property bool foregroundBusy: busy || (policyBusy && activePolicyCommand !== "status")
     readonly property bool policyBusy: policyProcess.running
     property bool refreshPolicyPending: false
+    property string queuedMode: ""
 
     property Process policyProcess: Process {
         stdout: StdioCollector {
@@ -129,10 +130,7 @@ Item {
             } else {
                 panel.policyError = policyErrors.text.trim() || "Wallpaper policy failed";
             }
-            if (panel.refreshPolicyPending) {
-                panel.refreshPolicyPending = false;
-                Qt.callLater(() => panel.refreshPolicy());
-            }
+            Qt.callLater(() => panel.flushPolicyQueue());
         }
     }
     property FileView rotationReadback: FileView {
@@ -160,7 +158,30 @@ Item {
         }
         runPolicy("status");
     }
+    function flushPolicyQueue(): void {
+        if (policyBusy)
+            return;
+        if (queuedMode !== "") {
+            const mode = queuedMode;
+            queuedMode = "";
+            if (mode !== policy.mode) {
+                runPolicy("set", ["mode", JSON.stringify(mode)]);
+                return;
+            }
+        }
+        if (refreshPolicyPending) {
+            refreshPolicyPending = false;
+            refreshPolicy();
+        }
+    }
     function setPolicy(key: string, value: var): void {
+        if (key === "mode") {
+            // Keep the latest explicit selection while the policy service is
+            // running; otherwise the shortcut is consumed but silently lost.
+            queuedMode = value;
+            flushPolicyQueue();
+            return;
+        }
         runPolicy("set", [key, JSON.stringify(value)]);
     }
     function cycleCollection(): void {
@@ -341,6 +362,8 @@ Item {
     function policyActionEnabled(action: string): bool {
         if (action === "WallpaperPanel.rotation")
             return true;
+        if (action.startsWith("WallpaperPolicy.mode."))
+            return policyKnown && !!runtime.wallpaperPolicy;
         if (!policyKnown || policyBusy)
             return false;
         if (action === "WallpaperPolicy.defaults")
@@ -389,8 +412,7 @@ Item {
         case "WallpaperPolicy.mode.dayNight":
             {
                 const mode = action.slice("WallpaperPolicy.mode.".length);
-                if (policy.mode !== mode)
-                    setPolicy("mode", mode);
+                setPolicy("mode", mode);
                 break;
             }
         case "WallpaperPolicy.target":
@@ -1367,8 +1389,7 @@ Item {
                             choiceIndex: index
                             active: panel.policy.mode === modelData.id
                             enabled: panel.policyActionEnabled("WallpaperPolicy.mode." + modelData.id)
-                            onActivated: if (panel.policy.mode !== modelData.id)
-                                panel.setPolicy("mode", modelData.id)
+                            onActivated: panel.setPolicy("mode", modelData.id)
                         }
                     }
                 }
