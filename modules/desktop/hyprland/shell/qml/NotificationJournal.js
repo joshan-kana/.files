@@ -29,6 +29,15 @@ function snapshot(notification, recordId, when, read = false) {
   };
 }
 
+function utf8Bytes(text) {
+  let size = 0;
+  for (const character of text) {
+    const point = character.codePointAt(0);
+    size += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+  return size;
+}
+
 function compact(records, now = Date.now()) {
   let current = Array.from(records || []).filter(
     (record) =>
@@ -39,11 +48,15 @@ function compact(records, now = Date.now()) {
       now - record.when <= maxAgeMs,
   );
   current = current.slice(-limit);
-  while (
-    current.length > 0 &&
-    JSON.stringify({ version, records: current }).length > maxBytes
-  )
+  const sizes = current.map((record) => utf8Bytes(JSON.stringify(record)));
+  let bytes =
+    utf8Bytes(JSON.stringify({ version, records: [] })) +
+    sizes.reduce((total, size) => total + size, 0) +
+    Math.max(0, sizes.length - 1);
+  while (current.length > 0 && bytes > maxBytes) {
+    bytes -= sizes.shift() + (current.length > 1 ? 1 : 0);
     current.shift();
+  }
   return current;
 }
 
