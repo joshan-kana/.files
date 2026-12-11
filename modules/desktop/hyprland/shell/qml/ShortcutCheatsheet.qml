@@ -27,6 +27,8 @@ Item {
     readonly property var installedBoards: parseBoardIndex(boardIndex.text())
     readonly property var keyboardProfile: parseProfile(boardFile.text())
     readonly property var keyboardMatches: open && view === "keyboard" ? ShortcutMap.matches(keyboardProfile, filteredBindings, modifierFilter, layerIndex) : ({})
+    readonly property var searchResults: open && view === "keyboard" && query.trim().length > 0 ? ShortcutMap.search(keyboardProfile, runtime.keybindings, query, modifierFilter) : []
+    property int searchIndex: 0
     readonly property var selectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, selectedKey)
     onKeyboardProfileChanged: {
         layerIndex = Math.min(layerIndex, Math.max(0, keyboardProfile.layers.length - 1));
@@ -125,6 +127,24 @@ Item {
         return result;
     }
 
+    function resultLayerName(result: var): string {
+        const name = keyboardProfile.layers[result.layer]?.name || "Layer " + result.layer;
+        const availability = result.availableLayers.length;
+        return name + " · " + (result.keyLabel || result.physicalId) + (availability ? " · inherited on " + availability + " other layer" + (availability === 1 ? "" : "s") : "");
+    }
+
+    function jumpToResult(index: int): void {
+        const result = searchResults[index];
+        if (!result)
+            return;
+        searchIndex = index;
+        layerIndex = result.layer;
+        selectedKey = result.physicalId;
+        mapViewport.revealSelection();
+        mapLoader.item?.triggerKey(result.physicalId);
+        keySink.forceActiveFocus();
+    }
+
     function changeLayer(delta: int): void {
         const count = keyboardProfile.layers.length;
         if (!count)
@@ -152,6 +172,7 @@ Item {
         if (!selected) {
             selectedKey = keys[0].id;
             mapViewport.revealSelection();
+            mapLoader.item?.triggerKey(selectedKey);
             return;
         }
         const sx = selected.x + selected.w / 2;
@@ -174,6 +195,7 @@ Item {
         if (next) {
             selectedKey = next.id;
             mapViewport.revealSelection();
+            mapLoader.item?.triggerKey(next.id);
         }
     }
 
@@ -256,9 +278,24 @@ Item {
             event.accepted = true;
         } else if (helpOpen) {
             if (event.key === window.runtime.shellKeyCode("help", "Question")) {
-                helpOpen = false;
+                if (!event.isAutoRepeat)
+                    helpPress.trigger();
                 event.accepted = true;
             }
+        } else if (view === "keyboard" && query.trim() && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            if (searchResults.length) {
+                searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (event.key === Qt.Key_Down ? 1 : -1)));
+                searchList.positionViewAtIndex(searchIndex, ListView.Contain);
+            }
+            event.accepted = true;
+        } else if (view === "keyboard" && query.trim() && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            if (!event.isAutoRepeat) {
+                if (searchList.currentItem)
+                    searchList.currentItem.trigger();
+                else
+                    jumpToResult(searchIndex);
+            }
+            event.accepted = true;
         } else if (event.key === window.runtime.shellKeyCode("help", "Tab")) {
             if (search.activeFocus)
                 keySink.forceActiveFocus();
@@ -269,31 +306,32 @@ Item {
             search.forceActiveFocus();
             event.accepted = true;
         } else if (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "Question")) {
-            helpOpen = true;
+            if (!event.isAutoRepeat)
+                helpPress.trigger();
             event.accepted = true;
         } else if (!search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.viewList", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
-                preferences.set("view", "list");
+                listAction.trigger();
             event.accepted = true;
         } else if (!search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.viewKeyboard", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
-                preferences.set("view", "keyboard");
+                keyboardAction.trigger();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "B")) {
             if (!event.isAutoRepeat)
-                nextBoard();
+                boardAction.trigger();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "M")) {
             if (!event.isAutoRepeat)
-                cycleModifier();
+                modifierAction.trigger();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "BracketLeft")) {
             if (!event.isAutoRepeat)
-                changeLayer(-1);
+                layerBack.trigger();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "BracketRight")) {
             if (!event.isAutoRepeat)
-                changeLayer(1);
+                layerForward.trigger();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "left", event.key)) {
             moveSelection("left");
@@ -412,26 +450,34 @@ Item {
                     quiet: true
                     glyph: DesktopIcons.glyphFor("shortcuts")
                     glyphFont: "Symbols Nerd Font"
-                    glyphColor: window.theme.roleColor("workspace")
+                    glyphColor: window.theme.roleColor("utility")
                     title: "Shortcuts"
                     detail: window.filteredBindingCount + " of " + window.runtime.keybindings.length + " bindings"
                 }
 
-                ShellAction {
+                ShellSurface {
                     id: helpButton
                     width: 42
                     height: 42
+                    scale: window.motion.enabled && helpPress.visualPressed ? window.motion.pressScaleNormal : 1
+                    Behavior on scale {
+                        enabled: window.motion.enabled
+                        SpringAnimation {
+                            spring: window.motion.pressSpring
+                            damping: window.motion.pressDamping
+                            epsilon: window.motion.pressEpsilon
+                        }
+                    }
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    runtime: window.runtime
                     theme: window.theme
                     motion: window.motion
-                    iconOnly: true
-                    Accessible.name: "Help"
-                    onActivated: {
-                        window.helpOpen = true;
-                        keySink.forceActiveFocus();
-                    }
+                    surfaceLayer: ShellSurface.Control
+                    cornerRadius: window.theme.radiusLarge
+                    selected: window.helpOpen
+                    fillColor: window.helpOpen ? window.theme.selectedTabFill : window.theme.expressiveSurface
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Keyboard help"
 
                     KeyHint {
                         anchors.centerIn: parent
@@ -440,6 +486,21 @@ Item {
                         shortcut: window.runtime.shellHint("HubTabs.help")
                         compact: true
                         emphasized: window.helpOpen
+                    }
+                }
+
+                StateLayer {
+                    id: helpPress
+                    anchors.fill: helpButton
+                    effectScaleX: helpButton.scale
+                    effectScaleY: helpButton.scale
+                    theme: window.theme
+                    motion: window.motion
+                    cornerRadius: window.theme.radiusLarge
+                    selected: window.helpOpen
+                    onActivated: {
+                        window.helpOpen = !window.helpOpen;
+                        keySink.forceActiveFocus();
                     }
                 }
             }
@@ -489,6 +550,9 @@ Item {
                     font.pixelSize: window.theme.fontSize(13)
                     onTextChanged: {
                         window.query = text;
+                        window.searchIndex = 0;
+                        if (window.view === "keyboard")
+                            window.selectedKey = "";
                         flick.contentY = 0;
                     }
                     Keys.priority: Keys.BeforeItem
@@ -517,6 +581,7 @@ Item {
                         spacing: window.theme.spacing2
 
                         ShellAction {
+                            id: listAction
                             width: implicitWidth
                             height: 40
                             runtime: window.runtime
@@ -528,12 +593,14 @@ Item {
                             title: "List"
                             actionId: "ShortcutCheatsheet.viewList"
                             active: window.view === "list"
+                            activeColor: window.theme.choiceColor
                             onActivated: {
                                 preferences.set("view", "list");
                                 keySink.forceActiveFocus();
                             }
                         }
                         ShellAction {
+                            id: keyboardAction
                             width: implicitWidth
                             height: 40
                             runtime: window.runtime
@@ -545,6 +612,7 @@ Item {
                             title: "Keyboard"
                             actionId: "ShortcutCheatsheet.viewKeyboard"
                             active: window.view === "keyboard"
+                            activeColor: window.theme.choiceColor
                             onActivated: {
                                 preferences.set("view", "keyboard");
                                 keySink.forceActiveFocus();
@@ -579,6 +647,7 @@ Item {
                             title: window.installedBoards.find(board => board.id === window.boardId)?.name || "No keyboard"
                             readback: window.theme.showActionNames ? "" : title
                             actionId: "ShortcutCheatsheet.board"
+                            activeColor: window.theme.utilityColor
                             onActivated: {
                                 window.nextBoard();
                                 keySink.forceActiveFocus();
@@ -603,6 +672,7 @@ Item {
                                 })[window.modifierFilter]
                             readback: window.theme.showActionNames ? "" : (window.modifierFilter === "main" ? "Super" : window.modifierFilter === "all" ? "All" : window.modifierFilter)
                             actionId: "ShortcutCheatsheet.modifiers"
+                            activeColor: window.theme.toggleColor
                             onActivated: {
                                 window.cycleModifier();
                                 keySink.forceActiveFocus();
@@ -626,6 +696,7 @@ Item {
                                 icon: "󰅁"
                                 title: "Previous layer"
                                 actionId: "ShortcutCheatsheet.layerPrevious"
+                                activeColor: window.theme.roleColor("resources")
                                 onActivated: {
                                     window.changeLayer(-1);
                                     keySink.forceActiveFocus();
@@ -645,6 +716,7 @@ Item {
                                 title: window.keyboardProfile.layers[window.layerIndex]?.name || "Layer"
                                 readback: window.theme.showActionNames ? "" : String(window.layerIndex)
                                 actionId: "ShortcutCheatsheet.layerNext"
+                                activeColor: window.theme.roleColor("resources")
                                 onActivated: {
                                     window.changeLayer(1);
                                     keySink.forceActiveFocus();
@@ -683,7 +755,13 @@ Item {
                         left: parent.left
                         right: parent.right
                     }
-                    height: parent.height * 0.73
+                    height: parent.height * (window.query.trim().length ? (window.searchResults.length > 3 ? 0.53 : 0.67) : 0.73)
+                    Behavior on height {
+                        Anim {
+                            motion: window.motion
+                            type: Anim.FastSpatial
+                        }
+                    }
                     clip: true
                     contentWidth: mapLoader.width
                     contentHeight: mapLoader.height
@@ -710,6 +788,7 @@ Item {
                             KeyboardMap {
                                 runtime: window.runtime
                                 theme: window.theme
+                                motion: window.motion
                                 profile: window.keyboardProfile
                                 layerIndex: window.layerIndex
                                 matches: window.keyboardMatches
@@ -718,7 +797,10 @@ Item {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
                                 }
-                                onKeyHovered: id => window.selectedKey = id
+                                onKeyHovered: id => {
+                                    if (!window.query.trim().length)
+                                        window.selectedKey = id;
+                                }
                             }
                         }
                     }
@@ -782,14 +864,61 @@ Item {
                     }
 
                     Text {
-                        visible: window.selectedKey.length > 0 && !(window.keyboardMatches[window.selectedKey] || []).length
+                        visible: !window.query.trim().length && window.selectedKey.length > 0 && !(window.keyboardMatches[window.selectedKey] || []).length
                         text: "No desktop shortcuts for this key with the selected filter"
                         color: window.theme.textMuted
                         font.family: window.runtime.fontSans
                         font.pixelSize: window.theme.fontSize(13)
                     }
 
+                    Text {
+                        width: parent.width
+                        visible: window.query.trim().length > 0 && window.searchResults.length === 0
+                        text: "No matching keys on any layer of this keyboard"
+                        color: window.theme.textMuted
+                        font.family: window.runtime.fontSans
+                        font.pixelSize: window.theme.fontSize(14)
+                    }
+
+                    ListView {
+                        id: searchList
+                        width: parent.width
+                        height: Math.min(Math.max(window.theme.minActionTarget, contentHeight), keyboardPanel.height * 0.26)
+                        visible: window.query.trim().length > 0
+                        clip: true
+                        spacing: window.theme.spacing1
+                        boundsBehavior: Flickable.StopAtBounds
+                        add: Transition {
+                            Anim {
+                                motion: window.motion
+                                type: Anim.FastEffects
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                            }
+                        }
+                        model: visible ? window.searchResults : []
+                        currentIndex: window.searchIndex
+                        delegate: ShellAction {
+                            required property int index
+                            required property var modelData
+                            width: searchList.width
+                            height: Math.max(44, implicitHeight)
+                            runtime: window.runtime
+                            theme: window.theme
+                            motion: window.motion
+                            compact: true
+                            horizontalCompact: true
+                            title: modelData.key + " · " + modelData.description
+                            readback: window.resultLayerName(modelData)
+                            active: window.searchIndex === index
+                            activeColor: window.theme.choiceColor
+                            onActivated: window.jumpToResult(index)
+                        }
+                    }
+
                     Flickable {
+                        visible: !window.query.trim().length
                         width: parent.width
                         height: Math.max(36, keyboardPanel.height * 0.22)
                         clip: true
@@ -803,27 +932,48 @@ Item {
                             spacing: window.theme.spacing1
                             Repeater {
                                 model: window.selectedKey ? (window.keyboardMatches[window.selectedKey] || []) : window.previewBindings()
-                                delegate: Text {
+                                delegate: Item {
+                                    id: detailRow
                                     required property var modelData
                                     width: details.width
-                                    text: modelData.key + "   " + modelData.description
-                                    color: window.theme.textStrong
-                                    font.family: window.runtime.fontSans
-                                    font.pixelSize: window.theme.fontSize(16)
-                                    elide: Text.ElideRight
+                                    height: modelData.physicalId ? previewAction.height : detailText.implicitHeight
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onEntered: {
-                                            if (modelData.physicalId)
-                                                window.selectedKey = modelData.physicalId;
-                                        }
-                                        onClicked: {
-                                            if (modelData.physicalId)
-                                                window.selectedKey = modelData.physicalId;
+                                    ShellAction {
+                                        id: previewAction
+                                        visible: !!detailRow.modelData.physicalId
+                                        width: parent.width
+                                        height: Math.max(window.theme.minActionTarget, implicitHeight)
+                                        runtime: window.runtime
+                                        theme: window.theme
+                                        motion: window.motion
+                                        compact: true
+                                        horizontalCompact: true
+                                        quietAction: true
+                                        title: detailRow.modelData.description
+                                        readback: detailRow.modelData.key
+                                        activeColor: window.theme.choiceColor
+                                        onActivated: {
+                                            window.selectedKey = detailRow.modelData.physicalId;
+                                            mapViewport.revealSelection();
                                             keySink.forceActiveFocus();
                                         }
+                                        HoverHandler {
+                                            onHoveredChanged: {
+                                                if (hovered)
+                                                    window.selectedKey = detailRow.modelData.physicalId;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        id: detailText
+                                        visible: !previewAction.visible
+                                        width: parent.width
+                                        text: detailRow.modelData.key + "   " + detailRow.modelData.description
+                                        color: window.theme.textStrong
+                                        font.family: window.runtime.fontSans
+                                        font.pixelSize: window.theme.fontSize(16)
+                                        elide: Text.ElideRight
                                     }
                                 }
                             }
@@ -983,7 +1133,7 @@ Item {
                     hints: window.view === "keyboard" && search.activeFocus ? [
                         {
                             shortcut: window.runtime.shellHint("ShortcutCheatsheet.navigate"),
-                            label: "Navigate"
+                            label: "Results: ↑/↓ · Enter"
                         },
                         {
                             shortcut: window.runtime.shellHint("ShortcutCheatsheet.back"),
@@ -1104,7 +1254,7 @@ Item {
                 },
                 {
                     key: window.runtime.shellHint("ShortcutCheatsheet.legend.switch_search_navigation"),
-                    action: "Switch search / navigation"
+                    action: window.view === "keyboard" && search.activeFocus ? "Search results: ↑/↓, Enter to locate" : "Switch search / navigation"
                 },
                 {
                     key: window.runtime.shellHint("ShortcutCheatsheet.legend.leave_search_then_close"),

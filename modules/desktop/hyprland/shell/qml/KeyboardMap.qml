@@ -7,6 +7,7 @@ Item {
 
     required property RuntimeConfig runtime
     required property Theme theme
+    required property Motion motion
     required property var profile
     property int layerIndex: 0
     property var matches: ({})
@@ -60,10 +61,17 @@ Item {
         };
     }
 
+    function triggerKey(id) {
+        const index = keys.findIndex(key => key.id === id);
+        if (index >= 0)
+            keyRepeater.itemAt(index)?.trigger();
+    }
+
     Repeater {
+        id: keyRepeater
         model: board.keys
 
-        delegate: Rectangle {
+        delegate: Item {
             id: keycap
             required property var modelData
 
@@ -71,6 +79,15 @@ Item {
             readonly property bool selected: board.selectedKey === modelData.id
             readonly property var assignment: ShortcutMap.effectiveKey(board.profile, board.layerIndex, modelData.id)
             readonly property string legend: board.profile.layers?.[assignment.layer]?.labels?.[modelData.id] || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
+
+            function trigger() {
+                if (effects.item) {
+                    effects.item.trigger();
+                } else {
+                    board.keySelected(modelData.id);
+                    effects.item?.playPressFeedback(width / 2, height / 2);
+                }
+            }
 
             x: board.offsetX + (modelData.x - board.bounds.x) * board.keyScale
             y: board.offsetY + (modelData.y - board.bounds.y) * board.keyScale
@@ -80,30 +97,70 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: legend || modelData.id
             Accessible.description: highlighted ? "Has desktop shortcuts" : "No matching desktop shortcuts"
-            Accessible.onPressAction: board.keySelected(keycap.modelData.id)
-            radius: Math.min(width, height) * 0.17
-            color: highlighted ? board.theme.blend(board.theme.controlBase, board.theme.progressColor, board.theme.dark ? 0.34 : 0.24) : board.theme.controlBase
-            border.color: selected || hovered.containsMouse ? board.theme.progressColor : highlighted ? board.theme.readableRoleColor("workspace") : board.theme.outline
-            border.width: selected ? 2 : 1
+            Accessible.onPressAction: keycap.trigger()
 
-            Text {
-                anchors.centerIn: parent
-                width: parent.width - 4
-                text: keycap.legend
-                color: keycap.highlighted ? board.theme.textStrong : board.theme.textMuted
-                font.family: board.runtime.fontMono
-                font.pixelSize: Math.max(7, Math.min(board.theme.fontSize(13), keycap.height * 0.38))
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
-                visible: keycap.width >= 13 && keycap.height >= 12 && (keycap.legend.length <= 3 || keycap.width >= 32)
+            Rectangle {
+                id: keyBody
+                anchors.fill: parent
+                radius: Math.min(width, height) * 0.17
+                scale: effects.item?.defaultEffectScale || 1
+                color: keycap.highlighted ? board.theme.choiceFill(board.theme.choiceColor) : board.theme.controlBase
+                border.color: keycap.selected ? board.theme.focusColor : (effects.item?.pointerHovered || hoverHit.containsMouse) ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
+                border.width: keycap.selected ? 2 : 1
+                Behavior on color {
+                    ColorAnimation {
+                        duration: board.motion.effectsFast
+                        easing.type: board.motion.effectsType
+                        easing.bezierCurve: board.motion.effectsCurve
+                    }
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: board.motion.effectsFast
+                        easing.type: board.motion.effectsType
+                        easing.bezierCurve: board.motion.effectsCurve
+                    }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 4
+                    text: keycap.legend
+                    color: keycap.highlighted ? board.theme.textStrong : board.theme.textMuted
+                    font.family: board.runtime.fontMono
+                    font.pixelSize: Math.max(7, Math.min(board.theme.fontSize(13), keycap.height * 0.38))
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    visible: keycap.width >= 13 && keycap.height >= 12 && (keycap.legend.length <= 3 || keycap.width >= 32)
+                }
             }
 
             MouseArea {
-                id: hovered
+                id: hoverHit
                 anchors.fill: parent
                 hoverEnabled: true
                 onEntered: board.keyHovered(keycap.modelData.id)
-                onClicked: board.keySelected(keycap.modelData.id)
+                onPressed: keycap.trigger()
+            }
+
+            // One rich interaction is enough for the selected/hovered key.
+            // Instantiating ripples and Shapes for the entire physical board
+            // costs substantial memory even when every other key is idle.
+            Loader {
+                id: effects
+                anchors.fill: parent
+                active: keycap.selected || hoverHit.containsMouse
+                sourceComponent: Component {
+                    StateLayer {
+                        theme: board.theme
+                        motion: board.motion
+                        cornerRadius: keyBody.radius
+                        stateColor: keycap.selected ? board.theme.focusColor : board.theme.choiceColor
+                        selected: keycap.selected
+                        onEntered: board.keyHovered(keycap.modelData.id)
+                        onActivated: board.keySelected(keycap.modelData.id)
+                    }
+                }
             }
         }
     }
