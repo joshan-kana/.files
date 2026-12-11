@@ -133,10 +133,6 @@ Item {
         selectedKey = "";
     }
 
-    function switchView(): void {
-        preferences.set("view", view === "list" ? "keyboard" : "list");
-    }
-
     function nextBoard(): void {
         if (!installedBoards.length)
             return;
@@ -275,9 +271,13 @@ Item {
         } else if (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "Question")) {
             helpOpen = true;
             event.accepted = true;
-        } else if (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "V")) {
+        } else if (!search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.viewList", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
-                switchView();
+                preferences.set("view", "list");
+            event.accepted = true;
+        } else if (!search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.viewKeyboard", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                preferences.set("view", "keyboard");
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "B")) {
             if (!event.isAutoRepeat)
@@ -526,7 +526,7 @@ Item {
                             horizontalCompact: true
                             icon: "󰉹"
                             title: "List"
-                            actionId: window.view === "keyboard" ? "ShortcutCheatsheet.view" : ""
+                            actionId: "ShortcutCheatsheet.viewList"
                             active: window.view === "list"
                             onActivated: {
                                 preferences.set("view", "list");
@@ -543,7 +543,7 @@ Item {
                             horizontalCompact: true
                             icon: DesktopIcons.glyphFor("shortcuts")
                             title: "Keyboard"
-                            actionId: window.view === "list" ? "ShortcutCheatsheet.view" : ""
+                            actionId: "ShortcutCheatsheet.viewKeyboard"
                             active: window.view === "keyboard"
                             onActivated: {
                                 preferences.set("view", "keyboard");
@@ -1078,8 +1078,8 @@ Item {
                     visible: window.view === "keyboard" && !search.activeFocus && window.keyboardProfile.layers.length > 1
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.view"),
-                    action: "Switch Keyboard / List",
+                    key: window.runtime.shellHint("ShortcutCheatsheet.viewList") + " / " + window.runtime.shellHint("ShortcutCheatsheet.viewKeyboard"),
+                    action: "List / Keyboard views",
                     visible: !search.activeFocus
                 },
                 {
