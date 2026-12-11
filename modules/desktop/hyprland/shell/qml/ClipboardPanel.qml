@@ -376,7 +376,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: panel.theme.scrim
-        opacity: 0 // Background dimming is compositor-owned in this benchmark.
+        opacity: 0 // The compositor handles background dimming.
 
         Behavior on opacity {
             NumberAnimation {
