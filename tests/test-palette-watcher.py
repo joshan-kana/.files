@@ -127,7 +127,14 @@ class PaletteWatcherContracts(unittest.TestCase):
                 private = files / ".private"
                 private.mkdir()
                 (private / "watcher-secret-unique").write_text("private")
-                time.sleep(0.6)
+                additional = home / "additional"
+                additional.mkdir()
+                marker = additional / "rebuild-visible-marker.txt"
+                marker.write_text("public")
+                runtime.write_text(json.dumps({"palette": {"fileRoots": [str(files), str(additional)]}}))
+                # The new root is only searchable after the watcher rebuilds
+                # its index from the changed configuration.
+                until(lambda: [item["path"] for item in search("rebuild-visible-marker")] == [str(marker)])
                 self.assertEqual(search("watcher-secret-unique"), [])
             finally:
                 watcher.terminate()
