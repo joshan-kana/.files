@@ -411,7 +411,10 @@ in
       tuicr = _: {
         home = { config, ... }: {
           home.packages = [ pkgs.tuicr ];
-          home.shellAliases.tre = "tuicr -r origin/HEAD..HEAD -w";
+          home.shellAliases = {
+            tre = "tuicr -r origin/HEAD..HEAD -w";
+            tp = "tuicr pr";
+          };
           programs.git.settings.alias.review = "!tuicr -w";
           xdg.configFile."tuicr/config.toml".source = (pkgs.formats.toml { }).generate "tuicr-config.toml" (
             {
