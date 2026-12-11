@@ -46,3 +46,43 @@ test("ASCII and supplementary Unicode characters count by encoded size", () => {
   assert.ok(JSON.parse(emoji).records.length < 100);
   assert.ok(Buffer.byteLength(emoji, "utf8") <= maxArchiveBytes);
 });
+
+test("retains only the newest 200 valid records", () => {
+  const entries = records("short", 251);
+  const retained = JSON.parse(journal.serialize(entries, now)).records;
+  assert.equal(retained.length, 200);
+  assert.equal(retained[0].recordId, "record-51");
+  assert.equal(retained.at(-1).recordId, "record-250");
+});
+
+test("restored notifications cannot retain sender actions or images", () => {
+  const stored = {
+    version: 1,
+    records: [
+      {
+        recordId: "original",
+        protocolId: 37,
+        when: now - 1000,
+        read: true,
+        appName: "Example",
+        summary: "Kept",
+        body: "Visible text",
+        appIcon: "/private/image.png",
+        actions: [{ text: "Run", command: "dangerous" }],
+        hasInlineReply: true,
+        image: "/private/image.png",
+        historical: false,
+      },
+    ],
+  };
+  const retained = journal.restore(JSON.stringify(stored), now);
+  assert.equal(retained.length, 1);
+  assert.equal(retained[0].recordId, "original");
+  assert.equal(retained[0].summary, "Kept");
+  assert.equal(retained[0].read, true);
+  assert.deepEqual(Array.from(retained[0].actions), []);
+  assert.equal(retained[0].hasInlineReply, false);
+  assert.equal(retained[0].image, "");
+  assert.equal(retained[0].appIcon, "");
+  assert.equal(retained[0].historical, true);
+});
