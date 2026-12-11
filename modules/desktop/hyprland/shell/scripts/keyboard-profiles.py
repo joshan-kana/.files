@@ -47,25 +47,40 @@ def load_json(path):
     return json.loads(re.sub(r",\s*([}\]])", r"\1", "".join(cleaned)))
 
 
+def rotated_key(key, origin_x, origin_y):
+    """Represent pivot-based rotation using key-centred QML geometry."""
+    angle = key["angle"]
+    if angle:
+        radians = math.radians(angle)
+        cx, cy = key["x"] + key["w"] / 2, key["y"] + key["h"] / 2
+        dx, dy = cx - origin_x, cy - origin_y
+        key["x"] = round(origin_x + dx * math.cos(radians) - dy * math.sin(radians) - key["w"] / 2, 4)
+        key["y"] = round(origin_y + dx * math.sin(radians) + dy * math.cos(radians) - key["h"] / 2, 4)
+    return key
+
+
 def physical_keys(path, layout_name=None):
     """Extract physical positions and matrix identities from a layout."""
     if Path(path).suffix in {".dtsi", ".dts"}:
         source = Path(path).read_text()
-        # ZMK position entries specify width, height, x, y, rotation in centimm.
-        entries = re.findall(r"&key_physical_attrs\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)", source)
+        # ZMK defines seven centi-unit fields, including a rotation pivot.
+        number = r"(?:\(-?\d+\)|-?\d+)"
+        entries = re.findall(r"&key_physical_attrs\s+" + r"\s+".join(f"({number})" for _ in range(7)), source)
         if not entries:
-            raise ValueError("no ZMK key_physical_attrs positions found")
-        return [
-            {
-                "id": f"k{i}",
-                "x": (int(x) - int(w) / 2) / 100,
-                "y": (int(y) - int(h) / 2) / 100,
-                "w": int(w) / 100,
-                "h": int(h) / 100,
-                "angle": int(angle),
+            raise ValueError("no seven-field ZMK key_physical_attrs positions found")
+        result = []
+        for index, entry in enumerate(entries):
+            w, h, x, y, angle, rx, ry = (int(value.strip("()")) for value in entry)
+            key = {
+                "id": f"k{index}",
+                "x": x / 100,
+                "y": y / 100,
+                "w": w / 100,
+                "h": h / 100,
+                "angle": angle / 100,
             }
-            for i, (w, h, x, y, angle) in enumerate(entries)
-        ]
+            result.append(rotated_key(key, rx / 100, ry / 100))
+        return result
 
     data = load_json(path)
     layouts = data.get("layouts", {})
@@ -84,17 +99,13 @@ def physical_keys(path, layout_name=None):
         w, h = float(entry.get("w", 1)), float(entry.get("h", 1))
         x, y = float(entry["x"]), float(entry["y"])
         angle = float(entry.get("r", 0))
-        # QMK/KLE rotation pivots apply to the key's entire rectangle.
-        cx, cy = x + w / 2, y + h / 2
-        if angle:
-            radians = math.radians(angle)
-            ox, oy = float(entry.get("rx", 0)), float(entry.get("ry", 0))
-            dx, dy = cx - ox, cy - oy
-            cx = ox + dx * math.cos(radians) - dy * math.sin(radians)
-            cy = oy + dx * math.sin(radians) + dy * math.cos(radians)
         matrix = entry.get("matrix")
         key_id = f"m{matrix[0]}-{matrix[1]}" if matrix else f"k{index}"
-        key = {"id": key_id, "x": round(cx - w / 2, 4), "y": round(cy - h / 2, 4), "w": w, "h": h, "angle": angle}
+        key = rotated_key(
+            {"id": key_id, "x": x, "y": y, "w": w, "h": h, "angle": angle},
+            float(entry.get("rx", 0)),
+            float(entry.get("ry", 0)),
+        )
         if matrix:
             key["matrix"] = matrix
         result.append(key)
@@ -172,8 +183,50 @@ def us_ansi():
     return keys, [{"name": "US QWERTY", "codes": codes}]
 
 
+def zmk_layers(path, keys):
+    """Import basic ZMK bindings and retain unrecognized behaviors as text."""
+    source = Path(path).read_text()
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.DOTALL)
+    result = []
+    for block in re.finditer(r"([\w-]+)\s*\{([^{}]*)\}", source):
+        bindings = re.search(r"\bbindings\s*=\s*(.*?);", block.group(2), re.DOTALL)
+        if not bindings:
+            continue
+        actions = re.findall(r"&[\w]+[^&<>;]*", bindings.group(1))
+        if len(actions) != len(keys):
+            raise ValueError(f"ZMK layer {block.group(1)} has {len(actions)} bindings for {len(keys)} keys")
+        codes, holds = {}, {}
+        for index, key in enumerate(keys):
+            action = actions[index].strip()
+            parts = action.split()
+            behavior, args = parts[0], parts[1:]
+            if behavior == "&trans" and not args:
+                codes[key["id"]] = "KC_TRNS"
+            elif behavior == "&none" and not args:
+                codes[key["id"]] = "KC_NO"
+            elif behavior == "&kp" and len(args) == 1:
+                codes[key["id"]] = "KC_" + args[0]
+            elif behavior == "&mo" and len(args) == 1 and args[0].isdigit():
+                holds[key["id"]] = {"code": "MO", "layer": int(args[0])}
+            elif behavior == "&lt" and len(args) == 2 and args[0].isdigit():
+                codes[key["id"]] = "KC_" + args[1]
+                holds[key["id"]] = {"code": "MO", "layer": int(args[0])}
+            elif behavior == "&mt" and len(args) == 2:
+                codes[key["id"]] = "KC_" + args[1]
+                holds[key["id"]] = {"code": args[0]}
+            else:
+                codes[key["id"]] = action
+        result.append({"name": block.group(1), "codes": codes, "holds": holds})
+    if not result:
+        raise ValueError("no ZMK keymap layers with bindings found")
+    return result
+
+
 def mapping_layers(path, keys):
     """Associate saved layer keycodes with physical matrix positions."""
+    if Path(path).suffix == ".keymap":
+        return zmk_layers(path, keys)
+
     data = load_json(path)
     oryx = data.get("layout", {}).get("revision", {}) if isinstance(data.get("layout"), dict) else {}
     if isinstance(oryx.get("layers"), list):
@@ -182,12 +235,21 @@ def mapping_layers(path, keys):
             raise ValueError("Oryx layer size does not match the keyboard geometry")
         result = []
         for index, layer in enumerate(layers):
-            codes = {}
+            codes, taps, holds = {}, {}, {}
             for position, key in enumerate(keys):
-                code = (layer["keys"][position].get("tap") or {}).get("code")
-                if code:
-                    codes[key["id"]] = code
-            result.append({"name": layer.get("title") or f"Layer {index}", "codes": codes})
+                entry = layer["keys"][position]
+                tap, hold = entry.get("tap") or {}, entry.get("hold") or {}
+                if tap.get("code"):
+                    codes[key["id"]] = tap["code"]
+                    if tap.get("layer") is not None or tap.get("modifiers") or tap.get("description"):
+                        taps[key["id"]] = {
+                            field: tap[field] for field in ("code", "layer", "modifiers", "description") if tap.get(field) is not None
+                        }
+                if hold.get("code"):
+                    holds[key["id"]] = {
+                        field: hold[field] for field in ("code", "layer", "modifiers", "description") if hold.get(field) is not None
+                    }
+            result.append({"name": layer.get("title") or f"Layer {index}", "codes": codes, "taps": taps, "holds": holds})
         return result
 
     layers = data.get("layers", data.get("layout"))
