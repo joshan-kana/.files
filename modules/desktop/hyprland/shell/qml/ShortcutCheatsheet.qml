@@ -427,12 +427,19 @@ Item {
                     theme: window.theme
                     motion: window.motion
                     iconOnly: true
-                    icon: "?"
-                    shortcut: ""
                     Accessible.name: "Help"
                     onActivated: {
                         window.helpOpen = true;
                         keySink.forceActiveFocus();
+                    }
+
+                    KeyHint {
+                        anchors.centerIn: parent
+                        runtime: window.runtime
+                        theme: window.theme
+                        shortcut: window.runtime.shellHint("HubTabs.help")
+                        compact: true
+                        emphasized: window.helpOpen
                     }
                 }
             }
@@ -547,7 +554,13 @@ Item {
 
                     Flow {
                         id: boardActions
-                        readonly property real preferredWidth: boardAction.implicitWidth + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 2 : 1)
+                        TextMetrics {
+                            id: boardNameMetrics
+                            text: boardAction.title
+                            font.family: window.runtime.fontMono
+                            font.pixelSize: window.theme.fontSupporting
+                        }
+                        readonly property real preferredWidth: boardAction.width + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 2 : 1)
                         width: Math.min(viewControls.width, preferredWidth)
                         height: implicitHeight
                         spacing: window.theme.spacing2
@@ -555,7 +568,7 @@ Item {
 
                         ShellAction {
                             id: boardAction
-                            width: implicitWidth
+                            width: window.theme.showActionNames ? implicitWidth : Math.max(implicitWidth, boardNameMetrics.advanceWidth + horizontalPadding * 2 + inlineHintReserve + window.theme.spacing2)
                             height: 40
                             runtime: window.runtime
                             theme: window.theme
@@ -564,7 +577,7 @@ Item {
                             horizontalCompact: true
                             icon: DesktopIcons.glyphFor("input")
                             title: window.installedBoards.find(board => board.id === window.boardId)?.name || "No keyboard"
-                            readback: window.theme.showActionNames ? "" : (window.installedBoards.find(board => board.id === window.boardId)?.short || window.boardId)
+                            readback: window.theme.showActionNames ? "" : title
                             actionId: "ShortcutCheatsheet.board"
                             onActivated: {
                                 window.nextBoard();
