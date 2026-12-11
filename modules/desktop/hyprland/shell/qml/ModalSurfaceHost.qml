@@ -8,14 +8,13 @@ import Quickshell.Wayland
 PanelWindow {
     id: host
     required property ScreenRouter screens
-    required property ClipboardPanel clipboardPanel
     required property CommandPalette launcher
     required property OverviewPanel overviewPanel
     required property ShortcutCheatsheet cheatsheet
 
-    readonly property var activePanel: cheatsheet.open ? cheatsheet : launcher.open ? launcher : clipboardPanel.open ? clipboardPanel : overviewPanel.open ? overviewPanel : null
+    readonly property var activePanel: cheatsheet.open ? cheatsheet : launcher.open ? launcher : overviewPanel.open ? overviewPanel : null
     readonly property bool open: activePanel !== null
-    readonly property bool transitioning: clipboardPanel.closing || launcher.closing || overviewPanel.closing || cheatsheet.closing
+    readonly property bool transitioning: launcher.closing || overviewPanel.closing || cheatsheet.closing
     readonly property bool contentVisible: open || transitioning
     // A separate 1×1 Top-layer trigger dims only ordinary modal panels.
     readonly property bool dimActive: open || transitioning

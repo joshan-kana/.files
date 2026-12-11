@@ -33,7 +33,6 @@ QtObject {
     property bool recordingsPanelOpen: false
     required property ShortcutCheatsheet cheatsheet
     required property CommandPalette launcher
-    required property ClipboardPanel clipboardPanel
     property bool mixerDetailOpen: false
     property bool systemDetailOpen: false
     required property OverviewPanel overviewPanel
@@ -219,8 +218,6 @@ QtObject {
             cheatsheet.hide();
         if (except !== "launcher" && launcher.open)
             launcher.hide();
-        if (except !== "clipboard" && clipboardPanel.open)
-            clipboardPanel.hide();
         if (except !== "overview" && overviewPanel.open)
             overviewPanel.hide();
         // All hub tabs use one expansion surface. Switching between them must
@@ -244,9 +241,11 @@ QtObject {
     }
 
     function toggleClipboard(): void {
-        if (!clipboardPanel.open)
-            hideTransient("clipboard");
-        clipboardPanel.toggle();
+        if (launcher.externalPrompt)
+            return;
+        if (!launcher.open)
+            hideTransient("launcher");
+        launcher.enterView("clipboard", true);
     }
 
     function toggleOverview(): void {

@@ -458,7 +458,6 @@ ShellRoot {
     ModalSurfaceHost {
         id: modalHost
         screens: qmlScreens
-        clipboardPanel: qmlClipboardPanel
         launcher: qmlLauncher
         overviewPanel: qmlOverviewPanel
         cheatsheet: qmlCheatsheet
@@ -529,15 +528,6 @@ ShellRoot {
 
     ShortcutCheatsheet {
         id: qmlCheatsheet
-        parent: modalHost.contentItem
-        screen: qmlScreens.focusedScreen
-        runtime: qmlRuntime
-        theme: qmlTheme
-        motion: qmlMotion
-    }
-
-    ClipboardPanel {
-        id: qmlClipboardPanel
         parent: modalHost.contentItem
         screen: qmlScreens.focusedScreen
         runtime: qmlRuntime
@@ -623,8 +613,12 @@ ShellRoot {
 
     CommandPalette {
         id: qmlLauncher
-        parent: modalHost.contentItem
-        clipboardPanel: qmlClipboardPanel
+        viewRegistrations: [{
+            id: "clipboard",
+            commandId: "clipboard.toggle",
+            title: "Clipboard History",
+            view: Qt.resolvedUrl("ClipboardPaletteView.qml").toString()
+        }]
         screen: qmlScreens.focusedScreen
         runtime: qmlRuntime
         theme: qmlTheme
@@ -660,7 +654,6 @@ ShellRoot {
         resourcesPanelOpen: !!expansionHost.systemContent && expansionHost.systemContent.resourcesOpen
         cheatsheet: qmlCheatsheet
         launcher: qmlLauncher
-        clipboardPanel: qmlClipboardPanel
         mixerDetailOpen: !!expansionHost.systemContent && expansionHost.systemContent.mixerOpen
         systemDetailOpen: expansionHost.detailVisible
         overviewPanel: qmlOverviewPanel
@@ -1079,7 +1072,7 @@ ShellRoot {
         }
 
         function clipboardOpen(): bool {
-            return qmlClipboardPanel.open;
+            return qmlLauncher.open && qmlLauncher.activeViewId === "clipboard";
         }
 
         function clipboardCount(): int {
