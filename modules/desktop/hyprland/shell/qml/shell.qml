@@ -335,7 +335,6 @@ ShellRoot {
         function onLockedChanged(): void {
             if (qmlNotifications.locked) {
                 qmlLauncher.cancelPrompt();
-                qmlLauncher.lockVault();
                 qmlLauncher.hide();
                 actions.hideTransient("");
             }
@@ -613,12 +612,23 @@ ShellRoot {
 
     CommandPalette {
         id: qmlLauncher
-        viewRegistrations: [{
-            id: "clipboard",
-            commandId: "clipboard.toggle",
-            title: "Clipboard History",
-            view: Qt.resolvedUrl("ClipboardPaletteView.qml").toString()
-        }]
+        viewRegistrations: [
+            {
+                id: "clipboard",
+                commandId: "clipboard.toggle",
+                title: "Clipboard History",
+                view: Qt.resolvedUrl("ClipboardPaletteView.qml").toString()
+            }
+        ].concat(qmlRuntime.paletteIntegrations.map(entry => ({
+                    id: entry.id,
+                    commandId: entry.commandId,
+                    title: entry.title,
+                    icon: entry.icon,
+                    keywords: entry.keywords,
+                    backend: entry.backend,
+                    view: Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") ? "file://" + Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") + "/" + entry.source : entry.view
+                })))
+        parent: modalHost.contentItem
         screen: qmlScreens.focusedScreen
         runtime: qmlRuntime
         theme: qmlTheme
