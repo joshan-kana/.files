@@ -75,6 +75,8 @@ const symbols = {
   SPACE: "SPACE",
   RETURN: "ENTER",
   TAB: "TAB",
+  BRACKETLEFT: "LEFTBRACE",
+  BRACKETRIGHT: "RIGHTBRACE",
   ESC: "ESCAPE",
   PRTSC: "PRINTSCREEN",
   PGDOWN: "PAGEDOWN",
@@ -265,6 +267,7 @@ const shortLegends = {
 };
 
 function legend(raw) {
+  if (shortLegends[raw]) return shortLegends[raw];
   const code = tapCode(raw);
   if (code) return shortLegends[code] ?? code;
   if (
@@ -367,4 +370,110 @@ function matches(profile, bindings, filter, layerIndex) {
     if (found.length) results[key.id] = found;
   }
   return results;
+}
+
+// Search distinct physical assignments; transparent Base inheritance is an
+// availability detail, not another copy of the same result on every layer.
+function search(profile, bindings, query, filter) {
+  const term = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (!term || !(profile?.layers || []).length) return [];
+  const results = new Map();
+  const keyNames = {};
+  for (const key of profile.keys || []) keyNames[key.id] = key.label || key.id;
+  const desktop = (bindings || []).filter((binding) =>
+    [binding.key, binding.description, binding.section].some((value) => {
+      const haystack = String(value || "").toLowerCase();
+      return (
+        haystack.includes(term) ||
+        (term.includes("+") &&
+          haystack.replace(/\s+/g, "").includes(term.replace(/\s+/g, "")))
+      );
+    }),
+  );
+  for (let index = 0; index < profile.layers.length; ++index) {
+    const found = matches(profile, desktop, filter, index);
+    for (const [id, assignments] of Object.entries(found)) {
+      const effective = effectiveKey(profile, index, id);
+      for (const binding of assignments) {
+        const identity = [
+          "desktop",
+          id,
+          effective.layer,
+          binding.key,
+          binding.description,
+        ].join("\u0000");
+        if (!results.has(identity)) {
+          const origin = profile.layers[effective.layer];
+          results.set(identity, {
+            kind: "desktop",
+            key: binding.key,
+            description: binding.description,
+            physicalId: id,
+            layer: effective.layer,
+            keyLabel:
+              origin?.labels?.[id] || legend(effective.code) || keyNames[id],
+            availableLayers: [],
+          });
+        }
+        const result = results.get(identity);
+        if (
+          index !== effective.layer &&
+          !result.availableLayers.includes(index)
+        )
+          result.availableLayers.push(index);
+      }
+    }
+  }
+  for (let index = 0; index < profile.layers.length; ++index) {
+    const layer = profile.layers[index];
+    for (const key of profile.keys || []) {
+      const id = key.id;
+      // Search assigned keys, not every Base key inherited by transparent layers.
+      const code = layer.codes?.[id] || "";
+      const tap = layer.taps?.[id];
+      const hold = layer.holds?.[id] || holdForCode(code);
+      const label = layer.labels?.[id] || "";
+      const description =
+        tapDescription(tap) || legend(code) || holdDescription(hold);
+      const haystack = [label, description, holdDescription(hold), code]
+        .join(" ")
+        .toLowerCase();
+      if (
+        !haystack.includes(term) ||
+        (!label && !tap && !hold && !tapCode(code))
+      )
+        continue;
+      const identity = ["firmware", id, index].join("\u0000");
+      // A matching desktop shortcut already explains this physical assignment.
+      if (
+        [...results.values()].some(
+          (result) =>
+            result.kind === "desktop" &&
+            result.layer === index &&
+            result.physicalId === id,
+        )
+      )
+        continue;
+      results.set(identity, {
+        kind: "firmware",
+        key: label || description || key.label || id,
+        description:
+          label && description && description !== label
+            ? description
+            : "Firmware assignment",
+        physicalId: id,
+        layer: index,
+        keyLabel: label || legend(code) || key.label || id,
+        availableLayers: [],
+      });
+    }
+  }
+  return [...results.values()].sort(
+    (a, b) =>
+      (a.kind === "firmware") - (b.kind === "firmware") ||
+      a.layer - b.layer ||
+      a.key.localeCompare(b.key),
+  );
 }

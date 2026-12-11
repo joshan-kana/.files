@@ -87,7 +87,7 @@ def firmware_layers(path, keys):
         for (name, entries), raw_bindings in zip(parsed["layers"].items(), parser.raw_bindings, strict=True):
             if len(entries) != len(keys) or len(raw_bindings) != len(keys):
                 raise ValueError(f"ZMK layer {name}: unexpected key count")
-            codes, labels, holds = {}, {}, {}
+            codes, labels, taps, holds = {}, {}, {}, {}
             for key, entry, raw in zip(keys, entries, raw_bindings, strict=True):
                 spec = {"t": entry} if isinstance(entry, str) else entry
                 tap = spec.get("t", spec.get("tap", ""))
@@ -101,11 +101,18 @@ def firmware_layers(path, keys):
                 else:
                     code = "KC_NO"
                 codes[key["id"]] = code
-                if tap and action not in ("&none", "&trans"):
+                if action in ("&mo", "&to", "&tog", "&sl"):
+                    kind = {"&mo": "MO", "&to": "TO", "&tog": "TG", "&sl": "OSL"}[action]
+                    target = raw.split(maxsplit=1)[1] if " " in raw else ""
+                    if target.isdecimal():
+                        taps[key["id"]] = {"code": kind, "layer": int(target)}
+                    else:
+                        taps[key["id"]] = {"description": hold or tap or action}
+                elif tap and action not in ("&none", "&trans"):
                     labels[key["id"]] = tap
-                if hold:
+                if hold and action in ("&kp", "&mt", "&lt"):
                     holds[key["id"]] = {"description": hold}
-            result.append({"name": name, "codes": codes, "labels": labels, "holds": holds})
+            result.append({"name": name, "codes": codes, "labels": labels, "taps": taps, "holds": holds})
         return result, {"combos": parsed.get("combos", [])}
 
     data = json5.loads(path.read_text())
