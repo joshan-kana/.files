@@ -85,6 +85,7 @@ Item {
             readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
             readonly property bool selected: board.selectedKey === modelData.id
             readonly property var assignment: ShortcutMap.effectiveKey(board.profile, board.layerIndex, modelData.id)
+            readonly property real visualInset: Math.min(1.5, Math.min(width, height) * 0.045)
             readonly property string legend: board.profile.layers?.[assignment.layer]?.labels?.[modelData.id] || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
 
             function trigger() {
@@ -109,6 +110,7 @@ Item {
             Rectangle {
                 id: keyBody
                 anchors.fill: parent
+                anchors.margins: keycap.visualInset
                 radius: Math.min(width, height) * 0.17
                 scale: keycap.activeEffect?.defaultEffectScale || 1
                 color: keycap.highlighted ? board.theme.choiceFill(board.theme.choiceColor) : board.theme.controlBase
@@ -156,6 +158,7 @@ Item {
             Loader {
                 id: effects
                 anchors.fill: parent
+                anchors.margins: keycap.visualInset
                 active: keycap.selected || hoverHit.containsMouse
                 sourceComponent: Component {
                     StateLayer {
