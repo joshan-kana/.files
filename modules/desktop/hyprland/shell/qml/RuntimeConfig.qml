@@ -137,6 +137,10 @@ QtObject {
         return ShellKeybindings.keyCode(shellBindings, scope, slot, Qt);
     }
 
+    function shellKeyLabel(scope: string, slot: string): string {
+        return ShellKeybindings.assigned(shellBindings, scope, slot);
+    }
+
     function shellNavigates(scope: string, direction: string, key: int, mode = "all", modifiers = Qt.NoModifier, allowShift = false): bool {
         return ShellKeybindings.navigates(shellBindings, scope, direction, key, Qt, mode, modifiers, allowShift);
     }

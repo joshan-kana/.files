@@ -236,6 +236,8 @@ QtObject {
     }
 
     function toggleLauncher(): void {
+        if (launcher.externalPrompt)
+            return;
         if (!launcher.open)
             hideTransient("launcher");
         launcher.toggle();
