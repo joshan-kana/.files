@@ -870,7 +870,13 @@
                   imagemagick
                   glslang
                   (python3.withPackages (
-                    ps: [ ps.pyyaml ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
+                    ps:
+                    [
+                      ps.pyyaml
+                      ps.keymap-drawer
+                      ps.json5
+                    ]
+                    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
                   ))
                 ];
               }
@@ -886,6 +892,7 @@
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-desktop-process-safety.py"}
                 python3 tests/test-window-rule-contracts.py
                 python3 tests/test-shortcut-collisions.py
+                python3 tests/test-keyboard-profiles.py
                 python3 tests/test-clipboard-contracts.py
                 python3 tests/test-palette-index-contracts.py
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-palette-watcher.py"}

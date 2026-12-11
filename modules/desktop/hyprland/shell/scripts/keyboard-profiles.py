@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Import keyboard geometry and saved firmware mappings for the desktop shortcut viewer."""
+"""Install user-owned keyboard profiles, using keymap-drawer for QMK/ZMK parsing."""
 
 import argparse
+import io
 import json
 import math
 import os
@@ -9,106 +10,166 @@ import re
 import sys
 from pathlib import Path
 
-
-def load_json(path):
-    """Read QMK-compatible JSON, including comments and trailing commas."""
-    source = Path(path).read_text()
-    # QMK's metadata permits JSONC comments. Preserve // inside quoted URLs.
-    cleaned = []
-    quoted = escaped = False
-    i = 0
-    while i < len(source):
-        ch = source[i]
-        if quoted:
-            cleaned.append(ch)
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                quoted = False
-        elif ch == '"':
-            quoted = True
-            cleaned.append(ch)
-        elif source[i : i + 2] == "//":
-            i = source.find("\n", i)
-            if i < 0:
-                break
-            continue
-        elif source[i : i + 2] == "/*":
-            end = source.find("*/", i + 2)
-            if end < 0:
-                raise ValueError("unterminated JSONC comment")
-            i = end + 2
-            continue
-        else:
-            cleaned.append(ch)
-        i += 1
-    return json.loads(re.sub(r",\s*([}\]])", r"\1", "".join(cleaned)))
+import json5
+from keymap_drawer.config import Config
+from keymap_drawer.parse import QmkJsonParser, ZmkKeymapParser
+from keymap_drawer.physical_layout import PhysicalLayoutGenerator
 
 
-def rotated_key(key, origin_x, origin_y):
-    """Represent pivot-based rotation using key-centred QML geometry."""
-    angle = key["angle"]
-    if angle:
-        radians = math.radians(angle)
-        cx, cy = key["x"] + key["w"] / 2, key["y"] + key["h"] / 2
-        dx, dy = cx - origin_x, cy - origin_y
-        key["x"] = round(origin_x + dx * math.cos(radians) - dy * math.sin(radians) - key["w"] / 2, 4)
-        key["y"] = round(origin_y + dx * math.sin(radians) + dy * math.cos(radians) - key["h"] / 2, 4)
-    return key
+def geometry(path, layout_name=None):
+    """Convert keymap-drawer physical positions into the shell's key units."""
+    config = Config()
+    if path.suffix.lower() in (".dts", ".dtsi"):
+        layout = PhysicalLayoutGenerator(config=config, dts_layout=path, layout_name=layout_name).generate()
+        source = [{} for _ in layout.keys]
+    else:
+        info = json5.loads(path.read_text())
+        names = list(info.get("layouts", {}))
+        if not layout_name:
+            if len(names) != 1:
+                raise ValueError("select a layout with --layout: " + ", ".join(names))
+            layout_name = names[0]
+        if layout_name not in names:
+            raise ValueError(f"unknown layout {layout_name!r}; available: {', '.join(names)}")
+        source = info["layouts"][layout_name]["layout"]
+        layout = PhysicalLayoutGenerator(
+            config=config,
+            qmk_info_json=io.BytesIO(json.dumps(info).encode()),
+            layout_name=layout_name,
+        ).generate()
+    if len(layout.keys) != len(source):
+        raise ValueError("physical layout and key order differ")
+    size = config.draw_config.key_h
+    keys = []
+    for i, (key, raw) in enumerate(zip(layout.keys, source, strict=True)):
+        matrix = raw.get("matrix")
+        ident = f"m{matrix[0]}-{matrix[1]}" if matrix else f"k{i}"
+        item = {
+            "id": ident,
+            "x": round((key.pos.x - key.width / 2) / size, 4),
+            "y": round((key.pos.y - key.height / 2) / size, 4),
+            "w": round(key.width / size, 4),
+            "h": round(key.height / size, 4),
+            "angle": key.rotation,
+        }
+        if matrix:
+            item["matrix"] = matrix
+        if raw.get("label"):
+            item["label"] = raw["label"]
+        keys.append(item)
+    return keys
 
 
-def physical_keys(path, layout_name=None):
-    """Extract physical positions and matrix identities from a layout."""
-    if Path(path).suffix in {".dtsi", ".dts"}:
-        source = Path(path).read_text()
-        # ZMK defines seven centi-unit fields, including a rotation pivot.
-        number = r"(?:\(-?\d+\)|-?\d+)"
-        entries = re.findall(r"&key_physical_attrs\s+" + r"\s+".join(f"({number})" for _ in range(7)), source)
-        if not entries:
-            raise ValueError("no seven-field ZMK key_physical_attrs positions found")
+def firmware_layers(path, keys):
+    """Adapt saved firmware exports to keymap-drawer's parsing interfaces."""
+    if path.suffix == ".keymap":
+        with path.open() as stream:
+            parsed = ZmkKeymapParser(Config().parse_config, None).parse(stream)
         result = []
-        for index, entry in enumerate(entries):
-            w, h, x, y, angle, rx, ry = (int(value.strip("()")) for value in entry)
-            key = {
-                "id": f"k{index}",
-                "x": x / 100,
-                "y": y / 100,
-                "w": w / 100,
-                "h": h / 100,
-                "angle": angle / 100,
-            }
-            result.append(rotated_key(key, rx / 100, ry / 100))
+        for name, entries in parsed["layers"].items():
+            if len(entries) != len(keys):
+                raise ValueError(f"ZMK layer {name}: {len(entries)} keys, expected {len(keys)}")
+            codes, labels, holds = {}, {}, {}
+            for key, entry in zip(keys, entries, strict=True):
+                spec = {"t": entry} if isinstance(entry, str) else entry
+                tap = spec.get("t", spec.get("tap", ""))
+                hold = spec.get("h", spec.get("hold", ""))
+                codes[key["id"]] = "KC_TRNS" if spec.get("type") == "trans" else tap
+                if tap and spec.get("type") != "trans":
+                    labels[key["id"]] = tap
+                if hold:
+                    holds[key["id"]] = {"description": hold}
+            result.append({"name": name, "codes": codes, "labels": labels, "holds": holds})
         return result
 
-    data = load_json(path)
-    layouts = data.get("layouts", {})
-    if layout_name is None:
-        if len(layouts) != 1:
-            raise ValueError("choose one of these layouts with --layout: " + ", ".join(layouts))
-        layout_name = next(iter(layouts))
-    if layout_name not in layouts:
-        raise ValueError(f"layout {layout_name!r} not found")
-    entries = layouts[layout_name].get("layout", [])
-    if not entries:
-        raise ValueError("layout contains no keys")
+    data = json5.loads(path.read_text())
+    if isinstance(data.get("layout"), dict) and "revision" in data["layout"]:
+        layers = data["layout"]["revision"]["layers"]
+        result = []
+        for index, layer in enumerate(layers):
+            if len(layer["keys"]) != len(keys):
+                raise ValueError(f"Oryx layer {index} has {len(layer['keys'])} keys; expected {len(keys)}")
+            codes, labels, taps, holds = {}, {}, {}, {}
+            for key, entry in zip(keys, layer["keys"], strict=True):
+                tap, hold = entry.get("tap") or {}, entry.get("hold") or {}
+                code = tap.get("code")
+                if code:
+                    codes[key["id"]] = code
+                    if any(tap.get(name) is not None for name in ("layer", "modifiers", "description", "macro")):
+                        taps[key["id"]] = {
+                            field: tap[field]
+                            for field in ("code", "layer", "modifiers", "description", "macro")
+                            if tap.get(field) is not None
+                        }
+                if hold.get("code"):
+                    holds[key["id"]] = {
+                        field: hold[field] for field in ("code", "layer", "modifiers", "description") if hold.get(field) is not None
+                    }
+                if entry.get("customLabel"):
+                    labels[key["id"]] = entry["customLabel"]
+            result.append({"name": layer.get("title") or f"Layer {index}", "codes": codes, "labels": labels, "taps": taps, "holds": holds})
+        return result
 
+    layers = data.get("layers", data.get("layout"))
+    if not isinstance(layers, list):
+        raise ValueError("expected QMK, VIA or Vial JSON layers")
+    matrix_keys = [key for key in keys if "matrix" in key]
+    rows = 1 + max((key["matrix"][0] for key in matrix_keys), default=-1)
+    columns = 1 + max((key["matrix"][1] for key in matrix_keys), default=-1)
+    visual = []
+    for index, layer in enumerate(layers):
+        if not isinstance(layer, list):
+            raise ValueError(f"layer {index} is not a key list")
+        if layer and isinstance(layer[0], list):
+            if not matrix_keys:
+                raise ValueError("matrix layers require matrix-labelled geometry")
+            codes = [layer[key["matrix"][0]][key["matrix"][1]] for key in keys]
+        elif len(layer) == rows * columns and matrix_keys and not isinstance(data.get("layout"), str):
+            codes = [layer[key["matrix"][0] * columns + key["matrix"][1]] for key in keys]
+        elif len(layer) == len(keys):
+            codes = layer  # QMK Configurator layers use physical order. VIA uses matrix order.
+        else:
+            raise ValueError(f"layer {index}: {len(layer)} codes cannot map to {len(keys)} physical keys")
+        visual.append(["KC_NO" if code == -1 else str(code) for code in codes])
+
+    buffer = io.StringIO(json.dumps({"layers": visual}))
+    buffer.name = "keyboard.json"
+    maximum_layer = max(
+        (int(match.group(1)) for layer in visual for code in layer if (match := re.match(r"(?:MO|TG|TO|DF|TT|OSL|LT)\((\d+)", code))),
+        default=-1,
+    )
+    virtual = [f"L{index}" for index in range(len(visual), maximum_layer + 1)]
+    parsed = QmkJsonParser(Config().parse_config, None, virtual_layers=virtual).parse(buffer)
     result = []
-    for index, entry in enumerate(entries):
-        w, h = float(entry.get("w", 1)), float(entry.get("h", 1))
-        x, y = float(entry["x"]), float(entry["y"])
-        angle = float(entry.get("r", 0))
-        matrix = entry.get("matrix")
-        key_id = f"m{matrix[0]}-{matrix[1]}" if matrix else f"k{index}"
-        key = rotated_key(
-            {"id": key_id, "x": x, "y": y, "w": w, "h": h, "angle": angle},
-            float(entry.get("rx", 0)),
-            float(entry.get("ry", 0)),
+    for index, (name, entries) in enumerate(parsed["layers"].items()):
+        if index >= len(visual):
+            break
+        raw = visual[index]
+        result.append(
+            {
+                "name": name,
+                "codes": {key["id"]: code for key, code in zip(keys, raw, strict=True)},
+                "labels": {
+                    key["id"]: (entry if isinstance(entry, str) else entry.get("tap", ""))
+                    for key, entry in zip(keys, entries, strict=True)
+                    if (entry if isinstance(entry, str) else entry.get("tap", ""))
+                },
+            }
         )
-        if matrix:
-            key["matrix"] = matrix
-        result.append(key)
+    # Vial sometimes includes matrix placeholders at precisely duplicated positions.
+    disabled = {key["id"] for key in keys if all(layer["codes"][key["id"]] == "KC_NO" for layer in result)}
+
+    def overlap(a, b):
+        return all(abs(a[field] - b[field]) < 0.0001 for field in ("x", "y", "w", "h", "angle"))
+
+    omit = {
+        key["id"] for key in keys if key["id"] in disabled and any(other["id"] not in disabled and overlap(key, other) for other in keys)
+    }
+    if omit:
+        keys[:] = [key for key in keys if key["id"] not in omit]
+        for layer in result:
+            for field in ("codes", "labels"):
+                layer[field] = {ident: value for ident, value in layer[field].items() if ident not in omit}
     return result
 
 
@@ -183,170 +244,77 @@ def us_ansi():
     return keys, [{"name": "US QWERTY", "codes": codes}]
 
 
-def zmk_layers(path, keys):
-    """Import basic ZMK bindings and retain unrecognized behaviors as text."""
-    source = Path(path).read_text()
-    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.DOTALL)
-    result = []
-    for block in re.finditer(r"([\w-]+)\s*\{([^{}]*)\}", source):
-        bindings = re.search(r"\bbindings\s*=\s*(.*?);", block.group(2), re.DOTALL)
-        if not bindings:
-            continue
-        actions = re.findall(r"&[\w]+[^&<>;]*", bindings.group(1))
-        if len(actions) != len(keys):
-            raise ValueError(f"ZMK layer {block.group(1)} has {len(actions)} bindings for {len(keys)} keys")
-        codes, holds = {}, {}
-        for index, key in enumerate(keys):
-            action = actions[index].strip()
-            parts = action.split()
-            behavior, args = parts[0], parts[1:]
-            if behavior == "&trans" and not args:
-                codes[key["id"]] = "KC_TRNS"
-            elif behavior == "&none" and not args:
-                codes[key["id"]] = "KC_NO"
-            elif behavior == "&kp" and len(args) == 1:
-                codes[key["id"]] = "KC_" + args[0]
-            elif behavior == "&mo" and len(args) == 1 and args[0].isdigit():
-                holds[key["id"]] = {"code": "MO", "layer": int(args[0])}
-            elif behavior == "&lt" and len(args) == 2 and args[0].isdigit():
-                codes[key["id"]] = "KC_" + args[1]
-                holds[key["id"]] = {"code": "MO", "layer": int(args[0])}
-            elif behavior == "&mt" and len(args) == 2:
-                codes[key["id"]] = "KC_" + args[1]
-                holds[key["id"]] = {"code": args[0]}
-            else:
-                codes[key["id"]] = action
-        result.append({"name": block.group(1), "codes": codes, "holds": holds})
-    if not result:
-        raise ValueError("no ZMK keymap layers with bindings found")
-    return result
-
-
-def mapping_layers(path, keys):
-    """Associate saved layer keycodes with physical matrix positions."""
-    if Path(path).suffix == ".keymap":
-        return zmk_layers(path, keys)
-
-    data = load_json(path)
-    oryx = data.get("layout", {}).get("revision", {}) if isinstance(data.get("layout"), dict) else {}
-    if isinstance(oryx.get("layers"), list):
-        layers = oryx["layers"]
-        if any(len(layer.get("keys", [])) != len(keys) for layer in layers):
-            raise ValueError("Oryx layer size does not match the keyboard geometry")
-        result = []
-        for index, layer in enumerate(layers):
-            codes, taps, holds = {}, {}, {}
-            for position, key in enumerate(keys):
-                entry = layer["keys"][position]
-                tap, hold = entry.get("tap") or {}, entry.get("hold") or {}
-                if tap.get("code"):
-                    codes[key["id"]] = tap["code"]
-                    if tap.get("layer") is not None or tap.get("modifiers") or tap.get("description"):
-                        taps[key["id"]] = {
-                            field: tap[field] for field in ("code", "layer", "modifiers", "description") if tap.get(field) is not None
-                        }
-                if hold.get("code"):
-                    holds[key["id"]] = {
-                        field: hold[field] for field in ("code", "layer", "modifiers", "description") if hold.get(field) is not None
-                    }
-            result.append({"name": layer.get("title") or f"Layer {index}", "codes": codes, "taps": taps, "holds": holds})
-        return result
-
-    layers = data.get("layers", data.get("layout"))
-    if not isinstance(layers, list):
-        raise ValueError("keymap has no VIA/Vial/QMK layers")
-
-    matrix_keys = [key for key in keys if "matrix" in key]
-    rows = 1 + max((key["matrix"][0] for key in matrix_keys), default=-1)
-    cols = 1 + max((key["matrix"][1] for key in matrix_keys), default=-1)
-    result = []
-    for index, layer in enumerate(layers):
-        if layer and isinstance(layer[0], list):
-            if len(layer) < rows or any(
-                len(layer[r]) <= max((k["matrix"][1] for k in matrix_keys if k["matrix"][0] == r), default=-1) for r in range(rows)
-            ):
-                raise ValueError(f"layer {index} does not contain required matrix positions")
-            codes = {key["id"]: layer[key["matrix"][0]][key["matrix"][1]] for key in matrix_keys}
-        elif rows > 0 and cols > 0 and len(layer) == rows * cols:
-            codes = {key["id"]: layer[key["matrix"][0] * cols + key["matrix"][1]] for key in matrix_keys}
-        elif len(layer) == len(keys):
-            codes = {key["id"]: layer[i] for i, key in enumerate(keys)}
-        else:
-            raise ValueError(f"layer {index}: {len(layer)} entries cannot map to {len(keys)} keys ({rows}x{cols} matrix)")
-        result.append({"name": f"Layer {index}", "codes": codes})
-    return result
-
-
 def save_profile(directory, profile, replace=False):
-    """Write a validated profile and update the local profile index."""
+    """Validate and atomically install user-owned files."""
     keys = profile["keys"]
     if not 1 <= len(keys) <= 256 or len({key["id"] for key in keys}) != len(keys):
-        raise ValueError("keyboard requires 1-256 uniquely identified keys")
+        raise ValueError("keyboard requires 1-256 distinct keys")
     for key in keys:
-        values = [key.get(name, 0) for name in ("x", "y", "w", "h", "angle")]
-        if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in values):
-            raise ValueError("keyboard coordinates and dimensions must be finite")
-        if not 0 < key["w"] <= 100 or not 0 < key["h"] <= 100:
-            raise ValueError("key dimensions must be positive and bounded")
+        coords = [key[name] for name in ("x", "y", "w", "h")]
+        if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in coords):
+            raise ValueError("nonfinite physical coordinate")
+        if key["w"] <= 0 or key["h"] <= 0:
+            raise ValueError("invalid physical key dimensions")
     if len(profile["layers"]) > 64:
-        raise ValueError("keyboard cannot contain more than 64 layers")
-    directory.mkdir(parents=True, exist_ok=True)
+        raise ValueError("too many layers")
     ident = profile["id"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", ident):
-        raise ValueError("profile ID must contain only lowercase letters, digits and hyphens")
-    dest = directory / f"{ident}.json"
-    if dest.exists() and not replace:
-        raise ValueError(f"{dest} exists; use --replace to overwrite it")
+        raise ValueError("profile ID must use lowercase letters, numbers and hyphens")
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / f"{ident}.json"
+    if destination.exists() and not replace:
+        raise ValueError(f"{destination} exists; pass --replace")
     index_path = directory / "index.json"
-    index = load_json(index_path) if index_path.exists() else {"profiles": []}
-    others = [entry for entry in index["profiles"] if entry["id"] != ident]
-    others.append({"id": ident, "name": profile["name"]})
-    others.sort(key=lambda entry: entry["name"].casefold())
-    for path, data in [(dest, profile), (index_path, {"profiles": others})]:
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    index = json.loads(index_path.read_text()) if index_path.exists() else {"profiles": []}
+    entries = [entry for entry in index["profiles"] if entry["id"] != ident]
+    entries.append({"id": ident, "name": profile["name"], "short": profile.get("short", "")})
+    entries.sort(key=lambda entry: entry["name"].casefold())
+    for path, data in [(destination, profile), (index_path, {"profiles": entries})]:
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=True) + "\n")
         os.chmod(temporary, 0o600)
         os.replace(temporary, path)
-    print(f"Installed {profile['name']}: {len(profile['keys'])} keys, {len(profile['layers'])} layers -> {dest}")
+    print(f"{profile['name']}: {len(keys)} keys, {len(profile['layers'])} layers -> {destination}")
 
 
 def main():
-    """Dispatch the profile importer command-line interface."""
+    """Handle imports, listing and the built-in ANSI preset."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--directory", type=Path, default=Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "desktop-shell/keyboards"
     )
-    sub = parser.add_subparsers(dest="command", required=True)
-    imp = sub.add_parser("import", help="import QMK or ZMK geometry and optional VIA/Vial/QMK JSON keymap")
+    commands = parser.add_subparsers(dest="command", required=True)
+    imp = commands.add_parser("import")
     imp.add_argument("--id", required=True)
     imp.add_argument("--name", required=True)
+    imp.add_argument("--short-name", default="")
     imp.add_argument("--geometry", type=Path, required=True)
     imp.add_argument("--layout")
     imp.add_argument("--keymap", type=Path)
     imp.add_argument("--replace", action="store_true")
-    preset = sub.add_parser("preset", help="install the generic US ANSI keyboard")
+    preset = commands.add_parser("preset")
     preset.add_argument("name", choices=["us-ansi"])
+    preset.add_argument("--short-name", default="US")
     preset.add_argument("--replace", action="store_true")
-    sub.add_parser("list", help="list installed profiles")
-
+    commands.add_parser("list")
     args = parser.parse_args()
     if args.command == "list":
         index = args.directory / "index.json"
-        for entry in load_json(index)["profiles"] if index.exists() else []:
+        for entry in json.loads(index.read_text())["profiles"] if index.exists() else []:
             print(f"{entry['id']}\t{entry['name']}")
         return
     if args.command == "preset":
         keys, layers = us_ansi()
-        profile = {"version": 1, "id": "us-ansi", "name": "US ANSI (104)", "keys": keys, "layers": layers}
+        profile = {"version": 1, "id": "us-ansi", "name": "US ANSI (104)", "short": args.short_name, "keys": keys, "layers": layers}
     else:
-        keys = physical_keys(args.geometry, args.layout)
-        layers = mapping_layers(args.keymap, keys) if args.keymap else []
-        profile = {"version": 1, "id": args.id, "name": args.name, "keys": keys, "layers": layers}
+        keys = geometry(args.geometry, args.layout)
+        layers = firmware_layers(args.keymap, keys) if args.keymap else []
+        profile = {"version": 1, "id": args.id, "name": args.name, "short": args.short_name, "keys": keys, "layers": layers}
     save_profile(args.directory, profile, args.replace)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, KeyError, json.JSONDecodeError) as exc:
-        sys.exit(f"keyboard-profiles: {exc}")
+    except (ValueError, OSError, KeyError, IndexError, TypeError) as exc:
+        sys.exit(f"desktop-shell-keyboards: {exc}")

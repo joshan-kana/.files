@@ -1829,7 +1829,12 @@ in
 
       keyboardProfiles = pkgs.writeShellApplication {
         name = "desktop-shell-keyboards";
-        runtimeInputs = [ pkgs.python3 ];
+        runtimeInputs = [
+          (pkgs.python3.withPackages (ps: [
+            ps.keymap-drawer
+            ps.json5
+          ]))
+        ];
         text = ''
           exec python3 ${./scripts/keyboard-profiles.py} "$@"
         '';
