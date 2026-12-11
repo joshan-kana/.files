@@ -870,6 +870,7 @@
                   nodejs
                   nix
                   jq
+                  imagemagick
                   glslang
                   (python3.withPackages (
                     ps: [ ps.pyyaml ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
