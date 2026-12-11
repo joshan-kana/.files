@@ -638,7 +638,7 @@
         };
         help = {
           "ShortcutCheatsheet.board" = "B";
-          "ShortcutCheatsheet.zoom" = "Z";
+          "ShortcutCheatsheet.layerSet" = "G";
           "ShortcutCheatsheet.viewList" = "1";
           "ShortcutCheatsheet.viewKeyboard" = "2";
           "ShortcutCheatsheet.modifiers" = "M";
