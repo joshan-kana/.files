@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-screenshot_dir="$(desktop-shell-capture-locations get screenshots)" || exit 1
+set -o pipefail
 mode="${1:-}"
 private_dir="${XDG_RUNTIME_DIR:?}"
 ensure_snapshot() {
@@ -56,15 +56,18 @@ copy | save | annotate | ocr)
     exit 0
   fi
   umask 077
-  dest="$screenshot_dir"
+  if [ "$mode" = copy ]; then
+    magick "$2" -crop "$geometry" +repage -strip png:- | wl-copy --type image/png || exit 1
+    notify-send --app-name='Desktop Captures' 'Screenshot copied' 'Image is on your clipboard' || true
+    rm -f -- "$2"
+    exit 0
+  fi
+  dest="$(desktop-shell-capture-locations get screenshots)" || exit 1
   mkdir -p -- "$dest"
   output="$dest/Screenshot-$(date +%Y%m%d-%H%M%S)-$$.$format"
   options=()
   if [ "$format" = jpg ]; then options+=(-quality "$quality"); fi
   magick "$2" -crop "$geometry" +repage -strip "${options[@]}" "$output"
-  if [ "$mode" = copy ]; then
-    wl-copy --type image/png <"$output" || exit 1
-  fi
   systemd-run --user --quiet --collect -- desktop-shell-capture-notify screenshot "$output" || true
   if [ "$mode" = annotate ]; then
     desktop-shell-markup "$output"

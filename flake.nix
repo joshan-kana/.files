@@ -869,6 +869,7 @@
                 nativeBuildInputs = with pkgs; [
                   nodejs
                   nix
+                  jq
                   glslang
                   (python3.withPackages (
                     ps: [ ps.pyyaml ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
@@ -882,6 +883,7 @@
                 cd ${self.outPath}
                 python3 tests/test-lyrics-contracts.py
                 node --test tests/test-lyrics-clock.js
+                python3 tests/test-desktop-capture.py
                 python3 tests/test-window-rule-contracts.py
                 python3 tests/test-shortcut-collisions.py
                 python3 tests/test-clipboard-contracts.py
