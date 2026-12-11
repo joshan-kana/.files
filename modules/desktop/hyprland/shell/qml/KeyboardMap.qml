@@ -1,0 +1,96 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import "KeyboardShortcutMap.js" as ShortcutMap
+
+Item {
+    id: board
+
+    required property RuntimeConfig runtime
+    required property Theme theme
+    required property var profile
+    property int layerIndex: 0
+    property var matches: ({})
+    property string selectedKey: ""
+
+    signal keySelected(string id)
+
+    readonly property var keys: profile?.keys || []
+    readonly property var bounds: measure(keys)
+    readonly property real keyScale: Math.min((width - 12) / Math.max(1, bounds.w), (height - 12) / Math.max(1, bounds.h))
+    readonly property real offsetX: (width - bounds.w * keyScale) / 2
+    readonly property real offsetY: (height - bounds.h * keyScale) / 2
+
+    function measure(layout: var): var {
+        if (!layout.length)
+            return {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1
+            };
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const key of layout) {
+            const angle = (key.angle || 0) * Math.PI / 180;
+            const halfW = (Math.abs(Math.cos(angle)) * key.w + Math.abs(Math.sin(angle)) * key.h) / 2;
+            const halfH = (Math.abs(Math.sin(angle)) * key.w + Math.abs(Math.cos(angle)) * key.h) / 2;
+            const cx = key.x + key.w / 2;
+            const cy = key.y + key.h / 2;
+            minX = Math.min(minX, cx - halfW);
+            minY = Math.min(minY, cy - halfH);
+            maxX = Math.max(maxX, cx + halfW);
+            maxY = Math.max(maxY, cy + halfH);
+        }
+        return {
+            x: minX,
+            y: minY,
+            w: maxX - minX,
+            h: maxY - minY
+        };
+    }
+
+    Repeater {
+        model: board.keys
+
+        delegate: Rectangle {
+            id: keycap
+            required property var modelData
+
+            readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
+            readonly property bool selected: board.selectedKey === modelData.id
+            readonly property string firmwareCode: String(board.profile.layers?.[board.layerIndex]?.codes?.[modelData.id] || "")
+            readonly property string legend: ShortcutMap.legend(firmwareCode) || modelData.label || ""
+
+            x: board.offsetX + (modelData.x - board.bounds.x) * board.keyScale
+            y: board.offsetY + (modelData.y - board.bounds.y) * board.keyScale
+            width: modelData.w * board.keyScale
+            height: modelData.h * board.keyScale
+            rotation: modelData.angle || 0
+            radius: Math.min(width, height) * 0.17
+            color: highlighted ? board.theme.blend(board.theme.controlBase, board.theme.progressColor, board.theme.dark ? 0.34 : 0.24) : board.theme.controlBase
+            border.color: selected || hovered.containsMouse ? board.theme.progressColor : highlighted ? board.theme.readableRoleColor("workspace") : board.theme.outline
+            border.width: selected ? 2 : 1
+
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 4
+                text: keycap.legend
+                color: keycap.highlighted ? board.theme.textStrong : board.theme.textMuted
+                font.family: board.runtime.fontMono
+                font.pixelSize: Math.max(7, Math.min(board.theme.fontSize(13), keycap.height * 0.38))
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                visible: keycap.width >= 13 && keycap.height >= 12 && (keycap.legend.length <= 3 || keycap.width >= 32)
+            }
+
+            MouseArea {
+                id: hovered
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: board.keySelected(keycap.modelData.id)
+            }
+        }
+    }
+}

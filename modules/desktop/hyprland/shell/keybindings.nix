@@ -646,6 +646,12 @@
           "WallpaperPanel.set" = "ENTER";
         };
         help = {
+          "ShortcutCheatsheet.board" = "B";
+          "ShortcutCheatsheet.view" = "V";
+          "ShortcutCheatsheet.modifiers" = "M";
+          "ShortcutCheatsheet.layerPrevious" = "[";
+          "ShortcutCheatsheet.layerNext" = "]";
+          "ShortcutCheatsheet.legend.keys" = "NAV_ALL";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
           "ShortcutCheatsheet.halfPage" = "U/D · PGUP/PGDN";
