@@ -647,6 +647,7 @@
         };
         help = {
           "ShortcutCheatsheet.board" = "B";
+          "ShortcutCheatsheet.zoom" = "Z";
           "ShortcutCheatsheet.viewList" = "1";
           "ShortcutCheatsheet.viewKeyboard" = "2";
           "ShortcutCheatsheet.modifiers" = "M";
@@ -655,7 +656,6 @@
           "ShortcutCheatsheet.legend.keys" = "NAV_ALL";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
-          "ShortcutCheatsheet.halfPage" = "U/D · PGUP/PGDN";
           "ShortcutCheatsheet.legend.focus_search" = "/";
           "ShortcutCheatsheet.legend.half_page_up_down" = "U / D";
           "ShortcutCheatsheet.legend.leave_search_then_close" = "Esc";
