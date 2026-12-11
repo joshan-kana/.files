@@ -15,8 +15,8 @@ vm.runInContext(
   ),
   context,
 );
-const { effectiveKey, matches, search, legend } = vm.runInContext(
-  "({ effectiveKey, matches, search, legend })",
+const { effectiveKey, matches, buildIndex, search, legend } = vm.runInContext(
+  "({ effectiveKey, matches, buildIndex, search, legend })",
   context,
 );
 
@@ -35,12 +35,12 @@ test("disabled, layer-only and macro actions never inherit or match desktop shor
           layerOnly: "KC_NO",
           transparent: "KC_TRNS",
           fixed: "KC_1",
-          macro: "KC_TRANSPARENT",
+          macro: "KC_1",
         },
         taps: {
           fixed: { code: "KC_1", modifiers: { leftGui: true } },
           macro: {
-            code: "KC_TRANSPARENT",
+            code: "KC_1",
             macro: { keys: [{ code: "KC_C" }] },
           },
         },
@@ -109,16 +109,17 @@ test("search finds other layers and collapses inherited Base assignments", () =>
       mods: ["super"],
     },
   ];
-  const number = search(profile, bindings, "workspace 7", "all");
-  assert.equal(search(profile, bindings, "super+7", "all").length, 1);
+  const index = buildIndex(profile, bindings);
+  const number = search(index, "workspace 7", "all");
+  assert.equal(search(index, "super+7", "all").length, 1);
   assert.equal(number.length, 1);
   assert.equal(number[0].layer, 1);
   assert.equal(number[0].physicalId, "number");
-  const overview = search(profile, bindings, "overview", "all");
+  const overview = search(index, "overview", "all");
   assert.equal(overview.length, 1);
   assert.equal(overview[0].layer, 0);
   assert.deepEqual([...overview[0].availableLayers], [1, 2]);
-  assert.equal(search(profile, bindings, "", "all").length, 0);
+  assert.equal(search(index, "", "all").length, 0);
 });
 
 test("firmware custom actions remain searchable without fake desktop shortcuts", () => {
@@ -139,7 +140,7 @@ test("firmware custom actions remain searchable without fake desktop shortcuts",
       },
     ],
   };
-  const results = search(profile, [], "force quit", "all");
+  const results = search(buildIndex(profile, []), "force quit", "all");
   assert.equal(results.length, 1);
   assert.equal(results[0].kind, "firmware");
   assert.equal(results[0].layer, 1);
