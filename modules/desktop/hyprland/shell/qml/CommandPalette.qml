@@ -1121,7 +1121,6 @@ Item {
         if (externalPrompt)
             completePrompt(externalPrompt.id, "", true);
     }
-    }
 
     function show(): void {
         if (promptActive)

@@ -104,6 +104,7 @@ QtObject {
     readonly property var shellBindings: root.configData.shellBindings
     readonly property var paletteQuicklinks: root.configData.palette.quicklinks
     readonly property var paletteSnippets: root.configData.palette.snippets
+    readonly property var paletteIntegrations: root.configData.palette.integrations || []
     readonly property var constraints: root.configData.constraints
     function bounded(group: string, key: string, value: real): real {
         const range = constraints[group][key];

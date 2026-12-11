@@ -1,0 +1,808 @@
+#!/usr/bin/env python3
+"""Bitwarden CLI operations for the desktop Command Palette."""
+
+import asyncio
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+import pexpect
+from dbus_next import BusType, Message, MessageType
+from dbus_next.aio import MessageBus
+
+VALID_ID = re.compile(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", re.IGNORECASE)
+MAX_OUTPUT = 8 * 1024 * 1024
+TIMEOUTS = {0, 300, 900, 3600, 14400}
+
+
+class AuthenticationCancelledError(Exception):
+    """The credential dialog was dismissed."""
+
+
+class UnsupportedAuthenticationError(Exception):
+    """The CLI requested an authentication method this dialog cannot handle."""
+
+
+_active_cli = None
+
+
+def stop_authentication(_signal, _frame):
+    """Stop interactive CLI children when the shell exits."""
+    if _active_cli is not None and _active_cli.isalive():
+        _active_cli.close(force=True)
+    raise SystemExit(0)
+
+
+def environment(session=None):
+    """Give the palette its own restricted CLI state directory."""
+    env = os.environ.copy()
+    home = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    directory = home / "desktop-shell" / "bitwarden-cli"
+    if directory.is_symlink():
+        raise ValueError("Invalid Bitwarden storage location")
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    directory.chmod(0o700)
+    env["BITWARDENCLI_APPDATA_DIR"] = str(directory)
+    env.pop("BW_SESSION", None)
+    if session:
+        env["BW_SESSION"] = session
+    return env
+
+
+def bw(*args, session=None, timeout=20):
+    """Run the official CLI without passing its output to QML or logs."""
+    result = subprocess.run(
+        ["bw", *args],
+        env=environment(session),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=timeout,
+    )
+    if result.returncode or len(result.stdout) > MAX_OUTPUT:
+        raise RuntimeError("Bitwarden operation failed")
+    return result.stdout.decode("utf-8")
+
+
+def safe_uri(value, include_path=False):
+    """Accept ordinary website URIs but never expose credentials or URL tokens."""
+    if not isinstance(value, str) or len(value) > 2048:
+        return ""
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        return ""
+    try:
+        uri = urlsplit(value)
+        if uri.scheme not in ("https", "http") or not uri.hostname or uri.username or uri.password:
+            return ""
+        return urlunsplit(
+            (
+                uri.scheme,
+                uri.netloc,
+                uri.path if include_path else "",
+                uri.query if include_path else "",
+                uri.fragment if include_path else "",
+            )
+        )
+    except ValueError:
+        return ""
+
+
+def metadata(item):
+    """Provide only the fields the palette needs to display and filter rows."""
+    ident = str(item.get("id", "")) if isinstance(item, dict) else ""
+    if not VALID_ID.fullmatch(ident):
+        return None
+    login = item.get("login") if isinstance(item.get("login"), dict) else {}
+    uris = login.get("uris") if isinstance(login.get("uris"), list) else []
+    url = next(
+        (safe for entry in uris if isinstance(entry, dict) if (safe := safe_uri(entry.get("uri")))),
+        "",
+    )
+    if item.get("type") != 1:
+        return None
+    kind = "Login"
+    return {
+        "id": ident,
+        "name": str(item.get("name") or "Unnamed item").replace("\n", " ")[:200],
+        "genericName": (urlsplit(url).hostname or kind)[:180] if url else kind,
+        "kind": kind,
+        "icon": "dialog-password" if kind == "Login" else "document-properties",
+        "key": "",
+        "hasUsername": bool(login.get("username")),
+        "hasPassword": bool(login.get("password")),
+        "hasTotp": bool(login.get("totp")),
+        "url": url,
+    }
+
+
+def choose_two_step_method(child, ask):
+    """Show only the methods offered by the active CLI prompt."""
+    frame = child.buffer
+    try:
+        while True:
+            frame += child.read_nonblocking(size=8192, timeout=0.15)
+    except pexpect.TIMEOUT:
+        pass
+
+    # Inquirer renders the actual enabled providers as terminal lines,
+    # followed by a Cancel option. Do not guess unsupported providers.
+    screen = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", frame)
+    screen = re.sub(r"\x1b\][^\x07]*(?:\x07|\x1b\\)", "", screen)
+    lines = [re.sub(r"^[\s\u276f>\u2714?\u25cf]+", "", line).strip() for line in screen.replace("\r", "\n").splitlines()]
+    try:
+        end = max(index for index, label in enumerate(lines) if label == "Cancel")
+    except ValueError as error:
+        raise UnsupportedAuthenticationError("Bitwarden verification methods unavailable") from error
+    start = max((index for index, label in enumerate(lines[:end]) if "Two-step login method:" in label), default=-1)
+    methods = [
+        label for label in lines[start + 1 : end] if label and label != "(Use arrow keys)" and not all(char in "─- " for char in label)
+    ]
+    if not 1 <= len(methods) <= 8 or len(set(methods)) != len(methods):
+        raise UnsupportedAuthenticationError("Invalid Bitwarden verification methods")
+
+    choices = [field for index, name in enumerate(methods) for field in (str(index), name)]
+    choice = ask("--menu", "Choose a verification method", *choices)
+    if not choice.isdecimal() or int(choice) >= len(methods):
+        raise ValueError("Invalid Bitwarden verification method")
+    for _ in range(int(choice)):
+        child.send("\x1b[B")
+    child.send("\r")
+
+
+def select_login_method(ask):
+    """Select sign-in method or account server through palette prompts."""
+    method = ask(
+        "--menu",
+        "Sign in to Bitwarden",
+        "password",
+        "Email and master password",
+        "sso",
+        "Single sign-on (SSO)",
+        "server",
+        "Change sign-in server",
+    )
+    if method == "server":
+        server = ask(
+            "--menu",
+            "Choose Bitwarden server",
+            "bitwarden.com",
+            "Bitwarden US",
+            "bitwarden.eu",
+            "Bitwarden EU",
+            "custom",
+            "Self-hosted server…",
+        )
+        if server == "custom":
+            server = ask("--inputbox", "HTTPS URL of your Bitwarden server")
+            uri = urlsplit(server)
+            if (
+                uri.scheme != "https"
+                or not uri.hostname
+                or uri.username
+                or uri.password
+                or uri.query
+                or uri.fragment
+                or uri.path not in ("", "/")
+                or len(server) > 2048
+                or server != server.strip()
+                or any(ord(char) <= 32 or ord(char) == 127 for char in server)
+            ):
+                raise ValueError("Invalid Bitwarden server")
+            try:
+                port = uri.port
+            except ValueError as error:
+                raise ValueError("Invalid Bitwarden server port") from error
+            if port == 0:
+                raise ValueError("Invalid Bitwarden server port")
+        elif server not in ("bitwarden.com", "bitwarden.eu"):
+            raise ValueError("Invalid Bitwarden server")
+        bw("config", "server", server)
+        return "server"
+    if method not in ("password", "sso"):
+        raise ValueError("Unsupported Bitwarden sign-in method")
+    return method
+
+
+def authenticate_account(state, ask):
+    """Let the CLI handle interactive login, MFA and device verification."""
+    global _active_cli
+    if state not in ("locked", "unauthenticated"):
+        raise RuntimeError("No Bitwarden account")
+    if state == "locked":
+        method = ask(
+            "--menu",
+            "Unlock or sign out of Bitwarden",
+            "password",
+            "Unlock vault",
+            "logout",
+            "Sign out to change account or server",
+        )
+        if method == "logout":
+            bw("logout")
+            return "signed_out", None
+        if method != "password":
+            raise ValueError("Invalid Bitwarden vault action")
+    else:
+        method = select_login_method(ask)
+    if method == "server":
+        return "server", None
+    # Keep passwords, verification codes and email out of the process list.
+    # SSO uses the CLI's own browser callback and signs in before unlocking.
+    arguments = (
+        ["login", "--sso", "--raw"] if method == "sso" else (["login", "--raw"] if state == "unauthenticated" else ["unlock", "--raw"])
+    )
+
+    child = pexpect.spawn(
+        "bw",
+        arguments,
+        env=environment(),
+        encoding="utf-8",
+        echo=False,
+        timeout=90,
+        maxread=2048,
+    )
+    _active_cli = child
+    # Inquirer redraws completed prompts as the terminal updates. Treat each
+    # question as a stage, not a fresh request every time its label reappears.
+    seen = {"email"} if state == "locked" else set()
+    if method == "sso":
+        seen.update(("email", "password"))
+    prompts = (
+        ("email", r"Email address:"),
+        ("password", r"Master password:"),
+        ("method", r"Two-step login method:"),
+        ("code", r"Two-step login code:"),
+        ("device", r"New device verification required[^\r\n]*:"),
+    )
+    try:
+        for _ in range(14):
+            remaining = [(name, pattern) for name, pattern in prompts if name not in seen]
+            index = child.expect(
+                [pattern for _, pattern in remaining] + [pexpect.EOF, pexpect.TIMEOUT],
+                timeout=300 if method == "sso" else 90,
+            )
+            if index == len(remaining):
+                child.close()
+                if child.exitstatus != 0:
+                    raise RuntimeError("Bitwarden login failed")
+                cleaned = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", child.before)
+                matches = re.findall(r"(?m)^[A-Za-z0-9+/=]{40,4096}\r?$", cleaned)
+                if matches:
+                    return "unlocked", matches[-1].strip()
+                if state == "unauthenticated":
+                    # Some valid sign-ins leave the vault locked until a separate unlock.
+                    return "signed_in", None
+                raise RuntimeError("Bitwarden did not return a session")
+            if index == len(remaining) + 1:
+                raise TimeoutError("Bitwarden authentication timed out")
+            step = remaining[index][0]
+            seen.add(step)
+            if step == "email":
+                answer = ask("--inputbox", "Bitwarden account email")
+                if len(answer) > 254 or "\n" in answer or "\r" in answer or "@" not in answer:
+                    raise ValueError("Invalid Bitwarden account email")
+                child.sendline(answer)
+                answer = None
+            elif step == "password":
+                answer = ask("--password", "Bitwarden master password")
+                child.sendline(answer)
+                answer = None
+            elif step == "method":
+                choose_two_step_method(child, ask)
+            elif step in ("code", "device"):
+                answer = ask("--password", "Bitwarden verification code")
+                if len(answer) > 128 or not answer.isascii():
+                    raise ValueError("Invalid verification code")
+                child.sendline(answer)
+                answer = None
+        raise UnsupportedAuthenticationError("Too many Bitwarden verification steps")
+    except pexpect.TIMEOUT as error:
+        raise TimeoutError("Bitwarden authentication timed out") from error
+    except pexpect.EOF as error:
+        raise UnsupportedAuthenticationError("Bitwarden authentication prompt unavailable") from error
+    finally:
+        _active_cli = None
+        if not child.closed:
+            child.close(force=True)
+
+
+async def open_browser_url(url):
+    """Request URL navigation over the existing desktop portal, not process argv."""
+    bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    try:
+        reply = await asyncio.wait_for(
+            bus.call(
+                Message(
+                    destination="org.freedesktop.portal.Desktop",
+                    path="/org/freedesktop/portal/desktop",
+                    interface="org.freedesktop.portal.OpenURI",
+                    member="OpenURI",
+                    signature="ssa{sv}",
+                    body=["", url, {}],
+                )
+            ),
+            timeout=10,
+        )
+        return reply.message_type != MessageType.ERROR
+    finally:
+        bus.disconnect()
+
+
+async def wallet_operation(action, session=None):
+    """Use an already-unlocked KDE Wallet; never spawn a wallet password dialog."""
+    bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    try:
+
+        async def request(method, signature, body):
+            reply = await asyncio.wait_for(
+                bus.call(
+                    Message(
+                        destination="org.kde.kwalletd6",
+                        path="/modules/kwalletd6",
+                        interface="org.kde.KWallet",
+                        member=method,
+                        signature=signature,
+                        body=body,
+                    )
+                ),
+                timeout=3,
+            )
+            if reply.message_type == MessageType.ERROR:
+                raise RuntimeError("System wallet unavailable")
+            return reply.body[0] if reply.body else None
+
+        wallet = await request("networkWallet", "", [])
+        if not isinstance(wallet, str) or not wallet or not await request("isOpen", "s", [wallet]):
+            return None
+        owner = "desktop-shell"
+        handle = await request("open", "sxs", [wallet, 0, owner])
+        if not isinstance(handle, int) or handle < 0:
+            return None
+        folder, key = "desktop-shell", "bitwarden-cli-unlock"
+        if action == "read":
+            result = await request("readPassword", "isss", [handle, folder, key, owner])
+            return result if isinstance(result, str) and re.fullmatch(r"[A-Za-z0-9+/=]{32,4096}", result) else None
+        if action == "write" and session:
+            if not await request("hasFolder", "iss", [handle, folder, owner]) and not await request(
+                "createFolder", "iss", [handle, folder, owner]
+            ):
+                return None
+            return await request("writePassword", "issss", [handle, folder, key, session, owner]) == 0
+        if action == "remove":
+            return await request("removeEntry", "isss", [handle, folder, key, owner]) == 0
+        return None
+    finally:
+        bus.disconnect()
+
+
+def system_wallet(action, session=None):
+    """Fail closed if the existing wallet is locked or inaccessible."""
+    try:
+        return asyncio.run(wallet_operation(action, session))
+    except (OSError, RuntimeError, TimeoutError, ValueError):
+        return None
+
+
+class Worker:
+    """Keep vault data in memory and restore unlocks from the existing system wallet."""
+
+    def __init__(self):
+        """Start with no session or cached vault metadata."""
+        self.session = system_wallet("read")
+        self.timeout_seconds = self.load_timeout()
+        self.last_activity = time.monotonic()
+        self.items = []
+        self.urls = {}
+        self.authenticating = False
+        self.auth_generation = 0
+        self.prompt_lock = threading.Lock()
+        self.pending_prompt = None
+        self.next_prompt = 0
+        self.output_lock = threading.Lock()
+        self.cli_lock = threading.Lock()
+        self.last_status_checked = 0.0
+        self.cached_status = "unavailable"
+        self.keyring_saved = bool(self.session)
+
+    @staticmethod
+    def timeout_file():
+        """Persist preferences only, never decrypted sessions."""
+        return Path(environment()["BITWARDENCLI_APPDATA_DIR"]) / "vault-timeout.json"
+
+    def load_timeout(self):
+        """Load the user-selected idle timeout, defaulting to screen-lock only."""
+        try:
+            value = json.loads(self.timeout_file().read_text()).get("seconds")
+            return value if type(value) is int and value in TIMEOUTS else 0
+        except (OSError, ValueError, TypeError):
+            return 0
+
+    def set_timeout(self, seconds):
+        """Store the selected idle timeout without any session token."""
+        if type(seconds) is not int or seconds not in TIMEOUTS:
+            return False
+        target = self.timeout_file()
+        temp = target.with_suffix(".writing")
+        try:
+            temp.write_text(json.dumps({"seconds": seconds}))
+            temp.chmod(0o600)
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+        self.timeout_seconds = seconds
+        self.last_activity = time.monotonic()
+        return True
+
+    def lock(self):
+        """Lock the CLI vault, including any authentication still in progress."""
+        global _active_cli
+        system_wallet("remove")
+        self.auth_generation += 1
+        with self.prompt_lock:
+            if self.pending_prompt and not self.pending_prompt["event"].is_set():
+                self.pending_prompt["response"] = {"cancelled": True}
+                self.pending_prompt["event"].set()
+        if _active_cli is not None and _active_cli.isalive():
+            _active_cli.close(force=True)
+        try:
+            with self.cli_lock:
+                bw("lock", session=self.session)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            pass
+        self.session = None
+        self.keyring_saved = False
+        self.items = []
+        self.urls = {}
+        self.cached_status = "locked"
+        self.last_status_checked = 0
+        return self.status()
+
+    def logout(self):
+        """Sign out of the CLI account only when explicitly requested."""
+        system_wallet("remove")
+        try:
+            with self.cli_lock:
+                bw("logout")
+            self.session = None
+            self.items = []
+            self.urls = {}
+            self.last_status_checked = 0
+            return self.status() == "unauthenticated"
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return False
+
+    def touch(self):
+        """Mark a successful user vault operation for idle-timeout purposes."""
+        self.last_activity = time.monotonic()
+
+    def send(self, message):
+        """Reply with sanitized metadata and operation status only."""
+        with self.output_lock:
+            sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+
+    def ask(self, option, title, *choices):
+        """Request one transient palette response without persisting its value."""
+        kind = {"--menu": "choice", "--inputbox": "text", "--password": "secret"}.get(option)
+        if kind is None or (kind == "choice" and (len(choices) % 2 or not choices)):
+            raise ValueError("Invalid credential prompt")
+        with self.prompt_lock:
+            if self.pending_prompt is not None:
+                raise RuntimeError("Prompt already active")
+            self.next_prompt += 1
+            pending = {"id": self.next_prompt, "event": threading.Event(), "response": None}
+            self.pending_prompt = pending
+        try:
+            self.send(
+                {
+                    "event": "prompt",
+                    "prompt": {
+                        "id": pending["id"],
+                        "kind": kind,
+                        "title": title,
+                        "choices": [{"value": choices[i], "label": choices[i + 1]} for i in range(0, len(choices), 2)]
+                        if kind == "choice"
+                        else [],
+                    },
+                }
+            )
+            if not pending["event"].wait(300):
+                raise TimeoutError("Credential prompt timed out")
+            response = pending["response"]
+            if not response or response.get("cancelled") or not isinstance(response.get("value"), str):
+                raise AuthenticationCancelledError
+            answer = response["value"]
+            if not answer:
+                raise AuthenticationCancelledError
+            if kind == "choice" and answer not in choices[::2]:
+                raise ValueError("Invalid credential choice")
+            return answer
+        finally:
+            with self.prompt_lock:
+                if self.pending_prompt is pending:
+                    self.pending_prompt = None
+                pending["response"] = None
+
+    def answer_prompt(self, request):
+        """Accept only the currently active prompt ID."""
+        with self.prompt_lock:
+            pending = self.pending_prompt
+            if pending is None or pending["event"].is_set() or request.get("prompt") != pending["id"]:
+                return False
+            value = request.get("value")
+            if not request.get("cancelled") and (not isinstance(value, str) or len(value) > 4096):
+                return False
+            pending["response"] = {"cancelled": bool(request.get("cancelled")), "value": value}
+            pending["event"].set()
+            return True
+
+    def status(self):
+        """Detect locks and clear cached metadata when the session expires."""
+        if self.session and self.timeout_seconds and time.monotonic() - self.last_activity >= self.timeout_seconds:
+            return self.lock()
+        try:
+            with self.cli_lock:
+                state = json.loads(bw("status", session=self.session)).get("status")
+            if state == "unlocked" and not self.session:
+                state = "locked"
+            if state not in ("unlocked", "locked", "unauthenticated"):
+                state = "unavailable"
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            state = "unavailable"
+        self.last_status_checked = time.monotonic()
+        self.cached_status = state
+        if state != "unlocked":
+            if self.session:
+                system_wallet("remove")
+            self.session = None
+            self.items = []
+            self.urls = {}
+        return state
+
+    def current_state(self):
+        """Recheck the CLI on demand, not on every search keystroke."""
+        if time.monotonic() - self.last_status_checked >= 15:
+            return self.status()
+        return self.cached_status
+
+    def refresh(self):
+        """Fetch item data, retaining only safe search fields and browser routes."""
+        if not self.session or self.status() != "unlocked":
+            return False
+        session = self.session
+        try:
+            with self.cli_lock:
+                payload = json.loads(bw("list", "items", session=session))
+            if not isinstance(payload, list):
+                raise ValueError("Invalid vault response")
+            items = [entry for item in payload if (entry := metadata(item)) is not None]
+            urls = {}
+            for item in payload:
+                if not isinstance(item, dict) or not VALID_ID.fullmatch(str(item.get("id", ""))):
+                    continue
+                login = item.get("login") if isinstance(item.get("login"), dict) else {}
+                for entry in login.get("uris") if isinstance(login.get("uris"), list) else []:
+                    uri = safe_uri(entry.get("uri"), include_path=True) if isinstance(entry, dict) else ""
+                    if uri:
+                        urls[str(item["id"])] = uri
+                        break
+            if self.status() != "unlocked" or self.session != session:
+                return False
+            self.items = items
+            self.urls = urls
+            self.touch()
+            return True
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            self.items = []
+            self.urls = {}
+            return False
+
+    def search(self, query):
+        """Filter cached login metadata without fetching secrets."""
+        words = str(query or "").lower().split()[:8]
+        return [item for item in self.items if all(word in (item["name"] + " " + item["genericName"]).lower() for word in words)][:100]
+
+    def copy(self, ident, field):
+        """Copy exactly one requested field through a sensitive clipboard owner."""
+        entry = next((item for item in self.items if item["id"] == ident), None)
+        if (
+            not entry
+            or field not in ("username", "password", "totp")
+            or not entry.get("has" + field.title())
+            or self.status() != "unlocked"
+        ):
+            return False
+        try:
+            session = self.session
+            with self.cli_lock:
+                secret = bw("get", field, ident, session=session)
+            # An external lock can arrive while the CLI decrypts the field.
+            if self.status() != "unlocked" or self.session != session:
+                return False
+            subprocess.run(
+                ["desktop-shell-clipboard-private", "schedule", "text/plain;charset=utf-8"],
+                input=secret.encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+                check=True,
+            )
+            subprocess.run(
+                ["wl-copy", "--type", "text/plain;charset=utf-8", "--sensitive"],
+                input=secret.encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+                check=True,
+            )
+            self.touch()
+            return True
+        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            self.status()
+            return False
+
+    def open_url(self, ident):
+        """Open the saved website path without disclosing it to QML."""
+        if self.status() != "unlocked" or not (url := self.urls.get(ident)):
+            return False
+        try:
+            requested = asyncio.run(open_browser_url(url))
+            if requested:
+                self.touch()
+            return requested
+        except (OSError, RuntimeError, TimeoutError):
+            return False
+
+    def sync(self):
+        """Fetch server changes before rebuilding the local search cache."""
+        if not self.session or self.status() != "unlocked":
+            return False
+        try:
+            with self.cli_lock:
+                bw("sync", session=self.session, timeout=45)
+            return self.refresh()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return False
+
+    def authenticate(self):
+        """Start at most one native palette authentication sequence."""
+        if self.authenticating:
+            return False
+        self.authenticating = True
+        threading.Thread(target=self.authenticate_gui, args=(self.auth_generation,), daemon=True).start()
+        return True
+
+    def authenticate_gui(self, generation):
+        """Send completion only for the authentication generation still active."""
+        result = "failed"
+        try:
+            outcome, session = authenticate_account(self.status(), self.ask)
+            if generation != self.auth_generation:
+                raise AuthenticationCancelledError
+            self.session = session
+            self.touch()
+            state = self.status()
+            if outcome == "unlocked" and state == "unlocked":
+                result = "success"
+                self.keyring_saved = bool(system_wallet("write", self.session))
+            elif outcome == "signed_in" and state == "locked":
+                result = "signed_in"
+            elif outcome == "server" and state == "unauthenticated":
+                result = "server_updated"
+            elif outcome == "signed_out" and state == "unauthenticated":
+                result = "signed_out"
+        except AuthenticationCancelledError:
+            result = "cancelled"
+        except UnsupportedAuthenticationError:
+            result = "unsupported"
+        except (TimeoutError, subprocess.TimeoutExpired):
+            result = "timeout"
+        except (OSError, ValueError, RuntimeError):
+            result = "failed"
+        finally:
+            if generation != self.auth_generation:
+                result = "cancelled"
+                if self.keyring_saved:
+                    system_wallet("remove")
+                self.keyring_saved = False
+                self.session = None
+            state = self.status()
+            self.authenticating = False
+            self.send(
+                {
+                    "event": "authentication",
+                    "state": state,
+                    "result": result,
+                    "remembered": bool(self.keyring_saved) if result == "success" else False,
+                }
+            )
+
+    def dispatch(self, request):
+        """Execute a supported palette request and return its result."""
+        op = request.get("op")
+        reply = {"id": request.get("id")}
+        if op == "prompt_reply":
+            reply["ok"] = self.answer_prompt(request)
+        elif op == "status":
+            reply["state"] = self.status()
+        elif op == "search":
+            state = self.current_state()
+            reply["items"] = self.search(request.get("query", "")) if state == "unlocked" else []
+            reply["state"] = state
+        elif op == "set_timeout":
+            reply["ok"] = self.set_timeout(request.get("seconds"))
+            reply["timeout"] = self.timeout_seconds
+        elif op == "lock":
+            reply["state"] = self.lock()
+            reply["ok"] = reply["state"] == "locked"
+        elif op == "logout":
+            reply["ok"] = self.logout()
+            reply["state"] = self.cached_status
+        elif op == "refresh" or op == "sync":
+            reply["ok"] = self.sync() if op == "sync" else self.refresh()
+            reply["items"] = self.search(request.get("query", "")) if reply["ok"] else []
+            reply["state"] = self.cached_status
+        elif op == "copy":
+            reply["ok"] = self.copy(str(request.get("item", "")), request.get("field"))
+            reply["state"] = self.cached_status
+        elif op == "open":
+            reply["ok"] = self.open_url(str(request.get("item", "")))
+        elif op == "authenticate":
+            reply["started"] = self.authenticate()
+        else:
+            reply["error"] = "Unsupported operation"
+        self.send(reply)
+
+    def serve(self):
+        """Read requests for the shell-owned CLI worker until it exits."""
+        state = self.status()
+        self.send(
+            {
+                "event": "ready",
+                "state": state,
+                "timeout": self.timeout_seconds,
+                "remembered": state == "unlocked" and self.keyring_saved,
+            }
+        )
+        for line in sys.stdin:
+            request_id = None
+            try:
+                if len(line.encode("utf-8")) > 8192:
+                    # Oversized input cannot be fully parsed, but the protocol
+                    # puts the request ID first so its error remains actionable.
+                    prefix = re.match(r'\s*\{\s*"id"\s*:\s*([0-9]{1,10})\s*,', line[:80])
+                    self.send({"id": int(prefix.group(1)) if prefix else None, "error": "Request too long"})
+                    continue
+                request = json.loads(line)
+                if isinstance(request, dict):
+                    request_id = request.get("id")
+                    self.dispatch(request)
+            except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
+                if request_id is not None:
+                    self.send({"id": request_id, "error": "Bitwarden unavailable"})
+                else:
+                    self.send({"event": "error", "message": "Bitwarden unavailable"})
+
+
+def main():
+    """Start a shell-owned CLI worker without persisting unlocked secrets."""
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, stop_authentication)
+    signal.signal(signal.SIGINT, stop_authentication)
+    if sys.argv[1:] != ["serve"]:
+        raise ValueError("Unsupported arguments")
+    Worker().serve()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        print("Bitwarden backend unavailable", file=sys.stderr)
+        sys.exit(1)

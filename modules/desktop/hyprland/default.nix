@@ -132,6 +132,22 @@ in
       h = "uwsm start hyprland.desktop";
     };
 
+    # The PAM-started secret daemon needs the compositor socket before it
+    # can initialize Qt; UWSM signals readiness through waitenv.
+    systemd.user.services.kwallet-pam-init = {
+      Unit = {
+        Description = "Initialize KWallet from PAM login";
+        ConditionEnvironment = "PAM_KWALLET5_LOGIN";
+        After = [ "wayland-session-waitenv.service" ];
+        PartOf = [ "graphical-session.target" ];
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+
     # Home Manager's sourced-once flags belong to individual shells, not the
     # user manager. Their presence suppresses fresh session variables in new
     # shells after a themed system activation.

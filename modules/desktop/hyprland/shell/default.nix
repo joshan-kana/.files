@@ -1616,6 +1616,8 @@ in
     description = "Absolute path to a video wallpaper, played by mpvpaper over the Stylix background.";
   };
 
+  integrations = import ./integrations;
+
   services.blueman.enable = lib.mkDefault config.hardware.bluetooth.enable;
 
   assertions = [
@@ -1633,7 +1635,19 @@ in
       ...
     }:
     let
-      productionShellPath = ./qml;
+      paletteIntegrations = import ./integrations/palette.nix {
+        inherit lib pkgs;
+        scopes = osConfig.my.resolvedScopes.desktop.hyprland.shell.integrations;
+      };
+      shellRoot = pkgs.runCommand "desktop-shell-qml" { } ''
+        mkdir -p "$out/qml" "$out/integrations"
+        cp -r ${./qml}/. "$out/qml/"
+        ${lib.concatMapStringsSep "\n" (entry: ''
+          mkdir -p "$out/${builtins.dirOf entry.source}"
+          cp ${entry.view} "$out/${entry.source}"
+        '') paletteIntegrations}
+      '';
+      productionShellPath = "${shellRoot}/qml";
       mediaPlayerWindow = pkgs.writeShellApplication {
         name = "desktop-shell-media-player-window";
         runtimeInputs = [
@@ -1930,6 +1944,13 @@ in
           inherit (scopeConfig) quicklinks;
           inherit (scopeConfig) snippets;
           fileRoots = scopeConfig.fileSearchRoots;
+          integrations = map (
+            entry:
+            (builtins.removeAttrs entry [ "view" ])
+            // {
+              view = "${shellRoot}/${entry.source}";
+            }
+          ) paletteIntegrations;
         };
         # Compositor blur is declared by Hyprland itself. The shell only
         # receives evaluated defaults for its transient/persistent user overrides.
@@ -2056,6 +2077,9 @@ in
         runtimeInputs = [ pkgs.quickshell ];
         text = ''
           ${shellEnvironment}
+          export DESKTOP_SHELL_SOURCE_ROOT=${
+            lib.escapeShellArg (osConfig.my.paths.repoPath + "/modules/desktop/hyprland/shell")
+          }
           exec qs --path ${lib.escapeShellArg "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml"} "$@"
         '';
       };
