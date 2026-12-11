@@ -1816,7 +1816,8 @@ in
 
       cheatsheetBindings = map (binding: {
         key = renderShortcut binding;
-        inherit (binding) description section;
+        code = binding.key;
+        inherit (binding) description section mods;
       }) (lib.filter (binding: binding.cheatsheet) keybindings);
 
       shortcuts = lib.listToAttrs (
@@ -1825,6 +1826,14 @@ in
           value = renderShortcut binding;
         }) (lib.filter (binding: binding.id != null) keybindings)
       );
+
+      keyboardProfiles = pkgs.writeShellApplication {
+        name = "desktop-shell-keyboards";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          exec python3 ${./scripts/keyboard-profiles.py} "$@"
+        '';
+      };
 
       vhsControl = pkgs.writeShellApplication {
         name = "desktop-shell-vhs";
@@ -2298,6 +2307,7 @@ in
       programs.quickshell.enable = true;
 
       home.packages = [
+        keyboardProfiles
         vhsControl
         launcher
         paletteSearch
