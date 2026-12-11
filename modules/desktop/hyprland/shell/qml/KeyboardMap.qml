@@ -15,6 +15,7 @@ Item {
 
     signal keySelected(string id)
     signal keyHovered(string id)
+    signal keyTriggered(string id)
 
     readonly property var keys: profile?.keys || []
     readonly property var bounds: measure(keys)
@@ -62,9 +63,7 @@ Item {
     }
 
     function triggerKey(id) {
-        const index = keys.findIndex(key => key.id === id);
-        if (index >= 0)
-            keyRepeater.itemAt(index)?.trigger();
+        keyTriggered(id);
     }
 
     Repeater {
@@ -74,6 +73,14 @@ Item {
         delegate: Item {
             id: keycap
             required property var modelData
+            property StateLayer activeEffect: null
+            Connections {
+                target: board
+                function onKeyTriggered(id) {
+                    if (id === keycap.modelData.id)
+                        keycap.trigger();
+                }
+            }
 
             readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
             readonly property bool selected: board.selectedKey === modelData.id
@@ -81,11 +88,11 @@ Item {
             readonly property string legend: board.profile.layers?.[assignment.layer]?.labels?.[modelData.id] || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
 
             function trigger() {
-                if (effects.item) {
-                    effects.item.trigger();
+                if (activeEffect) {
+                    activeEffect.trigger();
                 } else {
                     board.keySelected(modelData.id);
-                    effects.item?.playPressFeedback(width / 2, height / 2);
+                    activeEffect?.playPressFeedback(width / 2, height / 2);
                 }
             }
 
@@ -103,9 +110,9 @@ Item {
                 id: keyBody
                 anchors.fill: parent
                 radius: Math.min(width, height) * 0.17
-                scale: effects.item?.defaultEffectScale || 1
+                scale: keycap.activeEffect?.defaultEffectScale || 1
                 color: keycap.highlighted ? board.theme.choiceFill(board.theme.choiceColor) : board.theme.controlBase
-                border.color: keycap.selected ? board.theme.focusColor : (effects.item?.pointerHovered || hoverHit.containsMouse) ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
+                border.color: keycap.selected ? board.theme.focusColor : (keycap.activeEffect?.pointerHovered || hoverHit.containsMouse) ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
                 border.width: keycap.selected ? 2 : 1
                 Behavior on color {
                     ColorAnimation {
@@ -152,6 +159,11 @@ Item {
                 active: keycap.selected || hoverHit.containsMouse
                 sourceComponent: Component {
                     StateLayer {
+                        Component.onCompleted: keycap.activeEffect = this
+                        Component.onDestruction: {
+                            if (keycap.activeEffect === this)
+                                keycap.activeEffect = null;
+                        }
                         theme: board.theme
                         motion: board.motion
                         cornerRadius: keyBody.radius

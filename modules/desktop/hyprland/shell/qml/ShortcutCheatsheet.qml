@@ -158,7 +158,7 @@ Item {
         selectedEncoder = result.kind === "encoder" ? result.description + ": " + result.key : "";
         if (result.physicalId) {
             mapViewport.revealSelection();
-            mapLoader.item?.triggerKey(result.physicalId);
+            mapViewport.activeMap?.triggerKey(result.physicalId);
         }
         keySink.forceActiveFocus();
     }
@@ -203,7 +203,7 @@ Item {
         if (!selected) {
             selectedKey = keys[0].id;
             mapViewport.revealSelection();
-            mapLoader.item?.triggerKey(selectedKey);
+            mapViewport.activeMap?.triggerKey(selectedKey);
             return;
         }
         const sx = selected.x + selected.w / 2;
@@ -226,7 +226,7 @@ Item {
         if (next) {
             selectedKey = next.id;
             mapViewport.revealSelection();
-            mapLoader.item?.triggerKey(next.id);
+            mapViewport.activeMap?.triggerKey(next.id);
         }
     }
 
@@ -318,7 +318,7 @@ Item {
         } else if (view === "keyboard" && search.activeFocus && query.trim() && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
             if (!event.isAutoRepeat) {
                 if (searchList.currentItem)
-                    searchList.currentItem.trigger();
+                    searchList.activateSelected();
                 else
                     jumpToResult(searchIndex);
             }
@@ -814,6 +814,7 @@ Item {
                 Flickable {
                     id: mapViewport
                     property bool zoomed: false
+                    property KeyboardMap activeMap: null
                     anchors {
                         top: parent.top
                         left: parent.left
@@ -832,7 +833,7 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
 
                     function revealSelection(): void {
-                        const map = mapLoader.item;
+                        const map = activeMap;
                         const key = window.keyboardProfile.keys.find(item => item.id === window.selectedKey);
                         if (!map || !key)
                             return;
@@ -845,11 +846,16 @@ Item {
 
                     Loader {
                         id: mapLoader
-                        width: mapViewport.zoomed ? Math.max(mapViewport.width, item?.implicitWidth || 0) : mapViewport.width
-                        height: mapViewport.zoomed ? Math.max(mapViewport.height, item?.implicitHeight || 0) : mapViewport.height
+                        width: mapViewport.zoomed ? Math.max(mapViewport.width, mapViewport.activeMap?.implicitWidth || 0) : mapViewport.width
+                        height: mapViewport.zoomed ? Math.max(mapViewport.height, mapViewport.activeMap?.implicitHeight || 0) : mapViewport.height
                         active: window.open && window.view === "keyboard" && window.keyboardProfile.keys.length > 0
                         sourceComponent: Component {
                             KeyboardMap {
+                                Component.onCompleted: mapViewport.activeMap = this
+                                Component.onDestruction: {
+                                    if (mapViewport.activeMap === this)
+                                        mapViewport.activeMap = null;
+                                }
                                 runtime: window.runtime
                                 theme: window.theme
                                 motion: window.motion
@@ -968,6 +974,7 @@ Item {
 
                     ListView {
                         id: searchList
+                        signal activateSelected
                         width: parent.width
                         height: Math.min(Math.max(window.theme.minActionTarget, contentHeight), keyboardPanel.height * 0.26)
                         visible: window.query.trim().length > 0
@@ -977,6 +984,7 @@ Item {
                         model: visible ? window.searchResults : []
                         currentIndex: window.searchIndex
                         delegate: ShellAction {
+                            id: searchResultAction
                             required property int index
                             required property var modelData
                             opacity: 0
@@ -999,6 +1007,13 @@ Item {
                             active: window.searchIndex === index
                             activeColor: window.theme.choiceColor
                             onActivated: window.jumpToResult(index)
+                            Connections {
+                                target: searchList
+                                function onActivateSelected() {
+                                    if (searchResultAction.index === searchList.currentIndex)
+                                        searchResultAction.trigger();
+                                }
+                            }
                         }
                     }
 
