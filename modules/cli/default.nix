@@ -526,6 +526,7 @@ in
         dh = "gh dash";
         gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
         gm = "gh pr merge --auto --delete-branch --squash";
+        gpw = "gh pr view --web";
       };
       home.packages = [ pkgs.gh-dash ];
       programs.gh.extensions = [
