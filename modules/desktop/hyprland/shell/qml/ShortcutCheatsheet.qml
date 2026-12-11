@@ -414,16 +414,17 @@ Item {
 
                 ShellAction {
                     id: helpButton
-                    width: 36
-                    height: 36
+                    width: 42
+                    height: 42
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     runtime: window.runtime
                     theme: window.theme
                     motion: window.motion
                     iconOnly: true
-                    icon: "󰋗"
-                    title: "Help (?)"
+                    icon: "?"
+                    shortcut: ""
+                    Accessible.name: "Help"
                     onActivated: {
                         window.helpOpen = true;
                         keySink.forceActiveFocus();
@@ -485,125 +486,152 @@ Item {
 
             Item {
                 id: viewControls
-                height: window.view === "keyboard" && width < 820 ? 88 : 44
                 anchors {
                     top: searchBox.bottom
                     left: parent.left
                     right: parent.right
                     topMargin: window.theme.spacing2
                 }
+                height: toolbar.implicitHeight
 
-                Row {
-                    anchors.left: parent.left
-                    spacing: window.theme.spacing2
+                Flow {
+                    id: toolbar
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width, viewActions.implicitWidth + (boardActions.visible ? boardActions.preferredWidth + window.theme.spacing4 : 0))
+                    spacing: window.theme.spacing4
 
-                    ShellAction {
-                        width: 110
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: "List"
-                        actionId: window.view === "keyboard" ? "ShortcutCheatsheet.view" : ""
-                        active: window.view === "list"
-                        onActivated: {
-                            preferences.set("view", "list");
-                            keySink.forceActiveFocus();
+                    Row {
+                        id: viewActions
+                        spacing: window.theme.spacing2
+
+                        ShellAction {
+                            width: implicitWidth
+                            height: 40
+                            runtime: window.runtime
+                            theme: window.theme
+                            motion: window.motion
+                            compact: true
+                            horizontalCompact: true
+                            icon: "󰉹"
+                            title: "List"
+                            actionId: window.view === "keyboard" ? "ShortcutCheatsheet.view" : ""
+                            active: window.view === "list"
+                            onActivated: {
+                                preferences.set("view", "list");
+                                keySink.forceActiveFocus();
+                            }
                         }
-                    }
-                    ShellAction {
-                        width: 130
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: "Keyboard"
-                        actionId: window.view === "list" ? "ShortcutCheatsheet.view" : ""
-                        active: window.view === "keyboard"
-                        onActivated: {
-                            preferences.set("view", "keyboard");
-                            keySink.forceActiveFocus();
-                        }
-                    }
-                }
-
-                Row {
-                    anchors.right: parent.right
-                    y: viewControls.height > 44 ? 44 : 0
-                    spacing: window.theme.spacing2
-                    visible: window.view === "keyboard"
-
-                    ShellAction {
-                        width: 210
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: (window.installedBoards.find(board => board.id === window.boardId)?.name || "No keyboard") + "  ↻"
-                        actionId: "ShortcutCheatsheet.board"
-                        onActivated: {
-                            window.nextBoard();
-                            keySink.forceActiveFocus();
+                        ShellAction {
+                            width: implicitWidth
+                            height: 40
+                            runtime: window.runtime
+                            theme: window.theme
+                            motion: window.motion
+                            compact: true
+                            horizontalCompact: true
+                            icon: DesktopIcons.glyphFor("shortcuts")
+                            title: "Keyboard"
+                            actionId: window.view === "list" ? "ShortcutCheatsheet.view" : ""
+                            active: window.view === "keyboard"
+                            onActivated: {
+                                preferences.set("view", "keyboard");
+                                keySink.forceActiveFocus();
+                            }
                         }
                     }
 
-                    ShellAction {
-                        width: 112
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        title: ({
-                                all: "All mods",
-                                main: "Super",
-                                meh: "Meh",
-                                shift: "Shift"
-                            })[window.modifierFilter]
-                        actionId: "ShortcutCheatsheet.modifiers"
-                        onActivated: {
-                            window.cycleModifier();
-                            keySink.forceActiveFocus();
-                        }
-                    }
+                    Flow {
+                        id: boardActions
+                        readonly property real preferredWidth: boardAction.implicitWidth + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 2 : 1)
+                        width: Math.min(viewControls.width, preferredWidth)
+                        height: implicitHeight
+                        spacing: window.theme.spacing2
+                        visible: window.view === "keyboard"
 
-                    ShellAction {
-                        width: 56
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        visible: window.keyboardProfile.layers.length > 1
-                        title: "◀"
-                        actionId: "ShortcutCheatsheet.layerPrevious"
-                        onActivated: {
-                            window.changeLayer(-1);
-                            keySink.forceActiveFocus();
+                        ShellAction {
+                            id: boardAction
+                            width: implicitWidth
+                            height: 40
+                            runtime: window.runtime
+                            theme: window.theme
+                            motion: window.motion
+                            compact: true
+                            horizontalCompact: true
+                            icon: DesktopIcons.glyphFor("input")
+                            title: window.installedBoards.find(board => board.id === window.boardId)?.name || "No keyboard"
+                            readback: window.theme.showActionNames ? "" : (window.installedBoards.find(board => board.id === window.boardId)?.short || window.boardId)
+                            actionId: "ShortcutCheatsheet.board"
+                            onActivated: {
+                                window.nextBoard();
+                                keySink.forceActiveFocus();
+                            }
                         }
-                    }
-                    ShellAction {
-                        width: 160
-                        height: 40
-                        runtime: window.runtime
-                        theme: window.theme
-                        motion: window.motion
-                        compact: true
-                        horizontalCompact: true
-                        visible: window.keyboardProfile.layers.length > 1
-                        title: (window.keyboardProfile.layers[window.layerIndex]?.name || "Layer " + window.layerIndex) + " ▶"
-                        actionId: "ShortcutCheatsheet.layerNext"
-                        onActivated: {
-                            window.changeLayer(1);
-                            keySink.forceActiveFocus();
+
+                        ShellAction {
+                            id: modifierAction
+                            width: implicitWidth
+                            height: 40
+                            runtime: window.runtime
+                            theme: window.theme
+                            motion: window.motion
+                            compact: true
+                            horizontalCompact: true
+                            icon: "󰈲"
+                            title: ({
+                                    all: "All mods",
+                                    main: "Super",
+                                    meh: "Meh",
+                                    shift: "Shift"
+                                })[window.modifierFilter]
+                            readback: window.theme.showActionNames ? "" : (window.modifierFilter === "main" ? "Super" : window.modifierFilter === "all" ? "All" : window.modifierFilter)
+                            actionId: "ShortcutCheatsheet.modifiers"
+                            onActivated: {
+                                window.cycleModifier();
+                                keySink.forceActiveFocus();
+                            }
+                        }
+
+                        Row {
+                            id: layerActions
+                            spacing: window.theme.spacing2
+                            visible: window.keyboardProfile.layers.length > 1
+                            ShellAction {
+                                id: layerBack
+                                width: implicitWidth
+                                height: 40
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                visible: window.keyboardProfile.layers.length > 1
+                                icon: "󰅁"
+                                title: "Previous layer"
+                                actionId: "ShortcutCheatsheet.layerPrevious"
+                                onActivated: {
+                                    window.changeLayer(-1);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                            ShellAction {
+                                id: layerForward
+                                width: implicitWidth
+                                height: 40
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                visible: window.keyboardProfile.layers.length > 1
+                                icon: "󰅂"
+                                title: window.keyboardProfile.layers[window.layerIndex]?.name || "Layer"
+                                readback: window.theme.showActionNames ? "" : String(window.layerIndex)
+                                actionId: "ShortcutCheatsheet.layerNext"
+                                onActivated: {
+                                    window.changeLayer(1);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
                         }
                     }
                 }
@@ -674,11 +702,14 @@ Item {
                             if (!selected)
                                 return "Hover or select a key · matching shortcuts below";
                             const assignment = window.selectedAssignment;
-                            const tap = ShortcutMap.legend(assignment.code) || ShortcutMap.tapDescription(assignment.tap);
+                            const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
+                            const macro = !!assignment.tap?.macro;
+                            const tap = macro ? "Macro" : ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code);
                             const hold = ShortcutMap.holdDescription(assignment.hold);
+                            const name = label && label !== tap ? label + "  ·  " : "";
                             if (tap && hold)
-                                return "Tap: " + tap + "  ·  Hold: " + hold;
-                            return tap ? "Key " + tap : hold ? "Hold: " + hold : "Key " + selected.id;
+                                return name + "Tap: " + tap + "  ·  Hold: " + hold;
+                            return name + (tap || hold || selected.id);
                         }
                         font.family: window.runtime.fontSans
                         font.pixelSize: window.theme.fontSize(14)

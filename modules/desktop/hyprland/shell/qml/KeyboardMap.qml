@@ -62,7 +62,7 @@ Item {
             readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
             readonly property bool selected: board.selectedKey === modelData.id
             readonly property var assignment: ShortcutMap.effectiveKey(board.profile, board.layerIndex, modelData.id)
-            readonly property string legend: ShortcutMap.legend(assignment.code) || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
+            readonly property string legend: board.profile.layers?.[assignment.layer]?.labels?.[modelData.id] || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
 
             x: board.offsetX + (modelData.x - board.bounds.x) * board.keyScale
             y: board.offsetY + (modelData.y - board.bounds.y) * board.keyScale

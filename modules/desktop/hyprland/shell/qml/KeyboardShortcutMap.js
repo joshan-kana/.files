@@ -83,24 +83,33 @@ const symbols = {
 };
 
 function normalize(value) {
-  const name = String(value ?? "").toUpperCase();
+  const name = String(value ?? "")
+    .toUpperCase()
+    .replace(/^KC_/, "");
+  if (/^N[0-9]$/.test(name)) return name[1];
   return symbols[name] ?? names[name] ?? name;
 }
 
 function tapCode(raw) {
-  if (typeof raw !== "string") return "";
-  const simple = raw.toUpperCase().match(/^KC_([A-Z0-9_]+)$/);
-  if (simple) return normalize(simple[1]);
-  // QMK layer-taps and mod-taps expose an ordinary tap key. Hold/combos
-  // are not inferred to be active just because the key can produce a tap.
   if (
-    /^(?:LT|MT|LCTL_T|RCTL_T|LSFT_T|RSFT_T|LALT_T|RALT_T|LGUI_T|RGUI_T)\(/.test(
-      raw,
-    )
-  ) {
-    const tap = raw.match(/KC_([A-Z0-9_]+)\)$/);
-    return tap ? normalize(tap[1]) : "";
-  }
+    typeof raw !== "string" ||
+    !raw ||
+    ["KC_NO", "KC_TRNS", "KC_TRANSPARENT", "_______"].includes(raw)
+  )
+    return "";
+  const simple = raw.match(/^KC_([A-Z0-9_]+)$/);
+  if (simple) return normalize(simple[1]);
+  const wrapped = raw.match(
+    /^(?:LT|MT|LCTL_T|RCTL_T|LSFT_T|RSFT_T|LALT_T|RALT_T|LGUI_T|RGUI_T|LSFT|RSFT|LCTL|RCTL|LALT|RALT|LGUI|RGUI|LCAG|MEH)\(.*?(KC_[A-Z0-9_]+)\)$/,
+  );
+  if (wrapped) return tapCode(wrapped[1]);
+  // keymap-drawer emits semantic ZMK tap labels rather than QMK keycodes.
+  if (symbols[raw] !== undefined) return normalize(raw);
+  if (
+    /^[A-Za-z0-9_]+$/.test(raw) &&
+    !/^(MO|TO|TG|DF|OSL|TT|RGB|MAC_|ORYX_|QK_)/.test(raw)
+  )
+    return normalize(raw);
   return "";
 }
 
@@ -153,23 +162,20 @@ function holdForCode(code) {
 
 function effectiveKey(profile, layerIndex, keyId) {
   const layers = profile?.layers || [];
-  for (
-    let index = Math.min(layerIndex, layers.length - 1);
-    index >= 0;
-    index--
-  ) {
+  // This is a preview of the selected layer over Base, not a live firmware state.
+  for (const index of layerIndex > 0 ? [layerIndex, 0] : [0]) {
     const layer = layers[index];
-    const code = layer.codes?.[keyId];
-    const hold = layer.holds?.[keyId] || holdForCode(code);
+    if (!layer) continue;
+    const code = layer.codes?.[keyId] || "";
     const tap = layer.taps?.[keyId] || null;
+    const hold = layer.holds?.[keyId] || holdForCode(code);
     if (
+      tap?.macro ||
       hold ||
       tap ||
-      (code !== undefined &&
-        code !== null &&
-        !["KC_TRNS", "KC_TRANSPARENT", "_______"].includes(code))
+      (code && !["KC_TRNS", "KC_TRANSPARENT", "_______"].includes(code))
     )
-      return { code: code || "", tap, hold, layer: index };
+      return { code, tap, hold, layer: index };
   }
   return { code: "", tap: null, hold: null, layer: -1 };
 }
@@ -268,24 +274,91 @@ function legend(raw) {
   return "";
 }
 
-function matches(profile, bindings, filter, layerIndex) {
-  const layers = profile?.layers || [];
-  if (!layers.length) return {};
+function modifiers(values) {
+  const names = {
+    leftAlt: "alt",
+    rightAlt: "alt",
+    leftCtrl: "ctrl",
+    rightCtrl: "ctrl",
+    leftGui: "super",
+    rightGui: "super",
+    leftShift: "shift",
+    rightShift: "shift",
+  };
+  return Object.keys(values || {})
+    .filter((key) => values[key] && names[key])
+    .map((key) => names[key]);
+}
 
+function bindingModifiers(mods) {
+  const names = new Set();
+  for (const mod of mods || []) {
+    if (mod === "meh") {
+      names.add("ctrl");
+      names.add("alt");
+      names.add("shift");
+    } else {
+      names.add(mod === "main" ? "super" : mod);
+    }
+  }
+  return [...names].sort();
+}
+
+function fixedModifiers(assignment) {
+  if (assignment.tap?.modifiers) {
+    const explicit = [...new Set(modifiers(assignment.tap.modifiers))].sort();
+    if (explicit.length) return explicit;
+  }
+  const match = assignment.code.match(
+    /^(LSFT|RSFT|LCTL|RCTL|LALT|RALT|LGUI|RGUI|LCAG|MEH)\(KC_/,
+  );
+  if (!match) return null;
+  const names = {
+    LSFT: ["shift"],
+    RSFT: ["shift"],
+    LCTL: ["ctrl"],
+    RCTL: ["ctrl"],
+    LALT: ["alt"],
+    RALT: ["alt"],
+    LGUI: ["super"],
+    RGUI: ["super"],
+    LCAG: ["ctrl", "alt", "super"],
+    MEH: ["ctrl", "alt", "shift"],
+  };
+  return names[match[1]].slice().sort();
+}
+
+function matches(profile, bindings, filter, layerIndex) {
+  if (!(profile?.layers || []).length) return {};
   const results = {};
   for (const key of profile?.keys || []) {
-    const code = tapCode(effectiveKey(profile, layerIndex, key.id).code);
+    const assignment = effectiveKey(profile, layerIndex, key.id);
+    if (assignment.tap?.macro) continue;
+    const code = tapCode(assignment.code);
     if (!code) continue;
+    const fixed = fixedModifiers(assignment);
     const found = [];
     for (const binding of bindings || []) {
-      const mods = binding.mods || [];
+      const mods = bindingModifiers(binding.mods);
       if (
-        (filter === "all" ||
-          mods.includes(filter) ||
-          (filter === "main" && mods.includes("super"))) &&
-        normalize(binding.code) === code
+        filter === "meh" &&
+        !["ctrl", "alt", "shift"].every((mod) => mods.includes(mod))
       )
-        found.push(binding);
+        continue;
+      if (
+        filter !== "all" &&
+        filter !== "meh" &&
+        !mods.includes(filter === "main" ? "super" : filter)
+      )
+        continue;
+      if (normalize(binding.code) !== code) continue;
+      if (
+        fixed &&
+        (mods.length !== fixed.length ||
+          mods.some((mod, i) => mod !== fixed[i]))
+      )
+        continue;
+      found.push(binding);
     }
     if (found.length) results[key.id] = found;
   }
