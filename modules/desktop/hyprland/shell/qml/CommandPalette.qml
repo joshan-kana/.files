@@ -18,6 +18,248 @@ Item {
     required property Motion motion
     required property ClipboardPanel clipboardPanel
 
+    // Registered destinations share the root palette's search and action UI.
+    // Their implementation is loaded only when the destination is entered.
+    property var viewRegistrations: []
+    property string activeViewId: ""
+    property var externalPrompt: null
+    readonly property bool promptActive: !!externalPrompt
+    property bool viewDirectEntry: false
+    property string viewSource: ""
+    property int clipboardHistoryCount: -1
+    property string rootQuery: ""
+    property string rootSelection: ""
+    property bool bitwardenLoaded: false
+    property bool clipboardLoaded: false
+    readonly property var activeView: activeViewId === "bitwarden" ? bitwardenLoader.item : activeViewId === "clipboard" ? clipboardLoader.item : nestedViewLoader.status === Loader.Ready ? nestedViewLoader.item : null
+    readonly property bool nested: activeViewId.length > 0
+
+    onViewSourceChanged: {
+        if (!["bitwarden", "clipboard"].includes(activeViewId))
+            nestedViewLoader.setSource(viewSource, {
+                runtime: palette.runtime,
+                theme: palette.theme,
+                motion: palette.motion,
+                backend: (palette.registeredView(palette.activeViewId) || {}).backend || ""
+            });
+    }
+
+    function settleViewSelection(): void {
+        // A destination may expose entries immediately, before ListView has
+        // completed its first model/layout pass.
+        if (open && nested && !actionMode && results.currentIndex < 0 && displayedModel.values.length > 0)
+            results.currentIndex = 0;
+    }
+
+    function registeredView(id: string): var {
+        return (viewRegistrations || []).find(item => item.id === id) || null;
+    }
+
+    function reconcileViewActions(): void {
+        if (!nested || !actionMode || !activeView)
+            return;
+        const entries = activeView.entries;
+        const target = actionTarget ? entries.find(entry => identity(entry) === identity(actionTarget)) : null;
+        if (!target) {
+            leaveActions();
+            return;
+        }
+        const actions = optionsFor(target);
+        if (actions.length === 0) {
+            leaveActions();
+            return;
+        }
+        const selected = displayedModel.values[results.currentIndex];
+        actionTarget = target;
+        if (JSON.stringify(actions) !== JSON.stringify(actionEntries)) {
+            actionEntries = actions;
+            const index = selected ? displayedModel.values.findIndex(entry => entry.action === selected.action) : -1;
+            results.currentIndex = index >= 0 ? index : displayedModel.values.length > 0 ? 0 : -1;
+        }
+    }
+
+    function enterView(id: string, direct: bool): void {
+        if (promptActive)
+            return;
+        const registration = registeredView(id);
+        if (!registration || !registration.view)
+            return;
+        if (open && activeViewId === id && direct) {
+            hide();
+            return;
+        }
+        if (nested && activeView)
+            activeView.leaving();
+        externalPrompt = null;
+        if (!open)
+            show();
+        else
+            invalidateInteraction();
+        if (!nested) {
+            rootQuery = search.text;
+            rootSelection = selectionIdentity;
+        }
+        actionMode = false;
+        parameterTarget = null;
+        actionEntries = [];
+        pendingPreviewRequestId = 0;
+        queuedFileQuery = "";
+        queuedSymbolQuery = "";
+        localResults = [];
+        symbolResults = [];
+        fileSearchDebounce.stop();
+        symbolSearchDebounce.stop();
+        fileSocketReconnect.stop();
+        indexSocket.connected = false;
+        activeViewId = id;
+        if (id === "clipboard")
+            clipboardHistoryCount = -1;
+        if (id === "bitwarden")
+            bitwardenLoaded = true;
+        if (id === "clipboard")
+            clipboardLoaded = true;
+        viewDirectEntry = direct;
+        viewSource = registration.view;
+        if (id === "bitwarden" && bitwardenLoader.item) {
+            bitwardenLoader.item.entered();
+            Qt.callLater(palette.settleViewSelection);
+        }
+        if (id === "clipboard" && clipboardLoader.item) {
+            clipboardLoader.item.entered();
+            Qt.callLater(palette.settleViewSelection);
+        }
+        copyFeedback = "";
+        selectionIdentity = "";
+        search.text = "";
+        results.currentIndex = -1;
+        search.forceActiveFocus();
+    }
+
+    function leaveView(): void {
+        if (!nested)
+            return;
+        if (activeViewId === "clipboard")
+            clipboardHistoryCount = -1;
+        if (activeView)
+            activeView.leaving();
+        externalPrompt = null;
+        activeViewId = "";
+        viewSource = "";
+        actionMode = false;
+        actionEntries = [];
+        actionTarget = null;
+        search.text = rootQuery;
+        selectionIdentity = rootSelection;
+        results.currentIndex = resultModel.values.findIndex(item => identity(item) === rootSelection);
+        if (results.currentIndex < 0)
+            results.currentIndex = resultModel.values.length > 0 ? 0 : -1;
+        queueFileSearch();
+        queueSymbolSearch();
+        search.forceActiveFocus();
+    }
+
+    Loader {
+        id: nestedViewLoader
+        active: palette.nested && !["bitwarden", "clipboard"].includes(palette.activeViewId) && (palette.open || palette.closing)
+        onLoaded: {
+            if (!item)
+                return;
+            item.query = search.text;
+            item.selectedEntry = null;
+            item.entered();
+            results.currentIndex = item.entries.length > 0 ? 0 : -1;
+            Qt.callLater(palette.settleViewSelection);
+            search.forceActiveFocus();
+        }
+        onStatusChanged: {
+            if (status === Loader.Error)
+                palette.copyFeedback = "VIEW UNAVAILABLE";
+        }
+    }
+
+    // Keep the already-opened CLI session across palette visits; the CLI itself
+    // persists account sign-in across shell restarts, and the shell locks on screen lock.
+    Loader {
+        id: bitwardenLoader
+        active: palette.bitwardenLoaded
+        source: (palette.registeredView("bitwarden") || {}).view || ""
+        onLoaded: {
+            if (!item)
+                return;
+            item.runtime = palette.runtime;
+            item.theme = palette.theme;
+            item.motion = palette.motion;
+            item.backend = (palette.registeredView("bitwarden") || {}).backend || "";
+            if (palette.activeViewId === "bitwarden") {
+                item.query = search.text;
+                item.entered();
+                results.currentIndex = item.entries.length > 0 ? 0 : -1;
+                search.forceActiveFocus();
+            }
+        }
+    }
+
+    // Clipboard copies are asynchronous and must finish even if the palette
+    // is closed or another destination is opened.
+    Loader {
+        id: clipboardLoader
+        active: palette.clipboardLoaded
+        source: (palette.registeredView("clipboard") || {}).view || ""
+        onLoaded: {
+            if (!item)
+                return;
+            item.runtime = palette.runtime;
+            item.theme = palette.theme;
+            item.motion = palette.motion;
+            item.backend = (palette.registeredView("clipboard") || {}).backend || "";
+            if (palette.activeViewId === "clipboard") {
+                item.query = search.text;
+                item.entered();
+                results.currentIndex = item.entries.length > 0 ? 0 : -1;
+                search.forceActiveFocus();
+            }
+        }
+    }
+
+    Connections {
+        target: palette.activeView
+        ignoreUnknownSignals: true
+        function onCloseRequested(): void {
+            palette.hide();
+        }
+        function onPromptRequested(prompt): void {
+            if (palette.open && palette.nested && prompt && Number.isInteger(prompt.id))
+                palette.externalPrompt = prompt;
+        }
+        function onPromptDismissed(): void {
+            palette.externalPrompt = null;
+            if (palette.open)
+                search.forceActiveFocus();
+        }
+        function onEntriesChanged(): void {
+            if (!palette.nested)
+                return;
+            const entries = palette.activeView ? palette.activeView.entries : [];
+            if (palette.actionMode) {
+                palette.reconcileViewActions();
+                return;
+            }
+            if (!entries || entries.length === 0)
+                results.currentIndex = -1;
+            else if (results.currentIndex < 0 || results.currentIndex >= entries.length)
+                results.currentIndex = 0;
+            if (palette.activeView)
+                palette.activeView.selectedEntry = results.currentIndex >= 0 && results.currentIndex < entries.length ? entries[results.currentIndex] : null;
+        }
+        function onHistoryEntriesChanged(): void {
+            if (palette.activeViewId === "clipboard")
+                palette.clipboardHistoryCount = palette.activeView.historyEntries.length;
+        }
+        function onActionsChanged(): void {
+            palette.reconcileViewActions();
+        }
+    }
+
     property bool audioAvailable: false
     property bool brightnessAvailable: false
     property var commands: []
@@ -137,7 +379,7 @@ Item {
         }))
 
     function chooseScope(scope: string): void {
-        if (!["unified", "apps", "actions", "emoji"].includes(scope))
+        if (nested || actionMode || parameterTarget || !["unified", "apps", "actions", "emoji"].includes(scope))
             return;
         invalidateInteraction();
         searchScope = scope;
@@ -152,7 +394,10 @@ Item {
     function dismissOrReset(): void {
         if (helpOpen) {
             helpOpen = false;
-            search.forceActiveFocus();
+            if (helpResultsFocus)
+                results.forceActiveFocus();
+            else
+                search.forceActiveFocus();
             return;
         }
         if (actionMode) {
@@ -166,6 +411,13 @@ Item {
             search.forceActiveFocus();
             return;
         }
+        if (nested) {
+            if (viewDirectEntry)
+                hide();
+            else
+                leaveView();
+            return;
+        }
         // Dismissal never changes the selected search scope. When reopened,
         // the last selected category is still active.
         hide();
@@ -174,13 +426,25 @@ Item {
     property bool open: false
     property bool closing: false
     property bool helpOpen: false
+    property bool helpResultsFocus: false
+    onHelpOpenChanged: {
+        if (helpOpen)
+            helpResultsFocus = results.activeFocus;
+    }
+
     property bool copyOnSuccessClose: false
     property string copyFeedback: ""
     property var unicodeEntries: []
 
     // Rebuild these indexes only when desktop entries or registered actions
     // change, not once per typed character or scope selection.
-    readonly property var indexedCommands: (commands || []).map(command => indexSearchEntry({
+    readonly property var indexedCommands: (commands || []).concat((viewRegistrations || []).filter(view => view.commandId && view.id !== "clipboard").map(view => ({
+                id: view.commandId,
+                name: view.title,
+                description: "Open " + view.title,
+                icon: view.icon || "system-run",
+                keywords: view.keywords || []
+            }))).map(command => indexSearchEntry({
             kind: "command",
             name: command.name,
             genericName: command.description || "Desktop action",
@@ -250,7 +514,7 @@ Item {
         }
 
         onConnectionStateChanged: {
-            if (connected && palette.open) {
+            if (connected && palette.open && !palette.nested) {
                 if (palette.queuedFileQuery)
                     palette.runFileSearch();
                 if (palette.queuedSymbolQuery)
@@ -260,7 +524,7 @@ Item {
 
         onError: error => {
             connected = false;
-            if (palette.open && (palette.queuedFileQuery || palette.queuedSymbolQuery))
+            if (palette.open && !palette.nested && (palette.queuedFileQuery || palette.queuedSymbolQuery))
                 fileSocketReconnect.restart();
         }
     }
@@ -269,7 +533,7 @@ Item {
         id: fileSocketReconnect
         interval: 750
         onTriggered: {
-            if (palette.open && (palette.queuedFileQuery || palette.queuedSymbolQuery))
+            if (palette.open && !palette.nested && (palette.queuedFileQuery || palette.queuedSymbolQuery))
                 indexSocket.connected = true;
         }
     }
@@ -293,7 +557,7 @@ Item {
                     fileSearchDebounce.restart();
                 return;
             }
-            if (open && !actionMode && response.id === pendingSymbolRequestId && queuedSymbolQuery === search.text.trim() && ["unified", "emoji"].includes(searchScope) && !parameterTarget) {
+            if (open && !nested && !actionMode && response.id === pendingSymbolRequestId && queuedSymbolQuery === search.text.trim() && ["unified", "emoji"].includes(searchScope) && !parameterTarget) {
                 symbolResults = Array.isArray(response.symbols) ? response.symbols.slice(0, 48) : [];
                 return;
             }
@@ -302,7 +566,7 @@ Item {
                 results.currentIndex = 0;
                 return;
             }
-            if (!open || response.id !== pendingFileRequestId || queuedFileQuery !== search.text.trim() || searchScope !== "unified" || parameterTarget)
+            if (!open || nested || response.id !== pendingFileRequestId || queuedFileQuery !== search.text.trim() || searchScope !== "unified" || parameterTarget)
                 return;
             localResults = Array.isArray(response.items) ? response.items : [];
         } catch (error) {
@@ -400,7 +664,7 @@ Item {
 
     function queueFileSearch(): void {
         localResults = [];
-        queuedFileQuery = open && searchScope === "unified" && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
+        queuedFileQuery = open && !nested && searchScope === "unified" && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
         if (!queuedFileQuery) {
             fileSearchDebounce.stop();
             return;
@@ -413,7 +677,7 @@ Item {
 
     function queueSymbolSearch(): void {
         symbolResults = [];
-        queuedSymbolQuery = open && ["unified", "emoji"].includes(searchScope) && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
+        queuedSymbolQuery = open && !nested && ["unified", "emoji"].includes(searchScope) && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
         if (!queuedSymbolQuery) {
             symbolSearchDebounce.stop();
             return;
@@ -425,7 +689,7 @@ Item {
     }
 
     function runSymbolSearch(): void {
-        if (!open || !queuedSymbolQuery)
+        if (!open || nested || !queuedSymbolQuery)
             return;
         if (!indexSocket.connected) {
             indexSocket.connected = true;
@@ -439,7 +703,7 @@ Item {
     }
 
     function runFileSearch(): void {
-        if (!open || !queuedFileQuery)
+        if (!open || nested || !queuedFileQuery)
             return;
         if (!indexSocket.connected) {
             indexSocket.connected = true;
@@ -544,7 +808,7 @@ Item {
         sequence: palette.runtime.shellSequence("CommandPalette.help")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open && !search.activeFocus
+        enabled: palette.open && !palette.promptActive && !search.activeFocus
         onActivated: palette.helpOpen = !palette.helpOpen
     }
 
@@ -552,28 +816,28 @@ Item {
         sequence: palette.runtime.shellSequence("CommandPalette.unified")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open
+        enabled: palette.open && !palette.promptActive
         onActivated: palette.chooseScope("unified")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.apps")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open
+        enabled: palette.open && !palette.promptActive
         onActivated: palette.chooseScope("apps")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.actions")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open
+        enabled: palette.open && !palette.promptActive
         onActivated: palette.chooseScope("actions")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.emoji")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open
+        enabled: palette.open && !palette.promptActive
         onActivated: palette.chooseScope("emoji")
     }
 
@@ -583,6 +847,8 @@ Item {
         interval: motion.normal + (motion.enabled ? 24 : 0)
         onTriggered: {
             palette.closing = false;
+            if (!palette.open && palette.nested)
+                palette.leaveView();
             // The layer remains until exit animation completion.
         }
     }
@@ -718,6 +984,8 @@ Item {
             ];
         }
 
+        if (nested)
+            return activeView ? (activeView.entries || []) : [];
         if (searchScope === "emoji")
             return matchingSymbols(query);
 
@@ -838,7 +1106,27 @@ Item {
         pendingClipboardLink = null;
     }
 
+    function completePrompt(id: int, value: string, cancelled: bool): void {
+        if (!externalPrompt || externalPrompt.id !== id)
+            return;
+        externalPrompt = null;
+        if (activeView)
+            activeView.respondToPrompt(id, value, cancelled);
+        Qt.callLater(() => {
+            if (open && !promptActive)
+                search.forceActiveFocus();
+        });
+    }
+
+    function cancelPrompt(): void {
+        if (externalPrompt)
+            completePrompt(externalPrompt.id, "", true);
+    }
+    }
+
     function show(): void {
+        if (promptActive)
+            return;
         invalidateInteraction();
         closeTimer.stop();
         // Preserve visibility when reopening during the exit animation.
@@ -862,6 +1150,7 @@ Item {
     function hide(): void {
         if (!open)
             return;
+        cancelPrompt();
         invalidateInteraction();
 
         // Do not momentarily unmap the Wayland surface on close. Its exit
@@ -879,9 +1168,13 @@ Item {
         setLauncherSubmap(false);
         if (closing)
             closeTimer.restart();
+        else if (nested)
+            leaveView();
     }
 
     function toggle(): void {
+        if (promptActive)
+            return;
         if (open)
             hide();
         else
@@ -891,6 +1184,8 @@ Item {
     function identity(entry: var): string {
         if (!entry)
             return "";
+        if (nested)
+            return activeViewId + ":" + (entry.id || entry.name);
         return entry.kind + ":" + (entry.commandId || entry.alias || entry.address || entry.workspaceId || (entry.desktopEntry && entry.desktopEntry.id) || entry.name);
     }
 
@@ -899,6 +1194,8 @@ Item {
     }
 
     function optionsFor(entry: var): var {
+        if (nested)
+            return activeView ? activeView.actionsFor(entry) : [];
         if (!entry || entry.kind === "unavailable" || entry.kind === "paletteInfo")
             return [];
         let options = [
@@ -1123,6 +1420,11 @@ Item {
     function runEntry(entry: var, keepOpen: bool): void {
         if (!entry)
             return;
+        if (nested) {
+            if (activeView)
+                activeView.activated(entry, keepOpen);
+            return;
+        }
         if (entry.kind === "unavailable") {
             copyFeedback = "CONTROL UNAVAILABLE";
             return;
@@ -1158,6 +1460,12 @@ Item {
             openQuicklinkUrl(entry, entry.url, keepOpen);
             return;
         }
+        const destination = entry.kind === "command" ? (viewRegistrations || []).find(view => view.commandId === entry.commandId) : null;
+        if (destination) {
+            rememberEntry(entry);
+            enterView(destination.id, false);
+            return;
+        }
         if (!keepOpen)
             hide();
         rememberEntry(entry);
@@ -1188,6 +1496,11 @@ Item {
         if (!target || !option)
             return;
         leaveActions();
+        if (nested) {
+            if (activeView)
+                activeView.actionExecuted(target, option.action, keepOpen);
+            return;
+        }
         if (option.action === "primary") {
             runEntry(target, keepOpen);
             return;
@@ -1247,7 +1560,10 @@ Item {
     }
 
     function launchIndex(index: int): void {
-        if (!open || actionMode || index < 0 || index >= resultModel.values.length)
+        if (!open || promptActive || parameterTarget || index < 0 || index >= displayedModel.values.length)
+            return;
+        const entry = displayedModel.values[index];
+        if (!entry || ["paletteInfo", "unavailable"].includes(entry.kind))
             return;
         results.currentIndex = index;
         launchCurrent(false);
@@ -1311,8 +1627,11 @@ Item {
             Hyprland.dispatch('hl.dsp.window.move({ workspace = "' + workspaceId + '", follow = false, window = "address:' + addr + '" })');
             return;
         }
-        if (results.currentIndex < 0 || results.currentIndex >= displayedModel.values.length)
+        if (results.currentIndex < 0 || results.currentIndex >= displayedModel.values.length) {
+            if (nested && activeView && !actionMode)
+                activeView.activateMissing();
             return;
+        }
         const entry = displayedModel.values[results.currentIndex];
         if (entry.kind === "paletteInfo")
             return;
@@ -1345,7 +1664,7 @@ Item {
     ShellSurface {
         id: card
 
-        width: Math.min(palette.width - 80, 780)
+        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 ? 1100 : 780)
         Behavior on width {
             Anim {
                 motion: palette.motion
@@ -1354,7 +1673,7 @@ Item {
         }
         // The opening palette fits actual suggestions; typed searches grow
         // the same surface rather than leaving a mostly empty fixed panel.
-        height: Math.min(palette.height - 120, theme.fontSize(675), Math.max(theme.fontSize(350), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
+        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView ? palette.activeView.minimumHeight : 350), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
         Behavior on height {
             enabled: palette.open && palette.motion.enabled
             Anim {
@@ -1406,7 +1725,7 @@ Item {
                 spacing: theme.spacing1
 
                 Text {
-                    text: palette.actionMode ? "COMMAND PALETTE · ACTIONS" : palette.parameterTarget ? "COMMAND PALETTE · ARGUMENT" : "COMMAND PALETTE · SEARCH / CALCULATE"
+                    text: palette.actionMode ? "COMMAND PALETTE · ACTIONS" : palette.nested ? "COMMAND PALETTE · " + palette.activeViewId.toUpperCase() : palette.parameterTarget ? "COMMAND PALETTE · ARGUMENT" : "COMMAND PALETTE · SEARCH / CALCULATE"
                     color: palette.scopeAccent
                     font.family: runtime.fontSans
                     font.pixelSize: theme.fontPanelEyebrow
@@ -1420,7 +1739,7 @@ Item {
                     Text {
                         width: parent.width - helpButton.width - parent.spacing
                         anchors.verticalCenter: parent.verticalCenter
-                        text: palette.actionMode ? "Actions for " + palette.actionTarget.name : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "move" ? "Move to workspace" : palette.parameterTarget.name) : "What do you want to do?"
+                        text: palette.actionMode ? "Actions for " + palette.actionTarget.name : palette.nested && palette.activeView ? palette.activeView.title : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "move" ? "Move to workspace" : palette.parameterTarget.name) : "What do you want to do?"
                         elide: Text.ElideRight
                         color: theme.textStrong
                         font.family: runtime.fontSans
@@ -1430,6 +1749,7 @@ Item {
 
                     ShellSurface {
                         id: helpButton
+                        visible: !palette.promptActive
                         width: 36
                         height: 36
                         anchors.verticalCenter: parent.verticalCenter
@@ -1464,6 +1784,7 @@ Item {
                 Row {
                     width: parent.width
                     spacing: theme.spacing2
+                    visible: !palette.nested
 
                     Repeater {
                         model: [
@@ -1507,8 +1828,28 @@ Item {
                 }
             }
 
+            PalettePrompt {
+                id: credentialPrompt
+                anchors {
+                    top: paletteIntro.bottom
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    topMargin: theme.spacing3
+                }
+                visible: palette.promptActive
+                request: palette.externalPrompt
+                runtime: palette.runtime
+                theme: palette.theme
+                motion: palette.motion
+                onSubmitted: (id, value) => palette.completePrompt(id, value, false)
+                onCancelled: id => palette.completePrompt(id, "", true)
+            }
+
             SearchFieldSurface {
                 id: searchBox
+                visible: !palette.promptActive
+                enabled: !palette.promptActive
 
                 theme: palette.theme
                 motion: palette.motion
@@ -1566,7 +1907,7 @@ Item {
                     Text {
                         anchors.fill: parent
                         visible: search.text.length === 0
-                        text: palette.actionMode ? "Search available actions…" : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "openWith" ? "Find an application…" : palette.parameterTarget.parameterMode === "confirmClipboard" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " to confirm clipboard sharing" : palette.parameterTarget.parameterMode === "confirm" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " again to confirm" : palette.parameterTarget.parameterMode === "move" ? "Workspace number (1–10)…" : palette.parameterTarget.parameterMode === "percent" ? "Percentage (0–100)…" : "Website search terms…") : palette.searchScope === "emoji" ? "Search emoji, Unicode names or U+2192…" : palette.searchScope === "apps" ? "Search applications…" : palette.searchScope === "actions" ? "Search desktop actions…" : "Apps, commands, windows, Quicklinks, 15 km to miles…"
+                        text: palette.actionMode ? "Search available actions…" : palette.nested && palette.activeView ? palette.activeView.placeholder : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "openWith" ? "Find an application…" : palette.parameterTarget.parameterMode === "confirmClipboard" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " to confirm clipboard sharing" : palette.parameterTarget.parameterMode === "confirm" ? "Press " + palette.runtime.shellHint("CommandPalette.confirm") + " again to confirm" : palette.parameterTarget.parameterMode === "move" ? "Workspace number (1–10)…" : palette.parameterTarget.parameterMode === "percent" ? "Percentage (0–100)…" : "Website search terms…") : palette.searchScope === "emoji" ? "Search emoji, Unicode names or U+2192…" : palette.searchScope === "apps" ? "Search applications…" : palette.searchScope === "actions" ? "Search desktop actions…" : "Apps, commands, windows, Quicklinks, 15 km to miles…"
                         color: theme.textMuted
                         font: search.font
                         verticalAlignment: Text.AlignVCenter
@@ -1578,6 +1919,8 @@ Item {
                             palette.actionQuery = text;
                             results.currentIndex = contextActions.matches.length > 0 ? 0 : -1;
                         } else {
+                            if (palette.nested && palette.activeView)
+                                palette.activeView.query = text;
                             palette.selectionIdentity = "";
                             palette.queueFileSearch();
                             palette.queueSymbolSearch();
@@ -1586,6 +1929,12 @@ Item {
                     }
 
                     Keys.onPressed: event => {
+                        if (palette.helpOpen) {
+                            if (event.key === palette.runtime.shellKeyCode("palette", "Escape") && !event.isAutoRepeat)
+                                palette.dismissOrReset();
+                            event.accepted = true;
+                            return;
+                        }
                         if (event.isAutoRepeat && (event.key === palette.runtime.shellKeyCode("palette", "Return") || event.key === palette.runtime.shellKeyCode("palette", "Enter"))) {
                             event.accepted = true;
                             return;
@@ -1615,15 +1964,52 @@ Item {
                 }
             }
 
-            ListView {
-                id: results
-
+            Row {
+                id: nestedToolbar
+                visible: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.toolbarActions.length > 0 && !palette.actionMode
+                spacing: theme.spacing2
                 anchors {
                     top: searchBox.bottom
+                    left: parent.left
                     right: parent.right
+                    topMargin: theme.spacing2
+                }
+                height: visible ? palette.activeView.toolbarHeight : 0
+
+                Repeater {
+                    model: nestedToolbar.visible && palette.activeView ? palette.activeView.toolbarActions : []
+                    delegate: ShellAction {
+                        required property var modelData
+                        readonly property int actionCount: palette.activeView ? palette.activeView.toolbarActions.length : 0
+                        width: Math.max(1, (nestedToolbar.width - Math.max(0, actionCount - 1) * nestedToolbar.spacing) / Math.max(1, actionCount))
+                        height: nestedToolbar.height
+                        runtime: palette.runtime
+                        theme: palette.theme
+                        motion: palette.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: modelData.title
+                        icon: modelData.icon || ""
+                        active: !!modelData.active
+                        onActivated: {
+                            if (palette.activeView)
+                                palette.activeView.toolbarAction(modelData.action);
+                        }
+                    }
+                }
+            }
+
+            ListView {
+                id: results
+                visible: !palette.promptActive
+                enabled: !palette.promptActive
+
+                anchors {
+                    top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
+                    right: nestedPreview.visible ? nestedPreview.left : parent.right
                     bottom: footer.top
                     left: parent.left
-                    rightMargin: 0
+                    rightMargin: nestedPreview.visible ? theme.spacing3 : 0
                     topMargin: theme.spacing3
                     bottomMargin: theme.spacing3
                 }
@@ -1635,6 +2021,8 @@ Item {
                 onCurrentIndexChanged: {
                     if (!palette.actionMode && currentIndex >= 0 && currentIndex < resultModel.values.length)
                         palette.selectionIdentity = palette.identity(resultModel.values[currentIndex]);
+                    if (palette.nested && palette.activeView && !palette.actionMode)
+                        palette.activeView.selectedEntry = currentIndex >= 0 && currentIndex < resultModel.values.length ? resultModel.values[currentIndex] : null;
                 }
                 // The model update and keyboard handlers own the selection;
                 // rebinding it to model length would override J/K navigation.
@@ -1645,6 +2033,12 @@ Item {
 
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: event => {
+                    if (palette.helpOpen) {
+                        if (event.key === palette.runtime.shellKeyCode("palette", "Escape") && !event.isAutoRepeat)
+                            palette.dismissOrReset();
+                        event.accepted = true;
+                        return;
+                    }
                     if (event.isAutoRepeat && (event.key === palette.runtime.shellKeyCode("palette", "Return") || event.key === palette.runtime.shellKeyCode("palette", "Enter"))) {
                         event.accepted = true;
                         return;
@@ -1722,7 +2116,7 @@ Item {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: result.index < 9 && !palette.actionMode && !palette.parameterTarget ? result.index + 1 : ""
+                                text: result.index < 9 && !palette.parameterTarget && result.modelData.kind !== "paletteInfo" && result.modelData.kind !== "unavailable" ? result.index + 1 : ""
                                 color: result.ListView.isCurrentItem ? theme.readableColor(theme.choiceColor, theme.selectionFill) : theme.textMuted
                                 font.family: runtime.fontMono
                                 font.pixelSize: theme.fontSize(11)
@@ -1792,7 +2186,7 @@ Item {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.rightMargin: moreAction.visible ? moreAction.width + theme.spacing2 : 0
-                                shortcut: result.modelData.key.length > 0 ? result.modelData.key : (result.ListView.isCurrentItem ? "↵ RUN" : "")
+                                shortcut: result.modelData.key.length > 0 ? result.modelData.key : (result.ListView.isCurrentItem ? "↵ " + (palette.nested && palette.activeView ? palette.activeView.primaryLabel : "RUN") : "")
                                 fontFamily: runtime.fontMono
                                 fontSize: theme.fontSize(11)
                                 textColor: result.ListView.isCurrentItem ? theme.readableColor(theme.choiceColor, theme.selectionFill) : theme.textMuted
@@ -1842,7 +2236,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     visible: displayedModel.values.length === 0
-                    text: palette.parameterTarget ? "ENTER A VALUE" : !palette.actionMode && !search.text.trim() && palette.searchScope === "unified" ? "Type to search applications and desktop actions" : "NO MATCHES"
+                    text: palette.nested && palette.activeView ? palette.activeView.emptyMessage : palette.parameterTarget ? "ENTER A VALUE" : !palette.actionMode && !search.text.trim() && palette.searchScope === "unified" ? "Type to search applications and desktop actions" : "NO MATCHES"
                     color: theme.textMuted
                     font.family: runtime.fontSans
                     font.pixelSize: theme.fontSize(12)
@@ -1850,8 +2244,34 @@ Item {
                 }
             }
 
+            Component {
+                id: clipboardPreviewComponent
+                ClipboardPreview {
+                    panel: palette.activeView
+                    runtime: palette.runtime
+                    theme: palette.theme
+                    motion: palette.motion
+                }
+            }
+
+            Loader {
+                id: nestedPreview
+                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.previewKind === "clipboard" && !palette.actionMode && card.width >= theme.fontSize(875)
+                visible: active
+                sourceComponent: active ? clipboardPreviewComponent : null
+                anchors {
+                    top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
+                    bottom: footer.top
+                    right: parent.right
+                    topMargin: theme.spacing3
+                    bottomMargin: theme.spacing3
+                }
+                width: active ? Math.max(theme.fontSize(230), parent.width * 0.38) : 0
+            }
+
             Row {
                 id: footer
+                visible: !palette.promptActive
 
                 anchors {
                     left: parent.left
@@ -1861,7 +2281,7 @@ Item {
 
                 Text {
                     id: resultCount
-                    text: palette.copyFeedback || (!palette.actionMode && !search.text.trim() && palette.searchScope === "unified" && displayedModel.values.length === 0 ? "SEARCH TO BEGIN" : displayedModel.values.length + (palette.actionMode ? " ACTIONS" : " RESULTS"))
+                    text: palette.copyFeedback || (palette.nested && palette.activeView && palette.activeView.feedback) || (!palette.actionMode && !search.text.trim() && palette.searchScope === "unified" && displayedModel.values.length === 0 ? "SEARCH TO BEGIN" : displayedModel.values.length + (palette.actionMode ? " ACTIONS" : " RESULTS"))
                     color: theme.textMuted
                     font.family: runtime.fontSans
                     font.pixelSize: theme.fontSize(10)
@@ -1880,10 +2300,6 @@ Item {
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.select"),
                             label: "Select"
-                        },
-                        {
-                            shortcut: palette.runtime.shellHint("CommandPalette.execute"),
-                            label: "Execute"
                         },
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.back"),
@@ -1935,12 +2351,13 @@ Item {
             runtime: palette.runtime
             theme: palette.theme
             motion: palette.motion
-            open: palette.helpOpen
-            title: "Command palette controls"
+            open: palette.helpOpen && !palette.promptActive
+            title: palette.nested && palette.activeView ? palette.activeView.title + " controls" : "Command palette controls"
             bindings: [
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendModes"),
-                    action: "Choose search mode"
+                    action: "Choose search mode",
+                    visible: !palette.nested && !palette.actionMode && !palette.parameterTarget
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendTab"),
@@ -1957,7 +2374,7 @@ Item {
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendEnter"),
-                    action: "Run selected result"
+                    action: palette.nested && palette.activeView ? "Run selected " + palette.activeView.title + " action" : "Run selected result"
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendShiftEnter"),
@@ -1969,7 +2386,7 @@ Item {
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.back"),
-                    action: "Close help or palette"
+                    action: palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
                 }
             ].filter(entry => entry.visible !== false)
             onDismissed: palette.dismissOrReset()

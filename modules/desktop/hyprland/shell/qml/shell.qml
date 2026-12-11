@@ -333,8 +333,12 @@ ShellRoot {
     Connections {
         target: qmlNotifications
         function onLockedChanged(): void {
-            if (qmlNotifications.locked)
+            if (qmlNotifications.locked) {
+                qmlLauncher.cancelPrompt();
+                qmlLauncher.lockVault();
+                qmlLauncher.hide();
                 actions.hideTransient("");
+            }
         }
     }
 
@@ -1079,7 +1083,7 @@ ShellRoot {
         }
 
         function clipboardCount(): int {
-            return qmlClipboardPanel.entries.length;
+            return clipboardOpen() ? qmlLauncher.clipboardHistoryCount : -1;
         }
 
         function toggleAudioMixer(): void {
