@@ -35,15 +35,12 @@ Item {
     property int searchIndex: 0
     property string selectedEncoder: ""
     readonly property bool listOverflow: view === "list" && flick.contentHeight > flick.height + 1
-    readonly property bool mapOverflow: view === "keyboard" && (mapViewport.contentWidth > mapViewport.width + 1 || mapViewport.contentHeight > mapViewport.height + 1)
-    readonly property bool mapPageOverflow: view === "keyboard" && mapViewport.contentHeight > mapViewport.height + 1
     readonly property bool resultOverflow: view === "keyboard" && search.activeFocus && searchList.contentHeight > searchList.height + 1
     readonly property bool detailsOverflow: view === "keyboard" && !query.trim().length && detailsViewport.contentHeight > detailsViewport.height + 1
     onSearchResultsChanged: searchIndex = Math.max(0, Math.min(searchIndex, searchResults.length - 1))
     readonly property var selectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, selectedKey)
     onKeyboardProfileChanged: {
         searchIndex = 0;
-        mapViewport.zoomed = false;
         selectedEncoder = "";
         layerIndex = Math.min(layerIndex, Math.max(0, keyboardProfile.layers.length - 1));
         if (!keyboardProfile.keys.some(key => key.id === selectedKey))
@@ -163,23 +160,18 @@ Item {
         keySink.forceActiveFocus();
     }
 
-    function changeLayer(delta: int): void {
-        const count = keyboardProfile.layers.length;
-        if (!count)
+    function setLayer(next: int): void {
+        if (!Number.isInteger(next) || next < 0 || next >= keyboardProfile.layers.length)
             return;
-        layerIndex = (layerIndex + delta + count) % count;
+        layerIndex = next;
         selectedKey = "";
         selectedEncoder = "";
     }
 
-    function toggleZoom(): void {
-        mapViewport.zoomed = !mapViewport.zoomed;
-        if (!mapViewport.zoomed) {
-            mapViewport.contentX = 0;
-            mapViewport.contentY = 0;
-        } else {
-            Qt.callLater(mapViewport.revealSelection);
-        }
+    function changeLayer(delta: int): void {
+        const count = keyboardProfile.layers.length;
+        if (count)
+            setLayer((layerIndex + delta + count) % count);
     }
 
     function nextBoard(): void {
@@ -190,7 +182,6 @@ Item {
         layerIndex = 0;
         selectedKey = "";
         selectedEncoder = "";
-        mapViewport.zoomed = false;
         mapViewport.contentX = 0;
         mapViewport.contentY = 0;
     }
@@ -327,8 +318,8 @@ Item {
             searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (event.key === Qt.Key_PageDown ? 1 : -1) * Math.max(1, Math.floor(searchList.height / window.theme.minActionTarget))));
             searchList.positionViewAtIndex(searchIndex, ListView.Contain);
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && (mapPageOverflow || detailsOverflow) && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown || event.key === window.runtime.shellKeyCode("help", "U") || event.key === window.runtime.shellKeyCode("help", "D"))) {
-            const owner = mapPageOverflow ? mapViewport : detailsViewport;
+        } else if (view === "keyboard" && !search.activeFocus && detailsOverflow && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown || event.key === window.runtime.shellKeyCode("help", "U") || event.key === window.runtime.shellKeyCode("help", "D"))) {
+            const owner = detailsViewport;
             const delta = (event.key === Qt.Key_PageDown || event.key === window.runtime.shellKeyCode("help", "D") ? 1 : -1) * owner.height * 0.8;
             owner.contentY = Math.max(0, Math.min(owner.contentHeight - owner.height, owner.contentY + delta));
             event.accepted = true;
@@ -353,9 +344,9 @@ Item {
             if (!event.isAutoRepeat)
                 keyboardAction.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "Z")) {
-            if (!event.isAutoRepeat)
-                zoomAction.trigger();
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.layerSet", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat && layerActions.visible)
+                layerNumber.beginEdit();
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "B")) {
             if (!event.isAutoRepeat)
@@ -406,7 +397,6 @@ Item {
         closing = false;
         search.text = "";
         flick.contentY = 0;
-        mapViewport.zoomed = false;
         keySink.forceActiveFocus();
     }
 
@@ -671,7 +661,7 @@ Item {
                             font.family: window.runtime.fontMono
                             font.pixelSize: window.theme.fontSupporting
                         }
-                        readonly property real preferredWidth: boardAction.width + modifierAction.implicitWidth + zoomAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 3 : 2)
+                        readonly property real preferredWidth: boardAction.width + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 2 : 1)
                         width: Math.min(viewControls.width, preferredWidth)
                         height: implicitHeight
                         spacing: window.theme.spacing2
@@ -722,30 +712,11 @@ Item {
                             }
                         }
 
-                        ShellAction {
-                            id: zoomAction
-                            width: implicitWidth
-                            height: 40
-                            runtime: window.runtime
-                            theme: window.theme
-                            motion: window.motion
-                            compact: true
-                            horizontalCompact: true
-                            icon: mapViewport.zoomed ? "󰍉" : "󰍌"
-                            title: mapViewport.zoomed ? "Fit keyboard" : "Zoom keyboard"
-                            actionId: "ShortcutCheatsheet.zoom"
-                            active: mapViewport.zoomed
-                            activeColor: window.theme.searchColor
-                            onActivated: {
-                                window.toggleZoom();
-                                keySink.forceActiveFocus();
-                            }
-                        }
-
                         Row {
                             id: layerActions
                             spacing: window.theme.spacing2
                             visible: window.keyboardProfile.layers.length > 1
+
                             ShellAction {
                                 id: layerBack
                                 width: implicitWidth
@@ -755,9 +726,9 @@ Item {
                                 motion: window.motion
                                 compact: true
                                 horizontalCompact: true
-                                visible: window.keyboardProfile.layers.length > 1
                                 icon: "󰅁"
-                                title: "Previous layer"
+                                title: ""
+                                Accessible.name: "Previous firmware layer"
                                 actionId: "ShortcutCheatsheet.layerPrevious"
                                 activeColor: window.theme.roleColor("resources")
                                 onActivated: {
@@ -765,6 +736,28 @@ Item {
                                     keySink.forceActiveFocus();
                                 }
                             }
+
+                            ShellNumericInput {
+                                id: layerNumber
+                                width: Math.max(88, preferredWidth)
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                title: "Firmware layer"
+                                value: window.layerIndex
+                                minimum: 0
+                                maximum: Math.max(0, window.keyboardProfile.layers.length - 1)
+                                wholeNumber: true
+                                inlineReadback: true
+                                inlineFilled: true
+                                inlineMinimumHeight: 40
+                                readbackText: String(window.layerIndex)
+                                editText: String(window.layerIndex)
+                                editShortcut: window.runtime.shellHint("ShortcutCheatsheet.layerSet")
+                                onValueCommitted: next => window.setLayer(next)
+                                onEditEnded: keySink.forceActiveFocus()
+                            }
+
                             ShellAction {
                                 id: layerForward
                                 width: implicitWidth
@@ -774,10 +767,9 @@ Item {
                                 motion: window.motion
                                 compact: true
                                 horizontalCompact: true
-                                visible: window.keyboardProfile.layers.length > 1
                                 icon: "󰅂"
-                                title: window.keyboardProfile.layers[window.layerIndex]?.name || "Layer"
-                                readback: window.theme.showActionNames ? "" : String(window.layerIndex)
+                                title: ""
+                                Accessible.name: "Next firmware layer"
                                 actionId: "ShortcutCheatsheet.layerNext"
                                 activeColor: window.theme.roleColor("resources")
                                 onActivated: {
@@ -813,7 +805,6 @@ Item {
 
                 Flickable {
                     id: mapViewport
-                    property bool zoomed: false
                     property KeyboardMap activeMap: null
                     anchors {
                         top: parent.top
@@ -846,8 +837,8 @@ Item {
 
                     Loader {
                         id: mapLoader
-                        width: mapViewport.zoomed ? Math.max(mapViewport.width, mapViewport.activeMap?.implicitWidth || 0) : mapViewport.width
-                        height: mapViewport.zoomed ? Math.max(mapViewport.height, mapViewport.activeMap?.implicitHeight || 0) : mapViewport.height
+                        width: mapViewport.width
+                        height: mapViewport.height
                         active: window.open && window.view === "keyboard" && window.keyboardProfile.keys.length > 0
                         sourceComponent: Component {
                             KeyboardMap {
@@ -873,28 +864,6 @@ Item {
                                 }
                             }
                         }
-                    }
-                }
-
-                Rectangle {
-                    anchors {
-                        right: mapViewport.right
-                        bottom: mapViewport.bottom
-                        margins: window.theme.spacing2
-                    }
-                    visible: window.mapOverflow
-                    width: panHint.implicitWidth + window.theme.spacing3 * 2
-                    height: panHint.implicitHeight + window.theme.spacing2
-                    radius: window.theme.radiusMedium
-                    color: window.theme.expressiveSurface
-                    border.color: window.theme.subtleBorder
-                    Text {
-                        id: panHint
-                        anchors.centerIn: parent
-                        text: "Drag to pan · Z to fit"
-                        color: window.theme.textMuted
-                        font.family: window.runtime.fontMono
-                        font.pixelSize: window.theme.fontSize(12)
                     }
                 }
 
@@ -1258,11 +1227,7 @@ Item {
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.keys"),
                                     label: "Navigate keys"
                                 });
-                                hints.push({
-                                    shortcut: window.runtime.shellHint("ShortcutCheatsheet.zoom"),
-                                    label: mapViewport.zoomed ? "Fit" : "Zoom"
-                                });
-                                if (window.mapPageOverflow || window.detailsOverflow) {
+                                if (window.detailsOverflow) {
                                     hints.push({
                                         shortcut: window.runtime.shellHint("ShellExpansionHost.scroll"),
                                         label: "Scroll"
@@ -1350,6 +1315,11 @@ Item {
                     visible: window.view === "keyboard" && !search.activeFocus && window.keyboardProfile.layers.length > 1
                 },
                 {
+                    key: window.runtime.shellHint("ShortcutCheatsheet.layerSet"),
+                    action: "Enter an exact firmware layer number",
+                    visible: window.view === "keyboard" && !search.activeFocus && window.keyboardProfile.layers.length > 1
+                },
+                {
                     key: window.runtime.shellHint("ShortcutCheatsheet.viewList") + " / " + window.runtime.shellHint("ShortcutCheatsheet.viewKeyboard"),
                     action: "List / Keyboard views",
                     visible: !search.activeFocus
@@ -1370,14 +1340,9 @@ Item {
                     visible: window.listOverflow
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.zoom"),
-                    action: mapViewport.zoomed ? "Fit whole keyboard" : "Zoom into physical keyboard",
-                    visible: window.view === "keyboard" && !search.activeFocus
-                },
-                {
                     key: window.runtime.shellHint("ShortcutCheatsheet.page"),
                     action: "Page through overflowing keyboard details",
-                    visible: window.view === "keyboard" && !search.activeFocus && (window.mapPageOverflow || window.detailsOverflow)
+                    visible: window.view === "keyboard" && !search.activeFocus && window.detailsOverflow
                 },
                 {
                     key: window.runtime.shellHint("ShortcutCheatsheet.legend.focus_search"),
