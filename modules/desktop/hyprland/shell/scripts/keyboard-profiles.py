@@ -13,14 +13,30 @@ from pathlib import Path
 import json5
 from keymap_drawer.config import Config
 from keymap_drawer.parse import QmkJsonParser, ZmkKeymapParser
-from keymap_drawer.physical_layout import PhysicalLayoutGenerator
+from keymap_drawer.physical_layout import PhysicalLayoutGenerator, _parse_dts_layout
+
+
+class ZmkSourceParser(ZmkKeymapParser):
+    """Retain upstream-preprocessed bindings, which distinguish actions from tap labels."""
+
+    def _get_layers(self, dts):
+        parents = dts.get_compatible_nodes("zmk,keymap")
+        nodes = [node for parent in parents for node in parent.children if node.get_string("status") != "reserved"]
+        self.raw_bindings = [node.get_phandle_array("bindings") or [] for node in nodes]
+        return super()._get_layers(dts)
 
 
 def geometry(path, layout_name=None):
     """Convert keymap-drawer physical positions into the shell's key units."""
     config = Config()
-    if path.suffix.lower() in (".dts", ".dtsi"):
-        layout = PhysicalLayoutGenerator(config=config, dts_layout=path, layout_name=layout_name).generate()
+    if path.suffix.lower() in (".dts", ".dtsi", ".overlay"):
+        layouts = _parse_dts_layout(path, config.parse_config)
+        names = list(layouts.layouts)
+        if not layout_name and len(names) != 1:
+            raise ValueError("select a layout with --layout: " + ", ".join(names))
+        if layout_name and layout_name not in names:
+            raise ValueError(f"unknown layout {layout_name!r}; available: {', '.join(names)}")
+        layout = layouts.generate(layout_name=layout_name, key_size=config.draw_config.key_h)
         source = [{} for _ in layout.keys]
     else:
         info = json5.loads(path.read_text())
@@ -29,9 +45,10 @@ def geometry(path, layout_name=None):
             if len(names) != 1:
                 raise ValueError("select a layout with --layout: " + ", ".join(names))
             layout_name = names[0]
-        if layout_name not in names:
+        canonical = info.get("layout_aliases", {}).get(layout_name, layout_name)
+        if canonical not in names:
             raise ValueError(f"unknown layout {layout_name!r}; available: {', '.join(names)}")
-        source = info["layouts"][layout_name]["layout"]
+        source = info["layouts"][canonical]["layout"]
         layout = PhysicalLayoutGenerator(
             config=config,
             qmk_info_json=io.BytesIO(json.dumps(info).encode()),
@@ -63,24 +80,33 @@ def geometry(path, layout_name=None):
 def firmware_layers(path, keys):
     """Adapt saved firmware exports to keymap-drawer's parsing interfaces."""
     if path.suffix == ".keymap":
+        parser = ZmkSourceParser(Config().parse_config, None)
         with path.open() as stream:
-            parsed = ZmkKeymapParser(Config().parse_config, None).parse(stream)
+            parsed = parser.parse(stream)
         result = []
-        for name, entries in parsed["layers"].items():
-            if len(entries) != len(keys):
-                raise ValueError(f"ZMK layer {name}: {len(entries)} keys, expected {len(keys)}")
+        for (name, entries), raw_bindings in zip(parsed["layers"].items(), parser.raw_bindings, strict=True):
+            if len(entries) != len(keys) or len(raw_bindings) != len(keys):
+                raise ValueError(f"ZMK layer {name}: unexpected key count")
             codes, labels, holds = {}, {}, {}
-            for key, entry in zip(keys, entries, strict=True):
+            for key, entry, raw in zip(keys, entries, raw_bindings, strict=True):
                 spec = {"t": entry} if isinstance(entry, str) else entry
                 tap = spec.get("t", spec.get("tap", ""))
                 hold = spec.get("h", spec.get("hold", ""))
-                codes[key["id"]] = "KC_TRNS" if spec.get("type") == "trans" else tap
-                if tap and spec.get("type") != "trans":
+                action = raw.split(maxsplit=1)[0]
+                # Display legends from keymap-drawer are not necessarily HID outputs.
+                if action == "&trans":
+                    code = "KC_TRNS"
+                elif action in ("&kp", "&mt", "&lt"):
+                    code = tap
+                else:
+                    code = "KC_NO"
+                codes[key["id"]] = code
+                if tap and action not in ("&none", "&trans"):
                     labels[key["id"]] = tap
                 if hold:
                     holds[key["id"]] = {"description": hold}
             result.append({"name": name, "codes": codes, "labels": labels, "holds": holds})
-        return result
+        return result, {"combos": parsed.get("combos", [])}
 
     data = json5.loads(path.read_text())
     if isinstance(data.get("layout"), dict) and "revision" in data["layout"]:
@@ -108,7 +134,7 @@ def firmware_layers(path, keys):
                 if entry.get("customLabel"):
                     labels[key["id"]] = entry["customLabel"]
             result.append({"name": layer.get("title") or f"Layer {index}", "codes": codes, "labels": labels, "taps": taps, "holds": holds})
-        return result
+        return result, {}
 
     layers = data.get("layers", data.get("layout"))
     if not isinstance(layers, list):
@@ -170,7 +196,12 @@ def firmware_layers(path, keys):
         for layer in result:
             for field in ("codes", "labels"):
                 layer[field] = {ident: value for ident, value in layer[field].items() if ident not in omit}
-    return result
+    encoders = []
+    for encoder in data.get("encoders", []):
+        if len(encoder) != len(result) or any(not isinstance(pair, list) or len(pair) != 2 for pair in encoder):
+            raise ValueError("encoder actions must have one counterclockwise/clockwise pair per layer")
+        encoders.append({"layers": [{"ccw": str(pair[0]), "cw": str(pair[1])} for pair in encoder]})
+    return result, {"encoders": encoders} if encoders else {}
 
 
 def us_ansi():
@@ -308,8 +339,8 @@ def main():
         profile = {"version": 1, "id": "us-ansi", "name": "US ANSI (104)", "short": args.short_name, "keys": keys, "layers": layers}
     else:
         keys = geometry(args.geometry, args.layout)
-        layers = firmware_layers(args.keymap, keys) if args.keymap else []
-        profile = {"version": 1, "id": args.id, "name": args.name, "short": args.short_name, "keys": keys, "layers": layers}
+        layers, extras = firmware_layers(args.keymap, keys) if args.keymap else ([], {})
+        profile = {"version": 1, "id": args.id, "name": args.name, "short": args.short_name, "keys": keys, "layers": layers, **extras}
     save_profile(args.directory, profile, args.replace)
 
 
