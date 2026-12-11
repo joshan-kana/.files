@@ -80,6 +80,11 @@ def list_processes(sort):
             continue
         if not (0 <= cpu <= 10000 and 0 <= memory <= 100):
             continue
+        owned = uid == os.getuid() and pid != os.getpid()
+        try:
+            interruptible = owned and not protected_process(pid)
+        except OSError:
+            interruptible = False
         rows.append(
             {
                 "pid": pid,
@@ -89,7 +94,8 @@ def list_processes(sort):
                 "cpu": cpu,
                 "memory": memory,
                 "name": parts[3][:128],
-                "owned": uid == os.getuid() and pid != os.getpid(),
+                "owned": owned,
+                "interruptible": interruptible,
                 "vramBytes": vram_bytes(pid),
             }
         )

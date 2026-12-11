@@ -113,11 +113,11 @@ Item {
         selectedProcessStart = row.start;
         processSelectionActive = true;
         pendingProcessAction = "";
-        processStatus = row.name + " · PID " + row.pid + " · " + row.state + " · priority " + row.nice;
+        processStatus = row.name + " · PID " + row.pid + " · " + row.state + " · priority " + row.nice + (row.owned && !row.interruptible ? " · Protected desktop process" : "");
     }
     function requestProcessAction(action: string, value = 0): void {
         const process = selectedProcess;
-        if (!open || !showProcesses || !processSelectionActive || !resourceState.active || !resourceState.showProcesses || !process || !process.owned || processAction.running || !["pause", "resume", "terminate", "priority"].includes(action))
+        if (!open || !showProcesses || !processSelectionActive || !resourceState.active || !resourceState.showProcesses || !process || !process.owned || (action !== "priority" && !process.interruptible) || processAction.running || !["pause", "resume", "terminate", "priority"].includes(action))
             return;
         if (action === "pause" || action === "terminate") {
             if (pendingProcessAction !== action) {
@@ -834,7 +834,7 @@ Item {
                             width: parent.width
                             runtime: panel.runtime
                             theme: panel.theme
-                            text: panel.processStatus || (panel.selectedProcess?.name || "") + " · " + (panel.selectedProcess?.owned ? "User owned" : "Read-only system process")
+                            text: panel.processStatus || (panel.selectedProcess?.name || "") + " · " + (!panel.selectedProcess?.owned ? "Read-only system process" : panel.selectedProcess?.interruptible ? "User owned" : "Protected desktop process")
                             textRole: ShellText.Utility
                             wrapMode: Text.WordWrap
                         }
@@ -853,7 +853,7 @@ Item {
                                 title: panel.pendingProcessAction === "pause" ? "Confirm pause" : panel.selectedProcess?.state === "T" ? "Resume" : "Pause"
                                 icon: panel.pendingProcessAction === "pause" ? DesktopIcons.actionGlyph("confirm") : panel.selectedProcess?.state === "T" ? "󰐊" : "󰏤"
                                 shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "pause" ? "ResourceDashboard.confirmProcess" : panel.selectedProcess?.state === "T" ? "ResourceDashboard.resume" : "ResourceDashboard.pause")
-                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.owned && !panel.processAction.running
+                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.interruptible && !panel.processAction.running
                                 onActivated: panel.requestProcessAction(panel.pendingProcessAction === "pause" ? "pause" : panel.selectedProcess?.state === "T" ? "resume" : "pause")
                             }
                             ShellAction {
@@ -867,7 +867,7 @@ Item {
                                 title: panel.pendingProcessAction === "terminate" ? "Confirm terminate" : "Terminate"
                                 icon: DesktopIcons.actionGlyph(panel.pendingProcessAction === "terminate" ? "confirm" : "delete")
                                 shortcut: panel.runtime.shellHint(panel.pendingProcessAction === "terminate" ? "ResourceDashboard.confirmProcess" : "ResourceDashboard.terminate")
-                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.owned && !panel.processAction.running
+                                enabled: panel.processSelectionActive && !!panel.selectedProcess?.interruptible && !panel.processAction.running
                                 onActivated: panel.requestProcessAction("terminate")
                             }
                         }
