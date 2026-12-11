@@ -258,6 +258,10 @@ const shortLegends = {
   MS_BTN1: "Mouse1",
   MS_BTN2: "Mouse2",
   MS_BTN3: "Mouse3",
+  VOLD: "Volume −",
+  VOLU: "Volume +",
+  RGB_VAD: "RGB −",
+  RGB_VAI: "RGB +",
 };
 
 function legend(raw) {
