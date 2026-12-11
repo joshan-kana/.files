@@ -376,8 +376,6 @@ in
         home.shellAliases = {
           gs = "git status";
           gf = "git fetch --prune";
-          gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
-          gm = "gh pr merge --auto --delete-branch --squash";
           gl = "git log";
           gb = "git branch -avv";
           gw = "git switch";
@@ -521,7 +519,11 @@ in
 
   gh = _: {
     home = { config, ... }: {
-      home.shellAliases.dh = "gh dash";
+      home.shellAliases = {
+        dh = "gh dash";
+        gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
+        gm = "gh pr merge --auto --delete-branch --squash";
+      };
       home.packages = [ pkgs.gh-dash ];
       programs.gh.extensions = [
         pkgs.gh-dash
