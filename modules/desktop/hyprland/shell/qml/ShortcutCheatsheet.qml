@@ -27,6 +27,12 @@ Item {
     readonly property var installedBoards: parseBoardIndex(boardIndex.text())
     readonly property var keyboardProfile: parseProfile(boardFile.text())
     readonly property var keyboardMatches: open && view === "keyboard" ? ShortcutMap.matches(keyboardProfile, filteredBindings, modifierFilter, layerIndex) : ({})
+    readonly property var selectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, selectedKey)
+    onKeyboardProfileChanged: {
+        layerIndex = Math.min(layerIndex, Math.max(0, keyboardProfile.layers.length - 1));
+        if (!keyboardProfile.keys.some(key => key.id === selectedKey))
+            selectedKey = "";
+    }
     property string modifierFilter: "all"
     property int layerIndex: 0
     property string selectedKey: ""
@@ -105,12 +111,16 @@ Item {
 
     function previewBindings(): var {
         const result = [];
-        for (const binding of filteredBindings) {
-            if (modifierFilter !== "all" && !(binding.mods || []).includes(modifierFilter))
-                continue;
-            result.push(binding);
-            if (result.length === 12)
-                break;
+        for (const key of keyboardProfile.keys) {
+            for (const binding of keyboardMatches[key.id] || []) {
+                result.push({
+                    key: binding.key,
+                    description: binding.description,
+                    physicalId: key.id
+                });
+                if (result.length === 6)
+                    return result;
+            }
         }
         return result;
     }
@@ -475,7 +485,7 @@ Item {
 
             Item {
                 id: viewControls
-                height: 44
+                height: window.view === "keyboard" && width < 820 ? 88 : 44
                 anchors {
                     top: searchBox.bottom
                     left: parent.left
@@ -496,6 +506,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "List"
+                        actionId: window.view === "keyboard" ? "ShortcutCheatsheet.view" : ""
                         active: window.view === "list"
                         onActivated: {
                             preferences.set("view", "list");
@@ -511,6 +522,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: "Keyboard"
+                        actionId: window.view === "list" ? "ShortcutCheatsheet.view" : ""
                         active: window.view === "keyboard"
                         onActivated: {
                             preferences.set("view", "keyboard");
@@ -521,6 +533,7 @@ Item {
 
                 Row {
                     anchors.right: parent.right
+                    y: viewControls.height > 44 ? 44 : 0
                     spacing: window.theme.spacing2
                     visible: window.view === "keyboard"
 
@@ -533,6 +546,7 @@ Item {
                         compact: true
                         horizontalCompact: true
                         title: (window.installedBoards.find(board => board.id === window.boardId)?.name || "No keyboard") + "  ↻"
+                        actionId: "ShortcutCheatsheet.board"
                         onActivated: {
                             window.nextBoard();
                             keySink.forceActiveFocus();
@@ -553,6 +567,7 @@ Item {
                                 meh: "Meh",
                                 shift: "Shift"
                             })[window.modifierFilter]
+                        actionId: "ShortcutCheatsheet.modifiers"
                         onActivated: {
                             window.cycleModifier();
                             keySink.forceActiveFocus();
@@ -560,7 +575,7 @@ Item {
                     }
 
                     ShellAction {
-                        width: 100
+                        width: 56
                         height: 40
                         runtime: window.runtime
                         theme: window.theme
@@ -568,7 +583,24 @@ Item {
                         compact: true
                         horizontalCompact: true
                         visible: window.keyboardProfile.layers.length > 1
-                        title: "Layer " + window.layerIndex
+                        title: "◀"
+                        actionId: "ShortcutCheatsheet.layerPrevious"
+                        onActivated: {
+                            window.changeLayer(-1);
+                            keySink.forceActiveFocus();
+                        }
+                    }
+                    ShellAction {
+                        width: 160
+                        height: 40
+                        runtime: window.runtime
+                        theme: window.theme
+                        motion: window.motion
+                        compact: true
+                        horizontalCompact: true
+                        visible: window.keyboardProfile.layers.length > 1
+                        title: (window.keyboardProfile.layers[window.layerIndex]?.name || "Layer " + window.layerIndex) + " ▶"
+                        actionId: "ShortcutCheatsheet.layerNext"
                         onActivated: {
                             window.changeLayer(1);
                             keySink.forceActiveFocus();
@@ -619,6 +651,7 @@ Item {
                                 window.selectedKey = id;
                                 keySink.forceActiveFocus();
                             }
+                            onKeyHovered: id => window.selectedKey = id
                         }
                     }
                 }
@@ -638,8 +671,14 @@ Item {
                             if (!window.keyboardProfile.layers.length)
                                 return "Physical layout only · Firmware mapping unavailable";
                             const selected = window.keyboardProfile.keys.find(key => key.id === window.selectedKey);
-                            const code = selected ? window.keyboardProfile.layers[window.layerIndex].codes?.[selected.id] : "";
-                            return selected ? ("Key " + (ShortcutMap.legend(code) || code || selected.id)) : "Select a key to inspect its shortcuts · matching shortcuts below";
+                            if (!selected)
+                                return "Hover or select a key · matching shortcuts below";
+                            const assignment = window.selectedAssignment;
+                            const tap = ShortcutMap.legend(assignment.code) || ShortcutMap.tapDescription(assignment.tap);
+                            const hold = ShortcutMap.holdDescription(assignment.hold);
+                            if (tap && hold)
+                                return "Tap: " + tap + "  ·  Hold: " + hold;
+                            return tap ? "Key " + tap : hold ? "Hold: " + hold : "Key " + selected.id;
                         }
                         font.family: window.runtime.fontSans
                         font.pixelSize: window.theme.fontSize(14)
@@ -676,6 +715,20 @@ Item {
                                     font.family: window.runtime.fontSans
                                     font.pixelSize: window.theme.fontSize(16)
                                     elide: Text.ElideRight
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onEntered: {
+                                            if (modelData.physicalId)
+                                                window.selectedKey = modelData.physicalId;
+                                        }
+                                        onClicked: {
+                                            if (modelData.physicalId)
+                                                window.selectedKey = modelData.physicalId;
+                                            keySink.forceActiveFocus();
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -843,15 +896,7 @@ Item {
                     ] : window.view === "keyboard" ? [
                         {
                             shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.keys"),
-                            label: "Select"
-                        },
-                        {
-                            shortcut: window.runtime.shellHint("ShortcutCheatsheet.board"),
-                            label: "Board"
-                        },
-                        {
-                            shortcut: window.runtime.shellHint("ShortcutCheatsheet.view"),
-                            label: "List"
+                            label: "Navigate keys"
                         },
                         {
                             shortcut: window.runtime.shellHint("ShortcutCheatsheet.search"),

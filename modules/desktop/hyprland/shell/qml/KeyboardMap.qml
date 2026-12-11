@@ -13,6 +13,7 @@ Item {
     property string selectedKey: ""
 
     signal keySelected(string id)
+    signal keyHovered(string id)
 
     readonly property var keys: profile?.keys || []
     readonly property var bounds: measure(keys)
@@ -60,14 +61,18 @@ Item {
 
             readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
             readonly property bool selected: board.selectedKey === modelData.id
-            readonly property string firmwareCode: String(board.profile.layers?.[board.layerIndex]?.codes?.[modelData.id] || "")
-            readonly property string legend: ShortcutMap.legend(firmwareCode) || modelData.label || ""
+            readonly property var assignment: ShortcutMap.effectiveKey(board.profile, board.layerIndex, modelData.id)
+            readonly property string legend: ShortcutMap.legend(assignment.code) || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
 
             x: board.offsetX + (modelData.x - board.bounds.x) * board.keyScale
             y: board.offsetY + (modelData.y - board.bounds.y) * board.keyScale
             width: modelData.w * board.keyScale
             height: modelData.h * board.keyScale
             rotation: modelData.angle || 0
+            Accessible.role: Accessible.Button
+            Accessible.name: legend || modelData.id
+            Accessible.description: highlighted ? "Has desktop shortcuts" : "No matching desktop shortcuts"
+            Accessible.onPressAction: board.keySelected(keycap.modelData.id)
             radius: Math.min(width, height) * 0.17
             color: highlighted ? board.theme.blend(board.theme.controlBase, board.theme.progressColor, board.theme.dark ? 0.34 : 0.24) : board.theme.controlBase
             border.color: selected || hovered.containsMouse ? board.theme.progressColor : highlighted ? board.theme.readableRoleColor("workspace") : board.theme.outline
@@ -89,6 +94,7 @@ Item {
                 id: hovered
                 anchors.fill: parent
                 hoverEnabled: true
+                onEntered: board.keyHovered(keycap.modelData.id)
                 onClicked: board.keySelected(keycap.modelData.id)
             }
         }
