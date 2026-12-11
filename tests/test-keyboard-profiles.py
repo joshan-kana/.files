@@ -168,7 +168,8 @@ class ImportContracts(unittest.TestCase):
         keys = [{"id": f"k{i}"} for i in range(4)]
         layers, metadata = profiles.firmware_layers(source, keys)
         self.assertEqual(layers[0]["codes"]["k1"], "KC_NO")
-        self.assertEqual(layers[0]["labels"]["k1"], "1")
+        self.assertEqual(layers[0]["taps"]["k1"], {"code": "MO", "layer": 1})
+        self.assertNotIn("k1", layers[0]["labels"])
         self.assertEqual(layers[0]["codes"]["k2"], "1")
         self.assertEqual(layers[1]["codes"]["k0"], "KC_NO")
         self.assertEqual(layers[1]["codes"]["k1"], "KC_TRNS")
