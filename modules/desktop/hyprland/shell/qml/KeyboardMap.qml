@@ -17,6 +17,10 @@ Item {
 
     readonly property var keys: profile?.keys || []
     readonly property var bounds: measure(keys)
+    // Small keys stay pointer-usable; the parent viewport scrolls when necessary.
+    readonly property real minimumScale: theme.minActionTarget / Math.max(0.25, bounds.minKey)
+    implicitWidth: bounds.w * minimumScale + 12
+    implicitHeight: bounds.h * minimumScale + 12
     readonly property real keyScale: Math.min((width - 12) / Math.max(1, bounds.w), (height - 12) / Math.max(1, bounds.h))
     readonly property real offsetX: (width - bounds.w * keyScale) / 2
     readonly property real offsetY: (height - bounds.h * keyScale) / 2
@@ -27,13 +31,16 @@ Item {
                 x: 0,
                 y: 0,
                 w: 1,
-                h: 1
+                h: 1,
+                minKey: 1
             };
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
         let maxY = -Infinity;
+        let minKey = Infinity;
         for (const key of layout) {
+            minKey = Math.min(minKey, key.w, key.h);
             const angle = (key.angle || 0) * Math.PI / 180;
             const halfW = (Math.abs(Math.cos(angle)) * key.w + Math.abs(Math.sin(angle)) * key.h) / 2;
             const halfH = (Math.abs(Math.sin(angle)) * key.w + Math.abs(Math.cos(angle)) * key.h) / 2;
@@ -48,7 +55,8 @@ Item {
             x: minX,
             y: minY,
             w: maxX - minX,
-            h: maxY - minY
+            h: maxY - minY,
+            minKey: minKey
         };
     }
 

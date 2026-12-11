@@ -144,6 +144,8 @@ Item {
         preferences.set("keyboard", installedBoards[(current + 1) % installedBoards.length].id);
         layerIndex = 0;
         selectedKey = "";
+        mapViewport.contentX = 0;
+        mapViewport.contentY = 0;
     }
 
     function moveSelection(direction: string): void {
@@ -153,6 +155,7 @@ Item {
         const selected = keys.find(key => key.id === selectedKey);
         if (!selected) {
             selectedKey = keys[0].id;
+            mapViewport.revealSelection();
             return;
         }
         const sx = selected.x + selected.w / 2;
@@ -172,8 +175,10 @@ Item {
                 next = key;
             }
         }
-        if (next)
+        if (next) {
             selectedKey = next.id;
+            mapViewport.revealSelection();
+        }
     }
 
     visible: open || closing
@@ -658,35 +663,57 @@ Item {
                     font.pixelSize: window.theme.fontSize(14)
                 }
 
-                Loader {
-                    id: mapLoader
+                Flickable {
+                    id: mapViewport
                     anchors {
                         top: parent.top
                         left: parent.left
                         right: parent.right
                     }
                     height: parent.height * 0.73
-                    active: window.open && window.view === "keyboard" && window.keyboardProfile.keys.length > 0
-                    sourceComponent: Component {
-                        KeyboardMap {
-                            runtime: window.runtime
-                            theme: window.theme
-                            profile: window.keyboardProfile
-                            layerIndex: window.layerIndex
-                            matches: window.keyboardMatches
-                            selectedKey: window.selectedKey
-                            onKeySelected: id => {
-                                window.selectedKey = id;
-                                keySink.forceActiveFocus();
+                    clip: true
+                    contentWidth: mapLoader.width
+                    contentHeight: mapLoader.height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    function revealSelection(): void {
+                        const map = mapLoader.item;
+                        const key = window.keyboardProfile.keys.find(item => item.id === window.selectedKey);
+                        if (!map || !key)
+                            return;
+                        const left = map.offsetX + (key.x - map.bounds.x) * map.keyScale;
+                        const top = map.offsetY + (key.y - map.bounds.y) * map.keyScale;
+                        const padding = 12;
+                        contentX = Math.max(0, Math.min(contentWidth - width, left < contentX + padding ? left - padding : left + key.w * map.keyScale > contentX + width - padding ? left + key.w * map.keyScale - width + padding : contentX));
+                        contentY = Math.max(0, Math.min(contentHeight - height, top < contentY + padding ? top - padding : top + key.h * map.keyScale > contentY + height - padding ? top + key.h * map.keyScale - height + padding : contentY));
+                    }
+
+                    Loader {
+                        id: mapLoader
+                        width: Math.max(mapViewport.width, item?.implicitWidth || 0)
+                        height: Math.max(mapViewport.height, item?.implicitHeight || 0)
+                        active: window.open && window.view === "keyboard" && window.keyboardProfile.keys.length > 0
+                        sourceComponent: Component {
+                            KeyboardMap {
+                                runtime: window.runtime
+                                theme: window.theme
+                                profile: window.keyboardProfile
+                                layerIndex: window.layerIndex
+                                matches: window.keyboardMatches
+                                selectedKey: window.selectedKey
+                                onKeySelected: id => {
+                                    window.selectedKey = id;
+                                    keySink.forceActiveFocus();
+                                }
+                                onKeyHovered: id => window.selectedKey = id
                             }
-                            onKeyHovered: id => window.selectedKey = id
                         }
                     }
                 }
 
                 Column {
                     anchors {
-                        top: mapLoader.bottom
+                        top: mapViewport.bottom
                         left: parent.left
                         right: parent.right
                         topMargin: window.theme.spacing3
@@ -695,12 +722,37 @@ Item {
                     visible: window.keyboardProfile.keys.length > 0
 
                     Text {
+                        width: parent.width
+                        visible: (window.keyboardProfile.encoders || []).length > 0
+                        text: (window.keyboardProfile.encoders || []).map((encoder, index) => {
+                            const actions = encoder.layers?.[window.layerIndex];
+                            if (!actions)
+                                return "";
+                            return "Encoder" + (window.keyboardProfile.encoders.length > 1 ? " " + (index + 1) : "") + ":  ↶ " + ShortcutMap.legend(actions.ccw) + "  ·  ↷ " + ShortcutMap.legend(actions.cw);
+                        }).filter(Boolean).join("   ·   ")
+                        wrapMode: Text.Wrap
+                        font.family: window.runtime.fontSans
+                        font.pixelSize: window.theme.fontSize(13)
+                        color: window.theme.textMuted
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: (window.keyboardProfile.combos || []).length > 0
+                        text: (window.keyboardProfile.combos || []).length + " firmware combo(s) defined · multi-key actions are not represented as individual shortcuts"
+                        wrapMode: Text.Wrap
+                        font.family: window.runtime.fontSans
+                        font.pixelSize: window.theme.fontSize(13)
+                        color: window.theme.textMuted
+                    }
+
+                    Text {
                         text: {
                             if (!window.keyboardProfile.layers.length)
                                 return "Physical layout only · Firmware mapping unavailable";
                             const selected = window.keyboardProfile.keys.find(key => key.id === window.selectedKey);
                             if (!selected)
-                                return "Hover or select a key · matching shortcuts below";
+                                return (mapViewport.contentWidth > mapViewport.width + 1 || mapViewport.contentHeight > mapViewport.height + 1 ? "Drag to pan · " : "") + "Hover or select a key · matching shortcuts below";
                             const assignment = window.selectedAssignment;
                             const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
                             const macro = !!assignment.tap?.macro;
