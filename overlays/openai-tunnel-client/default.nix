@@ -16,11 +16,11 @@ _: {
               unzip,
             }:
             let
-              version = "0.0.22";
+              version = "0.0.23";
               hashes = {
-                aarch64-darwin = "sha256-T947/fYYR0n1YzaZ955eYwS2hFmq0Zuul/NQ9ijt3o8=";
-                aarch64-linux = "sha256-lGuHafwbmOXjDnAcI7uM+6W1tGwgtfzOmPQKchmqY+w=";
-                x86_64-linux = "sha256-QWCqEXMROclAO3H6kLxKkvloC4WvE9jWXlfe3GjJSsU=";
+                aarch64-darwin = "sha256-X7fV50tlXHIj5/QujtPuouNUS+mL//S03dzThI30+HA=";
+                aarch64-linux = "sha256-zi3XtrGjPsCf3W6kSHnthu0f9xcNwk87OsfzETToT/8=";
+                x86_64-linux = "sha256-AoNYemZuc5Q+bB7PxlDotj6vpXqhvVqHqmYj1TG8jL0=";
               };
               system = stdenvNoCC.hostPlatform.system;
               asset =

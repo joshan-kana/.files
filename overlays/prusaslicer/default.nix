@@ -10,8 +10,8 @@ _: {
             }
             {
               release = {
-                version = "2.9.7";
-                hash = "sha256-9zX51SeCPRWdmsHo+Ezht06lcecF5w5yO+5UbQcNtgs=";
+                version = "2.9.8";
+                hash = "sha256-UZd1XiTz8R01S4kguV267SAEmtTOpwZW0qf36YFxosM=";
               };
               pname = "prusa-slicer";
               appName = "PrusaSlicer.app";
