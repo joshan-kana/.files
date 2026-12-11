@@ -180,6 +180,9 @@ in
                 ''
             )
           );
+        }
+        // lib.optionalAttrs isDarwin {
+          macos_option_as_alt = "both";
         };
       };
     };
