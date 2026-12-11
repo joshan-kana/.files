@@ -146,6 +146,19 @@ async def storage_health():
         bus.disconnect()
 
 
+def protected_process(pid):
+    """Recognize critical desktop processes across Nix wrappers and service units."""
+    process = PROC / str(pid)
+    executable = os.readlink(process / "exe").rsplit("/", 1)[-1]
+    binary = executable.removeprefix(".").removesuffix("-wrapped").casefold()
+    if binary in {"hyprland", "quickshell", "desktop-shell-spectrum", "systemd", "dbus-daemon", "pipewire", "wireplumber"}:
+        return True
+    protected_units = {"wayland-wm@hyprland.desktop.service", "desktop-shell.service", "desktop-shell-spectrum.service"}
+    return any(
+        unit in protected_units for line in (process / "cgroup").read_text().splitlines() for unit in line.rsplit(":", 1)[-1].split("/")
+    )
+
+
 def act(action, pid, start, value=None):
     """Operate on a validated process identity without privilege escalation."""
     if action not in (*ACTIONS, "priority"):
@@ -158,8 +171,7 @@ def act(action, pid, start, value=None):
             raise PermissionError("Only processes owned by this user may be managed")
         if identity(pid)["start"] != start:
             raise ValueError("Process identity changed")
-        name = (PROC / str(pid) / "comm").read_text().strip()
-        if name.lower() in {"hyprland", "quickshell", "systemd", "dbus-daemon", "pipewire", "wireplumber"} and action in ACTIONS:
+        if action in ACTIONS and protected_process(pid):
             raise ValueError("Cannot interrupt a critical desktop service from the shell")
         if action == "priority":
             if not isinstance(value, int) or not -20 <= value <= 19:
