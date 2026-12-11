@@ -202,15 +202,6 @@
           "ScreenshotPicker.resetEncoding" = "X";
           "ScreenshotPicker.preset" = "V";
         };
-        clipboard = {
-          "ClipboardPanel.actionMenu" = "ALT+ENTER";
-          "ClipboardPanel.close" = "ESC";
-          "ClipboardPanel.copy" = "ENTER";
-          "ClipboardPanel.focusSearch" = "TAB";
-          "ClipboardPanel.halfPage" = "U/D · PGUP/PGDN";
-          "ClipboardPanel.navigateList" = "NAV_VERTICAL";
-          "ClipboardPanel.navigateSearch" = "NAV_VERTICAL_ARROWS";
-        };
         controls = {
           "SystemContent.lyricsToggle" = "Z";
           "SystemContent.lyricsDetails" = "SHIFT+Z";

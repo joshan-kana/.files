@@ -16,7 +16,6 @@ Item {
     required property RuntimeConfig runtime
     required property Theme theme
     required property Motion motion
-    required property ClipboardPanel clipboardPanel
 
     // Registered destinations share the root palette's search and action UI.
     // Their implementation is loaded only when the destination is entered.
