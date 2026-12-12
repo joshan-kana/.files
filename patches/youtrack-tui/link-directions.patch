@@ -1,0 +1,83 @@
+diff --git a/src/custom/screens.tsx b/src/custom/screens.tsx
+index bbeceff..8d0f14b 100644
+--- a/src/custom/screens.tsx
++++ b/src/custom/screens.tsx
+@@ -226,10 +226,13 @@ async function issueApi(id: string, resource: "links" | "attachments"): Promise<
+ }
+ 
+ function linkedRows(links: Entry[]): Entry[] {
+-  return links.flatMap(link => entries(link.issues).map(issue => ({
+-    ...issue,
+-    relation: display(record(link.linkType).sourceToTarget ?? record(link.linkType).name),
+-  })));
++  return links.flatMap(link => {
++    const kind = record(link.linkType);
++    const relation = link.direction === "INWARD"
++      ? kind.targetToSource ?? kind.sourceToTarget ?? kind.name
++      : kind.sourceToTarget ?? kind.targetToSource ?? kind.name;
++    return entries(link.issues).map(issue => ({...issue, relation: display(relation)}));
++  });
+ }
+ 
+ function openAttachment(file: Entry): void {
+@@ -400,6 +403,17 @@ export function GroupMembersScreen({ data, params, selected, onSelect, focused }
+ }
+ 
+ type LinkType = {id: string; name: string; sourceToTarget?: string; targetToSource?: string};
++type LinkDirection = {id: string; label: string; type: string};
++
++function linkDirections(types: LinkType[]): LinkDirection[] {
++  return types.flatMap(kind => {
++    const names = [kind.sourceToTarget, kind.targetToSource]
++      .filter((name): name is string => typeof name === "string" && name.trim() !== "");
++    return [...new Set(names.length ? names : [kind.name])].map((name, index) => ({
++      id: kind.id + ":" + index, label: name, type: name,
++    }));
++  });
++}
+ 
+ async function issueLinkTypes(): Promise<LinkType[]> {
+   const instance = process.env.YOUTRACK_URL;
+@@ -432,7 +446,7 @@ export function LinkIssueScreen({runtime, params, onNavigate, focused}: ScreenCo
+   const inFlight = useRef(false);
+   const typesQuery = useQuery({queryKey:["youtrack-link-types"],queryFn:issueLinkTypes});
+   const matching = useOperationQuery("issue.search", {query,limit:30,offset:0}, {enabled: query.length > 0});
+-  const types = typesQuery.data ?? [];
++  const types = linkDirections(typesQuery.data ?? []);
+   const candidates = entries(matching.data).filter(issue => display(issue.id) !== issueId && display(issue.idReadable) !== issueId);
+   const selectedType = types[typeCursor];
+   const selectedIssue = candidates[targetCursor];
+@@ -447,7 +461,7 @@ export function LinkIssueScreen({runtime, params, onNavigate, focused}: ScreenCo
+       await runtime.executeOperation("issue.link", {
+         targetIssueId: issueId,
+         issueToLinkId: display(selectedIssue.id ?? selectedIssue.idReadable),
+-        linkType: selectedType.name,
++        linkType: selectedType.type,
+       });
+       await invalidateOperationQueries(cache,runtime,"issue.link");
+       onNavigate("issue",{id:issueId});
+@@ -495,13 +509,13 @@ export function LinkIssueScreen({runtime, params, onNavigate, focused}: ScreenCo
+           const current = Math.max(0,typeCursor-maxRows+1)+index;
+           return <Text key={kind.id} color={current===typeCursor ? theme.accent : theme.text}
+             backgroundColor={current===typeCursor ? theme.selected : undefined}>
+-            {current===typeCursor ? "▸ " : "  "}{fit(kind.sourceToTarget ?? kind.name,Math.max(12,size.width-10))}
++            {current===typeCursor ? "▸ " : "  "}{fit(kind.label,Math.max(12,size.width-10))}
+           </Text>;
+         })}
+     </Box> : stage === "search" ? <Box flexDirection="column">
+       <Text color={theme.muted}>Search target issue</Text><Text color={theme.accent}>/ {search}<Text inverse> </Text></Text>
+     </Box> : stage === "issues" ? <Box flexDirection="column">
+-      <Text color={theme.muted}>Target for {selectedType?.sourceToTarget ?? selectedType?.name}</Text>
++      <Text color={theme.muted}>Target for {selectedType?.label}</Text>
+       {matching.isPending ? <Text>Searching…</Text> : matching.error ? <Text color={theme.error}>{matching.error.message}</Text> :
+         candidates.length ? candidates.slice(Math.max(0,targetCursor-maxRows+1),Math.max(0,targetCursor-maxRows+1)+maxRows).map((issue,index) => {
+           const current = Math.max(0,targetCursor-maxRows+1)+index;
+@@ -512,7 +526,7 @@ export function LinkIssueScreen({runtime, params, onNavigate, focused}: ScreenCo
+         }) : <Text color={theme.muted}>No matching issues. / Change search.</Text>}
+     </Box> : <Box flexDirection="column">
+       <Text bold color={theme.warning}>Confirm relationship</Text>
+-      <Text>{fit(`${issueId} ${selectedType?.sourceToTarget ?? selectedType?.name ?? ""} ${display(selectedIssue?.idReadable ?? selectedIssue?.id)}`,Math.max(12,size.width-10))}</Text>
++      <Text>{fit(`${issueId} ${selectedType?.label ?? ""} ${display(selectedIssue?.idReadable ?? selectedIssue?.id)}`,Math.max(12,size.width-10))}</Text>
+       <Text color={theme.muted}>{fit(display(selectedIssue?.summary),Math.max(12,size.width-10))}</Text>
+       <Text color={theme.muted}>{busy ? "Creating…" : "Enter/y Create link · n Cancel"}</Text>
+     </Box>}

@@ -1,0 +1,3740 @@
+diff --git a/README.md b/README.md
+index 2162c3a..85c6573 100644
+--- a/README.md
++++ b/README.md
+@@ -32,7 +32,7 @@ Styled out-of-the-box with a vibrant **Catppuccin Mocha** color palette, `yt-tui
+   - **Assigning**: Quickly assign tickets with a **live autocomplete dropdown** that filters project members as you type. Navigate suggestions with `↑`/`↓` and select with `Tab`/`Enter`. Still supports free-text entry: type `me` to self-assign, `unassigned`/`-` to unassign.
+   - **Commenting**: Write and submit markdown comments directly from the detail view.
+   - **Linked Issues**: Displays grouped relations (e.g., parent/subtask, depends on, etc.) with quick jump navigation on `Enter`.
+-  - **Task Attachments**: Lists issue files and attachments with their sizes; download and open them directly via `xdg-open` on `Enter`.
++  - **Task Attachments**: Lists issue files and attachments with their sizes; download and open them with the operating system's default application on `Enter`.
+ - **🛡️ Native REST API Integration**: Directly interacts with YouTrack REST API endpoints, completely avoiding Python keyring lockouts, credential corruption, or subprocess TTY issues.
+ 
+ ---
+@@ -105,7 +105,7 @@ When you pass a URL:
+ 
+ ## ⚙️ Configuration
+ 
+-`yt-tui` loads its user settings and credentials from a JSON file located at `~/.config/yt-tui/config.json`. The file and its parent directories are automatically created with default settings on the first run.
++`yt-tui` loads its user settings and credentials from a JSON file located at `~/.config/youtrack/config.json`. The file and its parent directories are automatically created with default settings on the first run.
+ 
+ ### Environment Variables & `.env` Files (Optional)
+ You can resolve values in `config.json` dynamically from environment variables by prefixing the value with `$`. For example:
+@@ -119,7 +119,7 @@ You can resolve values in `config.json` dynamically from environment variables b
+ 
+ When `yt-tui` encounters a value starting with `$`, it resolves it using:
+ 1. **System Environment Variables**: (e.g., `os.Getenv("SOMETOKEN")`).
+-2. **Local/Config `.env` Files**: It checks for the variable definition in a local `.env` file in the current working directory, falling back to `~/.config/yt-tui/.env`.
++2. **Local/Config `.env` Files**: It checks for the variable definition in a local `.env` file in the current working directory, falling back to `~/.config/youtrack/.env`.
+ 
+ If you do not specify a `url` or `token` in `config.json` at all, `yt-tui` will check standard fallback variables: `YOUTRACK_BASE_URL` and `YOUTRACK_TOKEN`.
+ 
+@@ -360,8 +360,8 @@ Example board action:
+ * `Tab` / `Shift+Tab`: Cycle focus forwards/backwards between the Description, Comments, Links (Parents/Children), and Attachments viewports.
+ * `↑` / `↓` (or `k` / `j`): Scroll/navigate within the active viewport. In the Comments, Links, and Attachments viewports, this moves the selection cursor.
+ * `Enter` (in Links viewport): Jump directly to the highlighted parent/child task.
+-* `Enter` (in Attachments viewport): Download the highlighted attachment and open it with `xdg-open`.
+-* `d` (in Links viewport): Delete the highlighted link (with confirmation).
++* `Enter` (in Attachments viewport): Download the highlighted attachment and open it with the operating system's default application (`open` on macOS, `xdg-open` on Linux).
++* `L`: Create a relationship using the instance's live link types, searchable target issues, and a confirmation preview. `d` (in Links viewport): Delete the highlighted link (with confirmation).
+ * `d` (in Attachments viewport): Delete the highlighted attachment (with confirmation).
+ * `Ctrl+f`: Open the file browser popup to pick and attach files from your computer to the issue immediately. Press `z` in the file browser to jump to a directory from [zoxide](https://github.com/ajeetdsouza/zoxide) (`zoxide` must be on `PATH`). Type to filter, `↑`/`↓` to move, `Enter` to jump, `Esc` to return to the browser.
+ * `Ctrl+g`: View the description (when focusing the Description viewport) or the currently selected comment (when focusing the Comments viewport) in your preferred external editor without saving changes.
+@@ -406,3 +406,27 @@ TeamsTUI is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+ ## Thanks For Visiting
+ Hope you liked it. Wanna **[buy Me a coffee](https://www.buymeacoffee.com/nospor)**?
+ 
++
++### Saved searches and navigation
++
++Press `V` in the terminal interface to open the saved-search picker. These searches are read from YouTrack, including searches shared with the account. Type to filter, use the arrow keys or Tab to select, and press Enter to open a search. `Ctrl+F` toggles the selected search as the favourite view, `Ctrl+R` reloads searches, and Escape closes the picker.
++
++Reopening a recently viewed issue restores its cached content without waiting for the same requests again. Press `r` while viewing an issue to refresh it explicitly. Successful edits invalidate the cached data, and older snapshots expire automatically.
++
++### Typed project fields
++
++The create/edit form loads the selected project's actual YouTrack field schema. Single-value fields open a searchable selector, multi-value fields allow multiple choices, and date fields open a keyboard calendar. Focus custom fields with Tab, choose a field with Left/Right, and press Enter. In selectors, type to filter, use Up/Down to navigate, press Enter or Space to select, and Esc to close. In the calendar, Left/Right move by day, Up/Down by week, PgUp/PgDn by month, `t` selects today, Enter confirms the selected day, and `x` clears the date. The form follows its focused field when the terminal is short.
++
++The configuration lives at `~/.config/youtrack/config.json`, with a one-time import from the older `yt-tui` config when the new file is missing. Credentials and settings are saved with owner-only file permissions.
++
++### Declarative preferences
++
++Optional application preferences are read from `~/.config/yt-tui/preferences.json`, and the runtime palette is read from `~/.config/yt-tui/theme.json`. These read-only files can be supplied by a configuration manager independently of the writable `~/.config/youtrack/config.json`, which retains credentials, server accounts, favourites and other application-owned state. The preferences file accepts `settings` and `keys` objects; `settings.actions` contains project-specific or default quick-action templates. Unspecified settings retain the application's existing values. Saving mutable state does not overwrite declaratively managed choices.
++
++### Issue relationships and navigation
++
++Press `L` on an issue to choose a relationship type returned by YouTrack, search for a target issue, select it, and review the direction and target before confirming. Esc moves backward without making changes. In standard navigation, `Ctrl+D` and `Ctrl+U` move by half a page; Home/End and `G` go to the ends when supported by the focused view. Text inputs preserve ordinary typing.
++
++### Issue details
++
++Issue details use four adjacent sections on wider terminals. In compact terminals the focused section fills the available space; Tab and Shift+Tab switch between Description, Comments, Links, and Attachments without losing the issue context. The metadata header and context-sensitive shortcuts adapt to the available width, and custom category labels reflect the actual project fields.
+diff --git a/internal/config/config.go b/internal/config/config.go
+index a5f005a..ee7e99f 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -5,6 +5,8 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"path/filepath"
++	"runtime"
++	"strings"
+ )
+ 
+ // CustomStatesMap represents custom states configured per project, or a default fallback.
+@@ -184,6 +186,9 @@ type Config struct {
+ 	BrowserCommand      string                `json:"browser_command,omitempty"`
+ 	GitLabCommand       string                `json:"gitlab_command,omitempty"`
+ 	Theme               string                `json:"theme"`
++	NavigationKeys      map[string][]string   `json:"-"`
++	declarativeBase     *Config               `json:"-"`
++	declarativePolicy   *preferences          `json:"-"`
+ 	UsernameSeparator   string                `json:"username_separator,omitempty"`
+ }
+ 
+@@ -413,7 +418,14 @@ var (
+ 	DefaultWorkTypes  = []string{"Development", "Documentation", "Implementation", "Investigation", "Testing"}
+ )
+ 
+-// LoadConfig loads config from ~/.config/yt-tui/config.json.
++func defaultOpenCommand() string {
++	if runtime.GOOS == "darwin" {
++		return "open"
++	}
++	return "xdg-open"
++}
++
++// LoadConfig loads config from ~/.config/youtrack/config.json.
+ // If the file or parent directory doesn't exist, it creates them with default values.
+ func LoadConfig() (*Config, error) {
+ 	home, err := os.UserHomeDir()
+@@ -430,16 +442,16 @@ func LoadConfig() (*Config, error) {
+ 			FilteredPriorities: FilteredPrioritiesMap{"default": append([]string{}, DefaultPriorities...)},
+ 			ActivityFilters:    []string{"Comments"},
+ 			RenderMarkdown:     true,
+-			BrowserCommand:     "xdg-open",
++			BrowserCommand:     defaultOpenCommand(),
+ 			Theme:              "catppuccin",
+ 		}, err
+ 	}
+ 
+-	configDir := filepath.Join(home, ".config", "yt-tui")
++	configDir := filepath.Join(home, ".config", "youtrack")
+ 	configPath := filepath.Join(configDir, "config.json")
+ 
+ 	// Ensure the directory exists
+-	if err := os.MkdirAll(configDir, 0755); err != nil {
++	if err := os.MkdirAll(configDir, 0700); err != nil {
+ 		return &Config{
+ 			PageSize:           DefaultPageSize,
+ 			MaxIssues:          DefaultMaxIssues,
+@@ -468,10 +480,20 @@ func LoadConfig() (*Config, error) {
+ 		FilteredPriorities: FilteredPrioritiesMap{"default": append([]string{}, DefaultPriorities...)},
+ 		ActivityFilters:    []string{"Comments"},
+ 		RenderMarkdown:     true,
+-		BrowserCommand:     "xdg-open",
++		BrowserCommand:     defaultOpenCommand(),
+ 		Theme:              "catppuccin",
+ 	}
+ 
++	// Import credentials and preferences from the previous application once.
++	if _, err := os.Stat(configPath); os.IsNotExist(err) {
++		legacyPath := filepath.Join(home, ".config", "yt-tui", "config.json")
++		if legacy, readErr := os.ReadFile(legacyPath); readErr == nil {
++			if writeErr := os.WriteFile(configPath, legacy, 0600); writeErr != nil {
++				return cfg, writeErr
++			}
++		}
++	}
++
+ 	// Check if file exists
+ 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
+ 		// File does not exist, save the default config
+@@ -479,10 +501,15 @@ func LoadConfig() (*Config, error) {
+ 		if err != nil {
+ 			return cfg, err
+ 		}
+-		if err := os.WriteFile(configPath, data, 0644); err != nil {
++		if err := os.WriteFile(configPath, data, 0600); err != nil {
+ 			return cfg, err
+ 		}
+-		return cfg, nil
++		return cfg, applyPreferences(cfg)
++	}
++
++	// The file may predate permission-safe credential storage.
++	if err := os.Chmod(configPath, 0600); err != nil {
++		return cfg, err
+ 	}
+ 
+ 	// File exists, read and parse it
+@@ -506,7 +533,7 @@ func LoadConfig() (*Config, error) {
+ 		needsWrite = true
+ 	}
+ 	if fileCfg.BrowserCommand == "" {
+-		fileCfg.BrowserCommand = "xdg-open"
++		fileCfg.BrowserCommand = defaultOpenCommand()
+ 		needsWrite = true
+ 	}
+ 	if fileCfg.MaxIssues <= 0 {
+@@ -585,27 +612,152 @@ func LoadConfig() (*Config, error) {
+ 	if needsWrite {
+ 		// Save the corrected config back
+ 		if data, err := json.MarshalIndent(fileCfg, "", "  "); err == nil {
+-			_ = os.WriteFile(configPath, data, 0644)
++			_ = os.WriteFile(configPath, data, 0600)
+ 		}
+ 	}
+ 
+-	return &fileCfg, nil
++	return &fileCfg, applyPreferences(&fileCfg)
++}
++
++type preferences struct {
++	Settings struct {
++		PageSize       *int        `json:"page_size"`
++		MaxIssues      *int        `json:"max_issues"`
++		Fields         []string    `json:"fields"`
++		SortColumn     *string     `json:"sort_column"`
++		SortDirection  *string     `json:"sort_direction"`
++		Actions        *ActionsMap `json:"actions"`
++		BrowserCommand *string     `json:"browser_command"`
++		ImageViewer    *string     `json:"image_viewer"`
++	} `json:"settings"`
++	Keys map[string][]string `json:"keys"`
+ }
+ 
+-// SaveConfig saves the configuration to ~/.config/yt-tui/config.json.
++func validateNavigationKeys(keys map[string][]string) error {
++	known := map[string]bool{"up": true, "down": true, "left": true, "right": true, "pageUp": true, "pageDown": true, "first": true, "last": true, "open": true, "back": true}
++	seen := make(map[string]string)
++	for action, bindings := range keys {
++		if !known[action] {
++			return fmt.Errorf("unknown navigation action %q", action)
++		}
++		for _, binding := range bindings {
++			if binding == "" || strings.TrimSpace(binding) == "" {
++				return fmt.Errorf("empty key binding for %s", action)
++			}
++			if existing, ok := seen[binding]; ok && existing != action {
++				return fmt.Errorf("key %q is assigned to %s and %s", binding, existing, action)
++			}
++			seen[binding] = action
++		}
++	}
++	return nil
++}
++
++func applyPreferences(cfg *Config) error {
++	home, err := os.UserHomeDir()
++	if err != nil {
++		return err
++	}
++	data, err := os.ReadFile(filepath.Join(home, ".config", "yt-tui", "preferences.json"))
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	var prefs preferences
++	if err := json.Unmarshal(data, &prefs); err != nil {
++		return fmt.Errorf("invalid yt-tui preferences: %w", err)
++	}
++	base := *cfg
++	cfg.declarativeBase = &base
++	cfg.declarativePolicy = &prefs
++	if prefs.Settings.PageSize != nil {
++		if *prefs.Settings.PageSize < 1 {
++			return fmt.Errorf("page_size must be positive")
++		}
++		cfg.PageSize = *prefs.Settings.PageSize
++	}
++	if prefs.Settings.MaxIssues != nil {
++		if *prefs.Settings.MaxIssues < 1 {
++			return fmt.Errorf("max_issues must be positive")
++		}
++		cfg.MaxIssues = *prefs.Settings.MaxIssues
++	}
++	if len(prefs.Settings.Fields) > 0 {
++		cfg.Fields = prefs.Settings.Fields
++	}
++	if prefs.Settings.SortColumn != nil {
++		cfg.SortColumn = *prefs.Settings.SortColumn
++	}
++	if prefs.Settings.SortDirection != nil {
++		cfg.SortDirection = *prefs.Settings.SortDirection
++	}
++	if prefs.Settings.Actions != nil {
++		cfg.Actions = *prefs.Settings.Actions
++	}
++	if prefs.Settings.BrowserCommand != nil {
++		cfg.BrowserCommand = *prefs.Settings.BrowserCommand
++	}
++	if prefs.Settings.ImageViewer != nil {
++		cfg.ImageViewer = *prefs.Settings.ImageViewer
++	}
++
++	if err := validateNavigationKeys(prefs.Keys); err != nil {
++		return err
++	}
++	cfg.NavigationKeys = prefs.Keys
++	return nil
++}
++
++// SaveConfig saves the configuration to ~/.config/youtrack/config.json.
+ func SaveConfig(cfg *Config) error {
+ 	home, err := os.UserHomeDir()
+ 	if err != nil {
+ 		return err
+ 	}
+ 
+-	configDir := filepath.Join(home, ".config", "yt-tui")
++	configDir := filepath.Join(home, ".config", "youtrack")
+ 	configPath := filepath.Join(configDir, "config.json")
+ 
+-	data, err := json.MarshalIndent(cfg, "", "  ")
++	persisted := *cfg
++	if cfg.declarativePolicy != nil && cfg.declarativeBase != nil {
++		policy := cfg.declarativePolicy.Settings
++		base := cfg.declarativeBase
++		if policy.PageSize != nil {
++			persisted.PageSize = base.PageSize
++		}
++		if policy.MaxIssues != nil {
++			persisted.MaxIssues = base.MaxIssues
++		}
++		if policy.Fields != nil {
++			persisted.Fields = base.Fields
++		}
++		if policy.SortColumn != nil {
++			persisted.SortColumn = base.SortColumn
++		}
++		if policy.SortDirection != nil {
++			persisted.SortDirection = base.SortDirection
++		}
++		if policy.Actions != nil {
++			persisted.Actions = base.Actions
++		}
++		if policy.BrowserCommand != nil {
++			persisted.BrowserCommand = base.BrowserCommand
++		}
++		if policy.ImageViewer != nil {
++			persisted.ImageViewer = base.ImageViewer
++		}
++	}
++	data, err := json.MarshalIndent(&persisted, "", "  ")
+ 	if err != nil {
+ 		return err
+ 	}
+-
+-	return os.WriteFile(configPath, data, 0644)
++	if err := os.MkdirAll(configDir, 0700); err != nil {
++		return err
++	}
++	if err := os.WriteFile(configPath, data, 0600); err != nil {
++		return err
++	}
++	return os.Chmod(configPath, 0600)
+ }
+diff --git a/internal/config/declarative_state_test.go b/internal/config/declarative_state_test.go
+new file mode 100644
+index 0000000..6ab17a7
+--- /dev/null
++++ b/internal/config/declarative_state_test.go
+@@ -0,0 +1,67 @@
++package config
++
++import (
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDeclarativePreferencesAreNotPersistedOverMutableSettings(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	mutable := &Config{
++		PageSize:   29,
++		MaxIssues:  300,
++		SortColumn: "Summary",
++		Actions:    ActionsMap{"default": {{Name: "Original", Shortcut: "o", Commands: []ActionCommand{{Type: "comment", Value: "original"}}}}},
++	}
++	if err := SaveConfig(mutable); err != nil {
++		t.Fatal(err)
++	}
++	path := filepath.Join(home, ".config", "yt-tui", "preferences.json")
++	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
++		t.Fatal(err)
++	}
++	policy := `{"settings":{"page_size":17,"actions":{"default":[{"name":"Declarative","shortcut":"d","commands":[{"type":"comment","value":"declarative"}]}]}}}`
++	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
++		t.Fatal(err)
++	}
++	active, err := LoadConfig()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if active.PageSize != 17 || active.Actions["default"][0].Name != "Declarative" {
++		t.Fatalf("missing policy: %+v", active)
++	}
++	active.SortColumn = "Priority"
++	if err := SaveConfig(active); err != nil {
++		t.Fatal(err)
++	}
++	saved, err := os.ReadFile(filepath.Join(home, ".config", "youtrack", "config.json"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var state Config
++	if err := json.Unmarshal(saved, &state); err != nil {
++		t.Fatal(err)
++	}
++	if state.PageSize != 29 || state.Actions["default"][0].Name != "Original" {
++		t.Fatalf("declarative settings leaked into mutable state: page size %d, actions %+v", state.PageSize, state.Actions)
++	}
++	if state.SortColumn != "Priority" {
++		t.Errorf("mutable preference not saved: %q", state.SortColumn)
++	}
++}
++
++func TestNavigationBindingsRejectOverlappingActions(t *testing.T) {
++	if err := validateNavigationKeys(map[string][]string{"down": {"J"}, "up": {"J"}}); err == nil {
++		t.Fatal("conflicting bindings were accepted")
++	}
++	if err := validateNavigationKeys(map[string][]string{"down": {"J"}, "up": {"K"}}); err != nil {
++		t.Fatalf("independent bindings rejected: %v", err)
++	}
++	if err := validateNavigationKeys(map[string][]string{"unknown": {"Q"}}); err == nil {
++		t.Fatal("unknown action was accepted")
++	}
++}
+diff --git a/internal/config/migration_test.go b/internal/config/migration_test.go
+new file mode 100644
+index 0000000..42adb65
+--- /dev/null
++++ b/internal/config/migration_test.go
+@@ -0,0 +1,36 @@
++package config
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestLegacySettingsMigrateWithoutExposingToken(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	old := filepath.Join(home, ".config", "yt-tui")
++	if err := os.MkdirAll(old, 0700); err != nil {
++		t.Fatal(err)
++	}
++	oldConfig := filepath.Join(old, "config.json")
++	if err := os.WriteFile(oldConfig, []byte(`{"url":"https://example.youtrack.cloud","token":"fake-test-token","servers":[{"url":"https://example.youtrack.cloud","token":"fake-test-token"}]}`), 0600); err != nil {
++		t.Fatal(err)
++	}
++	cfg, err := LoadConfig()
++	if err != nil || cfg.Token != "fake-test-token" {
++		t.Fatalf("migration failed: %v", err)
++	}
++	target := filepath.Join(home, ".config", "youtrack", "config.json")
++	info, err := os.Stat(target)
++	if err != nil || info.Mode().Perm() != 0600 {
++		t.Fatalf("migrated credentials exposed: %v, %v", info, err)
++	}
++	if err := SaveConfig(cfg); err != nil {
++		t.Fatal(err)
++	}
++	info, err = os.Stat(target)
++	if err != nil || info.Mode().Perm() != 0600 {
++		t.Fatalf("saved credentials exposed: %v, %v", info, err)
++	}
++}
+diff --git a/internal/config/preferences_test.go b/internal/config/preferences_test.go
+new file mode 100644
+index 0000000..c7d3b59
+--- /dev/null
++++ b/internal/config/preferences_test.go
+@@ -0,0 +1,63 @@
++package config
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDeclarativePreferencesOverrideMutableDefaults(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	preferences := filepath.Join(home, ".config", "yt-tui", "preferences.json")
++	if err := os.MkdirAll(filepath.Dir(preferences), 0700); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(preferences, []byte(`{"settings":{"page_size":17,"max_issues":43,"fields":["ID","Custom Label"],"sort_direction":"desc"},"keys":{"down":["J"]}}`), 0600); err != nil {
++		t.Fatal(err)
++	}
++	cfg, err := LoadConfig()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cfg.PageSize != 17 || cfg.MaxIssues != 43 || cfg.SortDirection != "desc" {
++		t.Fatalf("settings ignored: %+v", cfg)
++	}
++	if len(cfg.Fields) != 2 || cfg.Fields[1] != "Custom Label" {
++		t.Fatalf("columns not applied: %v", cfg.Fields)
++	}
++	if len(cfg.NavigationKeys["down"]) != 1 || cfg.NavigationKeys["down"][0] != "J" {
++		t.Fatal("navigation binding not applied")
++	}
++	if _, err := os.Stat(filepath.Join(home, ".config", "youtrack", "config.json")); err != nil {
++		t.Fatal("writable credential store wasn't initialized", err)
++	}
++	data, err := os.ReadFile(filepath.Join(home, ".config", "youtrack", "config.json"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(data) == "" {
++		t.Fatal("unexpected empty mutable state")
++	}
++	if err := SaveConfig(cfg); err != nil {
++		t.Fatal(err)
++	}
++	cfg2, err := LoadConfig()
++	if err != nil || cfg2.PageSize != 17 {
++		t.Fatalf("preferences lost after writable state save: %v %+v", err, cfg2)
++	}
++}
++
++func TestNoDeclarativePreferencesPreserveApplicationDefaults(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	cfg, err := LoadConfig()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cfg.PageSize != DefaultPageSize || cfg.MaxIssues != DefaultMaxIssues {
++		t.Fatalf("defaults changed: %+v", cfg)
++	}
++	if cfg.NavigationKeys != nil {
++		t.Fatal("missing preferences should not add overrides")
++	}
++}
+diff --git a/internal/ui/app.go b/internal/ui/app.go
+index 95ed7e9..65b2029 100644
+--- a/internal/ui/app.go
++++ b/internal/ui/app.go
+@@ -4,6 +4,7 @@ import (
+ 	"fmt"
+ 	"regexp"
+ 	"strings"
++	"time"
+ 	"yt-tui/internal/config"
+ 	"yt-tui/internal/ytcli"
+ 
+@@ -45,6 +46,11 @@ type popStateMsg struct {
+ 	projectCodeToInvalidate string
+ }
+ 
++type detailSnapshot struct {
++	data      detailDataMsg
++	retrieved time.Time
++}
++
+ type globalSearchResultMsg struct {
+ 	issues []ytcli.Issue
+ 	err    error
+@@ -72,6 +78,16 @@ type AppModel struct {
+ 	searchErr         error
+ 	searchCursor      int
+ 
++	savedShow     bool
++	savedLoading  bool
++	savedLoaded   bool
++	savedSearches []ytcli.SavedSearch
++	savedCursor   int
++	savedFilter   textinput.Model
++	savedErr      error
++
++	detailCache map[string]detailSnapshot
++
+ 	// Help Popup fields
+ 	helpShow bool
+ 
+@@ -146,18 +162,19 @@ func NewAppModel(initialURL string) AppModel {
+ 	}
+ 
+ 	return AppModel{
+-		client:    client,
+-		cfg:       cfg,
+-		state:     startState,
+-		stateData: startData,
+-		history:   history,
+-		welcome:   newWelcomeModel(client, cfg, err, prefilledURL),
+-		dashboard: newDashboardModel(client, cfg),
+-		projects:  newProjectsModel(client),
+-		boards:    newBoardsModel(client),
+-		issues:    newIssuesModel(client, cfg),
+-		detail:    detail,
+-		form:      newFormModel(client, cfg),
++		client:      client,
++		cfg:         cfg,
++		state:       startState,
++		stateData:   startData,
++		history:     history,
++		welcome:     newWelcomeModel(client, cfg, err, prefilledURL),
++		dashboard:   newDashboardModel(client, cfg),
++		projects:    newProjectsModel(client),
++		boards:      newBoardsModel(client),
++		issues:      newIssuesModel(client, cfg),
++		detail:      detail,
++		form:        newFormModel(client, cfg),
++		detailCache: make(map[string]detailSnapshot),
+ 	}
+ }
+ 
+@@ -182,6 +199,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 	// 1. Handle global/window messages
+ 	switch msg := msg.(type) {
+ 	case tea.KeyMsg:
++		msg = m.navigationKey(msg)
+ 		m.status = ""
+ 		m.isStatusErr = false
+ 
+@@ -198,6 +216,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			return m, nil
+ 		}
+ 
++		if m.savedShow {
++			return m, m.updateSavedSearches(msg)
++		}
++
+ 		if m.searchShow {
+ 			if m.searchInInputMode {
+ 				switch msg.String() {
+@@ -255,6 +277,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			}
+ 		}
+ 
++		if msg.String() == "V" && m.state != stateWelcome && !m.isAnyInputFocused() {
++			return m, m.openSavedSearches()
++		}
++		if msg.String() == "r" && m.state == stateDetail && m.detail.mode == modeNormal && !m.isAnyInputFocused() {
++			delete(m.detailCache, m.stateData)
++			m.detail.loading = true
++			return m, m.detail.loadDetailCmd()
++		}
++
+ 		if msg.String() == "S" {
+ 			if m.state != stateWelcome && !m.isAnyInputFocused() {
+ 				m.searchShow = true
+@@ -334,6 +365,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 
+ 		m.issues.width = childWidth
+ 		m.issues.height = childHeight
++		if cursor := m.issues.table.Cursor(); cursor >= 0 && cursor < len(m.issues.visibleIssueIDs) {
++			m.issues.lastSelectedIssueID = m.issues.visibleIssueIDs[cursor]
++		}
++		m.issues.updateTableColumns()
++		m.issues.updateTableRows()
++		m.issues.restoreCursor()
+ 
+ 		m.detail.width = childWidth
+ 		m.detail.height = childHeight
+@@ -346,6 +383,40 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			m.detail.updateViewportSizes()
+ 		}
+ 
++	case savedSearchesMsg:
++		m.savedLoading = false
++		m.savedErr = msg.err
++		if msg.err == nil {
++			m.savedSearches = msg.searches
++			m.savedLoaded = true
++			if m.savedCursor >= len(m.filteredSavedSearches()) {
++				m.savedCursor = 0
++			}
++		}
++		return m, nil
++
++	case formSubmittedMsg:
++		if msg.err == nil {
++			delete(m.detailCache, msg.issueID)
++		}
++
++	case detailDataMsg:
++		if msg.err == nil && msg.issue != nil && m.state == stateDetail && msg.issue.IDReadable == m.stateData {
++			m.detailCache[m.stateData] = detailSnapshot{data: msg, retrieved: time.Now()}
++		}
++	case detailActionFinishedMsg:
++		if msg.err == nil {
++			delete(m.detailCache, m.stateData)
++		}
++	case actionFinishedMsg:
++		if msg.err == nil {
++			clear(m.detailCache)
++		}
++	case dashboardActionFinishedMsg:
++		if msg.err == nil {
++			clear(m.detailCache)
++		}
++
+ 	case globalSearchResultMsg:
+ 		if m.searchShow && msg.query == m.searchInput.Value() {
+ 			m.searchLoading = false
+@@ -437,6 +508,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+ 	case stateWelcome:
+ 		return m.welcome.checkAuthCmd()
+ 	case stateDashboard:
++		if isBack && m.dashboard.projects != nil && !m.dashboard.loadingIssues && !m.dashboard.loadingProj {
++			return nil
++		}
+ 		return m.dashboard.loadDataCmd()
+ 	case stateProjects:
+ 		return m.projects.loadProjectsCmd()
+@@ -455,6 +529,18 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+ 		}
+ 		return m.issues.initProject(data, isBack)
+ 	case stateDetail:
++		if cached, ok := m.detailCache[data]; ok && time.Since(cached.retrieved) < 2*time.Minute {
++			m.detail.issueKey = data
++			m.detail.mode = modeNormal
++			m.detail.err = nil
++			m.detail.loading = false
++			m.detail.isModified = false
++			m.detail.activeViewport = 0
++			m.detail.fullView = false
++			m.detail.errPopupShow = false
++			m.detail, _ = m.detail.Update(cached.data)
++			return nil
++		}
+ 		m.detail.issueKey = data
+ 		m.detail.loading = true
+ 		m.detail.err = nil
+@@ -546,6 +632,22 @@ func (m AppModel) View() string {
+ 		statusBar,
+ 	)
+ 
++	if m.savedShow {
++		popup := m.renderSavedSearches()
++		if m.width < 80 || m.height < 26 {
++			return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, popup)
++		}
++		x := (m.width - lipgloss.Width(popup)) / 2
++		y := (m.height - lipgloss.Height(popup)) / 2
++		if x < 0 {
++			x = 0
++		}
++		if y < 0 {
++			y = 0
++		}
++		baseView = overlayLines(baseView, popup, x, y)
++	}
++
+ 	if m.searchShow {
+ 		popup := m.renderSearchPopup()
+ 		popupWidth := lipgloss.Width(popup)
+@@ -790,6 +892,7 @@ func (m AppModel) renderHelpPopup() string {
+ 	col1Content := lipgloss.JoinVertical(lipgloss.Left,
+ 		formatSection("Global & Search", [][2]string{
+ 			{"S", "Global search"},
++			{"V", "Saved searches"},
+ 			{"?", "Toggle help popup"},
+ 			{"ctrl+c", "Quit application"},
+ 		}),
+diff --git a/internal/ui/attachment_filename_test.go b/internal/ui/attachment_filename_test.go
+new file mode 100644
+index 0000000..fb12e32
+--- /dev/null
++++ b/internal/ui/attachment_filename_test.go
+@@ -0,0 +1,18 @@
++package ui
++
++import "testing"
++
++func TestSafeAttachmentFilename(t *testing.T) {
++	cases := map[string]string{
++		"report.pdf":     "report.pdf",
++		"../private.txt": "private.txt",
++		"..\\image.png":  "image.png",
++		"":               "attachment",
++		"../../":         "attachment",
++	}
++	for input, expected := range cases {
++		if got := safeAttachmentFilename(input); got != expected {
++			t.Errorf("%q: got %q expected %q", input, got, expected)
++		}
++	}
++}
+diff --git a/internal/ui/choice_form.go b/internal/ui/choice_form.go
+new file mode 100644
+index 0000000..5115b3f
+--- /dev/null
++++ b/internal/ui/choice_form.go
+@@ -0,0 +1,320 @@
++package ui
++
++import (
++	"strings"
++	"time"
++	"yt-tui/internal/ytcli"
++
++	"github.com/charmbracelet/bubbles/textinput"
++	tea "github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
++)
++
++func (m formModel) choiceFieldsForProject() []ytcli.ChoiceField {
++	all := m.projectChoices[m.getSelectedProjectCode()]
++	fields := make([]ytcli.ChoiceField, 0, len(all))
++	for _, field := range all {
++		if field.Name != "Priority" && field.Name != "Type" {
++			fields = append(fields, field)
++		}
++	}
++	return fields
++}
++
++func (m *formModel) prepareChoiceFields(issue *ytcli.Issue) {
++	m.choiceSelected = make(map[string]map[string]bool)
++	m.choiceOriginal = make(map[string]map[string]bool)
++	m.dateSelected = make(map[string]*int64)
++	m.dateOriginal = make(map[string]*int64)
++	for _, field := range m.choiceFieldsForProject() {
++		if field.Date {
++			var date *int64
++			if issue != nil {
++				for _, custom := range issue.CustomFields {
++					if custom.Name == field.Name {
++						if raw, ok := custom.Value.(float64); ok {
++							value := int64(raw)
++							date = &value
++						}
++					}
++				}
++			}
++			m.dateSelected[field.Name] = date
++			m.dateOriginal[field.Name] = date
++			continue
++		}
++		selected := make(map[string]bool)
++		if issue != nil {
++			for _, custom := range issue.CustomFields {
++				if custom.Name != field.Name {
++					continue
++				}
++				switch value := custom.Value.(type) {
++				case map[string]interface{}:
++					if name, ok := value["name"].(string); ok && name != "" {
++						selected[name] = true
++					}
++				case []interface{}:
++					for _, item := range value {
++						if obj, ok := item.(map[string]interface{}); ok {
++							if name, ok := obj["name"].(string); ok && name != "" {
++								selected[name] = true
++							}
++						}
++					}
++				}
++			}
++		}
++		m.choiceSelected[field.Name] = selected
++		original := make(map[string]bool, len(selected))
++		for name := range selected {
++			original[name] = true
++		}
++		m.choiceOriginal[field.Name] = original
++	}
++	m.choiceFieldIndex = 0
++	m.choiceCursor = 0
++	m.choiceOpen = false
++}
++
++func (m formModel) chosenChoiceFields() []ytcli.SelectedField {
++	var selected []ytcli.SelectedField
++	for _, field := range m.choiceFieldsForProject() {
++		if field.Date {
++			chosen := m.dateSelected[field.Name]
++			original := m.dateOriginal[field.Name]
++			if m.isEdit && sameDateValue(chosen, original) {
++				continue
++			}
++			if !m.isEdit && chosen == nil {
++				continue
++			}
++			selected = append(selected, ytcli.SelectedField{Name: field.Name, IssueType: field.IssueType, DateValue: chosen})
++			continue
++		}
++		original := m.choiceOriginal[field.Name]
++		values := make([]string, 0)
++		for _, name := range field.Options {
++			if m.choiceSelected[field.Name][name] {
++				values = append(values, name)
++			}
++		}
++		unchanged := len(values) == len(original)
++		if unchanged {
++			for _, v := range values {
++				if !original[v] {
++					unchanged = false
++					break
++				}
++			}
++		}
++		if m.isEdit && unchanged {
++			continue
++		}
++		if !m.isEdit && len(values) == 0 {
++			continue
++		}
++		selected = append(selected, ytcli.SelectedField{Name: field.Name, IssueType: field.IssueType, Values: values})
++	}
++	return selected
++}
++
++func (m *formModel) openChoicePicker() {
++	fields := m.choiceFieldsForProject()
++	if len(fields) == 0 {
++		return
++	}
++	if m.choiceFieldIndex >= len(fields) {
++		m.choiceFieldIndex = 0
++	}
++	field := fields[m.choiceFieldIndex]
++	if field.Date {
++		m.dateOpen = true
++		m.dateCursor = time.Now()
++		if current := m.dateSelected[field.Name]; current != nil {
++			m.dateCursor = time.UnixMilli(*current)
++		}
++		return
++	}
++	m.choiceOpen = true
++	m.choiceCursor = 0
++	m.choiceFilter = textinput.New()
++	m.choiceFilter.Prompt = " / "
++	m.choiceFilter.Placeholder = "Search choices..."
++	m.choiceFilter.Focus()
++}
++
++func (m formModel) filteredChoiceOptions() []string {
++	fields := m.choiceFieldsForProject()
++	if m.choiceFieldIndex >= len(fields) {
++		return nil
++	}
++	query := strings.ToLower(strings.TrimSpace(m.choiceFilter.Value()))
++	var out []string
++	for _, name := range fields[m.choiceFieldIndex].Options {
++		if query == "" || strings.Contains(strings.ToLower(name), query) {
++			out = append(out, name)
++		}
++	}
++	return out
++}
++
++func (m *formModel) updateChoicePicker(key tea.KeyMsg) tea.Cmd {
++	opts := m.filteredChoiceOptions()
++	switch key.String() {
++	case "esc":
++		m.choiceOpen = false
++		m.choiceFilter.Blur()
++	case "up", "ctrl+p":
++		if m.choiceCursor > 0 {
++			m.choiceCursor--
++		}
++	case "down", "ctrl+n":
++		if m.choiceCursor < len(opts)-1 {
++			m.choiceCursor++
++		}
++	case "enter", " ":
++		if m.choiceCursor < len(opts) {
++			fields := m.choiceFieldsForProject()
++			field := fields[m.choiceFieldIndex]
++			name := opts[m.choiceCursor]
++			chosen := m.choiceSelected[field.Name]
++			if chosen == nil {
++				chosen = make(map[string]bool)
++				m.choiceSelected[field.Name] = chosen
++			}
++			if !field.Multi {
++				if chosen[name] {
++					delete(chosen, name)
++				} else {
++					clear(chosen)
++					chosen[name] = true
++				}
++			} else if chosen[name] {
++				delete(chosen, name)
++			} else {
++				chosen[name] = true
++			}
++		}
++	case "tab":
++		m.choiceOpen = false
++		m.choiceFilter.Blur()
++		m.nextField()
++	default:
++		before := m.choiceFilter.Value()
++		updated, cmd := m.choiceFilter.Update(key)
++		m.choiceFilter = updated
++		if before != m.choiceFilter.Value() {
++			m.choiceCursor = 0
++		}
++		return cmd
++	}
++	return nil
++}
++
++func (m formModel) renderChoiceFields(width int) string {
++	fields := m.choiceFieldsForProject()
++	if len(fields) == 0 {
++		return ""
++	}
++	var rows []string
++	for i, field := range fields {
++		if field.Date {
++			display := "Not set"
++			if date := m.dateSelected[field.Name]; date != nil {
++				display = time.UnixMilli(*date).Format("2006-01-02")
++			}
++			label := truncateString(field.Name+": "+display, width-7)
++			prefix := "  "
++			if m.focusIndex == fieldChoices && i == m.choiceFieldIndex {
++				prefix = "▶ "
++			}
++			value := prefix + label
++			if m.focusIndex == fieldChoices && i == m.choiceFieldIndex {
++				rows = append(rows, StyleSelected.Width(width-2).Render(value))
++			} else {
++				rows = append(rows, value)
++			}
++			continue
++		}
++		var choices []string
++		for _, value := range field.Options {
++			if m.choiceSelected[field.Name][value] {
++				choices = append(choices, value)
++			}
++		}
++		display := "(Default)"
++		if len(choices) > 0 {
++			display = strings.Join(choices, ", ")
++		}
++		label := field.Name + ": " + display
++		label = truncateString(label, width-7)
++		prefix := "  "
++		if m.focusIndex == fieldChoices && i == m.choiceFieldIndex {
++			prefix = "▶ "
++		}
++		line := prefix + label
++		if m.focusIndex == fieldChoices && i == m.choiceFieldIndex {
++			rows = append(rows, StyleSelected.Width(width-2).Render(line))
++		} else {
++			rows = append(rows, lipgloss.NewStyle().Foreground(lipgloss.Color(ColorText)).Render(line))
++		}
++	}
++	return strings.Join(rows, "\n")
++}
++
++func (m formModel) renderChoicePicker() string {
++	fields := m.choiceFieldsForProject()
++	if len(fields) == 0 || m.choiceFieldIndex >= len(fields) {
++		return ""
++	}
++	field := fields[m.choiceFieldIndex]
++	if field.Date {
++		return m.renderDatePicker(field)
++	}
++	width := m.width - 12
++	if width > 64 {
++		width = 64
++	}
++	if width < 20 {
++		width = 20
++	}
++	visible := m.height - 14
++	if visible > 10 {
++		visible = 10
++	}
++	if visible < 2 {
++		visible = 2
++	}
++	opts := m.filteredChoiceOptions()
++	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorViolet)).Render(field.Name)
++	lines := []string{title, "", m.choiceFilter.View(), ""}
++	first := 0
++	if m.choiceCursor >= visible {
++		first = m.choiceCursor - visible + 1
++	}
++	for i := first; i < len(opts) && i < first+visible; i++ {
++		symbol := "○"
++		if field.Multi {
++			symbol = "☐"
++		}
++		if m.choiceSelected[field.Name][opts[i]] {
++			if field.Multi {
++				symbol = "☑"
++			} else {
++				symbol = "◉"
++			}
++		}
++		label := truncateString(symbol+" "+opts[i], width-3)
++		if i == m.choiceCursor {
++			lines = append(lines, StyleSelected.Width(width-2).Render(label))
++		} else {
++			lines = append(lines, label)
++		}
++	}
++	if len(opts) == 0 {
++		lines = append(lines, StyleSubtext.Render("No matching values"))
++	}
++	lines = append(lines, "", StyleHelp.Render("↑↓ Move · Enter/Space Select · Tab Next · Esc Close"))
++	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(ColorViolet)).Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Render(strings.Join(lines, "\n"))
++}
+diff --git a/internal/ui/choice_form_test.go b/internal/ui/choice_form_test.go
+new file mode 100644
+index 0000000..ff71e13
+--- /dev/null
++++ b/internal/ui/choice_form_test.go
+@@ -0,0 +1,34 @@
++package ui
++
++import (
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++	"yt-tui/internal/ytcli"
++)
++
++func TestChoicePickerIsKeyboardAccessible(t *testing.T) {
++	m := newFormModel(nil, nil)
++	m.width = 82
++	m.height = 19
++	m.initialProjectCode = "demo"
++	m.projectChoices = map[string][]ytcli.ChoiceField{"demo": {{Name: "Workflow", IssueType: "StateIssueCustomField", Options: []string{"Queued", "Approved"}}, {Name: "Tags", IssueType: "MultiEnumIssueCustomField", Multi: true, Options: []string{"Frontend", "Backend"}}}}
++	m.choiceSelected = map[string]map[string]bool{"Workflow": {}, "Tags": {}}
++	m.choiceOriginal = map[string]map[string]bool{"Workflow": {}, "Tags": {}}
++	m.projectFieldsSeen = map[string]bool{"demo": true}
++	m.focusIndex = fieldChoices
++	model, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = model
++	if !m.choiceOpen {
++		t.Fatal("enter did not open choice picker")
++	}
++	model, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = model
++	if !m.choiceSelected["Workflow"]["Queued"] {
++		t.Fatal("enter did not choose workflow option")
++	}
++	model, _ = m.Update(tea.KeyMsg{Type: tea.KeyEscape})
++	m = model
++	if m.choiceOpen {
++		t.Fatal("escape did not close picker")
++	}
++}
+diff --git a/internal/ui/dashboard.go b/internal/ui/dashboard.go
+index 3715c0b..2e1c076 100644
+--- a/internal/ui/dashboard.go
++++ b/internal/ui/dashboard.go
+@@ -124,6 +124,9 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 			return m, nil
+ 		}
+ 		m.issues = msg.issues
++		if len(m.issues) == 0 {
++			m.active = panelProjects
++		}
+ 		// Prepend the special "ME" project and a blank separator
+ 		m.projects = append([]ytcli.Project{
+ 			{
+@@ -235,17 +238,61 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 		}
+ 		switch msg.String() {
+ 		case "tab":
++			if len(m.issues) == 0 {
++				m.active = panelProjects
++				return m, nil
++			}
+ 			if m.active == panelIssues {
+ 				m.active = panelProjects
+ 			} else {
+ 				m.active = panelIssues
+ 			}
+ 		case "shift+tab":
++			if len(m.issues) == 0 {
++				m.active = panelProjects
++				return m, nil
++			}
+ 			if m.active == panelIssues {
+ 				m.active = panelProjects
+ 			} else {
+ 				m.active = panelIssues
+ 			}
++		case "pgup", "pgdown", "home", "end", "G":
++			step := max(1, (m.height-8)/2)
++			var direction, limit int
++			if m.active == panelIssues && len(m.issues) > 0 {
++				limit = len(m.issues)
++				if msg.String() == "pgup" {
++					direction = -step
++				} else if msg.String() == "pgdown" {
++					direction = step
++				}
++				if msg.String() == "home" {
++					m.issueCursor = 0
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.issueCursor = limit - 1
++				} else {
++					m.issueCursor = max(0, min(limit-1, m.issueCursor+direction))
++				}
++			} else if m.active == panelProjects && len(m.projects) > 0 {
++				limit = len(m.projects)
++				if msg.String() == "pgup" {
++					direction = -step
++				} else if msg.String() == "pgdown" {
++					direction = step
++				}
++				if msg.String() == "home" {
++					m.projectCursor = 0
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.projectCursor = limit - 1
++				} else {
++					m.projectCursor = max(0, min(limit-1, m.projectCursor+direction))
++				}
++				for m.projectCursor > 0 && m.projects[m.projectCursor].ShortName == "" {
++					m.projectCursor--
++				}
++			}
++			return m, nil
+ 		case "up", "k":
+ 			if m.active == panelIssues && len(m.issues) > 0 {
+ 				m.issueCursor--
+@@ -348,7 +395,10 @@ func (m dashboardModel) View() string {
+ 	}
+ 
+ 	// Calculate size
+-	panelWidth := (m.width - 6) / 2
++	panelWidth := (m.width - 12) / 2
++	if len(m.issues) == 0 {
++		panelWidth = m.width - 8
++	}
+ 	panelHeight := m.height - 4
+ 
+ 	maxVisibleIssues := panelHeight - 4
+@@ -489,10 +539,17 @@ func (m dashboardModel) View() string {
+ 		Height(panelHeight).
+ 		Render(lipgloss.JoinVertical(lipgloss.Left, projectsTitle, "", projectsContent))
+ 
+-	panels := lipgloss.JoinHorizontal(lipgloss.Top, issuesPanel, "  ", projectsPanel)
++	panels := projectsPanel
++	if len(m.issues) > 0 {
++		panels = lipgloss.JoinHorizontal(lipgloss.Top, issuesPanel, "  ", projectsPanel)
++	}
+ 
+-	title := StyleTitle.Render(" YouTrack Dashboard ")
+-	help := StyleHelp.Render(" [Tab] Switch Panels  [↑↓] Move  [Space] Action  [Enter] Select  [n] New Issue  [p] Projects  [b] Agile Boards  [f] Favorite View  [r] Refresh  [?] Help  [q] Quit ")
++	title := StyleTitle.Render(" Home ")
++	helpText := " ↑↓ Select · Enter Open · V Saved searches · n New · b Boards · ? Help "
++	if m.width >= 110 {
++		helpText = " Tab Panels · ↑↓ Navigate · Enter Open · Space Action · V Saved · n New · b Boards · f Favourite · r Refresh · ? Help "
++	}
++	help := StyleHelp.Render(truncateString(helpText, m.width-8))
+ 
+ 	view := lipgloss.JoinVertical(lipgloss.Left, title, panels, "", help)
+ 
+diff --git a/internal/ui/date_picker.go b/internal/ui/date_picker.go
+new file mode 100644
+index 0000000..91654b8
+--- /dev/null
++++ b/internal/ui/date_picker.go
+@@ -0,0 +1,90 @@
++package ui
++
++import (
++	"fmt"
++	"strings"
++	"time"
++	"yt-tui/internal/ytcli"
++
++	tea "github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
++)
++
++func sameDateValue(a, b *int64) bool {
++	if a == nil || b == nil {
++		return a == nil && b == nil
++	}
++	return *a == *b
++}
++
++func (m *formModel) updateDatePicker(key tea.KeyMsg) tea.Cmd {
++	fields := m.choiceFieldsForProject()
++	if m.choiceFieldIndex >= len(fields) {
++		m.dateOpen = false
++		return nil
++	}
++	name := fields[m.choiceFieldIndex].Name
++	switch key.String() {
++	case "esc":
++		m.dateOpen = false
++	case "left", "h":
++		m.dateCursor = m.dateCursor.AddDate(0, 0, -1)
++	case "right", "l":
++		m.dateCursor = m.dateCursor.AddDate(0, 0, 1)
++	case "up", "k":
++		m.dateCursor = m.dateCursor.AddDate(0, 0, -7)
++	case "down", "j":
++		m.dateCursor = m.dateCursor.AddDate(0, 0, 7)
++	case "pgup":
++		m.dateCursor = m.dateCursor.AddDate(0, -1, 0)
++	case "pgdown":
++		m.dateCursor = m.dateCursor.AddDate(0, 1, 0)
++	case "t":
++		m.dateCursor = time.Now()
++	case "x", "delete", "backspace":
++		m.dateSelected[name] = nil
++		m.dateOpen = false
++	case "enter", " ":
++		day := time.Date(m.dateCursor.Year(), m.dateCursor.Month(), m.dateCursor.Day(), 0, 0, 0, 0, time.Local).UnixMilli()
++		m.dateSelected[name] = &day
++		m.dateOpen = false
++	}
++	return nil
++}
++
++func (m formModel) renderDatePicker(field ytcli.ChoiceField) string {
++	width := min(44, m.width-10)
++	if width < 30 {
++		width = 30
++	}
++	title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render(field.Name)
++	first := time.Date(m.dateCursor.Year(), m.dateCursor.Month(), 1, 0, 0, 0, 0, time.Local)
++	weekday := (int(first.Weekday()) + 6) % 7
++	lines := []string{title, "", lipgloss.NewStyle().Bold(true).Render(m.dateCursor.Format("January 2006")), " Mo Tu We Th Fr Sa Su"}
++	selected := m.dateSelected[field.Name]
++	for week := 0; week < 6; week++ {
++		var parts []string
++		hasCurrentMonth := false
++		for wd := 0; wd < 7; wd++ {
++			day := first.AddDate(0, 0, week*7+wd-weekday)
++			if day.Month() != first.Month() {
++				parts = append(parts, "   ")
++				continue
++			}
++			hasCurrentMonth = true
++			label := fmt.Sprintf("%2d ", day.Day())
++			if day.Year() == m.dateCursor.Year() && day.YearDay() == m.dateCursor.YearDay() {
++				label = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorBg)).Background(lipgloss.Color(ColorCyan)).Bold(true).Render(label)
++			} else if selected != nil && day.Format("2006-01-02") == time.UnixMilli(*selected).Format("2006-01-02") {
++				label = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorGreen)).Bold(true).Render(label)
++			}
++			parts = append(parts, label)
++		}
++		if !hasCurrentMonth {
++			break
++		}
++		lines = append(lines, " "+strings.Join(parts, ""))
++	}
++	lines = append(lines, "", StyleHelp.Render("←→ Day  ↑↓ Week  PgUp/Dn Month"), StyleHelp.Render("t Today  Enter Set  x Clear  Esc"))
++	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(ColorViolet)).Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Width(width).Render(strings.Join(lines, "\n"))
++}
+diff --git a/internal/ui/issue_cache_saved_search_test.go b/internal/ui/issue_cache_saved_search_test.go
+new file mode 100644
+index 0000000..f99500b
+--- /dev/null
++++ b/internal/ui/issue_cache_saved_search_test.go
+@@ -0,0 +1,45 @@
++package ui
++
++import (
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/charmbracelet/bubbles/textinput"
++	"github.com/charmbracelet/lipgloss"
++	"yt-tui/internal/ytcli"
++)
++
++func TestSuccessfulFormSubmissionInvalidatesDetailCache(t *testing.T) {
++	m := AppModel{state: stateForm, form: newFormModel(nil, nil), detailCache: map[string]detailSnapshot{
++		"DEMO-9": {data: detailDataMsg{issue: &ytcli.Issue{IDReadable: "DEMO-9", Summary: "Old"}}, retrieved: time.Now()},
++	}}
++	result, _ := m.Update(formSubmittedMsg{issueID: "DEMO-9"})
++	if _, ok := result.(AppModel).detailCache["DEMO-9"]; ok {
++		t.Fatal("stale detail would reopen after edit")
++	}
++}
++
++func TestSavedSearchPopupFitsCompactTerminals(t *testing.T) {
++	for _, size := range []struct{ w, h int }{{60, 20}, {80, 24}} {
++		m := AppModel{width: size.w, height: size.h, savedFilter: textinput.New(), savedSearches: []ytcli.SavedSearch{
++			{Name: "Release blockers", Query: "#Unresolved"}, {Name: "Next week", Query: "due date: next week"},
++		}}
++		view := m.renderSavedSearches()
++		if got := lipgloss.Width(view); got > size.w {
++			t.Errorf("%dx%d popup width %d overflows", size.w, size.h, got)
++		}
++		if got := lipgloss.Height(view); got > size.h {
++			t.Errorf("%dx%d popup height %d overflows", size.w, size.h, got)
++		}
++		m.savedShow = true
++		m.state = stateDashboard
++		m.dashboard = newDashboardModel(nil, nil)
++		m.dashboard.width = size.w
++		m.dashboard.height = size.h - 5
++		full := m.View()
++		if lipgloss.Height(full) != size.h || lipgloss.Width(full) != size.w || !strings.Contains(full, "Saved searches") {
++			t.Errorf("%dx%d saved search view does not fit terminal viewport", size.w, size.h)
++		}
++	}
++}
+diff --git a/internal/ui/issue_detail.go b/internal/ui/issue_detail.go
+index 318b5d7..f5d016c 100644
+--- a/internal/ui/issue_detail.go
++++ b/internal/ui/issue_detail.go
+@@ -6,6 +6,7 @@ import (
+ 	"os/exec"
+ 	"path/filepath"
+ 	"regexp"
++	"runtime"
+ 	"sort"
+ 	"strconv"
+ 	"strings"
+@@ -45,6 +46,10 @@ const (
+ 	modeActionSelect
+ 	modeOpenUrlSelect
+ 	modeEditEstimation
++	modeLinkTypeSelect
++	modeLinkIssueSearch
++	modeLinkIssueSelect
++	modeLinkConfirm
+ )
+ 
+ type linkedIssue struct {
+@@ -93,6 +98,12 @@ type detailModel struct {
+ 
+ 	// Links selection
+ 	linkedIssues     []linkedIssue
++	linkTypes        []ytcli.IssueLinkType
++	linkTypeCursor   int
++	linkTargets      []ytcli.Issue
++	linkTargetCursor int
++	linkSearch       textinput.Model
++	linkSearchError  string
+ 	linksCursor      int
+ 	linksLineNumbers []int
+ 	linksHeights     []int
+@@ -183,6 +194,10 @@ func newDetailModel(client *ytcli.Client, cfg *config.Config) detailModel {
+ 	durIn.PlaceholderStyle = durIn.PlaceholderStyle.Background(lipgloss.Color(ColorSurface))
+ 	durIn.PromptStyle = durIn.PromptStyle.Background(lipgloss.Color(ColorSurface))
+ 
++	linkInput := textinput.New()
++	linkInput.Placeholder = "Search by issue ID or text..."
++	linkInput.Prompt = " / "
++
+ 	estIn := textinput.New()
+ 	estIn.Prompt = "⏱️  "
+ 	estIn.Placeholder = "e.g. 1w 1d 1h 1m"
+@@ -259,6 +274,7 @@ func newDetailModel(client *ytcli.Client, cfg *config.Config) detailModel {
+ 		trackTimeDurationInput: durIn,
+ 		trackTimeCommentInput:  commIn,
+ 		estimationInput:        estIn,
++		linkSearch:             linkInput,
+ 		filepicker:             fp,
+ 		zoxide:                 newZoxideOverlay(),
+ 		errPopupShow:           false,
+@@ -284,6 +300,16 @@ type detailActionFinishedMsg struct {
+ 	err error
+ }
+ 
++type issueLinkTypesLoadedMsg struct {
++	types []ytcli.IssueLinkType
++	err   error
++}
++
++type issueLinkTargetsLoadedMsg struct {
++	targets []ytcli.Issue
++	err     error
++}
++
+ type usersForAssignLoadedMsg struct {
+ 	users []ytcli.User
+ }
+@@ -651,6 +677,42 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 		m.updateMentionSuggestions()
+ 		return m, nil
+ 
++	case issueLinkTypesLoadedMsg:
++		m.loading = false
++		if msg.err != nil {
++			m.err = msg.err
++			m.errPopupShow = true
++			return m, nil
++		}
++		m.linkTypes = msg.types
++		if len(msg.types) == 0 {
++			m.statusMessage = "No issue relationship types are configured"
++			return m, nil
++		}
++		m.linkTypeCursor = 0
++		m.mode = modeLinkTypeSelect
++		return m, nil
++	case issueLinkTargetsLoadedMsg:
++		m.loading = false
++		if msg.err != nil {
++			m.linkSearchError = msg.err.Error()
++			m.mode = modeLinkIssueSearch
++			return m, nil
++		}
++		m.linkTargets = nil
++		for _, candidate := range msg.targets {
++			if candidate.ID != m.issue.ID && candidate.IDReadable != m.issue.IDReadable {
++				m.linkTargets = append(m.linkTargets, candidate)
++			}
++		}
++		m.linkTargetCursor = 0
++		if len(m.linkTargets) == 0 {
++			m.linkSearchError = "No matching issues. Try another search."
++			m.mode = modeLinkIssueSearch
++			return m, nil
++		}
++		m.mode = modeLinkIssueSelect
++		return m, nil
+ 	case detailActionFinishedMsg:
+ 		m.loading = false
+ 		m.mode = modeNormal
+@@ -733,6 +795,77 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 
+ 		// Handle sub-modes key events
+ 		switch m.mode {
++		case modeLinkTypeSelect:
++			switch msg.String() {
++			case "esc":
++				m.mode = modeNormal
++			case "up", "k", "left", "h":
++				m.linkTypeCursor = max(0, m.linkTypeCursor-1)
++			case "down", "j", "right", "l":
++				m.linkTypeCursor = min(len(m.linkTypes)-1, m.linkTypeCursor+1)
++			case "enter":
++				m.mode = modeLinkIssueSearch
++				m.linkSearch.SetValue("")
++				m.linkSearch.Focus()
++				m.linkSearchError = ""
++			}
++			return m, nil
++		case modeLinkIssueSearch:
++			switch msg.String() {
++			case "esc":
++				m.linkSearch.Blur()
++				m.mode = modeLinkTypeSelect
++				return m, nil
++			case "enter":
++				query := strings.TrimSpace(m.linkSearch.Value())
++				if query == "" {
++					m.linkSearchError = "Enter an issue ID or search phrase"
++					return m, nil
++				}
++				m.linkSearch.Blur()
++				m.loading = true
++				m.loadingText = "Searching issues..."
++				return m, func() tea.Msg {
++					matches, err := m.client.SearchIssues(query)
++					return issueLinkTargetsLoadedMsg{targets: matches, err: err}
++				}
++			default:
++				m.linkSearch, cmd = m.linkSearch.Update(msg)
++				return m, cmd
++			}
++		case modeLinkIssueSelect:
++			switch msg.String() {
++			case "esc":
++				m.linkSearch.Focus()
++				m.mode = modeLinkIssueSearch
++			case "up", "k":
++				m.linkTargetCursor = max(0, m.linkTargetCursor-1)
++			case "down", "j":
++				m.linkTargetCursor = min(len(m.linkTargets)-1, m.linkTargetCursor+1)
++			case "enter":
++				if len(m.linkTargets) > 0 {
++					m.mode = modeLinkConfirm
++				}
++			}
++			return m, nil
++		case modeLinkConfirm:
++			switch msg.String() {
++			case "esc", "n", "N":
++				m.mode = modeLinkIssueSelect
++			case "enter", "y", "Y":
++				if len(m.linkTypes) == 0 || len(m.linkTargets) == 0 {
++					return m, nil
++				}
++				source := m.issue.IDReadable
++				typeID := m.linkTypes[m.linkTypeCursor].ID
++				target := m.linkTargets[m.linkTargetCursor].ID
++				m.loading = true
++				m.loadingText = "Linking issues..."
++				return m, func() tea.Msg {
++					return detailActionFinishedMsg{err: m.client.AddIssueLink(source, typeID, target)}
++				}
++			}
++			return m, nil
+ 		case modeCommentInput, modeCommentEdit:
+ 			return m.handleCommentInputKey(msg)
+ 
+@@ -1679,6 +1812,49 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 			m.updateViewportSizes()
+ 			m.updateViewportContents()
+ 			return m, nil
++		case "pgup", "pgdown", "home", "end", "G":
++			step := max(1, (m.height-12)/2)
++			if msg.String() == "pgup" {
++				step = -step
++			}
++			switch m.activeViewport {
++			case 0:
++				if msg.String() == "home" {
++					m.descViewport.GotoTop()
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.descViewport.GotoBottom()
++				} else if step < 0 {
++					m.descViewport.LineUp(-step)
++				} else {
++					m.descViewport.LineDown(step)
++				}
++			case 1:
++				if msg.String() == "home" {
++					m.commentsCursor = 0
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.commentsCursor = max(0, len(m.activities)-1)
++				} else {
++					m.commentsCursor = max(0, min(max(0, len(m.activities)-1), m.commentsCursor+step))
++				}
++			case 2:
++				if msg.String() == "home" {
++					m.linksCursor = 0
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.linksCursor = max(0, len(m.linkedIssues)-1)
++				} else {
++					m.linksCursor = max(0, min(max(0, len(m.linkedIssues)-1), m.linksCursor+step))
++				}
++			case 3:
++				if msg.String() == "home" {
++					m.attachmentsCursor = 0
++				} else if msg.String() == "end" || msg.String() == "G" {
++					m.attachmentsCursor = max(0, len(m.issue.Attachments)-1)
++				} else {
++					m.attachmentsCursor = max(0, min(max(0, len(m.issue.Attachments)-1), m.attachmentsCursor+step))
++				}
++			}
++			m.updateViewportContents()
++			return m, nil
+ 		case "up", "k":
+ 			if m.activeViewport == 1 {
+ 				m.commentsCursor--
+@@ -1924,6 +2100,13 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 				}
+ 			}
+ 			return m, nil
++		case "L":
++			m.loading = true
++			m.loadingText = "Loading issue relationships..."
++			return m, func() tea.Msg {
++				types, err := m.client.ListIssueLinkTypes()
++				return issueLinkTypesLoadedMsg{types: types, err: err}
++			}
+ 		case "a":
+ 			m.mode = modeAssignInput
+ 			m.textInput.Placeholder = "Type name to search or enter freely..."
+@@ -2274,6 +2457,10 @@ func (m detailModel) hasActionView() bool {
+ 
+ // footerHelp renders the bottom help/status footer, wrapping long help text
+ // onto multiple lines so every action stays visible without overflowing.
++func (m detailModel) compactLayout() bool {
++	return m.width < 100 || m.height < 30
++}
++
+ func (m detailModel) footerHelp() string {
+ 	if m.statusMessage != "" {
+ 		return StyleStatusMessage.Render(" " + m.statusMessage + " ")
+@@ -2284,6 +2471,16 @@ func (m detailModel) footerHelp() string {
+ 		}
+ 		return StyleHelp.Render(" [j/k/↑/↓] Navigate  [Enter] Select  [h/Esc] Parent Dir  [s] Toggle Sort Type  [o] Toggle Sort Order  [z] zoxide  [q/Esc] Close picker ")
+ 	}
++	if m.compactLayout() {
++		switch m.mode {
++		case modeCommentInput, modeCommentEdit:
++			return StyleHelp.Render("Enter Submit · Alt+Enter Newline · @ Mention · Ctrl+G Editor · Esc Cancel")
++		case modeStateSelect, modeRepoSelect:
++			return StyleHelp.Render("←→ Choose · Enter Save · Esc Cancel")
++		case modeAssignInput:
++			return StyleHelp.Render("↑↓ Suggestions · Tab Select · Enter Save · Esc Cancel")
++		}
++	}
+ 	if m.mode == modeCommentInput || m.mode == modeCommentEdit {
+ 		mentionHelp := ""
+ 		if m.mentionActive && len(m.mentionFiltered) > 0 {
+@@ -2291,6 +2488,16 @@ func (m detailModel) footerHelp() string {
+ 		}
+ 		return StyleHelp.Render(" [Enter] Submit Comment  [Alt+Enter] Newline  [@] Mention" + mentionHelp + "  [Esc] Cancel  [Ctrl+f] Attach File from PC  [Ctrl+v] Paste Clipboard Image  [Ctrl+g] Ext Editor ")
+ 	}
++	switch m.mode {
++	case modeLinkTypeSelect:
++		return StyleHelp.Render(" j/k Select relationship · Enter Next · Esc Cancel ")
++	case modeLinkIssueSearch:
++		return StyleHelp.Render(" Type to search · Enter Find issues · Esc Previous ")
++	case modeLinkIssueSelect:
++		return StyleHelp.Render(" j/k Select issue · Enter Preview link · Esc Search again ")
++	case modeLinkConfirm:
++		return StyleHelp.Render(" Enter/y Create link · n/Esc Cancel ")
++	}
+ 	if m.mode == modeDeleteAttachmentConfirm || m.mode == modeDeleteLinkConfirm {
+ 		return StyleHelp.Render(" [y] Confirm Delete  [n/Esc] Cancel ")
+ 	}
+@@ -2333,6 +2540,11 @@ func (m detailModel) footerHelp() string {
+ 			editorViewAction = "  [Ctrl+g] Ext View"
+ 		}
+ 	}
++	if m.compactLayout() {
++		panes := []string{"Description", "Comments", "Links", "Attachments"}
++		help := "Esc Back · Tab " + panes[m.activeViewport] + " · L Link · e Edit · s State · c Comment · Space Menu · ? Help"
++		return StyleHelp.Render(truncateString(help, max(12, m.width-4)))
++	}
+ 	helpStr := fmt.Sprintf(" [Esc] Back  [Tab] Pane  [Space] Action  [Enter] %s  [c] Comment  [Ctrl+f] Attach  [t] Time  [s] State  [R] Repo  [a] Assign  [E] Estimate", enterAction)
+ 	if m.boardsHasField && len(m.boardsOptions) > 0 {
+ 		helpStr += "  [B] Boards"
+@@ -2358,6 +2570,9 @@ func (m *detailModel) updateViewportSizes() {
+ 		footerHeight = 1
+ 	}
+ 	bottomHeight := m.height - 10 - actionHeight - (footerHeight - 1)
++	if m.compactLayout() {
++		bottomHeight = m.height - 7 - actionHeight
++	}
+ 	if bottomHeight < 3 {
+ 		bottomHeight = 3
+ 	}
+@@ -2402,7 +2617,7 @@ func (m *detailModel) updateViewportSizes() {
+ 	targetLinksHeight := bottomPanelHeight
+ 	targetAttachmentsHeight := bottomPanelHeight
+ 
+-	if m.fullView {
++	if m.fullView || m.compactLayout() {
+ 		fullViewportWidth := m.width - 8
+ 		if fullViewportWidth < 1 {
+ 			fullViewportWidth = 1
+@@ -2899,6 +3114,56 @@ func (m detailModel) View() string {
+ 			lipgloss.JoinHorizontal(lipgloss.Center, m.spinner.View(), " "+txt))
+ 	}
+ 
++	if m.mode == modeLinkTypeSelect || m.mode == modeLinkIssueSearch || m.mode == modeLinkIssueSelect || m.mode == modeLinkConfirm {
++		var content []string
++		switch m.mode {
++		case modeLinkTypeSelect:
++			content = append(content, StyleTitle.Render("Choose relationship"))
++			for i, relation := range m.linkTypes {
++				label := relation.SourceToTarget
++				if label == "" {
++					label = relation.Name
++				}
++				prefix := "  "
++				if i == m.linkTypeCursor {
++					prefix = "▸ "
++				}
++				content = append(content, prefix+truncateString(label, max(18, m.width-10)))
++			}
++		case modeLinkIssueSearch:
++			content = append(content, StyleTitle.Render("Search target issue"), m.linkSearch.View())
++			if m.linkSearchError != "" {
++				content = append(content, StyleErrorMessage.Render(m.linkSearchError))
++			}
++		case modeLinkIssueSelect:
++			content = append(content, StyleTitle.Render("Choose target issue"))
++			limit := max(3, m.height-11)
++			start := max(0, m.linkTargetCursor-limit+1)
++			for i := start; i < len(m.linkTargets) && i < start+limit; i++ {
++				target := m.linkTargets[i]
++				prefix := "  "
++				if i == m.linkTargetCursor {
++					prefix = "▸ "
++				}
++				content = append(content, prefix+truncateString(target.IDReadable+" "+target.Summary, max(18, m.width-10)))
++			}
++		case modeLinkConfirm:
++			if len(m.linkTypes) > 0 && len(m.linkTargets) > 0 {
++				relation := m.linkTypes[m.linkTypeCursor]
++				label := relation.SourceToTarget
++				if label == "" {
++					label = relation.Name
++				}
++				target := m.linkTargets[m.linkTargetCursor]
++				content = append(content, StyleTitle.Render("Confirm relationship"),
++					truncateString(m.issue.IDReadable+" "+label+" "+target.IDReadable, max(18, m.width-10)),
++					truncateString(target.Summary, max(18, m.width-10)))
++			}
++		}
++		content = append(content, "", m.footerHelp())
++		return lipgloss.NewStyle().Padding(1, 2).Render(strings.Join(content, "\n"))
++	}
++
+ 	// 1. Top Metadata panel
+ 	issue := m.issue
+ 	stateBadge := GetStateBadge(issue.State())
+@@ -2920,12 +3185,22 @@ func (m detailModel) View() string {
+ 
+ 	projPadded := fmt.Sprintf("%-30s", projectStr)
+ 
+-	row1 := fmt.Sprintf("%s  %-30s  Priority: %-12s  Type: %-12s",
++	row1 := fmt.Sprintf("%s  %-30s  Priority: %s",
+ 		lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(issue.IDReadable),
+ 		issue.Summary,
+-		StyleNormal.Foreground(lipgloss.Color(ColorYellow)).Render(issue.Priority()),
+-		StyleNormal.Foreground(lipgloss.Color(ColorViolet)).Render(issue.Type()),
+-	)
++		StyleNormal.Foreground(lipgloss.Color(ColorYellow)).Render(issue.Priority()))
++	category := issue.ExtractStringField("Type")
++	label := "Type"
++	if category == "" {
++		category = issue.ExtractStringField("Issue Type")
++	}
++	if category == "" {
++		category = issue.ExtractStringField("Kind")
++		label = "Kind"
++	}
++	if category != "" {
++		row1 += fmt.Sprintf("  %s: %s", label, StyleNormal.Foreground(lipgloss.Color(ColorViolet)).Render(category))
++	}
+ 	repoVal := issue.ExtractStringField("Repo")
+ 	if repoVal == "" {
+ 		repoVal = "No repo"
+@@ -2974,7 +3249,16 @@ func (m detailModel) View() string {
+ 		StyleSubtext.Render(issue.UpdatedTime()),
+ 	)
+ 
+-	metaView := metaStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row1, row2, row3))
++	var metaView string
++	if m.compactLayout() {
++		heading := truncateString(issue.IDReadable+"  "+issue.Summary, max(12, m.width-8))
++		detail := truncateString(issue.State()+" · "+issue.Priority()+" · "+issue.Assignee(), max(12, m.width-8))
++		metaView = lipgloss.NewStyle().Padding(0, 1).Render(lipgloss.JoinVertical(lipgloss.Left,
++			lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(heading),
++			StyleSubtext.Render(detail)))
++	} else {
++		metaView = metaStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row1, row2, row3))
++	}
+ 
+ 	// 2. Bottom viewports
+ 	descBorder := StyleNormalBorder
+@@ -3022,7 +3306,7 @@ func (m detailModel) View() string {
+ 	)
+ 
+ 	var splitView string
+-	if m.fullView {
++	if m.fullView || m.compactLayout() {
+ 		switch m.activeViewport {
+ 		case 0:
+ 			splitView = descView
+@@ -3043,10 +3327,18 @@ func (m detailModel) View() string {
+ 	var actionView string
+ 	switch m.mode {
+ 	case modeCommentInput:
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Add Comment (Press Enter to submit, Alt+Enter for newline, @ to mention, Esc to cancel) ")
++		titleText := "Add comment"
++		if !m.compactLayout() {
++			titleText = "Add Comment (Enter submit, Alt+Enter newline, @ mention, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = m.renderCommentActionView(title)
+ 	case modeCommentEdit:
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Edit Comment (Press Enter to submit, Alt+Enter for newline, @ to mention, Esc to cancel) ")
++		titleText := "Edit comment"
++		if !m.compactLayout() {
++			titleText = "Edit Comment (Enter submit, Alt+Enter newline, @ mention, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = m.renderCommentActionView(title)
+ 	case modeAssignInput:
+ 		var titleStr string
+@@ -3098,7 +3390,11 @@ func (m detailModel) View() string {
+ 				optsStr.WriteString(" " + opt + " ")
+ 			}
+ 		}
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Select State (Left/Right to choose, Enter to save, Esc to cancel) ")
++		titleText := "Change status"
++		if !m.compactLayout() {
++			titleText = "Select State (Left/Right choose, Enter save, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = lipgloss.NewStyle().
+ 			Border(lipgloss.RoundedBorder()).
+ 			BorderForeground(lipgloss.Color(ColorCyan)).
+@@ -3122,6 +3418,50 @@ func (m detailModel) View() string {
+ 			BorderForeground(lipgloss.Color(ColorCyan)).
+ 			Width(m.width - 4).
+ 			Render(lipgloss.JoinVertical(lipgloss.Left, title, " ", optsStr.String()))
++	case modeLinkTypeSelect:
++		var lines []string
++		lines = append(lines, StyleTitle.Render("Choose relationship"))
++		for i, kind := range m.linkTypes {
++			label := kind.SourceToTarget
++			if label == "" {
++				label = kind.Name
++			}
++			prefix := "  "
++			if i == m.linkTypeCursor {
++				prefix = "▸ "
++			}
++			lines = append(lines, prefix+label)
++		}
++		actionView = strings.Join(lines, "\n")
++	case modeLinkIssueSearch:
++		actionView = lipgloss.JoinVertical(lipgloss.Left,
++			StyleTitle.Render("Find issue to link"), m.linkSearch.View(), StyleErrorMessage.Render(m.linkSearchError))
++	case modeLinkIssueSelect:
++		var lines []string
++		lines = append(lines, StyleTitle.Render("Select target issue"))
++		first := max(0, m.linkTargetCursor-max(1, m.height/4)+1)
++		end := min(len(m.linkTargets), first+max(1, m.height/4))
++		for i := first; i < end; i++ {
++			candidate := m.linkTargets[i]
++			label := truncateString(candidate.IDReadable+" "+candidate.Summary, max(20, m.width-10))
++			prefix := "  "
++			if i == m.linkTargetCursor {
++				prefix = "▸ "
++			}
++			lines = append(lines, prefix+label)
++		}
++		actionView = strings.Join(lines, "\n")
++	case modeLinkConfirm:
++		target := m.linkTargets[m.linkTargetCursor]
++		kind := m.linkTypes[m.linkTypeCursor]
++		label := kind.SourceToTarget
++		if label == "" {
++			label = kind.Name
++		}
++		actionView = lipgloss.JoinVertical(lipgloss.Left,
++			StyleTitle.Render("Confirm relationship"),
++			truncateString(m.issue.IDReadable+" "+label+" "+target.IDReadable+" · "+target.Summary, max(20, m.width-8)),
++			"Enter/y Create link · Esc Cancel")
+ 	case modeDeleteAttachmentConfirm:
+ 		var attName string
+ 		if m.issue != nil && len(m.issue.Attachments) > 0 && m.attachmentsCursor >= 0 && m.attachmentsCursor < len(m.issue.Attachments) {
+@@ -3794,14 +4134,22 @@ func extractURLs(text string) []string {
+ 	return urls
+ }
+ 
++func safeAttachmentFilename(name string) string {
++	normalized := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
++	if normalized == "" || normalized == "." || normalized == ".." {
++		return "attachment"
++	}
++	return normalized
++}
++
+ func (m *detailModel) downloadAndOpenFileCmd(att ytcli.Attachment) tea.Cmd {
+ 	return func() tea.Msg {
+ 		subDir := ""
+ 		if m.issue != nil && m.issue.IDReadable != "" {
+ 			subDir = m.issue.IDReadable
+ 		}
+-		dir := filepath.Join(os.TempDir(), "yt-tui-attachments", subDir)
+-		if err := os.MkdirAll(dir, 0755); err != nil {
++		dir := filepath.Join(os.TempDir(), "yt-tui-attachments", safeAttachmentFilename(subDir))
++		if err := os.MkdirAll(dir, 0700); err != nil {
+ 			return openFileFinishedMsg{err: fmt.Errorf("failed to create temp dir: %w", err)}
+ 		}
+ 
+@@ -3811,6 +4159,9 @@ func (m *detailModel) downloadAndOpenFileCmd(att ytcli.Attachment) tea.Cmd {
+ 		var cmd *exec.Cmd
+ 		var destPath string
+ 		viewerName := "xdg-open"
++		if runtime.GOOS == "darwin" {
++			viewerName = "open"
++		}
+ 
+ 		if isImage && m.cfg != nil && m.cfg.ImageViewer != "" {
+ 			var imageAtts []ytcli.Attachment
+@@ -3835,7 +4186,7 @@ func (m *detailModel) downloadAndOpenFileCmd(att ytcli.Attachment) tea.Cmd {
+ 
+ 			savedPaths := []string{}
+ 			for i, imgAtt := range imageAtts {
+-				path := filepath.Join(dir, imgAtt.Name)
++				path := filepath.Join(dir, safeAttachmentFilename(imgAtt.Name))
+ 				exists := false
+ 				if stat, err := os.Stat(path); err == nil && !stat.IsDir() {
+ 					exists = true
+@@ -3905,14 +4256,14 @@ func (m *detailModel) downloadAndOpenFileCmd(att ytcli.Attachment) tea.Cmd {
+ 
+ 				cmd = exec.Command(viewerName, args...)
+ 			} else {
+-				cmd = exec.Command("xdg-open", destPath)
++				cmd = exec.Command(viewerName, destPath)
+ 			}
+ 		} else {
+-			destPath = filepath.Join(dir, att.Name)
++			destPath = filepath.Join(dir, safeAttachmentFilename(att.Name))
+ 			if err := m.client.DownloadAttachment(att.URL, destPath); err != nil {
+ 				return openFileFinishedMsg{err: fmt.Errorf("failed to download attachment: %w", err)}
+ 			}
+-			cmd = exec.Command("xdg-open", destPath)
++			cmd = exec.Command(viewerName, destPath)
+ 		}
+ 
+ 		if err := cmd.Start(); err != nil {
+@@ -4353,9 +4704,17 @@ func (m detailModel) openURL(urlStr string) (detailModel, tea.Cmd) {
+ 	}
+ 
+ 	browserCmd := "xdg-open"
++	if runtime.GOOS == "darwin" {
++		browserCmd = "open"
++	}
+ 	if m.cfg != nil && m.cfg.BrowserCommand != "" {
+ 		browserCmd = m.cfg.BrowserCommand
+ 	}
++	if runtime.GOOS == "darwin" && browserCmd == "xdg-open" {
++		if _, err := exec.LookPath(browserCmd); err != nil {
++			browserCmd = "open"
++		}
++	}
+ 	m.loading = true
+ 	m.loadingText = "Opening URL..."
+ 	return m, openBrowserCmd(browserCmd, urlStr)
+diff --git a/internal/ui/issue_detail_test.go b/internal/ui/issue_detail_test.go
+index 91e814b..6329c4b 100644
+--- a/internal/ui/issue_detail_test.go
++++ b/internal/ui/issue_detail_test.go
+@@ -8,6 +8,7 @@ import (
+ 
+ 	"github.com/atotto/clipboard"
+ 	"github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
+ )
+ 
+ func TestDetailModel_ViewportScrolling(t *testing.T) {
+@@ -888,3 +889,50 @@ func TestDetailModel_OpenURLOptions(t *testing.T) {
+ 		t.Errorf("expected mode to return to modeNormal, got %v", m.mode)
+ 	}
+ }
++
++func TestDetailModelCompactLayoutKeepsContentVisible(t *testing.T) {
++	m := newDetailModel(nil, &config.Config{})
++	m.width = 82
++	m.height = 21
++	issue := &ytcli.Issue{IDReadable: "DEMO-12", Summary: "Compact layouts expose content", Description: "Read this description without switching to a larger terminal"}
++	m, _ = m.Update(detailDataMsg{issue: issue})
++	if m.descViewport.Height < 8 {
++		t.Fatalf("compact description has only %d visible rows", m.descViewport.Height)
++	}
++	view := m.View()
++	if got := lipgloss.Height(view); got > m.height {
++		t.Fatalf("compact view overflows height: %d > %d", got, m.height)
++	}
++	if !strings.Contains(stripAnsi(view), "Read this description") {
++		t.Fatal("description not visible in compact layout")
++	}
++	if strings.Contains(stripAnsi(view), "╭── Attachments") {
++		t.Fatal("inactive pane steals space in compact layout")
++	}
++	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
++	view = m.View()
++	if !strings.Contains(stripAnsi(view), "╭── Comments") {
++		t.Fatal("Tab did not expose the comments pane")
++	}
++	if got := lipgloss.Height(view); got > m.height {
++		t.Fatalf("comments view overflows height: %d > %d", got, m.height)
++	}
++}
++
++func TestDetailMetadataDoesNotInventIssueType(t *testing.T) {
++	m := newDetailModel(nil, &config.Config{})
++	m.width = 120
++	m.height = 35
++	issue := &ytcli.Issue{IDReadable: "DEMO-12", Summary: "Check custom categories", CustomFields: []ytcli.CustomField{
++		{Name: "Status", Value: map[string]interface{}{"name": "Review"}},
++		{Name: "Kind", Value: []interface{}{map[string]interface{}{"name": "Research"}, map[string]interface{}{"name": "Feature"}}},
++	}}
++	m, _ = m.Update(detailDataMsg{issue: issue})
++	view := stripAnsi(m.View())
++	if !strings.Contains(view, "Kind: Research, Feature") {
++		t.Fatalf("real project category missing from issue metadata")
++	}
++	if strings.Contains(view, "Type: Task") {
++		t.Fatal("fabricated default issue type displayed")
++	}
++}
+diff --git a/internal/ui/issue_form.go b/internal/ui/issue_form.go
+index 99c514d..fbc4ff4 100644
+--- a/internal/ui/issue_form.go
++++ b/internal/ui/issue_form.go
+@@ -15,6 +15,7 @@ import (
+ 	"github.com/charmbracelet/bubbles/spinner"
+ 	"github.com/charmbracelet/bubbles/textarea"
+ 	"github.com/charmbracelet/bubbles/textinput"
++	"github.com/charmbracelet/bubbles/viewport"
+ 	"github.com/charmbracelet/bubbletea"
+ 	"github.com/charmbracelet/lipgloss"
+ )
+@@ -27,6 +28,7 @@ const (
+ 	fieldDescription
+ 	fieldType
+ 	fieldPriority
++	fieldChoices
+ 	fieldAssignee
+ 	numFields // total count
+ )
+@@ -66,6 +68,19 @@ type formModel struct {
+ 	projectTypes      map[string][]string
+ 	projectPriorities map[string][]string
+ 	projectFieldsSeen map[string]bool
++	projectChoices    map[string][]ytcli.ChoiceField
++	choiceSelected    map[string]map[string]bool
++	choiceOriginal    map[string]map[string]bool
++	choiceIssue       *ytcli.Issue
++	choiceFieldIndex  int
++	choiceCursor      int
++	choiceOpen        bool
++	choiceFilter      textinput.Model
++	choiceErr         error
++	dateSelected      map[string]*int64
++	dateOriginal      map[string]*int64
++	dateOpen          bool
++	dateCursor        time.Time
+ 
+ 	// Assignee autocomplete
+ 	allUsers      []ytcli.User // all available members/users
+@@ -142,13 +157,26 @@ type projectFieldsLoadedMsg struct {
+ 	project    string
+ 	types      []string
+ 	priorities []string
++	fields     []ytcli.ChoiceField
++	err        error
+ }
+ 
+ func (m formModel) loadProjectFieldsCmd(project string) tea.Cmd {
+ 	return func() tea.Msg {
+-		types, _ := m.client.GetProjectCustomFieldOptions(project, "Type")
+-		priorities, _ := m.client.GetProjectCustomFieldOptions(project, "Priority")
+-		return projectFieldsLoadedMsg{project: project, types: types, priorities: priorities}
++		fields, err := m.client.GetProjectChoiceFields(project)
++		msg := projectFieldsLoadedMsg{project: project, fields: fields, err: err}
++		if err != nil {
++			return msg
++		}
++		for _, field := range fields {
++			if field.Name == "Type" {
++				msg.types = field.Options
++			}
++			if field.Name == "Priority" {
++				msg.priorities = field.Options
++			}
++		}
++		return msg
+ 	}
+ }
+ 
+@@ -336,8 +364,8 @@ func (m formModel) getPriorities() []string {
+ // current form width.
+ func (m formModel) formTargetWidth() int {
+ 	targetWidth := m.width - 8
+-	if targetWidth < 40 {
+-		targetWidth = 40
++	if targetWidth < 20 {
++		targetWidth = 20
+ 	}
+ 	if targetWidth > 80 {
+ 		targetWidth = 80
+@@ -349,9 +377,17 @@ func (m formModel) formTargetWidth() int {
+ // cursor navigation and viewport scrolling stay consistent with rendering.
+ func (m *formModel) applyInputSizes() {
+ 	targetWidth := m.formTargetWidth()
+-	m.summaryInput.Width = targetWidth - 2
+-	m.descTextArea.SetWidth(targetWidth - 2)
+-	m.assigneeInput.Width = targetWidth - 2
++	m.summaryInput.Width = targetWidth - 16
++	m.descTextArea.SetWidth(targetWidth - 4)
++	descHeight := 3
++	if m.height >= 27 {
++		descHeight = 5
++	}
++	if m.height >= 38 {
++		descHeight = 7
++	}
++	m.descTextArea.SetHeight(descHeight)
++	m.assigneeInput.Width = targetWidth - 16
+ }
+ 
+ func (m *formModel) setupForm(data string) tea.Cmd {
+@@ -360,6 +396,7 @@ func (m *formModel) setupForm(data string) tea.Cmd {
+ 	m.cloneIssueID = ""
+ 	m.isEdit = false
+ 	m.editKey = ""
++	m.initialProjectCode = ""
+ 	m.loading = false
+ 	m.err = nil
+ 	m.summaryInput.SetValue("")
+@@ -374,6 +411,16 @@ func (m *formModel) setupForm(data string) tea.Cmd {
+ 	m.projectTypes = make(map[string][]string)
+ 	m.projectPriorities = make(map[string][]string)
+ 	m.projectFieldsSeen = make(map[string]bool)
++	m.projectChoices = make(map[string][]ytcli.ChoiceField)
++	m.choiceSelected = make(map[string]map[string]bool)
++	m.choiceOriginal = make(map[string]map[string]bool)
++	m.choiceIssue = nil
++	m.choiceOpen = false
++	m.choiceFieldIndex = 0
++	m.choiceErr = nil
++	m.dateSelected = make(map[string]*int64)
++	m.dateOriginal = make(map[string]*int64)
++	m.dateOpen = false
+ 	m.allUsers = nil
+ 	m.filteredUsers = nil
+ 	m.userCursor = 0
+@@ -483,6 +530,17 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 		}
+ 	}
+ 
++	if m.dateOpen {
++		if key, ok := msg.(tea.KeyMsg); ok {
++			return m, m.updateDatePicker(key)
++		}
++	}
++	if m.choiceOpen {
++		if key, ok := msg.(tea.KeyMsg); ok {
++			return m, m.updateChoicePicker(key)
++		}
++	}
++
+ 	switch msg := msg.(type) {
+ 	case spinner.TickMsg:
+ 		m.spinner, cmd = m.spinner.Update(msg)
+@@ -520,13 +578,33 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			m.projectFieldsSeen = make(map[string]bool)
+ 			m.projectTypes = make(map[string][]string)
+ 			m.projectPriorities = make(map[string][]string)
++			m.projectChoices = make(map[string][]ytcli.ChoiceField)
++		}
++		if msg.err != nil {
++			if m.getSelectedProjectCode() == msg.project {
++				m.choiceErr = msg.err
++			}
++			return m, nil
+ 		}
+ 		m.projectFieldsSeen[msg.project] = true
+ 		m.projectTypes[msg.project] = msg.types
+ 		m.projectPriorities[msg.project] = msg.priorities
++		m.projectChoices[msg.project] = msg.fields
+ 		if m.getSelectedProjectCode() == msg.project {
+ 			m.typeIndex = 0
+ 			m.priorityIndex = 0
++			if m.choiceIssue != nil && m.choiceIssue.Project != nil && m.choiceIssue.Project.ShortName == msg.project {
++				m.prepareChoiceFields(m.choiceIssue)
++				if len(msg.types) > 0 {
++					m.setTypeByValue(m.choiceIssue.ExtractStringField("Type"))
++				}
++				if len(msg.priorities) > 0 {
++					m.setPriorityByValue(m.choiceIssue.ExtractStringField("Priority"))
++				}
++			} else {
++				m.prepareChoiceFields(nil)
++			}
++			m.choiceErr = nil
+ 		}
+ 		return m, nil
+ 
+@@ -537,6 +615,9 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			return m, nil
+ 		}
+ 		m.projects = msg.projects
++		if (m.isEdit || m.isClone) && m.initialProjectCode == "" {
++			return m, nil
++		}
+ 		if m.initialProjectCode != "" {
+ 			m.setProjectByCode(m.initialProjectCode)
+ 			return m, m.changedProjectCmd()
+@@ -552,6 +633,11 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 		}
+ 
+ 		issue := msg.issue
++		if issue == nil {
++			m.err = fmt.Errorf("issue not found")
++			m.errPopupShow = true
++			return m, nil
++		}
+ 		if m.isClone {
+ 			m.summaryInput.SetValue("Clone: " + issue.Summary)
+ 			if issue != nil {
+@@ -561,21 +647,21 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			m.summaryInput.SetValue(issue.Summary)
+ 		}
+ 		m.descTextArea.SetValue(issue.Description)
+-		m.setTypeByValue(issue.Type())
+-		m.setPriorityByValue(issue.Priority())
+-		m.assigneeInput.SetValue(issue.Assignee())
+-
+-		if issue.Project != nil {
+-			m.initialProjectCode = issue.Project.ShortName
+-			if len(m.projects) > 0 {
+-				m.setProjectByCode(m.initialProjectCode)
+-			}
++		m.assigneeInput.SetValue(issue.AssigneeLogin())
++		m.choiceIssue = issue
++		if issue.Project == nil || issue.Project.ShortName == "" {
++			m.err = fmt.Errorf("issue project is unavailable")
++			m.errPopupShow = true
++			return m, nil
++		}
++		m.initialProjectCode = issue.Project.ShortName
++		if len(m.projects) > 0 {
++			m.setProjectByCode(m.initialProjectCode)
+ 		}
+-
+ 		m.blurCurrent()
+ 		m.focusIndex = fieldSummary
+ 		m.focusCurrent()
+-		return m, nil
++		return m, m.changedProjectCmd()
+ 
+ 	case formSubmittedMsg:
+ 		m.loading = false
+@@ -610,6 +696,11 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			return m, nil
+ 		}
+ 		switch msg.String() {
++		case "enter", " ":
++			if m.focusIndex == fieldChoices && !m.loading {
++				m.openChoicePicker()
++				return m, nil
++			}
+ 		case "ctrl+v", "ctrl+shift+v", "ctrl+V":
+ 			if !m.loading && m.focusIndex == fieldDescription {
+ 				imgBytes, contentType, err := getClipboardImage()
+@@ -666,6 +757,11 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 					m.errPopupShow = true
+ 					return m, nil
+ 				}
++				if !m.projectFieldsSeen[proj] {
++					m.err = fmt.Errorf("Project fields have not loaded yet")
++					m.errPopupShow = true
++					return m, nil
++				}
+ 
+ 				var issueType string
+ 				types := m.getTypes()
+@@ -685,6 +781,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 					}
+ 				}
+ 
++				selectedChoices := m.chosenChoiceFields()
+ 				m.loading = true
+ 				m.err = nil
+ 				if m.isEdit {
+@@ -697,6 +794,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 							priority,
+ 							issueType,
+ 							m.assigneeInput.Value(),
++							selectedChoices...,
+ 						)
+ 						if err != nil {
+ 							return formSubmittedMsg{issueID: m.editKey, err: err}
+@@ -731,6 +829,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 							priority,
+ 							issueType,
+ 							m.assigneeInput.Value(),
++							selectedChoices...,
+ 						)
+ 						if err != nil {
+ 							return formSubmittedMsg{issueID: id, err: err}
+@@ -768,7 +867,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 				if msg.String() == "tab" {
+ 					// Tab selects current suggestion.
+ 					if m.userCursor >= 0 && m.userCursor < len(m.filteredUsers) {
+-						selected := m.filteredUsers[m.userCursor].DisplayName()
++						selected := m.filteredUsers[m.userCursor].Login
+ 						m.assigneeInput.SetValue(selected)
+ 						m.assigneeInput.CursorEnd()
+ 						m.filteredUsers = nil
+@@ -809,6 +908,13 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			return m, nil
+ 
+ 		case "left", "h":
++			if m.focusIndex == fieldChoices {
++				fields := m.choiceFieldsForProject()
++				if len(fields) > 0 {
++					m.choiceFieldIndex = (m.choiceFieldIndex - 1 + len(fields)) % len(fields)
++				}
++				return m, nil
++			}
+ 			if m.focusIndex == fieldProject || m.focusIndex == fieldType || m.focusIndex == fieldPriority {
+ 				switch m.focusIndex {
+ 				case fieldProject:
+@@ -845,6 +951,13 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 			return m, cmd
+ 
+ 		case "right", "l":
++			if m.focusIndex == fieldChoices {
++				fields := m.choiceFieldsForProject()
++				if len(fields) > 0 {
++					m.choiceFieldIndex = (m.choiceFieldIndex + 1) % len(fields)
++				}
++				return m, nil
++			}
+ 			if m.focusIndex == fieldProject || m.focusIndex == fieldType || m.focusIndex == fieldPriority {
+ 				switch m.focusIndex {
+ 				case fieldProject:
+@@ -931,7 +1044,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 					return m, nil
+ 				case "tab", "enter":
+ 					if m.userCursor >= 0 && m.userCursor < len(m.filteredUsers) {
+-						selected := m.filteredUsers[m.userCursor].DisplayName()
++						selected := m.filteredUsers[m.userCursor].Login
+ 						m.assigneeInput.SetValue(selected)
+ 						m.assigneeInput.CursorEnd()
+ 						m.filteredUsers = nil
+@@ -991,20 +1104,45 @@ func (m formModel) filterUsers(query string) []ytcli.User {
+ 	return result
+ }
+ 
++func (m formModel) isFieldAvailable(field formField) bool {
++	if field == fieldProject && m.isEdit {
++		return false
++	}
++	project := m.getSelectedProjectCode()
++	if field == fieldType || field == fieldPriority || field == fieldChoices {
++		if !m.projectFieldsSeen[project] {
++			return false
++		}
++		if field == fieldType && len(m.projectTypes[project]) == 0 {
++			return false
++		}
++		if field == fieldPriority && len(m.projectPriorities[project]) == 0 {
++			return false
++		}
++		if field == fieldChoices && len(m.choiceFieldsForProject()) == 0 {
++			return false
++		}
++	}
++	return true
++}
++
+ func (m *formModel) nextField() {
+ 	m.blurCurrent()
+-	m.focusIndex = (m.focusIndex + 1) % numFields
+-	if m.isEdit && m.focusIndex == fieldProject {
++	for {
+ 		m.focusIndex = (m.focusIndex + 1) % numFields
++		if m.isFieldAvailable(m.focusIndex) {
++			break
++		}
+ 	}
+ 	m.focusCurrent()
+ }
+-
+ func (m *formModel) prevField() {
+ 	m.blurCurrent()
+-	m.focusIndex = (m.focusIndex - 1 + numFields) % numFields
+-	if m.isEdit && m.focusIndex == fieldProject {
++	for {
+ 		m.focusIndex = (m.focusIndex - 1 + numFields) % numFields
++		if m.isFieldAvailable(m.focusIndex) {
++			break
++		}
+ 	}
+ 	m.focusCurrent()
+ }
+@@ -1061,157 +1199,128 @@ func (m formModel) View() string {
+ 			lipgloss.JoinHorizontal(lipgloss.Center, m.spinner.View(), " "+statusText))
+ 	}
+ 
+-	titleText := " Create New Issue "
++	titleText := "New issue"
+ 	if m.isClone {
+-		titleText = fmt.Sprintf(" Clone Issue: %s ", m.cloneKey)
+-	} else if m.isEdit {
+-		titleText = fmt.Sprintf(" Edit Issue: %s ", m.editKey)
++		titleText = "Clone: " + m.cloneKey
+ 	}
+-	title := StyleTitle.Render(titleText)
+-
+-	// Determine width
+-	targetWidth := m.formTargetWidth()
+-
+-	// Update inputs' widths dynamically (applied to the copy used for
+-	// rendering; the stored models are sized in applyInputSizes during Update)
+-	m.summaryInput.Width = targetWidth - 2
+-	m.descTextArea.SetWidth(targetWidth - 2)
+-	m.assigneeInput.Width = targetWidth - 2
+-
+-	// Render Dropdowns values
+-	var projectVal string
+ 	if m.isEdit {
+-		if len(m.projects) > 0 {
+-			proj := m.projects[m.projectIndex]
+-			projectVal = fmt.Sprintf("%s - %s (Read-only)", proj.ShortName, proj.Name)
+-		} else if m.initialProjectCode != "" {
+-			projectVal = fmt.Sprintf("%s (Read-only)", m.initialProjectCode)
+-		} else {
+-			projectVal = "None (Read-only)"
++		titleText = "Edit: " + m.editKey
++	}
++	title := StyleTitle.Render(titleText)
++	width := m.formTargetWidth()
++	m.applyInputSizes()
++	labelStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext))
++	focusedLabel := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true)
++	var blocks []string
++	focusLine := 0
++	line := 0
++	add := func(field formField, value string) {
++		if field == m.focusIndex {
++			focusLine = line
+ 		}
+-	} else {
+-		if len(m.projects) > 0 {
+-			proj := m.projects[m.projectIndex]
+-			projectVal = fmt.Sprintf("◀  %s  ▶   %s", proj.ShortName, proj.Name)
+-		} else if m.initialProjectCode != "" {
+-			projectVal = fmt.Sprintf("◀  %s  ▶   (Loading projects...)", m.initialProjectCode)
+-		} else {
+-			projectVal = "◀  None  ▶   (Loading projects...)"
++		blocks = append(blocks, value)
++		line += lipgloss.Height(value)
++	}
++	row := func(field formField, name, value string) string {
++		focus := field == m.focusIndex
++		style := labelStyle
++		prefix := "  "
++		if focus {
++			style = focusedLabel
++			prefix = "▸ "
++		}
++		label := style.Render(prefix + fmt.Sprintf("%-13s", name))
++		value = truncateString(value, width-18)
++		if focus && (field == fieldProject || field == fieldType || field == fieldPriority) {
++			value = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorCyan)).Render(value)
+ 		}
++		return label + " " + value
+ 	}
+-
+-	var typeVal string
+-	types := m.getTypes()
+-	if len(types) > 0 {
+-		typeVal = fmt.Sprintf("◀  %s  ▶", types[m.typeIndex])
+-	} else {
+-		typeVal = "◀  None  ▶"
++	project := "Loading projects..."
++	if len(m.projects) > 0 && m.projectIndex < len(m.projects) {
++		selected := m.projects[m.projectIndex]
++		project = selected.ShortName + " · " + selected.Name
++	} else if m.initialProjectCode != "" {
++		project = m.initialProjectCode
+ 	}
+-
+-	var priorityVal string
+-	priorities := m.getPriorities()
+-	if len(priorities) > 0 {
+-		priorityVal = fmt.Sprintf("◀  %s  ▶", priorities[m.priorityIndex])
++	if m.isEdit {
++		project += " (read only)"
+ 	} else {
+-		priorityVal = "◀  None  ▶"
++		project = "‹ " + project + " ›"
+ 	}
+-
+-	// Horizontal options helper lists when dropdown is focused
+-	var projectOptsList string
+-	if !m.isEdit && m.focusIndex == fieldProject && len(m.projects) > 0 {
+-		var shortNames []string
+-		for _, p := range m.projects {
+-			shortNames = append(shortNames, p.ShortName)
++	add(fieldProject, row(fieldProject, "Project", project))
++	add(fieldSummary, row(fieldSummary, "Summary", m.summaryInput.View()))
++	descLabel := labelStyle
++	descPrefix := "  "
++	if m.focusIndex == fieldDescription {
++		descLabel = focusedLabel
++		descPrefix = "▸ "
++	}
++	add(fieldDescription, descLabel.Render(descPrefix+"Description")+"\n"+m.descTextArea.View())
++	projectCode := m.getSelectedProjectCode()
++	if m.projectFieldsSeen[projectCode] && len(m.projectTypes[projectCode]) > 0 {
++		options := m.getTypes()
++		value := "(Default)"
++		if len(options) > 0 && m.typeIndex < len(options) {
++			value = options[m.typeIndex]
+ 		}
+-		projectOptsList = renderDropdownOptions(shortNames, m.projectIndex)
++		add(fieldType, row(fieldType, "Type", "‹ "+value+" ›"))
+ 	}
+-
+-	var typeOptsList string
+-	if m.focusIndex == fieldType && len(types) > 0 {
+-		typeOptsList = renderDropdownOptions(types, m.typeIndex)
++	if m.projectFieldsSeen[projectCode] && len(m.projectPriorities[projectCode]) > 0 {
++		options := m.getPriorities()
++		value := "(Default)"
++		if len(options) > 0 && m.priorityIndex < len(options) {
++			value = options[m.priorityIndex]
++		}
++		add(fieldPriority, row(fieldPriority, "Priority", "‹ "+value+" ›"))
+ 	}
+-
+-	var priorityOptsList string
+-	if m.focusIndex == fieldPriority && len(priorities) > 0 {
+-		priorityOptsList = renderDropdownOptions(priorities, m.priorityIndex)
++	if len(m.choiceFieldsForProject()) > 0 {
++		focusStart := line
++		add(fieldChoices, m.renderChoiceFields(width))
++		if m.focusIndex == fieldChoices {
++			focusLine = focusStart + m.choiceFieldIndex
++		}
+ 	}
+-
+-	// Build form layout with all labels on top of fields
+-	formStyle := lipgloss.NewStyle().Padding(1, 2).Width(m.width - 4)
+-	var builder strings.Builder
+-
+-	// Project
+-	builder.WriteString("Project:\n")
+-	builder.WriteString(renderField(projectVal, m.focusIndex == fieldProject, targetWidth))
+-	builder.WriteString("\n")
+-	if projectOptsList != "" {
+-		builder.WriteString(projectOptsList + "\n")
++	add(fieldAssignee, row(fieldAssignee, "Assignee", m.assigneeInput.View()))
++	if m.focusIndex == fieldAssignee && len(m.filteredUsers) > 0 {
++		blocks = append(blocks, renderAssigneeSuggestions(m.filteredUsers, m.userCursor))
+ 	}
+-	builder.WriteString("\n")
+-
+-	// Summary
+-	builder.WriteString("Summary:\n")
+-	builder.WriteString(renderField(m.summaryInput.View(), m.focusIndex == fieldSummary, targetWidth))
+-	builder.WriteString("\n\n")
+-
+-	// Description
+-	builder.WriteString("Description:\n")
+-	builder.WriteString(renderField(m.descTextArea.View(), m.focusIndex == fieldDescription, targetWidth))
+-	builder.WriteString("\n\n")
+-
+-	// Type
+-	builder.WriteString("Type:\n")
+-	builder.WriteString(renderField(typeVal, m.focusIndex == fieldType, targetWidth))
+-	builder.WriteString("\n")
+-	if typeOptsList != "" {
+-		builder.WriteString(typeOptsList + "\n")
++	if m.choiceErr != nil {
++		blocks = append(blocks, StyleErrorMessage.Render(m.choiceErr.Error()))
+ 	}
+-	builder.WriteString("\n")
+-
+-	// Priority
+-	builder.WriteString("Priority:\n")
+-	builder.WriteString(renderField(priorityVal, m.focusIndex == fieldPriority, targetWidth))
+-	builder.WriteString("\n")
+-	if priorityOptsList != "" {
+-		builder.WriteString(priorityOptsList + "\n")
++	bodyHeight := m.height - 4
++	if bodyHeight < 3 {
++		bodyHeight = 3
+ 	}
+-	builder.WriteString("\n")
+-
+-	// Assignee
+-	builder.WriteString("Assignee:\n")
+-	builder.WriteString(renderField(m.assigneeInput.View(), m.focusIndex == fieldAssignee, targetWidth))
+-	builder.WriteString("\n")
+-	if m.focusIndex == fieldAssignee && len(m.filteredUsers) > 0 {
+-		suggestion := renderAssigneeSuggestions(m.filteredUsers, m.userCursor)
+-		builder.WriteString(suggestion + "\n")
++	v := viewport.New(width+2, bodyHeight)
++	v.SetContent(strings.Join(blocks, "\n"))
++	if focusLine >= bodyHeight-2 {
++		v.SetYOffset(focusLine - bodyHeight/2)
++	}
++	helpText := "Tab/Shift+Tab Field · Ctrl+S Save · Esc Cancel"
++	if m.focusIndex == fieldChoices {
++		helpText = "←/→ Field · Enter Values · Tab Next · Ctrl+S Save · Esc Cancel"
++	}
++	if m.focusIndex == fieldDescription {
++		helpText = "Tab Next · Ctrl+G Editor · Ctrl+F Attach · Ctrl+S Save"
+ 	}
+-	builder.WriteString("\n")
+-
+-	formContent := formStyle.Render(builder.String())
+-
+-	var helpText string
+ 	if m.filepickerActive {
+-		if m.zoxide.active {
+-			helpText = " Type to filter  [↑/↓] Move  [Enter] Jump to directory  [Esc] Back to browser "
+-		} else {
+-			helpText = " [j/k/↑/↓] Navigate  [Enter] Select  [h/Esc] Parent Dir  [s] Toggle Sort Type  [o] Toggle Sort Order  [z] zoxide  [q/Esc] Close picker "
++		helpText = "↑↓ Navigate · Enter Select · Esc Back"
++	}
++	help := StyleHelp.Render(truncateString(helpText, width))
++	view := lipgloss.JoinVertical(lipgloss.Left, title, v.View(), help)
++	if m.choiceOpen || m.dateOpen {
++		popup := m.renderChoicePicker()
++		x := (m.width - lipgloss.Width(popup)) / 2
++		y := (m.height - lipgloss.Height(popup)) / 2
++		if x < 0 {
++			x = 0
+ 		}
+-	} else if m.focusIndex == fieldDescription {
+-		helpText = " [Tab/Shift-Tab] Navigate  [Ctrl+v] Paste Img  [Ctrl+f] Attach File  [Ctrl+g] External Editor  [Ctrl+s] Submit  [Esc] Back "
+-	} else if m.focusIndex == fieldSummary {
+-		helpText = " [Tab/Shift-Tab] Navigate Fields  [Ctrl+s] Save & Submit  [Esc] Cancel/Back "
+-	} else if m.focusIndex == fieldAssignee {
+-		if len(m.filteredUsers) > 0 {
+-			helpText = " [↑/↓] Select Suggestion  [Tab/Enter] Apply  [Tab/Shift-Tab] Navigate Fields  [Ctrl+s] Save & Submit  [Esc] Cancel/Back "
+-		} else {
+-			helpText = " [Tab/Shift-Tab] Navigate Fields  [Ctrl+s] Save & Submit  [Esc] Cancel/Back "
++		if y < 0 {
++			y = 0
+ 		}
+-	} else {
+-		helpText = " [Tab/Shift-Tab] Navigate Fields  [<- / -> or h/l] Select Dropdown Option  [Ctrl+s] Save & Submit  [?] Help  [Esc] Cancel/Back "
++		view = overlayLines(view, popup, x, y)
+ 	}
+-	help := StyleHelp.Render(helpText)
+-
+-	view := lipgloss.JoinVertical(lipgloss.Left, title, formContent, "", help)
+ 	if m.filepickerActive {
+ 		view = overlayFilepickerPopups(view, m.renderFilePickerPopup(), m.zoxide.render(m.width, m.height), m.width, m.height)
+ 	}
+diff --git a/internal/ui/issue_form_test.go b/internal/ui/issue_form_test.go
+index bbd18ca..175f4e5 100644
+--- a/internal/ui/issue_form_test.go
++++ b/internal/ui/issue_form_test.go
+@@ -3,6 +3,7 @@ package ui
+ import (
+ 	"strings"
+ 	"testing"
++	"yt-tui/internal/ytcli"
+ 
+ 	"github.com/charmbracelet/bubbletea"
+ )
+@@ -41,3 +42,34 @@ func TestFormDescriptionArrowKeysKeepContent(t *testing.T) {
+ 		t.Fatal("description not rendered after arrow navigation (viewport lost content)")
+ 	}
+ }
++
++func TestEditFormLoadsTheIssueProjectSchema(t *testing.T) {
++	m := newFormModel(nil, nil)
++	m.width = 86
++	m.height = 30
++	m.setupForm("edit:DEMO-7")
++	m, _ = m.Update(projectsLoadedMsg{projects: []ytcli.Project{{ShortName: "ALPHA"}, {ShortName: "BETA"}}})
++	if m.projectFieldsSeen["ALPHA"] {
++		t.Fatal("requested an unrelated project's schema before loading issue")
++	}
++	issue := &ytcli.Issue{IDReadable: "DEMO-7", Project: &ytcli.Project{ShortName: "BETA"}, Summary: "Edit fields", CustomFields: []ytcli.CustomField{
++		{Name: "Workflow", Value: map[string]interface{}{"name": "Planned"}},
++		{Name: "Assignee", Value: map[string]interface{}{"login": "taylor17", "fullName": "Taylor Example"}},
++	}}
++	var cmd tea.Cmd
++	m, cmd = m.Update(formDataLoadedMsg{issue: issue})
++	if cmd == nil || m.getSelectedProjectCode() != "BETA" {
++		t.Fatal("did not request schema for actual issue project")
++	}
++	fields := []ytcli.ChoiceField{{Name: "Workflow", IssueType: "StateIssueCustomField", Options: []string{"Planned", "Done"}}, {Name: "Tags", IssueType: "MultiEnumIssueCustomField", Multi: true, Options: []string{"Frontend", "Backend"}}}
++	m, _ = m.Update(projectFieldsLoadedMsg{project: "BETA", fields: fields})
++	if !m.isFieldAvailable(fieldChoices) || m.isFieldAvailable(fieldType) || m.isFieldAvailable(fieldPriority) {
++		t.Fatal("form offered nonexistent fields or hid real project choices")
++	}
++	if !m.choiceSelected["Workflow"]["Planned"] {
++		t.Fatal("existing workflow value not restored")
++	}
++	if got := m.assigneeInput.Value(); got != "taylor17" {
++		t.Fatalf("assignee should use login, got %q", got)
++	}
++}
+diff --git a/internal/ui/issues.go b/internal/ui/issues.go
+index 673e381..d3642d8 100644
+--- a/internal/ui/issues.go
++++ b/internal/ui/issues.go
+@@ -54,6 +54,7 @@ type issuesModel struct {
+ 	loadedAll           bool
+ 	cache               map[string]projectCache
+ 	fields              []issueField
++	visibleFields       []issueField
+ 	visibleIssueIDs     []string
+ 	lastSelectedIssueID string
+ 	sortMode            bool
+@@ -561,8 +562,42 @@ func (m *issuesModel) sortIssues() {
+ }
+ 
+ func (m *issuesModel) updateTableColumns() {
++	budget := m.width - 8
++	if budget < 24 {
++		budget = 24
++	}
++	m.visibleFields = nil
++	used := 0
++	for _, field := range m.fields {
++		width := field.width
++		if strings.EqualFold(field.title, "Summary") {
++			width = 36
++		}
++		if strings.EqualFold(field.title, "Assignee") {
++			width = 16
++		}
++		if width+used+2 > budget {
++			if len(m.visibleFields) == 0 {
++				width = max(8, budget-2)
++			} else {
++				continue
++			}
++		}
++		field.width = width
++		used += width + 2
++		m.visibleFields = append(m.visibleFields, field)
++	}
++	remaining := budget - used
++	for i := range m.visibleFields {
++		field := &m.visibleFields[i]
++		if strings.EqualFold(field.title, "Summary") && remaining > 0 {
++			extra := min(remaining, max(0, 55-field.width))
++			field.width += extra
++			remaining -= extra
++		}
++	}
+ 	var columns []table.Column
+-	for _, f := range m.fields {
++	for _, f := range m.visibleFields {
+ 		title := f.title
+ 		if m.cfg != nil && strings.EqualFold(f.title, m.cfg.SortColumn) {
+ 			if strings.EqualFold(m.cfg.SortDirection, "desc") {
+@@ -571,12 +606,10 @@ func (m *issuesModel) updateTableColumns() {
+ 				title += " ▲"
+ 			}
+ 		}
+-		columns = append(columns, table.Column{
+-			Title: title,
+-			Width: f.width,
+-		})
++		columns = append(columns, table.Column{Title: title, Width: f.width})
+ 	}
+ 	m.table.SetColumns(columns)
++	m.table.SetWidth(budget)
+ }
+ 
+ func (m *issuesModel) updateTableRows() {
+@@ -592,7 +625,7 @@ func (m *issuesModel) updateTableRows() {
+ 				strings.Contains(strings.ToLower(issue.IDReadable), filterPhrase) {
+ 
+ 				row := table.Row{}
+-				for _, f := range m.fields {
++				for _, f := range m.visibleFields {
+ 					row = append(row, f.value(issue))
+ 				}
+ 				rows = append(rows, row)
+@@ -742,6 +775,10 @@ func (m *issuesModel) initContext(projectCode string, query string, isBack bool)
+ 				m.table.SetCursor(0)
+ 			}
+ 		}
++		// A cached back-navigation never needs another page request before it is usable.
++		if isBack {
++			return nil
++		}
+ 		if !m.loadedAll {
+ 			if m.maxIssues > 0 && len(m.issues) >= m.maxIssues {
+ 				m.loadedAll = true
+@@ -1476,7 +1513,7 @@ func (m issuesModel) View() string {
+ 	if isFavorite {
+ 		starStr = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorYellow)).Bold(true).Render("★ ")
+ 	}
+-	titleTextStyled := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render(titleText)
++	titleTextStyled := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render(truncateString(titleText, m.width-8))
+ 	title := lipgloss.NewStyle().MarginBottom(1).Render(starStr + titleTextStyled)
+ 
+ 	m.updateTableHeight()
+@@ -1491,7 +1528,11 @@ func (m issuesModel) View() string {
+ 	}
+ 
+ 	tableStr := m.table.View()
+-	help := StyleHelp.Render(" [Esc] Back  [↑↓] Navigate  [Space] Action  [Enter] Detail  [/] Search  [F] Filter  [f] Favorite  [s] Sort  [n] New  [r] Refresh  [?] Help  [q] Quit ")
++	helpText := " Esc Back · ↑↓ Navigate · Enter Detail · / Filter · V Saved · n New · ? Help "
++	if m.width >= 110 {
++		helpText = " Esc Back · ↑↓ Navigate · Enter Detail · Space Action · / Search · V Saved · F Filter · f Favourite · s Sort · n New · r Refresh · ? Help "
++	}
++	help := StyleHelp.Render(truncateString(helpText, m.width-8))
+ 
+ 	view := lipgloss.JoinVertical(lipgloss.Left, title, tableStr, searchBar, "", help)
+ 
+diff --git a/internal/ui/navigation_keys.go b/internal/ui/navigation_keys.go
+new file mode 100644
+index 0000000..d0eebdd
+--- /dev/null
++++ b/internal/ui/navigation_keys.go
+@@ -0,0 +1,37 @@
++package ui
++
++import "github.com/charmbracelet/bubbletea"
++
++func (m AppModel) navigationKey(key tea.KeyMsg) tea.KeyMsg {
++	if m.cfg == nil || m.state == stateWelcome || m.state == stateForm || m.isAnyInputFocused() || m.helpShow || m.searchShow {
++		return key
++	}
++	if m.state == stateDetail && m.detail.mode != modeNormal {
++		return key
++	}
++	if m.state == stateIssues && m.issues.searchMode {
++		return key
++	}
++	names := map[string]tea.KeyType{
++		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
++		"pageUp": tea.KeyPgUp, "pageDown": tea.KeyPgDown,
++		"first": tea.KeyHome, "last": tea.KeyEnd,
++		"open": tea.KeyEnter, "back": tea.KeyEsc,
++	}
++	for action, bindings := range m.cfg.NavigationKeys {
++		for _, binding := range bindings {
++			if key.String() == binding {
++				if mapped, ok := names[action]; ok {
++					return tea.KeyMsg{Type: mapped}
++				}
++			}
++		}
++	}
++	switch key.String() {
++	case "ctrl+d":
++		return tea.KeyMsg{Type: tea.KeyPgDown}
++	case "ctrl+u":
++		return tea.KeyMsg{Type: tea.KeyPgUp}
++	}
++	return key
++}
+diff --git a/internal/ui/navigation_keys_test.go b/internal/ui/navigation_keys_test.go
+new file mode 100644
+index 0000000..d316b08
+--- /dev/null
++++ b/internal/ui/navigation_keys_test.go
+@@ -0,0 +1,35 @@
++package ui
++
++import (
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++	"yt-tui/internal/config"
++)
++
++func TestNavigationOverridesRespectInputMode(t *testing.T) {
++	m := AppModel{cfg: &config.Config{NavigationKeys: map[string][]string{"down": {"J"}}}, state: stateDashboard}
++	pressed := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("J")}
++	if got := m.navigationKey(pressed); got.Type != tea.KeyDown {
++		t.Fatalf("configured key not mapped, got %q", got.String())
++	}
++	m.state = stateForm
++	if got := m.navigationKey(pressed); got.String() != pressed.String() {
++		t.Fatal("typing key stolen by navigation")
++	}
++}
++
++func TestHalfPageNavigationNeverSubmits(t *testing.T) {
++	m := AppModel{cfg: &config.Config{}, state: stateDashboard}
++	for _, tc := range []struct {
++		input    string
++		expected tea.KeyType
++	}{{"ctrl+d", tea.KeyPgDown}, {"ctrl+u", tea.KeyPgUp}} {
++		key := tea.KeyMsg{Type: tea.KeyCtrlD}
++		if tc.input == "ctrl+u" {
++			key.Type = tea.KeyCtrlU
++		}
++		if got := m.navigationKey(key); got.Type != tc.expected {
++			t.Errorf("%s mapped to %v instead of page movement", tc.input, got.Type)
++		}
++	}
++}
+diff --git a/internal/ui/saved_searches.go b/internal/ui/saved_searches.go
+new file mode 100644
+index 0000000..8437d19
+--- /dev/null
++++ b/internal/ui/saved_searches.go
+@@ -0,0 +1,139 @@
++package ui
++
++import (
++	"strings"
++	"yt-tui/internal/config"
++	"yt-tui/internal/ytcli"
++
++	"github.com/charmbracelet/bubbles/textinput"
++	tea "github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
++)
++
++type savedSearchesMsg struct {
++	searches []ytcli.SavedSearch
++	err      error
++}
++
++func (m AppModel) loadSavedSearchesCmd() tea.Cmd {
++	return func() tea.Msg {
++		searches, err := m.client.ListSavedSearches()
++		return savedSearchesMsg{searches: searches, err: err}
++	}
++}
++
++func (m *AppModel) openSavedSearches() tea.Cmd {
++	m.savedShow = true
++	m.savedCursor = 0
++	m.savedFilter = textinput.New()
++	m.savedFilter.Prompt = " / "
++	m.savedFilter.Placeholder = "Filter saved searches..."
++	m.savedFilter.Focus()
++	if m.savedLoaded {
++		return nil
++	}
++	m.savedLoading = true
++	return m.loadSavedSearchesCmd()
++}
++
++func (m AppModel) filteredSavedSearches() []ytcli.SavedSearch {
++	phrase := strings.ToLower(strings.TrimSpace(m.savedFilter.Value()))
++	var out []ytcli.SavedSearch
++	for _, q := range m.savedSearches {
++		if phrase == "" || strings.Contains(strings.ToLower(q.Name), phrase) || strings.Contains(strings.ToLower(q.Query), phrase) {
++			out = append(out, q)
++		}
++	}
++	return out
++}
++
++func (m *AppModel) updateSavedSearches(msg tea.KeyMsg) tea.Cmd {
++	matched := m.filteredSavedSearches()
++	switch msg.String() {
++	case "esc":
++		m.savedShow = false
++		m.savedFilter.Blur()
++	case "up", "ctrl+p":
++		if m.savedCursor > 0 {
++			m.savedCursor--
++		}
++	case "down", "ctrl+n", "tab":
++		if m.savedCursor < len(matched)-1 {
++			m.savedCursor++
++		}
++	case "ctrl+r":
++		m.savedLoading = true
++		return m.loadSavedSearchesCmd()
++	case "ctrl+f":
++		if len(matched) > 0 && m.cfg != nil {
++			view := "query:" + matched[m.savedCursor].Query
++			url := m.client.GetConfiguredBaseURL()
++			if m.cfg.GetFavoriteView(url) == view {
++				view = ""
++			}
++			m.cfg.SetFavoriteView(url, view)
++			if err := config.SaveConfig(m.cfg); err != nil {
++				m.savedErr = err
++			}
++		}
++	case "enter":
++		if len(matched) > 0 && m.savedCursor < len(matched) {
++			query := matched[m.savedCursor].Query
++			m.savedShow = false
++			m.savedFilter.Blur()
++			m.history = append(m.history, navEntry{state: m.state, data: m.stateData})
++			return m.switchState(stateIssues, "query:"+query, false)
++		}
++	default:
++		before := m.savedFilter.Value()
++		updated, _ := m.savedFilter.Update(msg)
++		m.savedFilter = updated
++		if before != m.savedFilter.Value() {
++			m.savedCursor = 0
++		}
++	}
++	return nil
++}
++
++func (m AppModel) renderSavedSearches() string {
++	width := max(18, min(78, m.width-10))
++	visible := max(2, min(14, m.height-12))
++	m.savedFilter.Width = width - 4
++	lines := []string{
++		lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render("Saved searches"),
++		"",
++		m.savedFilter.View(),
++		"",
++	}
++	switch {
++	case m.savedLoading:
++		lines = append(lines, StyleSubtext.Render("Loading searches..."))
++	case m.savedErr != nil:
++		lines = append(lines, StyleErrorMessage.Render(truncateString(m.savedErr.Error(), width-2)))
++	default:
++		list := m.filteredSavedSearches()
++		if len(list) == 0 {
++			lines = append(lines, StyleSubtext.Render("No saved searches found."))
++		}
++		first := max(0, m.savedCursor-visible+1)
++		for i := first; i < len(list) && i < first+visible; i++ {
++			q := list[i]
++			marker := "  "
++			if m.cfg != nil && m.cfg.GetFavoriteView(m.client.GetConfiguredBaseURL()) == "query:"+q.Query {
++				marker = "★ "
++			}
++			title := truncateString(marker+q.Name, width-2)
++			if i == m.savedCursor {
++				lines = append(lines, StyleSelected.Width(width-1).Render(title))
++			} else {
++				lines = append(lines, title)
++			}
++		}
++	}
++	help := "↑↓ Move · Enter Open · Ctrl+F Favourite · Ctrl+R Reload · Esc Close"
++	if width < 64 {
++		help = "↑↓ Move · Enter Open · Esc Close"
++	}
++	lines = append(lines, "", StyleHelp.Render(truncateString(help, width-1)))
++	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(ColorViolet)).Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Render(strings.Join(lines, "\n"))
++}
+diff --git a/internal/ui/styles.go b/internal/ui/styles.go
+index a90ea3c..e099d4f 100644
+--- a/internal/ui/styles.go
++++ b/internal/ui/styles.go
+@@ -1,7 +1,10 @@
+ package ui
+ 
+ import (
++	"encoding/json"
+ 	"fmt"
++	"os"
++	"path/filepath"
+ 	"strings"
+ 
+ 	"github.com/charmbracelet/lipgloss"
+@@ -149,6 +152,16 @@ func SetTheme(themeName string) {
+ 		CurrentThemeName = "catppuccin"
+ 	}
+ 
++	if home, err := os.UserHomeDir(); err == nil {
++		if content, err := os.ReadFile(filepath.Join(home, ".config", "yt-tui", "theme.json")); err == nil {
++			var palette Theme
++			if json.Unmarshal(content, &palette) == nil && palette.Bg != "" && palette.Text != "" && palette.Cyan != "" {
++				t = palette
++				CurrentThemeName = "stylix"
++			}
++		}
++	}
++
+ 	ColorBg = t.Bg
+ 	ColorText = t.Text
+ 	ColorSubtext = t.Subtext
+diff --git a/internal/ui/theme_palette_test.go b/internal/ui/theme_palette_test.go
+new file mode 100644
+index 0000000..ae28961
+--- /dev/null
++++ b/internal/ui/theme_palette_test.go
+@@ -0,0 +1,32 @@
++package ui
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDeclarativeThemeOverridesBuiltinPalette(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	path := filepath.Join(home, ".config", "yt-tui", "theme.json")
++	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
++		t.Fatal(err)
++	}
++	data := `{"bg":"#ffffff","text":"#101010","subtext":"#343434","violet":"#123abc","cyan":"#273fed","green":"#116622","yellow":"#f0a000","red":"#aa1133","surface":"#eeeeee","overlay":"#dddddd"}`
++	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { SetTheme("catppuccin") })
++	SetTheme("teams")
++	if ColorBg != "#ffffff" || ColorViolet != "#123abc" || CurrentThemeName != "stylix" {
++		t.Fatalf("custom palette ignored: %s %s %s", ColorBg, ColorViolet, CurrentThemeName)
++	}
++	if err := os.Remove(path); err != nil {
++		t.Fatal(err)
++	}
++	SetTheme("catppuccin")
++	if ColorBg != ThemeCatppuccin.Bg || CurrentThemeName != "catppuccin" {
++		t.Fatal("fallback palette did not restore")
++	}
++}
+diff --git a/internal/ytcli/attachment_origin_test.go b/internal/ytcli/attachment_origin_test.go
+new file mode 100644
+index 0000000..e00c95c
+--- /dev/null
++++ b/internal/ytcli/attachment_origin_test.go
+@@ -0,0 +1,58 @@
++package ytcli
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestAttachmentRedirectNeverSharesYouTrackBearerWithOtherOrigin(t *testing.T) {
++	var outsideAuthorization string
++	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		outsideAuthorization = r.Header.Get("Authorization")
++		_, _ = w.Write([]byte("attachment data"))
++	}))
++	defer outside.Close()
++	var insideAuthorization string
++	instance := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		insideAuthorization = r.Header.Get("Authorization")
++		http.Redirect(w, r, outside.URL+"/asset", http.StatusFound)
++	}))
++	defer instance.Close()
++	client := &Client{baseURL: instance.URL, token: "test-token"}
++	target := filepath.Join(t.TempDir(), "asset.txt")
++	if err := client.DownloadAttachment(instance.URL+"/attachment", target); err != nil {
++		t.Fatal(err)
++	}
++	if insideAuthorization != "Bearer test-token" {
++		t.Fatalf("same-server API request missing authentication: %q", insideAuthorization)
++	}
++	if outsideAuthorization != "" {
++		t.Fatalf("credential escaped to attachment storage: %q", outsideAuthorization)
++	}
++	if data, err := os.ReadFile(target); err != nil || string(data) != "attachment data" {
++		t.Fatalf("redirected download failed: %q %v", data, err)
++	}
++	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0600 {
++		t.Fatalf("download file must remain private: %v %v", info, err)
++	}
++}
++
++func TestExternalAttachmentDoesNotReceiveBearer(t *testing.T) {
++	var header string
++	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		header = r.Header.Get("Authorization")
++		_, _ = w.Write([]byte("public attachment"))
++	}))
++	defer external.Close()
++	client := &Client{baseURL: "http://127.0.0.1:9991", token: "test-token"}
++	target := filepath.Join(t.TempDir(), "external.txt")
++	if err := client.DownloadAttachment(external.URL+"/attachment", target); err != nil {
++		t.Fatal(err)
++	}
++	if header != "" {
++		t.Fatal("bearer leaked to external attachment server")
++	}
++}
+diff --git a/internal/ytcli/choice_fields.go b/internal/ytcli/choice_fields.go
+new file mode 100644
+index 0000000..2662b47
+--- /dev/null
++++ b/internal/ytcli/choice_fields.go
+@@ -0,0 +1,125 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/url"
++	"strings"
++)
++
++// ChoiceField represents a project field whose values are constrained by YouTrack.
++type ChoiceField struct {
++	Name      string
++	IssueType string
++	Multi     bool
++	Date      bool
++	Options   []string
++}
++
++// SelectedField carries values selected in a typed picker; an empty multi-value
++// selection is meaningful when clearing an existing field.
++type SelectedField struct {
++	Name      string
++	IssueType string
++	Values    []string
++	DateValue *int64
++}
++
++func (c *Client) GetProjectChoiceFields(shortName string) ([]ChoiceField, error) {
++	c.choiceMu.RLock()
++	cached, ok := c.choiceCache[shortName]
++	c.choiceMu.RUnlock()
++	if ok {
++		return cached, nil
++	}
++	projectID, err := c.getProjectIDByShortName(shortName)
++	if err != nil {
++		return nil, err
++	}
++	base := strings.TrimRight(c.baseURL, "/") + "/api/admin/projects/" + url.PathEscape(projectID) + "/customFields"
++	params := url.Values{}
++	params.Set("fields", "id,field(name,fieldType(id)),bundle(values(name,archived))")
++	params.Set("$top", "200")
++	req, err := c.newRequest(http.MethodGet, base+"?"+params.Encode(), nil)
++	if err != nil {
++		return nil, err
++	}
++	data, status, err := c.doRequest(req)
++	if err != nil {
++		return nil, err
++	}
++	if status != http.StatusOK {
++		return nil, parseAPIError(status, data)
++	}
++	var defs []struct {
++		Field struct {
++			Name string `json:"name"`
++			Type struct {
++				ID string `json:"id"`
++			} `json:"fieldType"`
++		} `json:"field"`
++		Bundle *struct {
++			Values []struct {
++				Name     string `json:"name"`
++				Archived bool   `json:"archived"`
++			} `json:"values"`
++		} `json:"bundle"`
++	}
++	if err = json.Unmarshal(data, &defs); err != nil {
++		return nil, err
++	}
++	var out []ChoiceField
++	for _, f := range defs {
++		var kind string
++		var multi bool
++		switch f.Field.Type.ID {
++		case "enum[1]":
++			kind = "SingleEnumIssueCustomField"
++		case "enum[*]":
++			kind = "MultiEnumIssueCustomField"
++			multi = true
++		case "state[1]":
++			kind = "StateIssueCustomField"
++		case "date and time":
++			kind = "SimpleIssueCustomField"
++		default:
++			continue
++		}
++		field := ChoiceField{Name: f.Field.Name, IssueType: kind, Multi: multi, Date: f.Field.Type.ID == "date and time"}
++		if f.Bundle != nil {
++			for _, option := range f.Bundle.Values {
++				if !option.Archived && option.Name != "" {
++					field.Options = append(field.Options, option.Name)
++				}
++			}
++		}
++		if len(field.Options) > 0 || field.Date {
++			out = append(out, field)
++		}
++	}
++	c.choiceMu.Lock()
++	if c.choiceCache == nil {
++		c.choiceCache = make(map[string][]ChoiceField)
++	}
++	c.choiceCache[shortName] = out
++	c.choiceMu.Unlock()
++	return out, nil
++}
++
++func selectedFieldPayload(field SelectedField) map[string]interface{} {
++	var value interface{}
++	if field.IssueType == "SimpleIssueCustomField" {
++		if field.DateValue != nil {
++			value = *field.DateValue
++		}
++	} else if field.IssueType == "MultiEnumIssueCustomField" {
++		choices := make([]map[string]string, 0, len(field.Values))
++		for _, v := range field.Values {
++			choices = append(choices, map[string]string{"name": v})
++		}
++		value = choices
++	} else if len(field.Values) > 0 {
++		value = map[string]string{"name": field.Values[0]}
++	}
++	return map[string]interface{}{"name": field.Name, "$type": field.IssueType, "value": value}
++}
+diff --git a/internal/ytcli/choice_fields_test.go b/internal/ytcli/choice_fields_test.go
+new file mode 100644
+index 0000000..342cd6d
+--- /dev/null
++++ b/internal/ytcli/choice_fields_test.go
+@@ -0,0 +1,73 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestProjectChoiceFieldsPreserveTypesAndUseOneCachedSchema(t *testing.T) {
++	requests := 0
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		requests++
++		w.Header().Set("Content-Type", "application/json")
++		if r.Header.Get("Authorization") != "Bearer local-test" {
++			t.Errorf("missing bearer auth")
++		}
++		switch r.URL.Path {
++		case "/api/admin/projects":
++			_, _ = w.Write([]byte(`[{"id":"0-4","shortName":"demo","name":"Example project"}]`))
++		case "/api/admin/projects/0-4/customFields":
++			if r.URL.Query().Get("fields") != "id,field(name,fieldType(id)),bundle(values(name,archived))" {
++				t.Errorf("incorrect schema projection")
++			}
++			_, _ = w.Write([]byte(`[
++    {"field":{"name":"Workflow","fieldType":{"id":"state[1]"}},"bundle":{"values":[{"name":"Approved"},{"name":"Shipped"}]}},
++    {"field":{"name":"Tags","fieldType":{"id":"enum[*]"}},"bundle":{"values":[{"name":"Frontend"},{"name":"Backend"},{"name":"Old","archived":true}]}},
++    {"field":{"name":"Deadline","fieldType":{"id":"date and time"}}}
++   ]`))
++		default:
++			t.Errorf("unexpected endpoint %s", r.URL.Path)
++			w.WriteHeader(http.StatusNotFound)
++		}
++	}))
++	defer srv.Close()
++	client := &Client{baseURL: srv.URL, token: "local-test", httpClient: srv.Client()}
++	for i := 0; i < 2; i++ {
++		fields, err := client.GetProjectChoiceFields("demo")
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(fields) != 3 || fields[0].IssueType != "StateIssueCustomField" || !fields[1].Multi || len(fields[1].Options) != 2 || !fields[2].Date || fields[2].IssueType != "SimpleIssueCustomField" {
++			t.Fatalf("wrong field schema: %+v", fields)
++		}
++	}
++	if requests != 2 {
++		t.Fatalf("expected one project and one field request across two calls, got %d", requests)
++	}
++}
++func TestSelectedFieldPayload(t *testing.T) {
++	cases := []struct {
++		field SelectedField
++		want  interface{}
++	}{
++		{SelectedField{Name: "Workflow", IssueType: "StateIssueCustomField", Values: []string{"Approved"}}, map[string]string{"name": "Approved"}},
++		{SelectedField{Name: "Tags", IssueType: "MultiEnumIssueCustomField", Values: []string{"Frontend", "Backend"}}, []map[string]string{{"name": "Frontend"}, {"name": "Backend"}}},
++	}
++	for _, test := range cases {
++		payload := selectedFieldPayload(test.field)
++		got, _ := json.Marshal(payload["value"])
++		want, _ := json.Marshal(test.want)
++		if string(got) != string(want) {
++			t.Errorf("%s: value = %s, want %s", test.field.Name, got, want)
++		}
++	}
++	date := int64(1797014400000)
++	if got := selectedFieldPayload(SelectedField{Name: "Deadline", IssueType: "SimpleIssueCustomField", DateValue: &date})["value"]; got != date {
++		t.Errorf("date value %v", got)
++	}
++	if got := selectedFieldPayload(SelectedField{Name: "Deadline", IssueType: "SimpleIssueCustomField"})["value"]; got != nil {
++		t.Errorf("date not cleared: %v", got)
++	}
++}
+diff --git a/internal/ytcli/client.go b/internal/ytcli/client.go
+index 0abaf06..d4b2b48 100644
+--- a/internal/ytcli/client.go
++++ b/internal/ytcli/client.go
+@@ -13,6 +13,7 @@ import (
+ 	"path/filepath"
+ 	"sort"
+ 	"strings"
++	"sync"
+ 	"time"
+ 	"unicode"
+ 	"yt-tui/internal/config"
+@@ -22,9 +23,11 @@ import (
+ 
+ // Client wraps YouTrack API operations.
+ type Client struct {
+-	baseURL    string
+-	token      string
+-	httpClient *http.Client
++	baseURL     string
++	token       string
++	httpClient  *http.Client
++	choiceMu    sync.RWMutex
++	choiceCache map[string][]ChoiceField
+ }
+ 
+ // NewClient creates a new REST Client and loads credentials from config.json.
+@@ -666,14 +669,41 @@ func (c *Client) DownloadAttachment(attachmentURL string, destPath string) error
+ 		downloadURL = baseURL + trimmedURL
+ 	}
+ 
++	serverURL, err := url.Parse(c.baseURL)
++	if err != nil {
++		return err
++	}
++	targetURL, err := url.Parse(downloadURL)
++	if err != nil {
++		return err
++	}
++	allowed := func(u *url.URL) bool {
++		return u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
++	}
++	if !allowed(targetURL) {
++		return errors.New("attachment URL requires HTTPS outside local development")
++	}
+ 	req, err := http.NewRequest("GET", downloadURL, nil)
+ 	if err != nil {
+ 		return err
+ 	}
+-	req.Header.Set("Authorization", "Bearer "+c.token)
+-
++	if targetURL.Scheme == serverURL.Scheme && strings.EqualFold(targetURL.Host, serverURL.Host) {
++		req.Header.Set("Authorization", "Bearer "+c.token)
++	}
+ 	client := &http.Client{
+ 		Timeout: 5 * time.Minute,
++		CheckRedirect: func(request *http.Request, via []*http.Request) error {
++			if len(via) >= 10 {
++				return errors.New("too many attachment redirects")
++			}
++			if !allowed(request.URL) {
++				return errors.New("attachment redirect requires HTTPS outside local development")
++			}
++			if request.URL.Scheme != serverURL.Scheme || !strings.EqualFold(request.URL.Host, serverURL.Host) {
++				request.Header.Del("Authorization")
++			}
++			return nil
++		},
+ 	}
+ 	resp, err := client.Do(req)
+ 	if err != nil {
+@@ -686,11 +716,14 @@ func (c *Client) DownloadAttachment(attachmentURL string, destPath string) error
+ 		return fmt.Errorf("download failed: status %d: %s", resp.StatusCode, string(body))
+ 	}
+ 
+-	out, err := os.Create(destPath)
++	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+ 	if err != nil {
+ 		return err
+ 	}
+ 	defer out.Close()
++	if err := out.Chmod(0600); err != nil {
++		return err
++	}
+ 
+ 	_, err = io.Copy(out, resp.Body)
+ 	return err
+@@ -1367,7 +1400,7 @@ func (c *Client) getProjectIDByShortName(shortName string) (string, error) {
+ }
+ 
+ // CreateIssue creates a new issue and returns its readable ID.
+-func (c *Client) CreateIssue(projectID, summary, description, priority, issueType, assignee string) (string, error) {
++func (c *Client) CreateIssue(projectID, summary, description, priority, issueType, assignee string, fields ...SelectedField) (string, error) {
+ 	if c.baseURL == "" || c.token == "" {
+ 		return "", errors.New("missing YouTrack connection URL or token")
+ 	}
+@@ -1415,6 +1448,10 @@ func (c *Client) CreateIssue(projectID, summary, description, priority, issueTyp
+ 		})
+ 	}
+ 
++	for _, field := range fields {
++		customFields = append(customFields, selectedFieldPayload(field))
++	}
++
+ 	payload := map[string]interface{}{
+ 		"summary":     summary,
+ 		"description": description,
+@@ -1466,7 +1503,7 @@ func (c *Client) CreateIssue(projectID, summary, description, priority, issueTyp
+ }
+ 
+ // UpdateIssue updates an existing issue's details.
+-func (c *Client) UpdateIssue(id, summary, description, priority, issueType, assignee string) error {
++func (c *Client) UpdateIssue(id, summary, description, priority, issueType, assignee string, fields ...SelectedField) error {
+ 	if c.baseURL == "" || c.token == "" {
+ 		return errors.New("missing YouTrack connection URL or token")
+ 	}
+@@ -1515,6 +1552,10 @@ func (c *Client) UpdateIssue(id, summary, description, priority, issueType, assi
+ 		})
+ 	}
+ 
++	for _, field := range fields {
++		customFields = append(customFields, selectedFieldPayload(field))
++	}
++
+ 	payload := map[string]interface{}{
+ 		"summary":     summary,
+ 		"description": description,
+@@ -1807,6 +1848,9 @@ func (c *Client) GetConfiguredBaseURL() string {
+ 
+ // SetCredentials sets the credentials for the current session without saving them to config.json.
+ func (c *Client) SetCredentials(baseURL, token string) {
++	c.choiceMu.Lock()
++	c.choiceCache = nil
++	c.choiceMu.Unlock()
+ 	c.baseURL = resolveEnvValue(baseURL)
+ 	c.token = resolveEnvValue(token)
+ }
+@@ -1855,7 +1899,7 @@ func parseEnvFile(path string) (map[string]string, error) {
+ }
+ 
+ // resolveEnvValue checks if val starts with "$" and resolves it from the environment
+-// or from available .env files (checking local `./.env` first, then `~/.config/yt-tui/.env`).
++// or from available .env files (checking local `./.env` first, then `~/.config/youtrack/.env`).
+ func resolveEnvValue(val string) string {
+ 	if !strings.HasPrefix(val, "$") {
+ 		return val
+@@ -1870,7 +1914,7 @@ func resolveEnvValue(val string) string {
+ 	// 2. Check local/config .env files
+ 	envPaths := []string{".env"}
+ 	if home, err := os.UserHomeDir(); err == nil {
+-		envPaths = append(envPaths, filepath.Join(home, ".config", "yt-tui", ".env"))
++		envPaths = append(envPaths, filepath.Join(home, ".config", "youtrack", ".env"))
+ 	}
+ 
+ 	for _, path := range envPaths {
+diff --git a/internal/ytcli/models.go b/internal/ytcli/models.go
+index dded4a0..482b87b 100644
+--- a/internal/ytcli/models.go
++++ b/internal/ytcli/models.go
+@@ -312,6 +312,21 @@ func (i Issue) Assignee() string {
+ }
+ 
+ // CreatedTime formats the Created field as a readable time string.
++// AssigneeLogin retains the API identity even when the display name differs.
++func (i Issue) AssigneeLogin() string {
++	for _, field := range i.CustomFields {
++		if field.Name != "Assignee" {
++			continue
++		}
++		if user, ok := field.Value.(map[string]interface{}); ok {
++			if login, ok := user["login"].(string); ok {
++				return login
++			}
++		}
++	}
++	return ""
++}
++
+ func (i Issue) CreatedTime() string {
+ 	if i.Created == 0 {
+ 		return "Unknown time"
+diff --git a/internal/ytcli/saved_searches.go b/internal/ytcli/saved_searches.go
+new file mode 100644
+index 0000000..0f5e6e7
+--- /dev/null
++++ b/internal/ytcli/saved_searches.go
+@@ -0,0 +1,46 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"errors"
++	"net/http"
++	"net/url"
++	"sort"
++	"strings"
++)
++
++// SavedSearch is a query maintained by YouTrack, not a locally duplicated filter.
++type SavedSearch struct {
++	ID    string `json:"id"`
++	Name  string `json:"name"`
++	Query string `json:"query"`
++}
++
++func (c *Client) ListSavedSearches() ([]SavedSearch, error) {
++	if c.baseURL == "" || c.token == "" {
++		return nil, errors.New("missing YouTrack connection URL or token")
++	}
++	endpoint := strings.TrimRight(c.baseURL, "/") + "/api/savedQueries"
++	params := url.Values{}
++	params.Set("fields", "id,name,query")
++	params.Set("$top", "200")
++	req, err := c.newRequest(http.MethodGet, endpoint+"?"+params.Encode(), nil)
++	if err != nil {
++		return nil, err
++	}
++	body, status, err := c.doRequest(req)
++	if err != nil {
++		return nil, err
++	}
++	if status != http.StatusOK {
++		return nil, parseAPIError(status, body)
++	}
++	var searches []SavedSearch
++	if err := json.Unmarshal(body, &searches); err != nil {
++		return nil, err
++	}
++	sort.SliceStable(searches, func(i, j int) bool {
++		return strings.ToLower(searches[i].Name) < strings.ToLower(searches[j].Name)
++	})
++	return searches, nil
++}
+diff --git a/internal/ytcli/saved_searches_test.go b/internal/ytcli/saved_searches_test.go
+new file mode 100644
+index 0000000..8cee4dc
+--- /dev/null
++++ b/internal/ytcli/saved_searches_test.go
+@@ -0,0 +1,22 @@
++package ytcli
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestListSavedSearches(t *testing.T) {
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path != "/api/savedQueries" || r.URL.Query().Get("$top") != "200" || r.Header.Get("Authorization") != "Bearer test-token" {
++			t.Errorf("unexpected request %s", r.URL)
++		}
++		_, _ = w.Write([]byte(`[{"id":"2","name":"Zipped","query":"project: Z"},{"id":"1","name":"Active","query":"project: A #Unresolved"}]`))
++	}))
++	defer server.Close()
++	client := &Client{baseURL: server.URL, token: "test-token", httpClient: server.Client()}
++	searches, err := client.ListSavedSearches()
++	if err != nil || len(searches) != 2 || searches[0].Name != "Active" || searches[0].Query != "project: A #Unresolved" {
++		t.Fatalf("got %+v, %v", searches, err)
++	}
++}
+diff --git a/main.go b/main.go
+index 714cda8..9add1ed 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"fmt"
+ 	"os"
++	"path/filepath"
+ 	"strings"
+ 	"yt-tui/internal/ui"
+ 
+@@ -12,18 +13,19 @@ import (
+ var version = "dev"
+ 
+ func main() {
++	command := filepath.Base(os.Args[0])
+ 	// 0. Handle help flag
+ 	for _, arg := range os.Args[1:] {
+ 		if arg == "-h" || arg == "--help" || arg == "help" {
+-			fmt.Println("YouTrack TUI (yt-tui) - Sleek, keyboard-driven terminal dashboard for JetBrains YouTrack.")
++			fmt.Printf("%s - Terminal interface for JetBrains YouTrack.\n", command)
+ 			fmt.Println()
+ 			fmt.Println("Usage:")
+-			fmt.Println("  yt-tui [flags]")
+-			fmt.Println("  yt-tui <youtrack-issue-url>")
++			fmt.Printf("  %s [flags]\n", command)
++			fmt.Printf("  %s <youtrack-issue-url>\n", command)
+ 			fmt.Println()
+ 			fmt.Println("Examples:")
+-			fmt.Println("  yt-tui                                                Open dashboard/welcome screen")
+-			fmt.Println("  yt-tui https://youtrack.example.com/issue/PROJ-123    Open specific task details directly")
++			fmt.Printf("  %-56s Open the dashboard\n", command)
++			fmt.Printf("  %-56s Open an issue\n", command+" https://youtrack.example.com/issue/PROJ-123")
+ 			fmt.Println()
+ 			fmt.Println("Flags:")
+ 			fmt.Println("  -h, --help     Show this help message and exit")
+@@ -35,7 +37,7 @@ func main() {
+ 	// Handle version flag
+ 	for _, arg := range os.Args[1:] {
+ 		if arg == "-v" || arg == "--version" || arg == "version" {
+-			fmt.Printf("yt-tui version %s\n", version)
++			fmt.Printf("%s version %s\n", command, version)
+ 			os.Exit(0)
+ 		}
+ 	}

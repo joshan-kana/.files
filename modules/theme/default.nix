@@ -476,6 +476,38 @@ in
         };
       };
     cli = {
+      ytTui = {
+        home = { config, ... }: {
+          programs.ytTui.theme = with config.lib.stylix.colors.withHashtag; {
+            bg = base00;
+            surface = base01;
+            overlay = base03;
+            text = base05;
+            subtext = base04;
+            violet = base0D;
+            cyan = base0C;
+            green = base0B;
+            yellow = base0A;
+            red = base08;
+          };
+        };
+      };
+      youtrackTui = {
+        home = { config, ... }: {
+          programs.youtrackTui.theme = with config.lib.stylix.colors.withHashtag; {
+            background = base00;
+            surface = base01;
+            selected = base02;
+            border = base03;
+            muted = base04;
+            text = base05;
+            accent = base0D;
+            success = base0B;
+            warning = base0A;
+            error = base08;
+          };
+        };
+      };
       bat = {
         home =
           {

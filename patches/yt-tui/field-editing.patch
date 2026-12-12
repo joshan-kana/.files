@@ -1,0 +1,288 @@
+diff --git a/internal/ui/issue_detail.go b/internal/ui/issue_detail.go
+index 72d6108..318b5d7 100644
+--- a/internal/ui/issue_detail.go
++++ b/internal/ui/issue_detail.go
+@@ -267,6 +267,7 @@ func newDetailModel(client *ytcli.Client, cfg *config.Config) detailModel {
+ 
+ type detailDataMsg struct {
+ 	issue           *ytcli.Issue
++	stateOptions    []string
+ 	activities      []ytcli.ActivityItem
+ 	trackTimeTypes  []ytcli.WorkItemType
+ 	repoOptions     []string
+@@ -320,6 +321,20 @@ func (m detailModel) loadDetailCmd() tea.Cmd {
+ 		// Also fetch work item types
+ 		wTypes, _ := m.client.ListWorkItemTypes()
+ 
++		// Prefer the project's live workflow values to a generic configured list.
++		var stateOptions []string
++		if issue.Project != nil {
++			for _, fieldName := range []string{"State", "Status", "Stage", "Workflow State"} {
++				if issue.ExtractStringField(fieldName) == "" {
++					continue
++				}
++				if opts, err := m.client.GetProjectCustomFieldOptions(issue.Project.ID, fieldName); err == nil && len(opts) > 0 {
++					stateOptions = opts
++					break
++				}
++			}
++		}
++
+ 		// Fetch Repo custom field options
+ 		var repoOpts []string
+ 		if issue.Project != nil {
+@@ -424,6 +439,7 @@ func (m detailModel) loadDetailCmd() tea.Cmd {
+ 
+ 		return detailDataMsg{
+ 			issue:           issue,
++			stateOptions:    stateOptions,
+ 			activities:      activities,
+ 			trackTimeTypes:  wTypes,
+ 			repoOptions:     repoOpts,
+@@ -611,7 +627,9 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 				projectCode = m.issue.Project.ID
+ 			}
+ 		}
+-		if m.cfg != nil {
++		if len(msg.stateOptions) > 0 {
++			m.stateOptions = msg.stateOptions
++		} else if m.cfg != nil {
+ 			m.stateOptions = m.cfg.GetCustomStates(projectCode)
+ 		}
+ 
+diff --git a/internal/ui/issue_form.go b/internal/ui/issue_form.go
+index 78d97cf..99c514d 100644
+--- a/internal/ui/issue_form.go
++++ b/internal/ui/issue_form.go
+@@ -63,6 +63,10 @@ type formModel struct {
+ 	priorityIndex    int
+ 	customPriorities []string
+ 
++	projectTypes      map[string][]string
++	projectPriorities map[string][]string
++	projectFieldsSeen map[string]bool
++
+ 	// Assignee autocomplete
+ 	allUsers      []ytcli.User // all available members/users
+ 	filteredUsers []ytcli.User // users matching current input
+@@ -134,6 +138,28 @@ func newFormModel(client *ytcli.Client, cfg *config.Config) formModel {
+ 	}
+ }
+ 
++type projectFieldsLoadedMsg struct {
++	project    string
++	types      []string
++	priorities []string
++}
++
++func (m formModel) loadProjectFieldsCmd(project string) tea.Cmd {
++	return func() tea.Msg {
++		types, _ := m.client.GetProjectCustomFieldOptions(project, "Type")
++		priorities, _ := m.client.GetProjectCustomFieldOptions(project, "Priority")
++		return projectFieldsLoadedMsg{project: project, types: types, priorities: priorities}
++	}
++}
++
++func (m formModel) changedProjectCmd() tea.Cmd {
++	project := m.getSelectedProjectCode()
++	if project == "" {
++		return nil
++	}
++	return tea.Batch(m.loadProjectFieldsCmd(project), m.loadUsersCmd(project))
++}
++
+ type formDataLoadedMsg struct {
+ 	issue *ytcli.Issue
+ 	err   error
+@@ -271,7 +297,9 @@ func (m formModel) getTypes() []string {
+ 	var opts []string
+ 	opts = append(opts, "(Default)")
+ 	projectCode := m.getSelectedProjectCode()
+-	if m.cfg != nil {
++	if m.projectFieldsSeen[projectCode] {
++		opts = append(opts, m.projectTypes[projectCode]...)
++	} else if m.cfg != nil {
+ 		custom := m.cfg.GetCustomTypes(projectCode)
+ 		opts = append(opts, custom...)
+ 	} else {
+@@ -292,7 +320,9 @@ func (m formModel) getPriorities() []string {
+ 	var opts []string
+ 	opts = append(opts, "(Default)")
+ 	projectCode := m.getSelectedProjectCode()
+-	if m.cfg != nil {
++	if m.projectFieldsSeen[projectCode] {
++		opts = append(opts, m.projectPriorities[projectCode]...)
++	} else if m.cfg != nil {
+ 		custom := m.cfg.GetCustomPriorities(projectCode)
+ 		opts = append(opts, custom...)
+ 	} else {
+@@ -341,6 +371,9 @@ func (m *formModel) setupForm(data string) tea.Cmd {
+ 	m.priorityIndex = 0
+ 	m.customTypes = nil
+ 	m.customPriorities = nil
++	m.projectTypes = make(map[string][]string)
++	m.projectPriorities = make(map[string][]string)
++	m.projectFieldsSeen = make(map[string]bool)
+ 	m.allUsers = nil
+ 	m.filteredUsers = nil
+ 	m.userCursor = 0
+@@ -482,6 +515,21 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 		}
+ 		return m, nil
+ 
++	case projectFieldsLoadedMsg:
++		if m.projectFieldsSeen == nil {
++			m.projectFieldsSeen = make(map[string]bool)
++			m.projectTypes = make(map[string][]string)
++			m.projectPriorities = make(map[string][]string)
++		}
++		m.projectFieldsSeen[msg.project] = true
++		m.projectTypes[msg.project] = msg.types
++		m.projectPriorities[msg.project] = msg.priorities
++		if m.getSelectedProjectCode() == msg.project {
++			m.typeIndex = 0
++			m.priorityIndex = 0
++		}
++		return m, nil
++
+ 	case projectsLoadedMsg:
+ 		if msg.err != nil {
+ 			m.err = msg.err
+@@ -491,10 +539,9 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 		m.projects = msg.projects
+ 		if m.initialProjectCode != "" {
+ 			m.setProjectByCode(m.initialProjectCode)
+-			// Refresh user list for this project.
+-			return m, m.loadUsersCmd(m.initialProjectCode)
++			return m, m.changedProjectCmd()
+ 		}
+-		return m, nil
++		return m, m.changedProjectCmd()
+ 
+ 	case formDataLoadedMsg:
+ 		m.loading = false
+@@ -768,7 +815,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 					if len(m.projects) > 0 {
+ 						m.projectIndex = (m.projectIndex - 1 + len(m.projects)) % len(m.projects)
+ 					}
+-					return m, nil
++					return m, m.changedProjectCmd()
+ 				case fieldType:
+ 					opts := m.getTypes()
+ 					if len(opts) > 0 {
+@@ -804,7 +851,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 					if len(m.projects) > 0 {
+ 						m.projectIndex = (m.projectIndex + 1) % len(m.projects)
+ 					}
+-					return m, nil
++					return m, m.changedProjectCmd()
+ 				case fieldType:
+ 					opts := m.getTypes()
+ 					if len(opts) > 0 {
+@@ -863,7 +910,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 							break
+ 						}
+ 					}
+-					return m, nil
++					return m, m.changedProjectCmd()
+ 				}
+ 			}
+ 
+diff --git a/internal/ytcli/client.go b/internal/ytcli/client.go
+index 7cefa47..0abaf06 100644
+--- a/internal/ytcli/client.go
++++ b/internal/ytcli/client.go
+@@ -1068,8 +1068,9 @@ func (c *Client) UpdateIssueState(id string, state string) error {
+ 		return err
+ 	}
+ 
+-	stateFieldName := "State"
+-	bundleType := "StateBundleElement" // default
++	stateFieldName := ""
++	fieldType := ""
++	bundleType := ""
+ 
+ 	for _, cf := range issueData.CustomFields {
+ 		isStateField := cf.Type == "StateIssueCustomField"
+@@ -1082,7 +1083,11 @@ func (c *Client) UpdateIssueState(id string, state string) error {
+ 
+ 		if isStateField {
+ 			stateFieldName = cf.Name
+-			if cf.Type == "StateIssueCustomField" {
++			fieldType = cf.Type
++			if fieldType == "" {
++				fieldType = "SingleEnumIssueCustomField"
++			}
++			if fieldType == "StateIssueCustomField" {
+ 				bundleType = "StateBundleElement"
+ 			} else {
+ 				bundleType = "EnumBundleElement"
+@@ -1096,6 +1101,10 @@ func (c *Client) UpdateIssueState(id string, state string) error {
+ 		}
+ 	}
+ 
++	if stateFieldName == "" {
++		return errors.New("issue does not have an editable state field")
++	}
++
+ 	// 2. Perform updating request
+ 	postURL := baseURL + "api/issues/" + id + "?fields=id"
+ 
+@@ -1103,7 +1112,7 @@ func (c *Client) UpdateIssueState(id string, state string) error {
+ 		"$type": "Issue",
+ 		"customFields": []map[string]interface{}{
+ 			{
+-				"$type": "SingleEnumIssueCustomField",
++				"$type": fieldType,
+ 				"name":  stateFieldName,
+ 				"value": map[string]interface{}{
+ 					"$type": bundleType,
+diff --git a/internal/ytcli/state_field_test.go b/internal/ytcli/state_field_test.go
+new file mode 100644
+index 0000000..443cc93
+--- /dev/null
++++ b/internal/ytcli/state_field_test.go
+@@ -0,0 +1,43 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestStateUpdateUsesProjectFieldType(t *testing.T) {
++	var posted map[string]interface{}
++	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.Method {
++		case http.MethodGet:
++			w.Header().Set("Content-Type", "application/json")
++			_, _ = w.Write([]byte(`{"customFields":[{"id":"92-5","name":"Status","$type":"StateIssueCustomField","value":{"$type":"StateBundleElement","name":"Review"}}]}`))
++		case http.MethodPost:
++			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
++				t.Errorf("invalid POST body: %v", err)
++			}
++			w.WriteHeader(http.StatusOK)
++			_, _ = w.Write([]byte(`{"id":"1"}`))
++		}
++	})
++	server := httptest.NewServer(handler)
++	defer server.Close()
++	client := &Client{baseURL: server.URL, token: "fake-test-token", httpClient: server.Client()}
++	if err := client.UpdateIssueState("DEMO-2", "Planned"); err != nil {
++		t.Fatal(err)
++	}
++	fields, ok := posted["customFields"].([]interface{})
++	if !ok || len(fields) != 1 {
++		t.Fatalf("missing custom fields: %#v", posted)
++	}
++	field := fields[0].(map[string]interface{})
++	if field["name"] != "Status" || field["$type"] != "StateIssueCustomField" {
++		t.Errorf("wrong state field payload: %#v", field)
++	}
++	value := field["value"].(map[string]interface{})
++	if value["$type"] != "StateBundleElement" || value["name"] != "Planned" {
++		t.Errorf("wrong state value: %#v", value)
++	}
++}

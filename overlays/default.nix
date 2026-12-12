@@ -9,6 +9,8 @@ _: {
     ./configarr
     ./cosmic-noir-icons
     ./gh-dash
+    ./yt-tui
+    ./youtrack-tui
     ./hypr-persist
     ./gimp
     ./gtksourceview

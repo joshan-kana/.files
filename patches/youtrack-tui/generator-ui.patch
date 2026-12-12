@@ -1,0 +1,820 @@
+diff --git a/src/application.tsx b/src/application.tsx
+index 107af9d..b5e859b 100644
+--- a/src/application.tsx
++++ b/src/application.tsx
+@@ -1,6 +1,7 @@
+ import type { AppHooks, AppSpec, DomainSpec, JsonObject, McpCatalog, McpConnection } from "./core/types.ts";
+ import { AppRuntime } from "./runtime/app.ts";
+ import { renderFullscreen, type ScreenComponents } from "./renderers/ink.tsx";
++import type { TuiConfig } from "./renderers/preferences.ts";
+ 
+ export type RunOptions = {
+   command?: string;
+@@ -12,6 +13,7 @@ export type RunOptions = {
+   confirmMutations?: boolean;
+   help?: boolean;
+   screenComponents?: ScreenComponents;
++  uiConfig?: TuiConfig;
+   version?: boolean;
+   helpCommand?: string;
+   completion?: "bash" | "zsh" | "fish";
+@@ -78,7 +80,10 @@ export async function runApplication(app: AppSpec, domain: DomainSpec, connectio
+       const result = await runtime.executeOperation(command.operation, options.input ?? {});
+       print(result.data, options.output ?? "json");
+     } else if (options.ui === "none") throw new Error("Non-interactive mode requires a command. Run with --help to list commands.");
+-    else await renderFullscreen(runtime, { ...(options.screenComponents ? { components: options.screenComponents } : {}) });
++    else await renderFullscreen(runtime, {
++      ...(options.screenComponents ? { components: options.screenComponents } : {}),
++      ...(options.uiConfig ? { uiConfig: options.uiConfig } : {}),
++    });
+   } finally { process.off("SIGTERM", onTerm); process.off("SIGHUP", onHangup); await runtime.close(); }
+ }
+ 
+diff --git a/src/renderers/form.tsx b/src/renderers/form.tsx
+index d3cff17..3fe6fb8 100644
+--- a/src/renderers/form.tsx
++++ b/src/renderers/form.tsx
+@@ -1,5 +1,6 @@
+ import React, { useEffect, useMemo, useState } from "react";
+ import { Box, Text, useInput } from "ink";
++import { bound, theme, useTerminalSize } from "./preferences.ts";
+ import type { RuntimeScope } from "../core/bindings.ts";
+ import { getPath, resolveValue, setPath } from "../core/bindings.ts";
+ import type { FormScreen, JsonObject, ScreenAction } from "../core/types.ts";
+@@ -81,6 +82,29 @@ function validateField(field: FormField, value: string): string | undefined {
+   return undefined;
+ }
+ 
++function fieldChoices(field: FormField): string[] {
++  if (Array.isArray(field.schema.enum)) return field.schema.enum.map(String);
++  const items = field.schema.items as JsonObject | undefined;
++  return Array.isArray(items?.enum) ? items.enum.map(String) : [];
++}
++
++function isMulti(field: FormField): boolean { return field.schema.type === "array" && fieldChoices(field).length > 0; }
++function isDate(field: FormField): boolean {
++  return field.schema.format === "date" || field.schema.format === "date-time" ||
++    /date and time in .?yyyy-MM-dd HH:mm:ss/i.test(String(field.schema.description ?? ""));
++}
++function fieldTitle(field: FormField): string {
++  return field.title ?? String(field.schema.title ?? titleCase(field.name.split(".").at(-1) ?? field.name));
++}
++function clipped(text: string, width: number): string {
++  const line = Array.from(text.replaceAll("\n", " ↵ "));
++  return line.length > width ? line.slice(0, Math.max(0, width - 1)).join("") + "…" : line.join("");
++}
++function selectedArray(value: string): string[] {
++  try { const parsed: unknown = JSON.parse(value); return Array.isArray(parsed) ? parsed.map(String) : []; }
++  catch { return value ? value.split(",").map(text => text.trim()).filter(Boolean) : []; }
++}
++
+ export function FullScreenForm({ runtime, operation, action, screen, scope, onCancel, onSubmit }: {
+   runtime: AppRuntime;
+   operation: string;
+@@ -90,6 +114,9 @@ export function FullScreenForm({ runtime, operation, action, screen, scope, onCa
+   onCancel: () => void;
+   onSubmit: (input: Record<string, unknown>) => void;
+ }) {
++  const size = useTerminalSize();
++  const width = Math.max(22, size.width - 8);
++  const availableRows = Math.max(8, size.height - 8);
+   const baseSchema = runtime.operation(operation).inputSchema;
+   const seed = useMemo(() => (resolveValue(action?.input ?? screen?.initial ?? {}, scope) ?? {}) as Record<string, unknown>, [action, screen, scope]);
+   const defaults = useMemo(() => (resolveValue(screen?.defaults ?? {}, scope) ?? {}) as Record<string, unknown>, [screen, scope]);
+@@ -106,59 +133,179 @@ export function FullScreenForm({ runtime, operation, action, screen, scope, onCa
+   const fields = useMemo(() => fieldsFor(schema, screen?.fields ?? "auto").filter(field => getPath(seed, field.name) === undefined), [schema, screen, seed]);
+   const [focused, setFocused] = useState(0);
+   const [errors, setErrors] = useState<Record<string, string>>({});
++  const [picker, setPicker] = useState<"choices" | "date" | null>(null);
++  const [filter, setFilter] = useState("");
++  const [choiceIndex, setChoiceIndex] = useState(0);
++  const [filteringChoices, setFilteringChoices] = useState(false);
++  const [dateCursor, setDateCursor] = useState(() => new Date());
++  const awaitingSchema = Boolean(provider && providerReady && providerQuery.isPending);
++  const unavailableSchema = Boolean(provider && providerReady && providerQuery.isError);
+ 
+   useEffect(() => {
+     setValues(current => {
+       const next = { ...current };
+-      for (const field of fields) if (next[field.name] === undefined) next[field.name] = initialValue(field, defaults);
++      for (const field of fields) {
++        if (next[field.name] === undefined) next[field.name] = initialValue(field, defaults);
++        if (provider && providerReady && providerQuery.isSuccess) {
++          const options = fieldChoices(field);
++          if (options.length && next[field.name]) {
++            if (isMulti(field)) {
++              const valid = selectedArray(next[field.name]!).filter(value => options.includes(value));
++              next[field.name] = JSON.stringify(valid);
++            } else if (!options.includes(next[field.name]!)) next[field.name] = "";
++          }
++        }
++      }
+       return next;
+     });
+     setFocused(current => Math.min(current, Math.max(0, fields.length - 1)));
+-  }, [fields, defaults]);
++  }, [fields, defaults, providerReady, providerQuery.isSuccess]);
+ 
+   const commit = (nextValues = values) => setCommittedForm(materialize(seed, fields, nextValues));
+-  const move = (offset: number) => { commit(); setFocused(index => Math.max(0, Math.min(fields.length - 1, index + offset))); };
++  const move = (offset: number) => {
++    commit();
++    setFocused(index => Math.max(0, Math.min(fields.length - 1, index + offset)));
++  };
++  const update = (field: FormField, value: string) => {
++    const next = { ...values, [field.name]: value };
++    setValues(next);
++    setErrors(previous => ({ ...previous, [field.name]: "" }));
++    return next;
++  };
+   const submit = () => {
++    if (provider && (!providerReady || !providerQuery.isSuccess)) return;
+     const nextErrors = Object.fromEntries(fields.map(field => [field.name, validateField(field, values[field.name] ?? "")]).filter((entry): entry is [string, string] => Boolean(entry[1])));
+     setErrors(nextErrors);
+     if (!Object.keys(nextErrors).length) onSubmit(materialize(seed, fields, values));
+   };
++  const active = fields[focused];
++  const options = active ? fieldChoices(active) : [];
++  const filtered = options.filter(option => option.toLowerCase().includes(filter.toLowerCase()));
+ 
+   useInput((character, key) => {
++    if (awaitingSchema || unavailableSchema) {
++      if (key.escape) onCancel();
++      else if (unavailableSchema && character === "r") void providerQuery.refetch();
++      return;
++    }
+     const field = fields[focused];
++    if (picker === "choices" && field) {
++      if (key.escape) {
++        if (filteringChoices) { setFilteringChoices(false); setFilter(""); setChoiceIndex(0); }
++        else { setPicker(null); setFilter(""); }
++        return;
++      }
++      if (!filteringChoices && character === "/") { setFilteringChoices(true); return; }
++      if ((!filteringChoices && bound("up", character, key)) || key.upArrow) { setChoiceIndex(i => Math.max(0, i - 1)); return; }
++      if ((!filteringChoices && bound("down", character, key)) || key.downArrow) { setChoiceIndex(i => Math.min(filtered.length - 1, i + 1)); return; }
++      if (filteringChoices && (key.backspace || key.delete)) { setFilter(value => value.slice(0, -1)); setChoiceIndex(0); return; }
++      if ((key.return || character === " ") && filtered[choiceIndex]) {
++        const choice = filtered[choiceIndex]!;
++        if (isMulti(field)) {
++          const selected = new Set(selectedArray(values[field.name] ?? ""));
++          if (selected.has(choice)) selected.delete(choice); else selected.add(choice);
++          commit(update(field, JSON.stringify(Array.from(selected))));
++        } else {
++          commit(update(field, choice));
++          setPicker(null);
++          setFilter("");
++        }
++        return;
++      }
++      if (filteringChoices && !key.ctrl && !key.meta && character) { setFilter(value => value + character); setChoiceIndex(0); }
++      return;
++    }
++    if (picker === "date" && field) {
++      if (key.escape) { setPicker(null); return; }
++      if (bound("left", character, key)) setDateCursor(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1));
++      else if (bound("right", character, key)) setDateCursor(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
++      else if (bound("up", character, key)) setDateCursor(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - 7));
++      else if (bound("down", character, key)) setDateCursor(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 7));
++      else if (key.pageUp) setDateCursor(date => new Date(date.getFullYear(), date.getMonth() - 1, date.getDate()));
++      else if (key.pageDown) setDateCursor(date => new Date(date.getFullYear(), date.getMonth() + 1, date.getDate()));
++      else if (character === "t") setDateCursor(new Date());
++      else if (key.return) {
++        const date = `${dateCursor.getFullYear()}-${String(dateCursor.getMonth() + 1).padStart(2, "0")}-${String(dateCursor.getDate()).padStart(2, "0")}`;
++        const sourceFormat = String(field.schema.description ?? "");
++        const selectedDate = field.schema.format === "date-time" ? `${date}T00:00:00Z` :
++          /yyyy-MM-dd HH:mm:ss/.test(sourceFormat) ? `${date} 00:00:00` : date;
++        commit(update(field, selectedDate));
++        setPicker(null);
++      }
++      return;
++    }
+     if (key.escape) { onCancel(); return; }
+-    if ((key.ctrl && character.toLowerCase() === "s") || (key.ctrl && character.toLowerCase() === "d")) { submit(); return; }
++    if (key.ctrl && character.toLowerCase() === "s") { submit(); return; }
+     if (!field) return;
+-    const choices = Array.isArray(field.schema.enum) ? field.schema.enum.map(String) : field.schema.type === "boolean" ? ["false", "true"] : [];
+-    const current = values[field.name] ?? "";
++    if (field.schema.type === "boolean" && (key.return || character === " ")) {
++      commit(update(field, String(values[field.name] !== "true")));
++      return;
++    }
++    if (bound("pageUp", character, key)) {move(-Math.max(1, Math.floor(availableRows / 4))); return;}
++    if (bound("pageDown", character, key)) {move(Math.max(1, Math.floor(availableRows / 4))); return;}
+     const tab = key.tab || character === "\t";
+     if (key.upArrow || (key.shift && tab)) move(-1);
+-    else if (key.downArrow || tab || (key.return && field.schema.format !== "markdown" && field.schema["x-ui"] !== "multiline")) move(1);
+-    else if ((key.leftArrow || key.rightArrow || character === " ") && choices.length) {
+-      const direction = key.leftArrow ? -1 : 1; const index = Math.max(0, choices.indexOf(current)); const next = choices[(index + direction + choices.length) % choices.length]!;
+-      const nextValues = { ...values, [field.name]: next }; setValues(nextValues); setErrors(previous => ({ ...previous, [field.name]: "" }));
+-    } else if (key.return && (field.schema.format === "markdown" || field.schema["x-ui"] === "multiline")) setValues(previous => ({ ...previous, [field.name]: `${current}\n` }));
+-    else if (key.backspace || key.delete) setValues(previous => ({ ...previous, [field.name]: choices.length ? current : current.slice(0, -1) }));
+-    else if (!key.ctrl && !key.meta && character && !choices.length) setValues(previous => ({ ...previous, [field.name]: current + character }));
++    else if (key.downArrow || tab) move(1);
++    else if (key.return && fieldChoices(field).length) {
++      setPicker("choices"); setFilter(""); setFilteringChoices(false); setChoiceIndex(0);
++    } else if (key.return && isDate(field)) {
++      const existing = Date.parse(values[field.name] ?? "");
++      setDateCursor(Number.isNaN(existing) ? new Date() : new Date(existing));
++      setPicker("date");
++    } else if (key.return && field.schema.format !== "markdown" && field.schema["x-ui"] !== "multiline") move(1);
++    else if (key.return) update(field, `${values[field.name] ?? ""}\n`);
++    else if (key.backspace || key.delete) update(field, (values[field.name] ?? "").slice(0, -1));
++    else if (!key.ctrl && !key.meta && character && !fieldChoices(field).length) update(field, (values[field.name] ?? "") + character);
+   }, { isActive: true });
+ 
+-  return <Box flexDirection="column" borderStyle="double" borderColor="cyan" paddingX={1}>
+-    <Box justifyContent="space-between"><Text bold>{action?.title ?? screen?.title ?? runtime.operation(operation).title}</Text><Text dimColor>{providerQuery.isFetching ? "Refreshing fields…" : `${fields.length} fields`}</Text></Box>
+-    {providerQuery.error ? <Text color="red">{providerQuery.error.message}</Text> : null}
+-    <Box flexDirection="column" marginTop={1}>
+-      {fields.map((field, index) => {
+-        const active = index === focused; const value = values[field.name] ?? ""; const label = field.title ?? String(field.schema.title ?? titleCase(field.name)); const error = errors[field.name];
+-        return <Box key={field.name} flexDirection="column" marginBottom={field.schema.format === "markdown" ? 1 : 0}>
+-          <Box><Text {...(active ? { color: "cyan" as const } : {})} bold={active}>{active ? "› " : "  "}{label}{field.required ? " *" : ""}</Text>{error ? <Text color="red"> · {error}</Text> : null}</Box>
+-          <Box marginLeft={2}><Text inverse={active} {...(active ? { color: "cyan" as const } : {})}>{choicesFor(field).length ? `‹ ${value} ›` : value || " "}</Text></Box>
+-          {active && (field.help ?? field.schema.description) ? <Box marginLeft={2}><Text dimColor>{String(field.help ?? field.schema.description)}</Text></Box> : null}
++  const title = clipped(action?.title ?? screen?.title ?? runtime.operation(operation).title, width);
++  const shown = Math.max(1, Math.floor((availableRows - 3) / 2));
++  const first = Math.max(0, Math.min(focused - shown + 1, Math.max(0, fields.length - shown)));
++  const selected = active && isMulti(active) ? new Set(selectedArray(values[active.name] ?? "")) : new Set<string>();
++  const visibleOptions = Math.max(1, availableRows - 5);
++  const optionFirst = Math.max(0, choiceIndex - visibleOptions + 1);
++
++  if (unavailableSchema) return <Box flexDirection="column" borderStyle="round" borderColor={theme.error} paddingX={2}>
++    <Text bold color={theme.error}>Could not load project fields</Text>
++    <Text color={theme.text}>{clipped(providerQuery.error?.message ?? "Unknown error", width)}</Text>
++    <Text color={theme.muted}>r Retry · Esc Cancel · Saving disabled</Text>
++  </Box>;
++  if (awaitingSchema) return <Box flexDirection="column" borderStyle="round" borderColor={theme.border} paddingX={2}>
++    <Text bold color={theme.accent}>{title}</Text>
++    <Text color={theme.muted}>Loading available fields…</Text>
++    <Text color={theme.muted}>Esc Cancel</Text>
++  </Box>;
++
++  return <Box flexDirection="column" borderStyle="round" borderColor={theme.border} paddingX={1}>
++    <Box justifyContent="space-between"><Text bold color={theme.accent}>{title}</Text><Text color={theme.muted}>{providerQuery.isFetching ? "Loading fields…" : `${fields.length} fields`}</Text></Box>
++    {providerQuery.error ? <Text color={theme.error}>{clipped(providerQuery.error.message, width)}</Text> : null}
++    {picker === "choices" && active ? <Box flexDirection="column" marginTop={1}>
++      <Text bold color={theme.accent}>{clipped(fieldTitle(active), width)} {isMulti(active) ? "(multiple)" : ""}</Text>
++      <Text color={theme.muted}> {filteringChoices ? "/ " + (filter || "Filter choices…") : "/ Filter · j/k Move"}</Text>
++      {filtered.slice(optionFirst, optionFirst + visibleOptions).map((choice, index) => {
++        const at = optionFirst + index;
++        return <Text key={choice} color={at === choiceIndex ? theme.accent : theme.text} backgroundColor={at === choiceIndex ? theme.selected : undefined}>{at === choiceIndex ? "▸ " : "  "}{isMulti(active) ? selected.has(choice) ? "☑ " : "☐ " : ""}{clipped(choice, width - 6)}</Text>;
++      })}
++      <Text color={theme.muted}>{isMulti(active) ? "j/k Move · Space Toggle · / Filter · Esc Done" : "j/k Move · Enter Select · / Filter · Esc Cancel"}</Text>
++    </Box> : picker === "date" && active ? <Box flexDirection="column" marginTop={1}>
++      <Text bold color={theme.accent}>{clipped(fieldTitle(active), width)}</Text>
++      <Text>{dateCursor.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</Text>
++      <Text color={theme.muted}>h/l Day · j/k Week · PgUp/PgDn Month · t Today · Enter Set · Esc Back</Text>
++    </Box> : <Box flexDirection="column" marginTop={1}>
++      {fields.slice(first, first + shown).map((field, index) => {
++        const at = first + index;
++        const focusedNow = at === focused;
++        const value = values[field.name] ?? "";
++        const display = isMulti(field) ? selectedArray(value).join(", ") : value === "null" ? "Not set" : value;
++        const text = fieldChoices(field).length ? `‹ ${display || "Choose…"} ›` :
++          isDate(field) ? `${display || "Pick date…"}  ▦` :
++          field.schema.type === "boolean" ? (value === "true" ? "● On  · Space Toggle" : "○ Off  · Space Toggle") : display || " ";
++        return <Box key={field.name} flexDirection="column">
++          <Text bold={focusedNow} color={focusedNow ? theme.accent : theme.text}>{focusedNow ? "▸ " : "  "}{clipped(fieldTitle(field), width - 5)}{field.required ? " *" : ""}{errors[field.name] ? ` · ${errors[field.name]}` : ""}</Text>
++          <Text backgroundColor={focusedNow ? theme.selected : undefined} color={theme.text}>  {clipped(text, width - 5)}</Text>
+         </Box>;
+       })}
+-    </Box>
+-    <Text dimColor>↑/↓ or Tab move · type to edit · ←/→ choose · Ctrl+S submit · Esc cancel</Text>
++      <Text color={theme.muted}>{focused + 1}/{fields.length || 0} · Tab Fields · Enter Choose · Ctrl+S Save · Ctrl+D/U Scroll · Esc Back</Text>
++    </Box>}
+   </Box>;
+ }
+-
+-function choicesFor(field: FormField): string[] {
+-  return Array.isArray(field.schema.enum) ? field.schema.enum.map(String) : field.schema.type === "boolean" ? ["false", "true"] : [];
+-}
+diff --git a/src/renderers/ink.tsx b/src/renderers/ink.tsx
+index 0ddb5c7..5031008 100644
+--- a/src/renderers/ink.tsx
++++ b/src/renderers/ink.tsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useMemo, useState } from "react";
++import React, { useCallback, useMemo, useRef, useState } from "react";
+ import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+ import { Box, Text, render, useApp, useInput } from "ink";
+ import type { AppScreen, AppSpec, DomainSpec, FormScreen, ScreenAction, UiNode } from "../core/types.ts";
+@@ -6,11 +6,24 @@ import { getPath, resolveValue } from "../core/bindings.ts";
+ import { AppQueryProvider, createAppQueryClient, fetchOperation, invalidateOperationQueries } from "../react/query.tsx";
+ import type { AppRuntime } from "../runtime/app.ts";
+ import { FullScreenForm } from "./form.tsx";
++import { bound, keysFor, theme, uiSettings, useTerminalSize, configureTui } from "./preferences.ts";
++import type { TuiConfig } from "./preferences.ts";
+ 
+ export { dynamicSchema, fieldsFor, parseField, FullScreenForm } from "./form.tsx";
++export { bound, keysFor, theme, useTerminalSize, configureTui } from "./preferences.ts";
++export type { TuiConfig } from "./preferences.ts";
+ 
+ export type ScreenState = { screen: string; params: Record<string, unknown> };
+-export type ScreenComponentProps = { runtime: AppRuntime; screen: AppScreen; data: unknown; selected: number; params: Record<string, unknown> };
++export type ScreenComponentProps = {
++  runtime: AppRuntime;
++  screen: AppScreen;
++  data: unknown;
++  selected: number;
++  params: Record<string, unknown>;
++  focused: boolean;
++  onNavigate: (screen: string, params: Record<string, unknown>) => void;
++  onSelect: (index: number) => void;
++};
+ export type ScreenComponent = React.ComponentType<ScreenComponentProps>;
+ export type ScreenComponents = Record<string, ScreenComponent>;
+ 
+@@ -45,7 +58,7 @@ export function CustomNode({ node, scope }: { node: UiNode; scope: Record<string
+   if (kind === "Stack") return <Box flexDirection="column" gap={Number(props.gap ?? 0)}>{children}</Box>;
+   if (kind === "Inline") return <Box gap={Number(props.gap ?? 1)}>{children}</Box>;
+   if (kind === "Card") return <Box flexDirection="column" borderStyle="round" paddingX={1}>{props.title ? <Text bold>{text(props.title)}</Text> : null}{children}</Box>;
+-  if (kind === "Heading") return <Text bold color="cyan">{text(value ?? props.text)}</Text>;
++  if (kind === "Heading") return <Text bold color={theme.accent}>{text(value ?? props.text)}</Text>;
+   if (kind === "Text" || kind === "Markdown") return <Text>{text(value ?? props.text)}</Text>;
+   if (kind === "KeyValue") return <Box><Text bold>{text(props.label)}: </Text><Text>{text(value)}</Text></Box>;
+   if (kind === "Divider") return <Text dimColor>{"─".repeat(Number(props.width ?? 40))}</Text>;
+@@ -60,26 +73,58 @@ export function CustomNode({ node, scope }: { node: UiNode; scope: Record<string
+ }
+ 
+ export function DefaultScreen(props: ScreenComponentProps) {
+-  const { runtime, screen, data, selected, params } = props;
+-  if (screen.type === "collection") {
+-    const items = resultItems(screen, data);
+-    if (!items.length) return <Box flexDirection="column"><Text bold>{screen.empty?.title ?? "Nothing here"}</Text>{screen.empty?.message ? <Text dimColor>{screen.empty.message}</Text> : null}</Box>;
+-    return <Box flexDirection="column">
+-      <Box>{screen.columns.map(column => <Text key={column.field} bold>{(column.title ?? titleCase(column.field)).padEnd(column.width ?? 20)}</Text>)}</Box>
+-      {items.map((item, index) => <Box key={index}><Text inverse={index === selected} {...(index === selected ? { color: "cyan" as const } : {})}>{screen.columns.map(column => text(getPath(item, column.field)).replaceAll("\n", " ").slice(0, column.width ?? 19).padEnd(column.width ?? 20)).join("")}</Text></Box>)}
+-    </Box>;
+-  }
++  const { runtime, screen, data, selected, params, focused } = props;
++  const size = useTerminalSize();
++  const [scroll, setScroll] = useState(0);
++  const [pendingFirst, setPendingFirst] = useState(false);
++  const width = Math.max(20, size.width - 8);
++  const height = Math.max(4, size.height - 12);
++  const detailLines: string[] = [];
+   if (screen.type === "detail") {
+     const record = Array.isArray(data) ? data[0] : data;
+     const related = record && typeof record === "object" ? (record as Record<string, unknown>).__related as Record<string, unknown> | undefined : undefined;
++    for (const field of screen.fields) {
++      const value = getPath(record, field.field);
++      const rendered = runtime.formatField(screen.entity, field.field, value) ?? text(value);
++      detailLines.push(...`${field.title ?? titleCase(field.field)}: ${rendered}`.split("\n"));
++      detailLines.push("");
++    }
++    for (const item of screen.related ?? []) {
++      const value = related?.[item.title];
++      const items = Array.isArray(value) ? value : [];
++      detailLines.push(item.presentation === "count" ? `${item.title}: ${items.length}` : item.title);
++      if (item.presentation === "list" && item.columns?.length) detailLines.push(...items.map(entry => ` • ${item.columns!.map(column => text(getPath(entry, column.field))).join(" · ")}`));
++      else if (item.presentation !== "count") detailLines.push(text(value));
++      detailLines.push("");
++    }
++  }
++  const rows = detailLines.flatMap(line => line.length ? line.match(new RegExp(`.{1,${width}}`, "g")) ?? [line] : [""]);
++  useInput((character, key) => {
++    if (screen.type !== "detail") return;
++    if (character === "g" && !key.ctrl && !key.meta) {
++      if (pendingFirst) { setScroll(0); setPendingFirst(false); }
++      else setPendingFirst(true);
++      return;
++    }
++    setPendingFirst(false);
++    if (bound("up", character, key)) setScroll(value => Math.max(0, value - 1));
++    else if (bound("down", character, key)) setScroll(value => Math.min(Math.max(0, rows.length - height), value + 1));
++    else if (bound("pageUp", character, key)) setScroll(value => Math.max(0, value - Math.max(1, Math.floor(height / 2))));
++    else if (bound("pageDown", character, key)) setScroll(value => Math.min(Math.max(0, rows.length - height), value + Math.max(1, Math.floor(height / 2))));
++    else if (bound("first", character, key)) setScroll(0);
++    else if (bound("last", character, key)) setScroll(Math.max(0, rows.length - height));
++  }, { isActive: focused });
++  if (screen.type === "detail") return <Box flexDirection="column" borderStyle="round" borderColor={focused ? theme.accent : theme.border} paddingX={1}>
++    <Text bold color={theme.accent}>{screen.title}</Text>
++    {rows.slice(scroll, scroll + height).map((line, index) => <Text key={`${scroll + index}`} color={theme.text}>{line || " "}</Text>)}
++    <Text color={theme.muted}>j/k Scroll · Ctrl+D/U Page · gg/G Ends · Tab Actions</Text>
++  </Box>;
++  if (screen.type === "collection") {
++    const items = resultItems(screen, data);
++    if (!items.length) return <Box flexDirection="column"><Text bold color={theme.text}>{screen.empty?.title ?? "Nothing here"}</Text>{screen.empty?.message ? <Text color={theme.muted}>{screen.empty.message}</Text> : null}</Box>;
+     return <Box flexDirection="column">
+-      {screen.fields.map(field => { const value = getPath(record, field.field); const rendered = runtime.formatField(screen.entity, field.field, value) ?? text(value); return <Box key={field.field}><Text bold>{field.title ?? titleCase(field.field)}: </Text>{field.format === "status" ? <Text color="yellow">{rendered}</Text> : <Text>{rendered}</Text>}</Box>; })}
+-      {(screen.related ?? []).map(item => {
+-        const value = related?.[item.title]; const items = Array.isArray(value) ? value : [];
+-        if (item.presentation === "count") return <Box key={item.title} marginTop={1}><Text bold>{item.title}: </Text><Text>{items.length}</Text></Box>;
+-        if (item.presentation === "list" && item.columns?.length) return <Box key={item.title} marginTop={1} flexDirection="column"><Text bold>{item.title}</Text>{items.map((row, index) => <Text key={index}>• {item.columns!.map(column => text(getPath(row, column.field))).join(" · ")}</Text>)}</Box>;
+-        return <Box key={item.title} marginTop={1} flexDirection="column"><Text bold>{item.title}</Text><Text>{text(value)}</Text></Box>;
+-      })}
++      <Box>{screen.columns.map(column => <Text key={column.field} bold color={theme.accent}>{(column.title ?? titleCase(column.field)).padEnd(column.width ?? 20)}</Text>)}</Box>
++      {items.slice(0, height).map((item, index) => <Box key={index}><Text backgroundColor={index === selected && focused ? theme.selected : undefined} color={index === selected ? theme.accent : theme.text}>{screen.columns.map(column => text(getPath(item, column.field)).replaceAll("\n", " ").slice(0, column.width ?? 19).padEnd(column.width ?? 20)).join("")}</Text></Box>)}
+     </Box>;
+   }
+   if (screen.type === "dashboard") {
+@@ -90,11 +135,11 @@ export function DefaultScreen(props: ScreenComponentProps) {
+       else if (section.presentation === "list" && Array.isArray(value)) content = <Box flexDirection="column">{value.map((item, index) => <Text key={index}>• {item && typeof item === "object" ? Object.values(item as Record<string, unknown>).map(text).join(" · ") : text(item)}</Text>)}</Box>;
+       else if (section.presentation === "detail" && value && typeof value === "object" && !Array.isArray(value)) content = <Box flexDirection="column">{Object.entries(value as Record<string, unknown>).map(([key, item]) => <Box key={key}><Text bold>{titleCase(key)}: </Text><Text>{text(item)}</Text></Box>)}</Box>;
+       else content = <Text>{text(value)}</Text>;
+-      return <Box key={section.title} flexDirection="column"><Text bold color="cyan">{section.title}</Text>{content}</Box>;
++      return <Box key={section.title} flexDirection="column"><Text bold color={theme.accent}>{section.title}</Text>{content}</Box>;
+     })}</Box>;
+   }
+   if (screen.type === "custom") return <CustomNode node={screen.body} scope={{ params, data, ...(data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : {}) }} />;
+-  return <Text dimColor>Press Enter to fill this form.</Text>;
++  return <Text color={theme.muted}>Press Enter to fill this form.</Text>;
+ }
+ 
+ export async function loadScreenData(queryClient: QueryClient, runtime: AppRuntime, screen: AppScreen, params: Record<string, unknown>): Promise<unknown> {
+@@ -109,92 +154,230 @@ export async function loadScreenData(queryClient: QueryClient, runtime: AppRunti
+   return primary && typeof primary === "object" && !Array.isArray(primary) ? { ...primary as Record<string, unknown>, __related: Object.fromEntries(related) } : primary;
+ }
+ 
++type HistoryEntry = ScreenState & {selected: number; actionIndex: number; focus: "content" | "actions"};
++
+ export function AppView({ runtime, app, domain, initial, components = {} }: { runtime: AppRuntime; app: AppSpec; domain: DomainSpec; initial: ScreenState; components?: ScreenComponents }) {
+-  const { exit } = useApp(); const queryClient = useQueryClient();
+-  const [location, setLocation] = useState(initial); const [history, setHistory] = useState<ScreenState[]>([]);
+-  const [result, setResult] = useState<unknown>(); const [busy, setBusy] = useState(false); const [localError, setLocalError] = useState<string>();
+-  const [selected, setSelected] = useState(0); const [actionIndex, setActionIndex] = useState(0); const [buffer, setBuffer] = useState("");
+-  const [mode, setMode] = useState<"screen" | "search" | "form" | "confirm" | "result">("screen");
+-  const [activeAction, setActiveAction] = useState<ScreenAction>(); const [activeFormScreen, setActiveFormScreen] = useState<FormScreen>(); const [formInput, setFormInput] = useState<Record<string, unknown>>({});
++  const { exit } = useApp();
++  const size = useTerminalSize();
++  const queryClient = useQueryClient();
++  const [location, setLocation] = useState(initial);
++  const [history, setHistory] = useState<HistoryEntry[]>([]);
++  const [result, setResult] = useState<unknown>();
++  const [busy, setBusy] = useState(false);
++  const running = useRef(false);
++  const [localError, setLocalError] = useState<string>();
++  const [selected, setSelected] = useState(0);
++  const [actionIndex, setActionIndex] = useState(0);
++  const [focus, setFocus] = useState<"content" | "actions">("content");
++  const [pendingFirst, setPendingFirst] = useState(false);
++  const [buffer, setBuffer] = useState("");
++  const [mode, setMode] = useState<"screen" | "search" | "form" | "confirm" | "running" | "result" | "help">("screen");
++  const [activeAction, setActiveAction] = useState<ScreenAction>();
++  const [activeFormScreen, setActiveFormScreen] = useState<FormScreen>();
++  const [formInput, setFormInput] = useState<Record<string, unknown>>({});
+   const screen = app.screens[location.screen]!;
++  const params = useMemo(() => uiSettings.pageSize && screen.type === "collection" && location.params.limit === undefined
++    ? { ...location.params, limit: uiSettings.pageSize } : location.params, [location.params, screen.type]);
+   const screenQuery = useQuery({
+-    queryKey: ["mcp-app-screen", app.app.id, location.screen, location.params],
+-    queryFn: () => loadScreenData(queryClient, runtime, screen, location.params),
++    queryKey: ["mcp-app-screen", app.app.id, location.screen, params],
++    queryFn: () => loadScreenData(queryClient, runtime, screen, params),
+     enabled: screen.type !== "form",
+     staleTime: 0,
+   });
+   const data = screenQuery.data;
+   const error = localError ?? screenQuery.error?.message;
+-  const scope = useMemo(() => ({ params: location.params, data, selected: resultItems(screen, data)[selected] }), [location, data, selected, screen]);
++  const items = resultItems(screen, data);
++  const scope = useMemo(() => ({ params, data, selected: resultItems(screen, data)[selected] }), [params, data, selected, screen]);
+   const actions = useMemo(() => (screen.actions ?? []).filter(action => action.visible === undefined || Boolean(resolveValue(action.visible, scope))), [screen.actions, scope]);
++  const availableRows = Math.max(5, size.height - 11);
++
+   const enterLocation = useCallback((next: ScreenState) => {
+     const nextScreen = app.screens[next.screen];
+-    setLocation(next); setSelected(0); setActionIndex(0); setLocalError(undefined);
++    setLocation(next); setSelected(0); setActionIndex(0);
++    setFocus("content"); setPendingFirst(false); setLocalError(undefined);
+     if (nextScreen?.type === "form") {
+       setActiveAction({ id: next.screen, title: nextScreen.title, operation: nextScreen.operation });
+       setActiveFormScreen(nextScreen); setMode("form");
+     } else { setActiveAction(undefined); setActiveFormScreen(undefined); setMode("screen"); }
+   }, [app.screens]);
+-  const navigate = useCallback((next: ScreenState, replace = false) => { if (!replace) setHistory(items => [...items, location]); enterLocation(next); }, [location, enterLocation]);
+-  const back = useCallback(() => { setHistory(items => { const previous = items.at(-1); if (previous) enterLocation(previous); return previous ? items.slice(0, -1) : items; }); }, [enterLocation]);
+-
+-  const beginForm = useCallback((operation: string, action?: ScreenAction, formScreen?: FormScreen) => { setActiveAction(action ?? { id: operation, title: runtime.operation(operation).title, operation }); setActiveFormScreen(formScreen); setLocalError(undefined); setMode("form"); }, [runtime]);
++  const navigate = useCallback((next: ScreenState, replace = false) => {
++    if (!replace) setHistory(items => [...items, { ...location, selected, actionIndex, focus }]);
++    enterLocation(next);
++  }, [location, selected, actionIndex, focus, enterLocation]);
++  const back = useCallback(() => {
++    const previous = history.at(-1);
++    if (previous) {
++      setHistory(items => items.slice(0, -1));
++      enterLocation({screen:previous.screen,params:previous.params});
++      setSelected(previous.selected);
++      setActionIndex(previous.actionIndex);
++      setFocus(previous.focus);
++    } else exit();
++  }, [history, enterLocation, exit]);
++  const beginForm = useCallback((operation: string, action?: ScreenAction, formScreen?: FormScreen) => {
++    setActiveAction(action ?? { id: operation, title: runtime.operation(operation).title, operation });
++    setActiveFormScreen(formScreen); setLocalError(undefined); setMode("form");
++  }, [runtime]);
+   const run = useCallback(async (operation: string, input: Record<string, unknown>) => {
++    if (running.current) return;
++    running.current = true;
++    setMode("running");
+     setBusy(true); setLocalError(undefined);
+     try {
+-      const output = (await runtime.executeOperation(operation, input, scope)).data; setResult(output); await invalidateOperationQueries(queryClient, runtime, operation);
++      const output = (await runtime.executeOperation(operation, input, scope)).data;
++      setResult(output);
++      await invalidateOperationQueries(queryClient, runtime, operation);
+       if (activeFormScreen?.success) navigate({ screen: activeFormScreen.success.screen, params: (resolveValue(activeFormScreen.success.params ?? {}, { ...scope, data: output }) ?? {}) as Record<string, unknown> });
+       else { setMode("result"); void screenQuery.refetch(); }
+     } catch (caught) { setLocalError((caught as Error).message); setMode("result"); }
+-    finally { setBusy(false); }
++    finally { running.current = false; setBusy(false); }
+   }, [runtime, scope, queryClient, activeFormScreen, navigate, screenQuery]);
+-  const submitForm = useCallback((input: Record<string, unknown>) => { setFormInput(input); const operation = activeAction?.operation; if (!operation) return; if (runtime.operation(operation).confirm) setMode("confirm"); else void run(operation, input); }, [activeAction, runtime, run]);
+-  const activate = useCallback((action: ScreenAction) => { if (action.navigate) navigate({ screen: action.navigate.screen, params: (resolveValue(action.navigate.params ?? {}, scope) ?? {}) as Record<string, unknown> }); else if (action.operation) beginForm(action.operation, action); }, [beginForm, scope, navigate]);
++  const submitForm = useCallback((input: Record<string, unknown>) => {
++    if (running.current) return;
++    setFormInput(input);
++    const operation = activeAction?.operation;
++    if (!operation) return;
++    if (runtime.operation(operation).confirm) setMode("confirm");
++    else void run(operation, input);
++  }, [activeAction, runtime, run]);
++  const activate = useCallback((action: ScreenAction) => {
++    if (action.navigate) navigate({ screen: action.navigate.screen, params: (resolveValue(action.navigate.params ?? {}, scope) ?? {}) as Record<string, unknown> });
++    else if (action.operation) beginForm(action.operation, action);
++  }, [beginForm, scope, navigate]);
+ 
+   useInput((character, key) => {
+-    if (mode === "screen") {
+-      if (character === "q") exit();
+-      else if (key.escape || character === "b") history.length ? back() : exit();
+-      else if (character === "r") void screenQuery.refetch();
+-      else if (app.navigation?.some(item => item.shortcut === character)) { const item = app.navigation.find(entry => entry.shortcut === character)!; navigate({ screen: item.screen, params: {} }); }
+-      else if (key.upArrow) setSelected(value => Math.max(0, value - 1));
+-      else if (key.downArrow) setSelected(value => Math.min(Math.max(0, resultItems(screen, data).length - 1), value + 1));
+-      else if (key.leftArrow) setActionIndex(value => Math.max(0, value - 1));
+-      else if (key.rightArrow) setActionIndex(value => Math.min(Math.max(0, actions.length - 1), value + 1));
+-      else if (character === "/" && screen.type === "collection" && screen.search) { setBuffer(String(location.params[screen.search.input] ?? "")); setMode("search"); }
+-      else if ((character === "n" || character === "p") && screen.type === "collection" && runtime.operation(screen.operation).pagination) { const pagination = runtime.operation(screen.operation).pagination!; const limit = Number(location.params[pagination.limitInput] ?? pagination.defaultLimit ?? 20); const offset = Number(location.params[pagination.offsetInput] ?? 0); setLocation(value => ({ ...value, params: { ...value.params, [pagination.limitInput]: limit, [pagination.offsetInput]: character === "n" ? offset + limit : Math.max(0, offset - limit) } })); }
+-      else if (key.return && screen.type === "collection" && screen.open && resultItems(screen, data)[selected]) navigate({ screen: screen.open.screen, params: (resolveValue(screen.open.params, scope) ?? {}) as Record<string, unknown> });
+-      else if (actions.some(action => action.shortcut === character)) activate(actions.find(action => action.shortcut === character)!);
+-      else if (character === "a" && actions[actionIndex]) activate(actions[actionIndex]);
+-      else if (screen.type === "form" && key.return) beginForm(screen.operation, undefined, screen);
+-    } else if (mode === "search") {
+-      if (key.escape) setMode("screen"); else if (key.backspace || key.delete) setBuffer(value => value.slice(0, -1)); else if (key.return && screen.type === "collection" && screen.search) { setLocation(value => ({ ...value, params: { ...value.params, [screen.search!.input]: buffer } })); setMode("screen"); } else if (!key.ctrl && !key.meta && character) setBuffer(value => value + character);
+-    } else if (mode === "confirm") {
+-      if (character.toLowerCase() === "y" && activeAction?.operation) void run(activeAction.operation, formInput); else if (character.toLowerCase() === "n" || key.escape) setMode(activeFormScreen ? "form" : "screen");
+-    } else if (mode === "result" && (key.return || key.escape)) setMode("screen");
++    if (mode === "help") {
++      if (key.escape || key.return || character === "?") setMode("screen");
++      return;
++    }
++    if (mode === "search") {
++      if (key.escape) setMode("screen");
++      else if (key.backspace || key.delete) setBuffer(value => value.slice(0, -1));
++      else if (key.return && screen.type === "collection" && screen.search) {
++        setLocation(value => ({ ...value, params: { ...value.params, [screen.search!.input]: buffer } }));
++        setSelected(0); setMode("screen");
++      } else if (!key.ctrl && !key.meta && character) setBuffer(value => value + character);
++      return;
++    }
++    if (mode === "running") return;
++    if (mode === "confirm") {
++      if (character.toLowerCase() === "y" && activeAction?.operation) void run(activeAction.operation, formInput);
++      else if (character.toLowerCase() === "n" || key.escape) setMode(activeFormScreen ? "form" : "screen");
++      return;
++    }
++    if (mode === "result") {
++      if (key.return || key.escape) setMode("screen");
++      return;
++    }
++    if (mode !== "screen") return;
++    if (focus === "content" && !key.escape && uiSettings.captureInputScreens?.includes(location.screen)) return;
++    if (character === "?") { setMode("help"); return; }
++    if (character === "q") { exit(); return; }
++    if (bound("back", character, key)) {
++      if (focus === "actions" && key.escape) setFocus("content");
++      else back();
++      return;
++    }
++    if (character === "r") { void screenQuery.refetch(); return; }
++    const destination = app.navigation?.find(item => item.shortcut === character);
++    if (destination) { navigate({ screen: destination.screen, params: {} }); return; }
++    const directAction = actions.find(action => action.shortcut === character);
++    if (directAction && !key.ctrl && !key.meta) { activate(directAction); return; }
++    if (key.tab && actions.length) { setFocus(value => value === "actions" ? "content" : "actions"); return; }
++    if (key.ctrl && character === "a" && actions.length) { setFocus("actions"); return; }
++    if (focus === "actions" && actions.length) {
++      if (bound("left", character, key) || bound("up", character, key)) setActionIndex(index => Math.max(0, index - 1));
++      else if (bound("right", character, key) || bound("down", character, key)) setActionIndex(index => Math.min(actions.length - 1, index + 1));
++      else if (bound("activate", character, key)) activate(actions[actionIndex]!);
++      return;
++    }
++    if (screen.type === "collection") {
++      if (character === "g" && !key.ctrl && !key.meta) {
++        if (pendingFirst) { setSelected(0); setPendingFirst(false); }
++        else setPendingFirst(true);
++        return;
++      }
++      setPendingFirst(false);
++      if (bound("up", character, key)) setSelected(index => Math.max(0, index - 1));
++      else if (bound("down", character, key)) setSelected(index => Math.min(items.length - 1, index + 1));
++      else if (bound("pageUp", character, key)) setSelected(index => Math.max(0, index - Math.max(1, Math.floor(availableRows / 2))));
++      else if (bound("pageDown", character, key)) setSelected(index => Math.min(items.length - 1, index + Math.max(1, Math.floor(availableRows / 2))));
++      else if (bound("first", character, key)) setSelected(0);
++      else if (bound("last", character, key)) setSelected(Math.max(0, items.length - 1));
++      else if (character === "/" && screen.search) { setBuffer(String(location.params[screen.search.input] ?? "")); setMode("search"); }
++      else if ((character === "n" || character === "p") && runtime.operation(screen.operation).pagination) {
++        const pagination = runtime.operation(screen.operation).pagination!;
++        const limit = Number(params[pagination.limitInput] ?? pagination.defaultLimit ?? 20);
++        const offset = Number(location.params[pagination.offsetInput] ?? 0);
++        setLocation(value => ({ ...value, params: { ...value.params, [pagination.limitInput]: limit, [pagination.offsetInput]: character === "n" ? offset + limit : Math.max(0, offset - limit) } }));
++        setSelected(0);
++      }
++      else if ((bound("open", character, key) || character === " ") && screen.open && items[selected]) {
++        navigate({ screen: screen.open.screen, params: (resolveValue(screen.open.params, scope) ?? {}) as Record<string, unknown> });
++      }
++    } else if (screen.type === "form" && key.return) beginForm(screen.operation, undefined, screen);
+   }, { isActive: mode !== "form" });
+ 
+-  const confirmation = activeAction?.operation ? runtime.operation(activeAction.operation).confirm : undefined; const Body = components[location.screen] ?? DefaultScreen;
++  const confirmation = activeAction?.operation ? runtime.operation(activeAction.operation).confirm : undefined;
++  const Body = components[location.screen] ?? DefaultScreen;
++  const width = size.width;
++  const compact = width < 100;
++  const capturesInput = focus === "content" && uiSettings.captureInputScreens?.includes(location.screen);
++  const action = actions[actionIndex];
+   return <Box flexDirection="column" paddingX={1}>
+-    <Box justifyContent="space-between"><Text bold color="cyan">{app.app.title}</Text><Text dimColor>{screen.title} · {history.length ? "b/Esc back · " : ""}q quit · r refresh</Text></Box>
+-    {app.navigation?.length ? <Box>{app.navigation.map(item => <Text key={item.screen} {...(item.screen === location.screen ? { color: "cyan" as const, bold: true } : {})}> {item.shortcut ? `${item.shortcut} ` : ""}{item.title} </Text>)}</Box> : null}
++    <Box justifyContent="space-between">
++      <Text bold color={theme.accent}>{app.app.title}</Text>
++      <Text color={theme.muted}>{capturesInput ? `${screen.title} · Esc Back` : width > 70 ? `${screen.title} · ${history.length ? "Esc Back · " : ""}q Quit · ? Help` : "? Help · q Quit"}</Text>
++    </Box>
++    {app.navigation?.length && !capturesInput ? width < 70 ? <Text color={theme.muted}>
++      {app.navigation.map(item => `${item.shortcut ?? ""} ${item.title === "Articles" ? "Docs" : item.title}`).join(" ")}
++    </Text> : <Box flexWrap="wrap">{app.navigation.map(item =>
++      <Text key={item.screen} color={item.screen === location.screen ? theme.accent : theme.muted} bold={item.screen === location.screen}> {item.shortcut ? `${item.shortcut} ` : ""}{item.title} </Text>
++    )}</Box> : null}
+     <Box marginTop={1} flexDirection="column">
+-      {mode === "form" && activeAction?.operation ? <FullScreenForm runtime={runtime} operation={activeAction.operation} {...(activeFormScreen ? { screen: activeFormScreen } : { action: activeAction })} scope={scope} onCancel={() => activeFormScreen && history.length ? back() : setMode("screen")} onSubmit={submitForm} />
+-        : busy || (screen.type !== "form" && screenQuery.isPending) ? <Text color="cyan">◌ Loading…</Text>
+-        : error && mode !== "result" ? <Text color="red">{error}</Text>
+-        : <Body runtime={runtime} screen={screen} data={data} selected={selected} params={location.params} />}
++      {mode === "help" ? <Box borderStyle="round" borderColor={theme.border} paddingX={2} flexDirection="column">
++        <Text bold color={theme.accent}>Keyboard shortcuts</Text>
++        <Text>{keysFor("up").join("/")} / {keysFor("down").join("/")}   Move selection</Text>
++        <Text>{keysFor("left").join("/")} / {keysFor("right").join("/")}   Tabs / actions</Text>
++        <Text>{keysFor("pageUp").join("/")} / {keysFor("pageDown").join("/")}   Scroll half-page</Text>
++        <Text>gg / {keysFor("last").join("/")}       First / last</Text>
++        <Text>{keysFor("activate").join("/")}  Open or activate</Text><Text>Tab          Switch focus region</Text>
++        <Text>/            Search · r Refresh</Text><Text>Esc/b        Back · q Quit</Text>
++        {actions.length ? <Text color={theme.muted}>Actions: {actions.map(item => `${item.shortcut ?? ""} ${item.title}`).join(" · ")}</Text> : null}
++        <Text color={theme.muted}>Esc or ? closes help</Text>
++      </Box> : mode === "form" && activeAction?.operation ?
++        <FullScreenForm runtime={runtime} operation={activeAction.operation} {...(activeFormScreen ? { screen: activeFormScreen } : { action: activeAction })} scope={scope} onCancel={() => activeFormScreen && history.length ? back() : setMode("screen")} onSubmit={submitForm} />
++      : busy || (screen.type !== "form" && screenQuery.isPending) ? <Text color={theme.accent}>◌ Loading…</Text>
++      : error && mode !== "result" ? <Text color={theme.error}>{error}</Text>
++      : <Body runtime={runtime} screen={screen} data={data} selected={selected} params={params}
++          focused={focus === "content" && mode === "screen"}
++          onNavigate={(nextScreen, nextParams) => navigate({ screen: nextScreen, params: nextParams })}
++          onSelect={setSelected} />}
+     </Box>
+-    {mode === "screen" && actions.length ? <Box marginTop={1}><Text bold>Actions: </Text>{actions.map((action, index) => <Text key={action.id} inverse={index === actionIndex} color={action.presentation === "danger" ? "red" : "cyan"}> {action.shortcut ? `${action.shortcut} ` : ""}{action.title} </Text>)}<Text dimColor> ←/→ · a run</Text></Box> : null}
+-    {mode === "screen" && screen.type === "collection" ? <Text dimColor>{screen.search ? "/ search · " : ""}{runtime.operation(screen.operation).pagination ? "p/n page · " : ""}Enter open</Text> : null}
+-    {mode === "search" && screen.type === "collection" ? <Box marginTop={1}><Text bold>{screen.search?.placeholder ?? "Search"}: </Text><Text color="cyan">{buffer}<Text inverse> </Text></Text></Box> : null}
+-    {mode === "confirm" ? <Box marginTop={1} flexDirection="column" borderStyle="double" borderColor="yellow" paddingX={1}><Text bold>{confirmation?.title}</Text><Text>{confirmation?.message}</Text><Text>Continue? y/n</Text></Box> : null}
+-    {mode === "result" ? <Box marginTop={1} borderStyle="round" borderColor={error ? "red" : "green"} paddingX={1}><Text>{error ?? text(result)}</Text><Text dimColor> Enter/Esc close</Text></Box> : null}
+-    <Text dimColor>{domain.domain.title}{screenQuery.isFetching && !screenQuery.isPending ? " · refreshing" : ""}</Text>
++    {mode === "screen" && actions.length ? <Box marginTop={1} borderStyle={width < 70 ? undefined : "round"} borderColor={focus === "actions" ? theme.accent : theme.border} paddingX={width < 70 ? 0 : 1} flexDirection="column">
++      {compact ? <Text>
++        <Text color={theme.muted}>Actions {actionIndex + 1}/{actions.length}: </Text>
++        <Text color={focus === "actions" ? theme.accent : theme.text} bold={focus === "actions"}>{action ? `${action.shortcut ? action.shortcut + " " : ""}${action.title}` : ""}</Text>
++        <Text color={theme.muted}> · {focus === "actions" ? "h/l Choose · Enter Run" : "Tab Focus"}</Text>
++      </Text> : <Box flexWrap="wrap">
++        <Text color={theme.muted}>Actions  </Text>
++        {actions.map((item, index) => <Text key={item.id} backgroundColor={focus === "actions" && index === actionIndex ? theme.selected : undefined}
++          color={item.presentation === "danger" ? theme.error : focus === "actions" && index === actionIndex ? theme.accent : theme.text}
++          bold={focus === "actions" && index === actionIndex}> {item.shortcut ? `${item.shortcut} ` : ""}{item.title}  </Text>)}
++        <Text color={theme.muted}> {focus === "actions" ? "h/l · Enter/Space" : "Tab to focus"}</Text>
++      </Box>}
++    </Box> : null}
++    {mode === "screen" && screen.type === "collection" ? <Text color={theme.muted}>{focus === "content" ? `${screen.search ? "/ Search · " : ""}j/k Move · Enter Open · Ctrl+D/U Scroll · gg/G Ends` : "h/l Choose action · Enter/Space Run · Tab Back"}</Text> : null}
++    {mode === "search" && screen.type === "collection" ? <Box marginTop={1}><Text bold color={theme.text}>{screen.search?.placeholder ?? "Search"}: </Text><Text color={theme.accent}>{buffer}<Text inverse> </Text></Text></Box> : null}
++    {mode === "confirm" ? <Box marginTop={1} flexDirection="column" borderStyle="double" borderColor={theme.warning} paddingX={1}><Text bold>{confirmation?.title}</Text><Text>{confirmation?.message}</Text><Text color={theme.muted}>Continue? y/n</Text></Box> : null}
++    {mode === "result" ? <Box marginTop={1} borderStyle="round" borderColor={error ? theme.error : theme.success} paddingX={1}><Text>{error ?? text(result)}</Text><Text color={theme.muted}>Enter/Esc Close</Text></Box> : null}
++    {mode === "screen" && screenQuery.isFetching && !screenQuery.isPending ? <Text color={theme.muted}>Refreshing…</Text> : null}
+   </Box>;
+ }
+ 
+-export async function renderFullscreen(runtime: AppRuntime, options: { components?: ScreenComponents; queryClient?: QueryClient } = {}): Promise<void> {
++export async function renderFullscreen(runtime: AppRuntime, options: { components?: ScreenComponents; queryClient?: QueryClient; uiConfig?: TuiConfig } = {}): Promise<void> {
++  configureTui(options.uiConfig);
+   const queryClient = options.queryClient ?? createAppQueryClient();
+-  const instance = render(<AppQueryProvider runtime={runtime} client={queryClient}><AppView runtime={runtime} app={runtime.app} domain={runtime.domain} initial={{ screen: runtime.app.app.startScreen, params: {} }} {...(options.components ? { components: options.components } : {})} /></AppQueryProvider>, { alternateScreen: true, exitOnCtrlC: true });
++  const instance = render(<AppQueryProvider runtime={runtime} client={queryClient}><AppView runtime={runtime} app={runtime.app} domain={runtime.domain} initial={{ screen: uiSettings.startScreen && runtime.app.screens[uiSettings.startScreen] ? uiSettings.startScreen : runtime.app.app.startScreen, params: {} }} {...(options.components ? { components: options.components } : {})} /></AppQueryProvider>, { alternateScreen: true, exitOnCtrlC: true });
+   try { await instance.waitUntilExit(); } finally { instance.unmount(); queryClient.clear(); process.stdin.pause(); }
+ }
+diff --git a/src/renderers/preferences.ts b/src/renderers/preferences.ts
+new file mode 100644
+index 0000000..fe2b012
+--- /dev/null
++++ b/src/renderers/preferences.ts
+@@ -0,0 +1,104 @@
++import { useEffect, useState } from "react";
++import { useStdout } from "ink";
++
++export type TuiConfig = {
++  theme?: Partial<Record<"background" | "surface" | "selected" | "border" | "muted" | "text" | "accent" | "success" | "warning" | "error", string>>;
++  keys?: Record<string, string[]>;
++  settings?: {startScreen?: string; pageSize?: number};
++  captureInputScreens?: string[];
++};
++
++const defaultTheme = {
++  background: "#111111", surface: "#1a1a1a", selected: "#3a3a3a", border: "#505050",
++  muted: "#d0d0d0", text: "#f0f0f0", accent: "#33a8ff", success: "#3de5f0",
++  warning: "#ffd24a", error: "#ff7a5c",
++};
++
++export const theme = {...defaultTheme};
++export const uiSettings: {startScreen?: string; pageSize?: number; captureInputScreens?: string[]} = {};
++let overrides: Record<string,string[]> = {};
++
++export function configureTui(config: TuiConfig = {}) {
++  Object.assign(theme, defaultTheme);
++  for (const [name, fallback] of Object.entries(defaultTheme)) {
++    const value = config.theme?.[name as keyof typeof defaultTheme];
++    theme[name as keyof typeof defaultTheme] = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
++  }
++  delete uiSettings.startScreen;
++  delete uiSettings.pageSize;
++  uiSettings.captureInputScreens = config.captureInputScreens?.filter(name => typeof name === "string") ?? [];
++  if (typeof config.settings?.startScreen === "string") uiSettings.startScreen = config.settings.startScreen;
++  if (Number.isInteger(config.settings?.pageSize) && (config.settings?.pageSize ?? 0) > 0) uiSettings.pageSize = config.settings?.pageSize;
++  const custom = config.keys ?? {};
++  const canonical = (name: string) => /^(up|down|left|right|pageup|pagedown|home|end|enter|esc|space)$/i.test(name)
++    ? name.toLowerCase() : name.replace(/^(ctrl|alt)\+/i, prefix => prefix.toLowerCase());
++  const seen = new Map<string,string>();
++  for (const [action, bindings] of Object.entries(defaults)) {
++    for (const binding of bindings) if (!seen.has(canonical(binding))) seen.set(canonical(binding), action);
++  }
++  for (const [action, bindings] of Object.entries(custom)) {
++    if (!(action in defaults)) throw new Error(`Unknown navigation action: ${action}`);
++    if (!Array.isArray(bindings)) throw new Error(`Invalid bindings for ${action}`);
++    for (const binding of bindings) {
++      if (typeof binding !== "string" ||
++        !/^(up|down|left|right|pageup|pagedown|home|end|enter|esc|space|[a-z]|ctrl\+[a-z]|alt\+[a-z])$/i.test(binding)) {
++        throw new Error(`Invalid key for ${action}: ${String(binding)}`);
++      }
++      const key = canonical(binding);
++      const previous = seen.get(key);
++      if (previous && previous !== action && !([previous,action].includes("open") && [previous,action].includes("activate"))) {
++        throw new Error(`Key ${binding} is assigned to both ${previous} and ${action}`);
++      }
++      seen.set(key,action);
++    }
++  }
++  overrides = custom;
++}
++
++export function keysFor(action: string): string[] {
++  return [...(defaults[action] ?? []), ...(overrides[action] ?? [])];
++}
++
++const defaults: Record<string, string[]> = {
++  up: ["Up", "k"], down: ["Down", "j"], left: ["Left", "h"], right: ["Right", "l"],
++  pageUp: ["PageUp", "Ctrl+u"], pageDown: ["PageDown", "Ctrl+d"],
++  first: ["Home"], last: ["End", "G"], open: ["Enter"],
++  activate: ["Enter", "Space"], back: ["Esc", "b"],
++};
++
++export function bound(action: string, character: string, key: Record<string, unknown>): boolean {
++  return keysFor(action).some(name => {
++    switch (name.toLowerCase()) {
++      case "up": return Boolean(key.upArrow);
++      case "down": return Boolean(key.downArrow);
++      case "left": return Boolean(key.leftArrow);
++      case "right": return Boolean(key.rightArrow);
++      case "pageup": return Boolean(key.pageUp);
++      case "pagedown": return Boolean(key.pageDown);
++      case "home": return Boolean(key.home);
++      case "end": return Boolean(key.end);
++      case "enter": return Boolean(key.return);
++      case "esc": return Boolean(key.escape);
++      case "space": return character === " ";
++      default: {
++        const ctrl = name.toLowerCase().startsWith("ctrl+");
++        const meta = name.toLowerCase().startsWith("alt+");
++        const letter = name.slice(ctrl ? 5 : meta ? 4 : 0);
++        return Boolean(key.ctrl) === ctrl && Boolean(key.meta) === meta && character === letter;
++      }
++    }
++  });
++}
++
++export function useTerminalSize(): {width: number; height: number} {
++  const {stdout} = useStdout();
++  const [size,setSize] = useState(() => ({width:stdout?.columns ?? 90,height:stdout?.rows ?? 30}));
++  useEffect(() => {
++    if (!stdout) return;
++    const update = () => setSize({width:stdout.columns ?? 90,height:stdout.rows ?? 30});
++    stdout.on("resize", update);
++    update();
++    return () => {stdout.off("resize", update);};
++  }, [stdout]);
++  return size;
++}

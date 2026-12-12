@@ -520,6 +520,254 @@ in
     };
   };
 
+  ytTui =
+    { lib, scopeConfig, ... }:
+    {
+      scopeOptions = {
+        settings = lib.mkOption {
+          type = lib.types.submodule {
+            options = {
+              pageSize = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.positive;
+                default = null;
+              };
+              maxIssues = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.positive;
+                default = null;
+              };
+              columns = lib.mkOption {
+                type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                default = null;
+              };
+              sortColumn = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+              };
+              sortDirection = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.enum [
+                    "asc"
+                    "desc"
+                  ]
+                );
+                default = null;
+              };
+            };
+          };
+          default = { };
+          description = "Issue list defaults for yt-tui.";
+        };
+        actions = lib.mkOption {
+          type = lib.types.nullOr (
+            lib.types.attrsOf (
+              lib.types.listOf (
+                lib.types.submodule {
+                  options = {
+                    name = lib.mkOption { type = lib.types.str; };
+                    shortcut = lib.mkOption { type = lib.types.str; };
+                    commands = lib.mkOption {
+                      type = lib.types.listOf (
+                        lib.types.submodule {
+                          options = {
+                            type = lib.mkOption {
+                              type = lib.types.enum [
+                                "update_field"
+                                "comment"
+                                "assign"
+                                "update_board"
+                              ];
+                            };
+                            field = lib.mkOption {
+                              type = lib.types.str;
+                              default = "";
+                            };
+                            value = lib.mkOption {
+                              type = lib.types.str;
+                              default = "";
+                            };
+                            values = lib.mkOption {
+                              type = lib.types.listOf lib.types.str;
+                              default = [ ];
+                            };
+                          };
+                        }
+                      );
+                    };
+                  };
+                }
+              )
+            )
+          );
+          default = null;
+          description = "Quick actions keyed by project code, or default.";
+        };
+        keybindings = lib.mkOption {
+          type = lib.types.submodule {
+            options =
+              lib.genAttrs
+                [
+                  "up"
+                  "down"
+                  "left"
+                  "right"
+                  "pageUp"
+                  "pageDown"
+                  "first"
+                  "last"
+                  "open"
+                  "back"
+                ]
+                (
+                  _:
+                  lib.mkOption {
+                    type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                    default = null;
+                  }
+                );
+          };
+          default = { };
+          description = "Additional navigation bindings for yt-tui.";
+        };
+      };
+      home = { config, ... }: {
+        options.programs.ytTui = {
+          settings = lib.mkOption {
+            inherit ((pkgs.formats.json { })) type;
+            default = { };
+            description = "Application preferences, composed across semantic scopes.";
+          };
+          keybindings = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+            default = { };
+          };
+          theme = lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+          };
+        };
+        config = {
+          home.packages = [ pkgs.yt-tui ];
+          home.shellAliases.yt = "yt-tui";
+          programs.ytTui.settings =
+            (lib.filterAttrs (_: value: value != null) {
+              page_size = scopeConfig.settings.pageSize;
+              max_issues = scopeConfig.settings.maxIssues;
+              fields = scopeConfig.settings.columns;
+              sort_column = scopeConfig.settings.sortColumn;
+              sort_direction = scopeConfig.settings.sortDirection;
+            })
+            // (lib.optionalAttrs (scopeConfig.actions != null) { inherit (scopeConfig) actions; });
+          programs.ytTui.keybindings = lib.filterAttrs (_: value: value != null) scopeConfig.keybindings;
+          xdg.configFile."yt-tui/preferences.json".source =
+            (pkgs.formats.json { }).generate "yt-tui-preferences.json"
+              {
+                settings = config.programs.ytTui.settings;
+                keys = config.programs.ytTui.keybindings;
+              };
+          xdg.configFile."yt-tui/theme.json".source =
+            (pkgs.formats.json { }).generate "yt-tui-theme.json"
+              config.programs.ytTui.theme;
+        };
+      };
+    };
+
+  youtrackTui =
+    { lib, scopeConfig, ... }:
+    {
+      scopeOptions = {
+        settings = lib.mkOption {
+          type = lib.types.submodule {
+            options = {
+              startScreen = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.enum [
+                    "home"
+                    "issues"
+                    "articles"
+                    "projects"
+                    "groups"
+                    "users"
+                  ]
+                );
+                default = null;
+              };
+              pageSize = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.positive;
+                default = null;
+              };
+            };
+          };
+          default = { };
+          description = "Startup and issue list defaults for youtrack-tui.";
+        };
+        keybindings = lib.mkOption {
+          type = lib.types.submodule {
+            options =
+              lib.genAttrs
+                [
+                  "up"
+                  "down"
+                  "left"
+                  "right"
+                  "pageUp"
+                  "pageDown"
+                  "first"
+                  "last"
+                  "open"
+                  "activate"
+                  "back"
+                ]
+                (
+                  _:
+                  lib.mkOption {
+                    type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                    default = null;
+                  }
+                );
+          };
+          default = { };
+          description = "Additional navigation bindings for youtrack-tui.";
+        };
+      };
+      home = { config, ... }: {
+        options.programs.youtrackTui = {
+          settings = lib.mkOption {
+            inherit ((pkgs.formats.json { })) type;
+            default = { };
+            description = "Application preferences, composed across semantic scopes.";
+          };
+          keybindings = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+            default = { };
+          };
+          theme = lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+          };
+        };
+        config = {
+          home.packages = [ pkgs.youtrack-tui ];
+          home.shellAliases.ytm = "youtrack";
+          programs.youtrackTui.settings = lib.filterAttrs (_: value: value != null) {
+            startScreen = scopeConfig.settings.startScreen;
+            pageSize = scopeConfig.settings.pageSize;
+          };
+          programs.youtrackTui.keybindings = lib.filterAttrs (
+            _: value: value != null
+          ) scopeConfig.keybindings;
+          xdg.configFile."youtrack-tui/preferences.json".source =
+            (pkgs.formats.json { }).generate "youtrack-tui-preferences.json"
+              {
+                settings = config.programs.youtrackTui.settings;
+                keys = config.programs.youtrackTui.keybindings;
+              };
+          xdg.configFile."youtrack-tui/theme.json".source =
+            (pkgs.formats.json { }).generate "youtrack-tui-theme.json"
+              config.programs.youtrackTui.theme;
+        };
+      };
+    };
+
   gh = _: {
     home = { config, ... }: {
       home.shellAliases = {
