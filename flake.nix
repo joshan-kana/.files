@@ -674,6 +674,9 @@
           checkRepo = pkgs.writeShellScriptBin "chk" ''
             exec nix flake check "$@"
           '';
+          checkRepoAll = pkgs.writeShellScriptBin "chka" ''
+            exec nix flake check --all-systems --no-build "$@"
+          '';
 
           commonTools =
             with pkgs;
@@ -699,6 +702,7 @@
             ]
             ++ [
               checkRepo
+              checkRepoAll
               formatRepo
               repoOptionsFzf
               treefmt.config.build.wrapper

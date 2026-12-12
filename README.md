@@ -15,6 +15,7 @@ Common commands:
 ```sh
 nix fmt | fmt               # apply repository formatting/fixes
 nix flake check | chk       # run repository validation
+chka                        # evaluate checks for all systems without building
 nix run .#theme-set         # select and activate a registered theme
 nix run .#theme-warm        # prebuild and cache all theme variants
 docs                        # build the generated manual
