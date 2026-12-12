@@ -710,10 +710,10 @@ index 0ddb5c7..5031008 100644
  }
 diff --git a/src/renderers/preferences.ts b/src/renderers/preferences.ts
 new file mode 100644
-index 0000000..3c0f1e3
+index 0000000..fe2b012
 --- /dev/null
 +++ b/src/renderers/preferences.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,104 @@
 +import { useEffect, useState } from "react";
 +import { useStdout } from "ink";
 +
@@ -746,17 +746,26 @@ index 0000000..3c0f1e3
 +  if (typeof config.settings?.startScreen === "string") uiSettings.startScreen = config.settings.startScreen;
 +  if (Number.isInteger(config.settings?.pageSize) && (config.settings?.pageSize ?? 0) > 0) uiSettings.pageSize = config.settings?.pageSize;
 +  const custom = config.keys ?? {};
++  const canonical = (name: string) => /^(up|down|left|right|pageup|pagedown|home|end|enter|esc|space)$/i.test(name)
++    ? name.toLowerCase() : name.replace(/^(ctrl|alt)\+/i, prefix => prefix.toLowerCase());
 +  const seen = new Map<string,string>();
++  for (const [action, bindings] of Object.entries(defaults)) {
++    for (const binding of bindings) if (!seen.has(canonical(binding))) seen.set(canonical(binding), action);
++  }
 +  for (const [action, bindings] of Object.entries(custom)) {
 +    if (!(action in defaults)) throw new Error(`Unknown navigation action: ${action}`);
 +    if (!Array.isArray(bindings)) throw new Error(`Invalid bindings for ${action}`);
 +    for (const binding of bindings) {
-+      if (typeof binding !== "string" || binding.trim() === "") throw new Error(`Invalid key for ${action}`);
-+      const previous = seen.get(binding);
++      if (typeof binding !== "string" ||
++        !/^(up|down|left|right|pageup|pagedown|home|end|enter|esc|space|[a-z]|ctrl\+[a-z]|alt\+[a-z])$/i.test(binding)) {
++        throw new Error(`Invalid key for ${action}: ${String(binding)}`);
++      }
++      const key = canonical(binding);
++      const previous = seen.get(key);
 +      if (previous && previous !== action && !([previous,action].includes("open") && [previous,action].includes("activate"))) {
 +        throw new Error(`Key ${binding} is assigned to both ${previous} and ${action}`);
 +      }
-+      seen.set(binding,action);
++      seen.set(key,action);
 +    }
 +  }
 +  overrides = custom;

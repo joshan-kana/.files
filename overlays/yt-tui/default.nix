@@ -20,6 +20,8 @@ _: {
         patches = [
           ../../patches/yt-tui/field-editing.patch
           ../../patches/yt-tui/navigation.patch
+          ../../patches/yt-tui/link-directions.patch
+          ../../patches/yt-tui/keybindings.patch
         ];
         passthru = {
           autoUpdate = false;
