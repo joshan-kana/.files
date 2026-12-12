@@ -566,22 +566,6 @@ in
         };
       };
     cli = {
-      ytTui = {
-        home = { config, ... }: {
-          programs.ytTui.theme = with config.lib.stylix.colors.withHashtag; {
-            bg = base00;
-            surface = base01;
-            overlay = base03;
-            text = base05;
-            subtext = base04;
-            violet = base0D;
-            cyan = base0C;
-            green = base0B;
-            yellow = base0A;
-            red = base08;
-          };
-        };
-      };
       bat = {
         home =
           {

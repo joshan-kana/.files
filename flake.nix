@@ -9,6 +9,12 @@
     # Use the upstream flake and its own dependency lock.
     configarr.url = "github:raydak-labs/configarr";
 
+    # Vela's terminal client, packaged by its owning repository.
+    vela = {
+      url = "github:joshan-kana/vela/feat/terminal-client";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Generated schemas kept outside the tracked configuration tree.
     schema-artifacts = {
       url = "github:joshan-kana/.files/schema-artifacts";

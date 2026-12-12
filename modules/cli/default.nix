@@ -2,6 +2,7 @@
   config,
   configurationFlakeSubdirectory,
   configurationOutputName,
+  inputs,
   pkgs,
   lib,
   system,
@@ -521,47 +522,11 @@ in
   };
 
   ytTui = _: {
-    home =
-      {
-        config,
-        lib,
-        pkgs,
-        ...
-      }:
-      {
-        options.programs.ytTui = {
-          settings = lib.mkOption {
-            inherit ((pkgs.formats.json { })) type;
-            default = { };
-            description = "Preferences for the YouTrack terminal interface.";
-          };
-          keybindings = lib.mkOption {
-            type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-            default = { };
-            description = "Additional navigation keys for the YouTrack terminal interface.";
-          };
-          theme = lib.mkOption {
-            type = lib.types.attrsOf lib.types.str;
-            default = { };
-            description = "Colour palette for the YouTrack terminal interface.";
-          };
-        };
-
-        config = {
-          home.packages = [ pkgs.yt-tui ];
-          home.shellAliases.yt = "yt-tui";
-
-          xdg.configFile."yt-tui/preferences.json".source =
-            (pkgs.formats.json { }).generate "yt-tui-preferences.json"
-              {
-                settings = config.programs.ytTui.settings;
-                keys = config.programs.ytTui.keybindings;
-              };
-          xdg.configFile."yt-tui/theme.json".source =
-            (pkgs.formats.json { }).generate "yt-tui-theme.json"
-              config.programs.ytTui.theme;
-        };
-      };
+    home = { pkgs, ... }: {
+      home.packages = [
+        inputs.vela.packages.${pkgs.stdenv.hostPlatform.system}.vela-tui
+      ];
+    };
   };
 
   gh = _: {
