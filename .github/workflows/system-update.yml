@@ -146,25 +146,37 @@ jobs:
           echo "update_failed=$update_failed" >> "$GITHUB_OUTPUT"
           echo "validate=true" >> "$GITHUB_OUTPUT"
 
-      - name: Publish update report and link work item
+      - name: Prepare update report
+        id: update-report
         if: >-
           github.event_name == 'push' ||
           (github.event_name == 'workflow_dispatch' && inputs.validate_only) ||
           steps.prepare.outputs.validate == 'true'
         shell: bash
-        env:
-          YOUTRACK_TOKEN: ${{ secrets.YOUTRACK_TOKEN }}
         run: |
           set -euo pipefail
           default_branch="$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq '.defaultBranchRef.name')"
           git fetch origin "$default_branch"
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$default_branch" --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')"
           [[ -n "$pr_number" ]] || exit 0
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
 
           report="$RUNNER_TEMP/system-update-report.md"
           nix run .#system-diff -- --base "origin/$default_branch" > "$report"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          python3 .github/scripts/youtrack-pr.py "$pr_number" --complete-on-merge --summary "Update system" --description - < "$report"
+
+      - name: Link update task
+        if: steps.update-report.outputs.pr_number != ''
+        uses: joshan-kana/github-youtrack@b77bddf6617b0197f2346c12b8d9c3e867664af1
+        with:
+          mode: link
+          project: infra
+          github-token: ${{ github.token }}
+          youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
+          pr-number: ${{ steps.update-report.outputs.pr_number }}
+          complete-on-merge: "true"
+          summary: Update system
+          description-file: ${{ runner.temp }}/system-update-report.md
 
       - name: Upload update report
         if: >-

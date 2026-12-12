@@ -1,0 +1,89 @@
+name: GitHub YouTrack integration
+
+on:
+  pull_request_target:
+    types:
+      [
+        opened,
+        edited,
+        reopened,
+        labeled,
+        ready_for_review,
+        converted_to_draft,
+        closed,
+      ]
+  issue_comment:
+    types: [created, edited, deleted]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: [Nix build cache, System update]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: youtrack-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  link:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'labeled' || github.event.label.name == 'complete-issue-on-merge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Link pull request
+        uses: joshan-kana/github-youtrack@b77bddf6617b0197f2346c12b8d9c3e867664af1
+        with:
+          mode: link
+          project: infra
+          github-token: ${{ github.token }}
+          youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
+          pr-number: ${{ github.event.pull_request.number }}
+          review-event: ${{ github.event.action }}
+
+  complete:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged &&
+      contains(github.event.pull_request.labels.*.name, 'complete-issue-on-merge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Complete linked task
+        uses: joshan-kana/github-youtrack@b77bddf6617b0197f2346c12b8d9c3e867664af1
+        with:
+          mode: complete
+          project: infra
+          youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
+
+  activity:
+    if: >-
+      github.event_name == 'workflow_run' ||
+      github.event_name == 'pull_request_review' ||
+      github.event_name == 'pull_request_review_comment' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Reconcile review activity
+        uses: joshan-kana/github-youtrack@b77bddf6617b0197f2346c12b8d9c3e867664af1
+        with:
+          mode: activity
+          project: infra
+          github-token: ${{ github.token }}
+          youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
