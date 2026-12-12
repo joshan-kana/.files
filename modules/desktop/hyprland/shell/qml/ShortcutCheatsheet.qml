@@ -1150,6 +1150,7 @@ Item {
                                 layerIndex: window.layerIndex
                                 matches: window.keyboardMatches
                                 selectedKey: window.selectedKey
+                                hoveredKey: window.hoveredKey
                                 onKeySelected: id => {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
@@ -1541,13 +1542,9 @@ Item {
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.keys"),
                                     label: "Navigate keys"
                                 });
-                                hints.push({
-                                    shortcut: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit"),
-                                    label: "Zoom"
-                                });
                                 if (window.zoomPercent > 100)
                                     hints.push({
-                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.panLeft") + " / " + window.runtime.shellHint("ShortcutCheatsheet.panDown"),
+                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.pan"),
                                         label: "Pan"
                                     });
                                 if (window.detailsOverflow) {
@@ -1653,7 +1650,7 @@ Item {
                     visible: window.view === "keyboard" && !search.activeFocus
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.panLeft") + " / " + window.runtime.shellHint("ShortcutCheatsheet.panDown"),
+                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.pan"),
                     action: "Pan the keyboard",
                     visible: window.view === "keyboard" && !search.activeFocus && window.zoomPercent > 100
                 },

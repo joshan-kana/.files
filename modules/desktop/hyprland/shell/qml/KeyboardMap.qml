@@ -12,6 +12,7 @@ Item {
     property int layerIndex: 0
     property var matches: ({})
     property string selectedKey: ""
+    property string hoveredKey: ""
     property real zoomFactor: 1
     property real viewportWidth: width
     property real viewportHeight: height
@@ -79,7 +80,7 @@ Item {
             }
 
             readonly property bool highlighted: (board.matches[modelData.id] || []).length > 0
-            readonly property bool selected: board.selectedKey === modelData.id
+            readonly property bool inspected: (board.hoveredKey || board.selectedKey) === modelData.id
             readonly property var assignment: ShortcutMap.effectiveKey(board.profile, board.layerIndex, modelData.id)
             readonly property real visualInset: Math.min(1.5, Math.min(width, height) * 0.045)
             readonly property string legend: board.profile.layers?.[assignment.layer]?.labels?.[modelData.id] || ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code) || ShortcutMap.holdDescription(assignment.hold) || modelData.label || ""
@@ -110,8 +111,8 @@ Item {
                 radius: Math.min(width, height) * 0.17
                 scale: keycap.activeEffect?.defaultEffectScale || 1
                 color: keycap.highlighted ? board.theme.choiceFill(board.theme.choiceColor) : board.theme.controlBase
-                border.color: keycap.selected ? board.theme.focusColor : keyHover.hovered ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
-                border.width: keycap.selected ? 2 : 1
+                border.color: keycap.inspected ? board.theme.focusColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
+                border.width: keycap.inspected ? 2 : 1
                 Behavior on color {
                     ColorAnimation {
                         duration: board.motion.effectsFast
@@ -157,7 +158,7 @@ Item {
                 id: effects
                 anchors.fill: parent
                 anchors.margins: keycap.visualInset
-                active: keycap.selected || keyHover.hovered
+                active: keycap.inspected
                 sourceComponent: Component {
                     StateLayer {
                         Component.onCompleted: keycap.activeEffect = this
@@ -168,8 +169,8 @@ Item {
                         theme: board.theme
                         motion: board.motion
                         cornerRadius: keyBody.radius
-                        stateColor: keycap.selected ? board.theme.focusColor : board.theme.choiceColor
-                        selected: keycap.selected
+                        stateColor: board.theme.focusColor
+                        selected: keycap.inspected
                         onActivated: board.keySelected(keycap.modelData.id)
                     }
                 }
