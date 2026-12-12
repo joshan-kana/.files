@@ -653,6 +653,7 @@
           "ShortcutCheatsheet.layerPrevious" = "[";
           "ShortcutCheatsheet.layerNext" = "]";
           "ShortcutCheatsheet.legend.keys" = "NAV_ALL";
+          "ShortcutCheatsheet.legend.pan" = "NAV_ALL_SHIFT";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
           "ShortcutCheatsheet.legend.focus_search" = "/";
