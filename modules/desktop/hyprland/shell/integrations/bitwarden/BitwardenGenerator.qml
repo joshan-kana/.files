@@ -232,7 +232,7 @@ FocusScope {
                 Text {
                     width: Math.max(1, parent.width - backAction.width - parent.spacing)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Password generator"
+                    text: generator.options.kind === "passphrase" ? "Passphrase generator" : "Password generator"
                     font.family: generator.runtime.fontSans
                     font.pixelSize: generator.theme.fontSize(20)
                     font.weight: Font.DemiBold
@@ -381,6 +381,7 @@ FocusScope {
                             Text {
                                 width: parent.width
                                 text: generator.valueLabel(control.modelData)
+                                visible: control.modelData.type !== "cycle"
                                 font.family: generator.runtime.fontMono
                                 font.pixelSize: generator.theme.fontSize(12)
                                 color: generator.theme.textMuted

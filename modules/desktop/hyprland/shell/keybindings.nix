@@ -856,6 +856,8 @@
           "BitwardenView.logout" = "E";
           "BitwardenView.timeout" = "R";
           "BitwardenView.generate" = "T";
+          "BitwardenGenerator.select" = "NAV_VERTICAL";
+          "BitwardenGenerator.adjust" = "NAV_HORIZONTAL";
           "BitwardenGenerator.generate" = "G";
           "BitwardenGenerator.copy" = "C";
           "BitwardenGenerator.reveal" = "V";

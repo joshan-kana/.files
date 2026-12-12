@@ -13,7 +13,8 @@ PaletteView {
     maximumHeight: detailMode === "generator" ? 1050 : 710
     detailsMinimumHeight: detailMode === "generator" ? 870 : 620
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : currentSearch > 0 || refreshing ? "SEARCHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
-    feedback: ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
+    feedback: detailMode === "generator" ? generatorMessage || "GENERATOR READY" : ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
+    hideSearchInDetails: detailMode === "generator"
     query: ""
     selectedEntry: null
     entries: ready ? matches : vaultState === "unavailable" ? [
@@ -56,6 +57,14 @@ PaletteView {
         }
     ] : []
     detailsHelpBindings: vault.runtime ? detailMode === "generator" ? [
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.select"),
+            action: "Select generator setting"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.adjust"),
+            action: "Adjust selected setting"
+        },
         {
             key: vault.runtime.shellHint("BitwardenGenerator.generate"),
             action: "Generate new value"

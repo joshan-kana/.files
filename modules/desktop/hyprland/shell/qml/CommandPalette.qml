@@ -1897,13 +1897,13 @@ Item {
 
             SearchFieldSurface {
                 id: searchBox
-                visible: !palette.promptActive
-                enabled: !palette.promptActive
+                visible: !palette.promptActive && !(palette.nested && palette.activeView && palette.activeView.detailsOpen && palette.activeView.hideSearchInDetails)
+                enabled: visible
 
                 theme: palette.theme
                 motion: palette.motion
                 fieldFocused: search.activeFocus
-                height: 60
+                height: visible ? 60 : 0
                 anchors {
                     top: paletteIntro.bottom
                     topMargin: theme.spacing3
