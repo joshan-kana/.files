@@ -137,6 +137,14 @@ def delete_history(ident):
     subprocess.run(["cliphist", "delete"], input=(valid_history(ident) + "\n").encode("ascii"), check=True, timeout=6)
 
 
+def clear_history(include_pins):
+    """Erase native history, optionally removing explicitly retained pins."""
+    subprocess.run(["cliphist", "wipe"], check=True, timeout=8)
+    if include_pins:
+        for _, key, _ in pins():
+            remove_pin("pin:" + key)
+
+
 def mime_for(kind, data):
     """Identify a safe MIME type for the supported clipboard media."""
     if kind == "TEXT":
@@ -240,6 +248,10 @@ def main(args):
         pin_history(params[0], params[1])
     elif action == "unpin" and len(params) == 1:
         remove_pin(params[0])
+    elif action == "wipe" and not params:
+        clear_history(False)
+    elif action == "wipe-all" and not params:
+        clear_history(True)
     elif action == "delete" and len(params) == 1:
         ident = params[0]
         if PIN_ID.fullmatch(ident):

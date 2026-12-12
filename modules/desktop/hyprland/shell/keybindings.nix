@@ -854,6 +854,7 @@
           "ClipboardPaletteView.text" = "W";
           "ClipboardPaletteView.images" = "E";
           "ClipboardPaletteView.pinned" = "R";
+          "ClipboardPaletteView.clear" = "BACKSPACE";
           "CommandPalette.actionMenu" = "ALT+ENTER";
           "CommandPalette.actions" = "ALT+3";
           "CommandPalette.apps" = "ALT+2";

@@ -42,9 +42,20 @@ PaletteView {
             title: "Pinned",
             icon: "󰆓",
             active: panel.kindFilter === "pinned"
+        },
+        {
+            action: "clear",
+            actionId: "ClipboardPaletteView.clear",
+            title: "Clear History",
+            icon: "󰆴"
         }
     ]
-    onToolbarAction: action => panel.kindFilter = action
+    onToolbarAction: action => {
+        if (action === "clear")
+            panel.confirmClear();
+        else
+            panel.kindFilter = action;
+    }
     toolbarHeight: 44
     property bool visibleNow: false
     property var historyEntries: []
@@ -54,6 +65,7 @@ PaletteView {
     property string kindFilter: "all"
     property bool hideAfterCopy: false
     property string copyFeedback: ""
+    property string operationAction: ""
     property string previewText: ""
     property var previewTextEntryId: -1
     property string previewImagePath: ""
@@ -106,6 +118,48 @@ PaletteView {
             clearPreviewFiles();
     }
 
+    function confirmClear(): void {
+        if (operationProcess.running || copyProcess.running || queryProcess.running) {
+            copyFeedback = "OPERATION IN PROGRESS";
+            return;
+        }
+        if (historyEntries.length === 0) {
+            copyFeedback = "CLIPBOARD HISTORY IS EMPTY";
+            return;
+        }
+        promptRequested({
+            id: -12,
+            kind: "choice",
+            title: "Clear clipboard history?",
+            choices: [
+                {
+                    value: "cancel",
+                    label: "Keep clipboard history"
+                },
+                {
+                    value: "wipe",
+                    label: "Clear history · keep pinned entries"
+                },
+                {
+                    value: "wipe-all",
+                    label: "Delete all entries · including pins"
+                }
+            ]
+        });
+    }
+
+    function respondToPrompt(promptId: int, value: string, cancelled: bool): void {
+        if (promptId !== -12 || cancelled || !["wipe", "wipe-all"].includes(value))
+            return;
+        if (operationProcess.running || copyProcess.running || !runtime.clipboardOperations) {
+            copyFeedback = "OPERATION IN PROGRESS";
+            return;
+        }
+        operationAction = value;
+        copyFeedback = "CLEARING HISTORY";
+        operationProcess.exec([runtime.clipboardOperations, value]);
+    }
+
     function actionsFor(entry): var {
         if (entry && entry.id === "__retry__")
             return [
@@ -154,9 +208,16 @@ PaletteView {
     property Process operationProcess: Process {
         stderr: panel.operationError
         onExited: (exitCode, exitStatus) => {
-            panel.copyFeedback = exitCode === 0 ? "UPDATED" : "OPERATION FAILED";
-            if (exitCode === 0)
-                panel.refresh();
+            if (exitCode !== 0)
+                panel.copyFeedback = "OPERATION FAILED";
+            else if (panel.operationAction === "wipe-all")
+                panel.copyFeedback = "ALL ENTRIES DELETED";
+            else if (panel.operationAction === "wipe")
+                panel.copyFeedback = "HISTORY CLEARED · PINS KEPT";
+            else
+                panel.copyFeedback = "UPDATED";
+            panel.operationAction = "";
+            panel.refresh();
         }
     }
 
