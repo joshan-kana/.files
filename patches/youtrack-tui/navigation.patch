@@ -717,37 +717,43 @@ index 0000000..5115b3f
 +}
 diff --git a/internal/ui/choice_form_test.go b/internal/ui/choice_form_test.go
 new file mode 100644
-index 0000000..cbf2ffb
+index 0000000..ff71e13
 --- /dev/null
 +++ b/internal/ui/choice_form_test.go
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,34 @@
 +package ui
 +
 +import (
-+  "testing"
-+  "yt-tui/internal/ytcli"
-+  tea "github.com/charmbracelet/bubbletea"
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++	"yt-tui/internal/ytcli"
 +)
 +
 +func TestChoicePickerIsKeyboardAccessible(t *testing.T) {
-+ m:=newFormModel(nil,nil)
-+ m.width=82
-+ m.height=19
-+ m.initialProjectCode="infra"
-+ m.projectChoices=map[string][]ytcli.ChoiceField{"infra":{{Name:"Status",IssueType:"StateIssueCustomField",Options:[]string{"Inbox","Review"}},{Name:"Area",IssueType:"MultiEnumIssueCustomField",Multi:true,Options:[]string{"Desktop","NixOS"}}}}
-+ m.choiceSelected=map[string]map[string]bool{"Status":{},"Area":{}}
-+ m.choiceOriginal=map[string]map[string]bool{"Status":{},"Area":{}}
-+ m.projectFieldsSeen=map[string]bool{"infra":true}
-+ m.focusIndex=fieldChoices
-+ model,_:=m.Update(tea.KeyMsg{Type:tea.KeyEnter})
-+ m=model
-+ if !m.choiceOpen {t.Fatal("enter did not open choice picker")}
-+ model,_=m.Update(tea.KeyMsg{Type:tea.KeyEnter})
-+ m=model
-+ if !m.choiceSelected["Status"]["Inbox"] {t.Fatal("enter did not choose workflow option")}
-+ model,_=m.Update(tea.KeyMsg{Type:tea.KeyEscape})
-+ m=model
-+ if m.choiceOpen {t.Fatal("escape did not close picker")}
++	m := newFormModel(nil, nil)
++	m.width = 82
++	m.height = 19
++	m.initialProjectCode = "demo"
++	m.projectChoices = map[string][]ytcli.ChoiceField{"demo": {{Name: "Workflow", IssueType: "StateIssueCustomField", Options: []string{"Queued", "Approved"}}, {Name: "Tags", IssueType: "MultiEnumIssueCustomField", Multi: true, Options: []string{"Frontend", "Backend"}}}}
++	m.choiceSelected = map[string]map[string]bool{"Workflow": {}, "Tags": {}}
++	m.choiceOriginal = map[string]map[string]bool{"Workflow": {}, "Tags": {}}
++	m.projectFieldsSeen = map[string]bool{"demo": true}
++	m.focusIndex = fieldChoices
++	model, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = model
++	if !m.choiceOpen {
++		t.Fatal("enter did not open choice picker")
++	}
++	model, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = model
++	if !m.choiceSelected["Workflow"]["Queued"] {
++		t.Fatal("enter did not choose workflow option")
++	}
++	model, _ = m.Update(tea.KeyMsg{Type: tea.KeyEscape})
++	m = model
++	if m.choiceOpen {
++		t.Fatal("escape did not close picker")
++	}
 +}
 diff --git a/internal/ui/dashboard.go b/internal/ui/dashboard.go
 index 3715c0b..cc191f7 100644
@@ -1065,7 +1071,7 @@ index 318b5d7..203d831 100644
  			Border(lipgloss.RoundedBorder()).
  			BorderForeground(lipgloss.Color(ColorCyan)).
 diff --git a/internal/ui/issue_detail_test.go b/internal/ui/issue_detail_test.go
-index 91e814b..6ca06fc 100644
+index 91e814b..6329c4b 100644
 --- a/internal/ui/issue_detail_test.go
 +++ b/internal/ui/issue_detail_test.go
 @@ -8,6 +8,7 @@ import (
@@ -1114,7 +1120,7 @@ index 91e814b..6ca06fc 100644
 +	m := newDetailModel(nil, &config.Config{})
 +	m.width = 120
 +	m.height = 35
-+	issue := &ytcli.Issue{IDReadable: "INFRA-12", Summary: "Check custom categories", CustomFields: []ytcli.CustomField{
++	issue := &ytcli.Issue{IDReadable: "DEMO-12", Summary: "Check custom categories", CustomFields: []ytcli.CustomField{
 +		{Name: "Status", Value: map[string]interface{}{"name": "Review"}},
 +		{Name: "Kind", Value: []interface{}{map[string]interface{}{"name": "Research"}, map[string]interface{}{"name": "Feature"}}},
 +	}}
@@ -2072,7 +2078,7 @@ index 0000000..2662b47
 +}
 diff --git a/internal/ytcli/choice_fields_test.go b/internal/ytcli/choice_fields_test.go
 new file mode 100644
-index 0000000..6280f35
+index 0000000..342cd6d
 --- /dev/null
 +++ b/internal/ytcli/choice_fields_test.go
 @@ -0,0 +1,73 @@
@@ -2095,15 +2101,15 @@ index 0000000..6280f35
 +		}
 +		switch r.URL.Path {
 +		case "/api/admin/projects":
-+			_, _ = w.Write([]byte(`[{"id":"0-4","shortName":"infra","name":"Infrastructure"}]`))
++			_, _ = w.Write([]byte(`[{"id":"0-4","shortName":"demo","name":"Example project"}]`))
 +		case "/api/admin/projects/0-4/customFields":
 +			if r.URL.Query().Get("fields") != "id,field(name,fieldType(id)),bundle(values(name,archived))" {
 +				t.Errorf("incorrect schema projection")
 +			}
 +			_, _ = w.Write([]byte(`[
-+    {"field":{"name":"Status","fieldType":{"id":"state[1]"}},"bundle":{"values":[{"name":"Review"},{"name":"Closed"}]}},
-+    {"field":{"name":"Area","fieldType":{"id":"enum[*]"}},"bundle":{"values":[{"name":"Desktop"},{"name":"NixOS"},{"name":"Old","archived":true}]}},
-+    {"field":{"name":"Due Date","fieldType":{"id":"date and time"}}}
++    {"field":{"name":"Workflow","fieldType":{"id":"state[1]"}},"bundle":{"values":[{"name":"Approved"},{"name":"Shipped"}]}},
++    {"field":{"name":"Tags","fieldType":{"id":"enum[*]"}},"bundle":{"values":[{"name":"Frontend"},{"name":"Backend"},{"name":"Old","archived":true}]}},
++    {"field":{"name":"Deadline","fieldType":{"id":"date and time"}}}
 +   ]`))
 +		default:
 +			t.Errorf("unexpected endpoint %s", r.URL.Path)
@@ -2113,7 +2119,7 @@ index 0000000..6280f35
 +	defer srv.Close()
 +	client := &Client{baseURL: srv.URL, token: "local-test", httpClient: srv.Client()}
 +	for i := 0; i < 2; i++ {
-+		fields, err := client.GetProjectChoiceFields("infra")
++		fields, err := client.GetProjectChoiceFields("demo")
 +		if err != nil {
 +			t.Fatal(err)
 +		}
@@ -2130,8 +2136,8 @@ index 0000000..6280f35
 +		field SelectedField
 +		want  interface{}
 +	}{
-+		{SelectedField{Name: "Status", IssueType: "StateIssueCustomField", Values: []string{"Review"}}, map[string]string{"name": "Review"}},
-+		{SelectedField{Name: "Area", IssueType: "MultiEnumIssueCustomField", Values: []string{"Desktop", "NixOS"}}, []map[string]string{{"name": "Desktop"}, {"name": "NixOS"}}},
++		{SelectedField{Name: "Workflow", IssueType: "StateIssueCustomField", Values: []string{"Approved"}}, map[string]string{"name": "Approved"}},
++		{SelectedField{Name: "Tags", IssueType: "MultiEnumIssueCustomField", Values: []string{"Frontend", "Backend"}}, []map[string]string{{"name": "Frontend"}, {"name": "Backend"}}},
 +	}
 +	for _, test := range cases {
 +		payload := selectedFieldPayload(test.field)
@@ -2142,10 +2148,10 @@ index 0000000..6280f35
 +		}
 +	}
 +	date := int64(1797014400000)
-+	if got := selectedFieldPayload(SelectedField{Name: "Due Date", IssueType: "SimpleIssueCustomField", DateValue: &date})["value"]; got != date {
++	if got := selectedFieldPayload(SelectedField{Name: "Deadline", IssueType: "SimpleIssueCustomField", DateValue: &date})["value"]; got != date {
 +		t.Errorf("date value %v", got)
 +	}
-+	if got := selectedFieldPayload(SelectedField{Name: "Due Date", IssueType: "SimpleIssueCustomField"})["value"]; got != nil {
++	if got := selectedFieldPayload(SelectedField{Name: "Deadline", IssueType: "SimpleIssueCustomField"})["value"]; got != nil {
 +		t.Errorf("date not cleared: %v", got)
 +	}
 +}

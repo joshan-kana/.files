@@ -13,6 +13,18 @@ index 4d84608..82e385e 100644
  ## Development
  
  ```sh
+diff --git a/bun.lock b/bun.lock
+index fe7551f..c2a94b7 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -5,6 +5,7 @@
+     "": {
+       "name": "youtrack",
+       "dependencies": {
++        "ink": "7.1.1",
+         "mcp-app-generator": "github:srsatt/mcp-tui-generator#v0.2.0",
+       },
+       "devDependencies": {
 diff --git a/package.json b/package.json
 index 929243b..60ae792 100644
 --- a/package.json
@@ -29,10 +41,10 @@ index 929243b..60ae792 100644
      "@types/bun": "1.3.14",
 diff --git a/src/custom/screens.tsx b/src/custom/screens.tsx
 new file mode 100644
-index 0000000..25171a9
+index 0000000..10965f8
 --- /dev/null
 +++ b/src/custom/screens.tsx
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,171 @@
 +import React, { useMemo, useState } from "react";
 +import { Box, Text, useInput, useStdout } from "ink";
 +import type { ScreenComponentProps } from "mcp-app-generator/ink";
@@ -56,6 +68,15 @@ index 0000000..25171a9
 +    return display(object.name ?? object.fullName ?? object.login ?? object.value ?? object.id ?? "");
 +  }
 +  return String(value);
++}
++
++function workflow(issue: Entry): string {
++  const fields = record(issue.customFields);
++  for (const name of ["State", "Status", "Stage", "Workflow State"]) {
++    const current = display(fields[name]);
++    if (current) return current;
++  }
++  return "";
 +}
 +
 +function fit(value: string, width: number): string {
@@ -122,7 +143,7 @@ index 0000000..25171a9
 +      const item = record(entry);
 +      const id = display(item.idReadable ?? item.id);
 +      const name = display(item.name ?? item.summary ?? item.title ?? id);
-+      const status = display(valueAt(item, "customFields.Status") ?? valueAt(item, "customFields.State"));
++      const status = workflow(item);
 +      const main = saved ? name : `${id && id !== name ? id + "  " : ""}${name}`;
 +      const suffix = saved ? "" : status;
 +      const text = suffix ? `${fit(main, Math.max(15, width - suffix.length - 3)).padEnd(Math.max(15, width - suffix.length - 3))} ${suffix}` : fit(main, width);
@@ -174,7 +195,7 @@ index 0000000..25171a9
 +  });
 +  return <Box flexDirection="column">
 +    <Text bold color="cyan">{fit(`${display(issue.idReadable ?? issue.id)}  ${display(issue.summary)}`, width)}</Text>
-+    <Text dimColor>{fit([display(valueAt(issue, "customFields.Status") ?? valueAt(issue, "customFields.State")), display(valueAt(issue, "customFields.Priority")), display(valueAt(issue, "customFields.Assignee"))].filter(Boolean).join(" · "), width)}</Text>
++    <Text dimColor>{fit([workflow(issue), display(valueAt(issue, "customFields.Priority")), display(valueAt(issue, "customFields.Assignee"))].filter(Boolean).join(" · "), width)}</Text>
 +    <Box marginTop={1} gap={2}>{sections.map((section, index) =>
 +      <Text key={section} bold={pane === index} color={pane === index ? "cyan" : "gray"}>{pane === index ? "▸ " : ""}{section}</Text>
 +    )}</Box>
