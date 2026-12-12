@@ -1,40 +1,43 @@
 diff --git a/app.json b/app.json
-index f275bd3..298b3e3 100644
+index f275bd3..ece921a 100644
 --- a/app.json
 +++ b/app.json
-@@ -103,7 +103,7 @@
-         },
+@@ -104,6 +104,9 @@
          "customFieldsToReturn": [
            "Type",
--          "State",
+           "State",
 +          "Status",
++          "Stage",
++          "Workflow State",
            "Assignee",
            "Priority"
          ],
-@@ -130,8 +130,8 @@
+@@ -130,8 +133,8 @@
            "width": 42
          },
          {
 -          "field": "customFields.State",
 -          "title": "State",
-+          "field": "customFields.Status",
-+          "title": "Status",
++          "field": "project",
++          "title": "Project",
            "width": 16
          },
          {
-@@ -229,8 +229,8 @@
+@@ -229,9 +232,9 @@
            "field": "project"
          },
          {
 -          "field": "customFields.State",
 -          "title": "State",
-+          "field": "customFields.Status",
-+          "title": "Status",
-           "format": "status"
+-          "format": "status"
++          "field": "customFields",
++          "title": "Fields",
++          "format": "json"
          },
          {
+           "field": "customFields.Priority",
 diff --git a/generation.lock.json b/generation.lock.json
-index 5744c15..8694265 100644
+index 5744c15..d80325c 100644
 --- a/generation.lock.json
 +++ b/generation.lock.json
 @@ -4,16 +4,16 @@
@@ -47,15 +50,15 @@ index 5744c15..8694265 100644
      "app": {
 -      "hash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
 -      "approvedAt": "2026-08-13T10:56:13.627Z"
-+      "hash": "2f4ee058a0a9737c5ff6a051007b9a67673db642946cbacce272c4aac2445a51",
-+      "approvedAt": "2026-12-12T11:37:34.085Z"
++      "hash": "873c249a68a00f74478cb2647b89cdbb0877b29993fd4bea89e0004a6add8ad4",
++      "approvedAt": "2026-12-12T13:12:11.829Z"
      }
    },
 -  "sourceHash": "5139d7466b64f50134d906506033857404eefa3c2367e8c6b4cc5d186a16de7e",
 +  "sourceHash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d",
    "domainHash": "2b0545136f15beda77429b1bc5794106f03e14b9dd23660cd6308c3bb5452ee7",
 -  "appHash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
-+  "appHash": "2f4ee058a0a9737c5ff6a051007b9a67673db642946cbacce272c4aac2445a51",
++  "appHash": "873c249a68a00f74478cb2647b89cdbb0877b29993fd4bea89e0004a6add8ad4",
    "coverage": {
      "mapped": [
        {
@@ -1290,42 +1293,45 @@ index 040144a..73844f5 100644
 +  "hash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d"
  }
 diff --git a/src/generated/app.ts b/src/generated/app.ts
-index 21156e4..f391e62 100644
+index 21156e4..763c238 100644
 --- a/src/generated/app.ts
 +++ b/src/generated/app.ts
-@@ -106,7 +106,7 @@ export const app = {
-         },
+@@ -107,6 +107,9 @@ export const app = {
          "customFieldsToReturn": [
            "Type",
--          "State",
+           "State",
 +          "Status",
++          "Stage",
++          "Workflow State",
            "Assignee",
            "Priority"
          ],
-@@ -133,8 +133,8 @@ export const app = {
+@@ -133,8 +136,8 @@ export const app = {
            "width": 42
          },
          {
 -          "field": "customFields.State",
 -          "title": "State",
-+          "field": "customFields.Status",
-+          "title": "Status",
++          "field": "project",
++          "title": "Project",
            "width": 16
          },
          {
-@@ -232,8 +232,8 @@ export const app = {
+@@ -232,9 +235,9 @@ export const app = {
            "field": "project"
          },
          {
 -          "field": "customFields.State",
 -          "title": "State",
-+          "field": "customFields.Status",
-+          "title": "Status",
-           "format": "status"
+-          "format": "status"
++          "field": "customFields",
++          "title": "Fields",
++          "format": "json"
          },
          {
+           "field": "customFields.Priority",
 diff --git a/src/generated/manifest.json b/src/generated/manifest.json
-index d7e8c23..97de807 100644
+index d7e8c23..ead9dbb 100644
 --- a/src/generated/manifest.json
 +++ b/src/generated/manifest.json
 @@ -2,7 +2,7 @@
@@ -1333,7 +1339,7 @@ index d7e8c23..97de807 100644
    "files": {
      "domain.ts": "db3df9dc7c5a4786ba936938348177e10d7b1ca1d6b66307f7ccb6e49b9d78c2",
 -    "app.ts": "0600da9b09d35ee5aaeec71fcc2a954d19add480848b6979ce41388e288532c8",
-+    "app.ts": "59c15053f532a46d23699e570de20c5e659af02f8c9f347de74a0f3412bbc766",
++    "app.ts": "ebecefc53d3421ea6b5f57d6a7f406bee6b9de91a267ce42293ee742854f50aa",
      "operations.ts": "47a82b12cdf640edb9be4bbb5c917b81db4eeb1ac5e36870df129f416902d251"
    }
  }
