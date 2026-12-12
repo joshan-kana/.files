@@ -24,6 +24,7 @@ _: {
           ../../patches/yt-tui/keybindings.patch
           ../../patches/yt-tui/experience.patch
           ../../patches/yt-tui/runtime-correctness.patch
+          ../../patches/yt-tui/interaction-workflows.patch
         ];
         passthru = {
           autoUpdate = false;
