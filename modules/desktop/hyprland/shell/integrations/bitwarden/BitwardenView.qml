@@ -11,7 +11,7 @@ PaletteView {
     primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : "VIEW"
     minimumHeight: 320
     maximumHeight: 710
-    emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : refreshing ? "REFRESHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
+    emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : currentSearch > 0 || refreshing ? "SEARCHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
     feedback: ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     query: ""
     selectedEntry: null
@@ -45,6 +45,9 @@ PaletteView {
     property string vaultState: "loading"
     property string statusMessage: ""
     property string refreshQuery: ""
+    property string matchesQuery: ""
+    property int resumeStatusRequest: 0
+    property var suspendedDetailEntry: null
     property var matches: []
     property int nextRequest: 0
     property int currentSearch: 0
@@ -144,7 +147,7 @@ PaletteView {
         currentSearch = id > 0 ? id : 0;
         if (id < 0)
             statusMessage = id === -2 ? "SEARCH QUERY TOO LONG" : "BITWARDEN UNAVAILABLE";
-        else
+        else if (!matches.length)
             statusMessage = "SEARCHING VAULT";
     }
 
@@ -174,13 +177,32 @@ PaletteView {
 
     onQueryChanged: {
         closeDetails();
-        // Results for the previous query must not remain actionable.
-        matches = [];
-        currentSearch = 0;
+        if (query !== matchesQuery) {
+            // Never leave old-query results actionable.
+            matches = [];
+            currentSearch = 0;
+        }
         searchVault();
     }
 
+    function suspend(): void {
+        suspendedDetailEntry = detailsOpen ? detailEntry : null;
+        visibleNow = false;
+        authenticateOnEntry = false;
+        pendingOperations = ({});
+        closeDetails();
+    }
+
+    function resume(): void {
+        visibleNow = true;
+        authenticateOnEntry = false;
+        resumeStatusRequest = send("status");
+        if (resumeStatusRequest < 0)
+            statusMessage = "BITWARDEN UNAVAILABLE";
+    }
+
     function entered(): void {
+        suspendedDetailEntry = null;
         workerEnabled = true;
         visibleNow = true;
         authenticateOnEntry = true;
@@ -189,11 +211,9 @@ PaletteView {
         vaultState = backendProcess.running ? vaultState : backend ? "loading" : "unavailable";
         statusMessage = backend ? "" : "BITWARDEN BACKEND UNAVAILABLE";
         if (backendProcess.running) {
-            if (ready) {
+            if (ready)
                 searchVault();
-                if (!hasIndex && !refreshing)
-                    refreshVault();
-            } else
+            else
                 send("status");
         }
     }
@@ -205,8 +225,9 @@ PaletteView {
         refreshFailed = false;
         statusMessage = "";
         closeDetails();
-        matches = [];
         currentSearch = 0;
+        resumeStatusRequest = 0;
+        suspendedDetailEntry = null;
         authenticationRequest = 0;
         pendingOperations = ({});
     }
@@ -306,6 +327,10 @@ PaletteView {
             return;
         authenticateOnEntry = false;
         closeDetails();
+        suspendedDetailEntry = null;
+        currentSearch = 0;
+        currentRefresh = 0;
+        pendingOperations = ({});
         const id = send("lock");
         if (id > 0) {
             pendingOperations[id] = {
@@ -576,10 +601,25 @@ PaletteView {
             closeDetails();
             hasIndex = false;
             matches = [];
+            matchesQuery = "";
+            suspendedDetailEntry = null;
         }
         if (message.id > 0 && message.state === "unauthenticated") {
             vaultState = "unauthenticated";
             matches = [];
+        }
+        if (message.id > 0 && message.id === resumeStatusRequest) {
+            resumeStatusRequest = 0;
+            if (message.state === "unlocked") {
+                vaultState = "unlocked";
+                searchVault();
+                const resumeEntry = suspendedDetailEntry;
+                suspendedDetailEntry = null;
+                if (resumeEntry)
+                    openDetails(resumeEntry);
+            } else
+                suspendedDetailEntry = null;
+            return;
         }
         const pending = pendingOperations[message.id];
         if (pending) {
@@ -632,6 +672,7 @@ PaletteView {
                 hasIndex = true;
                 if (refreshQuery === vault.query) {
                     matches = message.items || [];
+                    matchesQuery = vault.query;
                     statusMessage = "VAULT READY";
                 } else {
                     searchVault();
@@ -643,7 +684,11 @@ PaletteView {
                 statusMessage = message.error === "Request too long" ? "SEARCH QUERY TOO LONG" : "VAULT SEARCH FAILED";
             } else if (Array.isArray(message.items) && message.state === "unlocked") {
                 matches = message.items;
+                matchesQuery = vault.query;
+                hasIndex = message.indexReady === true;
                 statusMessage = "VAULT READY";
+                if (message.stale && !refreshing && !refreshFailed)
+                    refreshVault();
             }
         } else if (message.state === "locked" || message.state === "unauthenticated" || message.state === "unavailable")
             statusMessage = vaultState === "unauthenticated" ? "SIGN-IN REQUIRED" : vaultState === "locked" ? "UNLOCK REQUIRED" : "BITWARDEN UNAVAILABLE";

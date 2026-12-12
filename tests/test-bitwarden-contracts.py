@@ -38,6 +38,8 @@ class BitwardenContracts(unittest.TestCase):
         worker.prompt_lock = threading.Lock()
         worker.pending_prompt = None
         worker.cli_lock = threading.Lock()
+        worker.credential_lock = threading.Lock()
+        worker.authenticating = False
         worker.keyring_saved = True
         worker.items = [entry] if entry else []
         worker.urls = {}
@@ -45,7 +47,9 @@ class BitwardenContracts(unittest.TestCase):
         worker.cache_lock = threading.Lock()
         worker.refresh_generation = 0
         worker.refresh_busy = False
+        worker.refresh_busy_generation = 0
         worker.last_refresh = 0.0
+        worker.send = lambda message: None
         worker.cached_status = "unlocked"
         worker.last_status_checked = 0
         worker.timeout_seconds = 0
@@ -207,6 +211,205 @@ class BitwardenContracts(unittest.TestCase):
             self.assertFalse(worker.refresh_busy)
             self.assertEqual(worker.items, [])
             self.assertFalse(any(reply.get("id") == 1 and reply.get("ok") for reply in replies))
+
+    def test_lock_revokes_before_external_cleanup(self):
+        """Slow Secret Service cleanup must not keep the local vault usable."""
+        entry = self.adapter.metadata({"id": IDENT, "name": "Synthetic", "type": 2})
+        worker = self.new_worker(entry)
+        worker.auth_generation = 3
+        worker.refresh_generation = 7
+        storage_entered = threading.Event()
+        finish_cleanup = threading.Event()
+        events = []
+        worker.send = events.append
+
+        def remove(_action):
+            storage_entered.set()
+            if not finish_cleanup.wait(3):
+                raise RuntimeError("Synthetic cleanup timed out")
+            return True
+
+        with patch.object(self.adapter, "secret_storage", side_effect=remove), patch.object(self.adapter, "bw", return_value=""):
+            lock_thread = threading.Thread(target=worker.lock)
+            lock_thread.start()
+            self.assertTrue(storage_entered.wait(1))
+            self.assertIsNone(worker.session)
+            self.assertEqual(worker.cached_status, "locked")
+            self.assertEqual(worker.items, [])
+            self.assertEqual(worker.auth_generation, 4)
+            self.assertEqual(worker.refresh_generation, 8)
+            self.assertEqual(events[0]["state"], "locked")
+            finish_cleanup.set()
+            lock_thread.join(2)
+            self.assertFalse(lock_thread.is_alive())
+
+    def test_search_keystrokes_never_wait_for_status_cli(self):
+        """Search the retained index while periodic status checks run separately."""
+        entry = self.adapter.metadata({"id": IDENT, "name": "Cached", "type": 2})
+        worker = self.new_worker(entry)
+        worker.last_status_checked = 0
+        replies = []
+        worker.send = replies.append
+
+        def unavailable_status():
+            raise AssertionError("Search must not initiate a synchronous CLI status check")
+
+        worker.status = unavailable_status
+        worker.dispatch({"id": 1, "op": "search", "query": "cached"})
+        self.assertEqual(replies[0]["items"][0]["id"], IDENT)
+        self.assertEqual(replies[0]["state"], "unlocked")
+
+    def test_slow_details_cannot_delay_lock_or_reply_after_lock(self):
+        """A blocked record retrieval cannot hold up Lock or publish details."""
+        entry = self.adapter.metadata({"id": IDENT, "name": "Note", "type": 2, "notes": SECRET})
+        worker = self.new_worker(entry)
+        entered = threading.Event()
+        finish_lookup = threading.Event()
+        replies = []
+        worker.send = replies.append
+
+        def cli(*args, **_kwargs):
+            if args[:2] == ("get", "item"):
+                entered.set()
+                if not finish_lookup.wait(3):
+                    raise RuntimeError("Synthetic lookup timed out")
+                return json.dumps({"notes": SECRET})
+            if args[0] == "lock":
+                return ""
+            return "{}"
+
+        with patch.object(self.adapter, "bw", side_effect=cli), patch.object(self.adapter, "secret_storage", return_value=True):
+            worker.dispatch({"id": 1, "op": "details", "item": IDENT})
+            self.assertTrue(entered.wait(1))
+            before = time.monotonic()
+            worker.dispatch({"id": 2, "op": "lock"})
+            self.assertLess(time.monotonic() - before, 0.5)
+            self.assertIsNone(worker.session)
+            finish_lookup.set()
+            for _ in range(100):
+                if any(reply.get("id") == 1 for reply in replies):
+                    break
+                time.sleep(0.01)
+            self.assertFalse(any(reply.get("id") == 1 and reply.get("details") for reply in replies))
+            self.assertTrue(any(reply.get("id") == 2 for reply in replies))
+
+    def test_signin_leaves_locked_vault_ready_for_unlock(self):
+        """A normal completed sign-in must not be mistaken for cancellation."""
+        worker = self.new_worker()
+        worker.authenticating = True
+        worker.status = self.adapter.Worker.status.__get__(worker, self.adapter.Worker)
+        events = []
+        worker.send = events.append
+
+        with (
+            patch.object(self.adapter, "authenticate_account", return_value=("signed_in", "synthetic-new-session")),
+            patch.object(self.adapter, "bw", return_value=json.dumps({"status": "locked"})),
+            patch.object(self.adapter, "secret_storage", return_value=True),
+        ):
+            worker.authenticate_gui(worker.auth_generation)
+        self.assertEqual(events[-1]["event"], "authentication")
+        self.assertEqual(events[-1]["result"], "signed_in")
+        self.assertEqual(events[-1]["state"], "locked")
+        self.assertIsNone(worker.session)
+
+    def test_cancelled_login_cannot_reinstall_session_after_lock(self):
+        """A delayed authentication result cannot restore a revoked session."""
+        worker = self.new_worker()
+        worker.authenticating = True
+        entered = threading.Event()
+        release = threading.Event()
+        events = []
+        worker.send = events.append
+
+        def authenticate(_state, _ask):
+            entered.set()
+            if not release.wait(3):
+                raise RuntimeError("Synthetic login timed out")
+            return ("unlocked", "synthetic-new-session")
+
+        with (
+            patch.object(self.adapter, "authenticate_account", side_effect=authenticate),
+            patch.object(self.adapter, "secret_storage", return_value=True) as storage,
+            patch.object(self.adapter, "bw", return_value=""),
+        ):
+            thread = threading.Thread(target=worker.authenticate_gui, args=(worker.auth_generation,))
+            thread.start()
+            self.assertTrue(entered.wait(1))
+            worker.lock()
+            release.set()
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+        self.assertIsNone(worker.session)
+        self.assertEqual(worker.cached_status, "locked")
+        self.assertFalse(any(call.args[0] == "write" for call in storage.call_args_list))
+
+    def test_lock_removes_credential_after_inflight_unlock_write(self):
+        """A delayed Secret Service write must never restore an unlock after Lock."""
+        worker = self.new_worker()
+        worker.authenticating = True
+        worker.last_status_checked = time.monotonic()
+        writing = threading.Event()
+        allow_write = threading.Event()
+        events = []
+        worker.send = events.append
+
+        def storage(op, value=None):
+            events.append(op)
+            if op == "write":
+                writing.set()
+                if not allow_write.wait(3):
+                    raise RuntimeError("Synthetic credential write timed out")
+            return True
+
+        with (
+            patch.object(self.adapter, "authenticate_account", return_value=("unlocked", "synthetic-new-session")),
+            patch.object(self.adapter, "secret_storage", side_effect=storage),
+            patch.object(self.adapter, "bw", return_value=""),
+        ):
+            thread = threading.Thread(target=worker.authenticate_gui, args=(worker.auth_generation,))
+            thread.start()
+            self.assertTrue(writing.wait(1))
+            lock_thread = threading.Thread(target=worker.lock)
+            lock_thread.start()
+            for _ in range(100):
+                if worker.session is None:
+                    break
+                time.sleep(0.01)
+            self.assertIsNone(worker.session)
+            allow_write.set()
+            thread.join(2)
+            lock_thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertFalse(lock_thread.is_alive())
+        self.assertEqual([event for event in events if isinstance(event, str)], ["write", "remove"])
+        self.assertFalse(worker.keyring_saved)
+        self.assertIsNone(worker.session)
+
+    def test_stale_status_cannot_reunlock_after_explicit_lock(self):
+        """External status observations are scoped to their original session."""
+        worker = self.new_worker()
+        worker.status = self.adapter.Worker.status.__get__(worker, self.adapter.Worker)
+        entered = threading.Event()
+        finish_status = threading.Event()
+
+        def cli(*args, **_kwargs):
+            if args[0] == "status":
+                entered.set()
+                if not finish_status.wait(3):
+                    raise RuntimeError("Synthetic status timed out")
+                return json.dumps({"status": "unlocked"})
+            return ""
+
+        with patch.object(self.adapter, "bw", side_effect=cli), patch.object(self.adapter, "secret_storage", return_value=True):
+            checking = threading.Thread(target=worker.status)
+            checking.start()
+            self.assertTrue(entered.wait(1))
+            worker.lock()
+            finish_status.set()
+            checking.join(2)
+        self.assertIsNone(worker.session)
+        self.assertEqual(worker.cached_status, "locked")
+        self.assertEqual(worker.items, [])
 
     def test_generator_uses_native_cli_and_private_clipboard(self):
         """Do not implement a second random source or disclose generated text."""

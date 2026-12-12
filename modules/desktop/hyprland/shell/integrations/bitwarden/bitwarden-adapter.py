@@ -480,6 +480,7 @@ class Worker:
         self.cache_lock = threading.Lock()
         self.refresh_generation = 0
         self.refresh_busy = False
+        self.refresh_busy_generation = 0
         self.last_refresh = 0.0
         self.authenticating = False
         self.auth_generation = 0
@@ -488,6 +489,7 @@ class Worker:
         self.next_prompt = 0
         self.output_lock = threading.Lock()
         self.cli_lock = threading.Lock()
+        self.credential_lock = threading.Lock()
         self.last_status_checked = 0.0
         self.cached_status = "unavailable"
         self.keyring_saved = bool(self.session)
@@ -521,52 +523,58 @@ class Worker:
         self.last_activity = time.monotonic()
         return True
 
-    def lock(self):
-        """Lock the CLI vault, including any authentication still in progress."""
-        global _active_cli
-        self.restore_pending = False
-        forgotten = secret_storage("remove") is True
-        self.auth_generation += 1
-        self.refresh_generation += 1
+    def revoke(self):
+        """Immediately revoke this worker's session before external cleanup."""
+        with self.cache_lock:
+            session = self.session
+            self.session = None
+            self.restore_pending = False
+            self.keyring_saved = False
+            self.refresh_generation += 1
+            self.auth_generation += 1
+            self.items = []
+            self.urls = {}
+            self.search_terms = {}
+            self.last_refresh = 0.0
+            self.cached_status = "locked"
+            self.last_status_checked = time.monotonic()
         with self.prompt_lock:
             if self.pending_prompt and not self.pending_prompt["event"].is_set():
                 self.pending_prompt["response"] = {"cancelled": True}
                 self.pending_prompt["event"].set()
+        self.send({"event": "vault_state", "state": "locked"})
+        return session
+
+    def lock(self):
+        """Revoke locally before erasing the saved session and locking the CLI."""
+        global _active_cli
+        session = self.revoke()
+        with self.credential_lock:
+            forgotten = secret_storage("remove") is True
         if _active_cli is not None and _active_cli.isalive():
             _active_cli.close(force=True)
         try:
             with self.cli_lock:
-                bw("lock", session=self.session)
+                bw("lock", session=session)
             cli_locked = True
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             cli_locked = False
-        # Stop exposing this session even if an external store/CLI failed.
-        self.session = None
-        self.keyring_saved = False
-        with self.cache_lock:
-            self.items = []
-            self.urls = {}
-            self.search_terms = {}
-        self.cached_status = "locked" if forgotten and cli_locked else "unavailable"
-        self.last_status_checked = time.monotonic()
+        if not (forgotten and cli_locked):
+            self.cached_status = "unavailable"
         return forgotten and cli_locked
 
     def logout(self):
-        """Sign out of the CLI account only when explicitly requested."""
-        self.restore_pending = False
-        secret_storage("remove")
+        """Revoke local access before signing out of the CLI account."""
+        self.revoke()
+        with self.credential_lock:
+            secret_storage("remove")
         try:
             with self.cli_lock:
                 bw("logout")
-            self.session = None
-            self.refresh_generation += 1
-            with self.cache_lock:
-                self.items = []
-                self.urls = {}
-                self.search_terms = {}
             self.last_status_checked = 0
             return self.status() == "unauthenticated"
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            self.cached_status = "unavailable"
             return False
 
     def touch(self):
@@ -635,36 +643,49 @@ class Worker:
             return True
 
     def status(self):
-        """Detect locks and clear cached metadata when the session expires."""
-        if self.restore_pending and not self.session and not self.authenticating:
-            self.session = secret_storage("read")
-            if self.session:
-                self.restore_pending = False
-                self.keyring_saved = True
-        if self.session and self.timeout_seconds and time.monotonic() - self.last_activity >= self.timeout_seconds:
+        """Detect external locks, ignoring observations from revoked sessions."""
+        generation = self.refresh_generation
+        session = self.session
+        if self.restore_pending and not session and not self.authenticating:
+            restored = secret_storage("read")
+            with self.cache_lock:
+                if generation != self.refresh_generation:
+                    return self.cached_status
+                if self.restore_pending and self.session is None and restored:
+                    self.session = restored
+                    self.restore_pending = False
+                    self.keyring_saved = True
+                    session = restored
+        if session and self.timeout_seconds and time.monotonic() - self.last_activity >= self.timeout_seconds:
             self.lock()
             return self.cached_status
         try:
             with self.cli_lock:
-                state = json.loads(bw("status", session=self.session)).get("status")
-            if state == "unlocked" and not self.session:
+                state = json.loads(bw("status", session=session)).get("status")
+            if state == "unlocked" and not session:
                 state = "locked"
             if state not in ("unlocked", "locked", "unauthenticated"):
                 state = "unavailable"
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
             state = "unavailable"
-        self.last_status_checked = time.monotonic()
-        self.cached_status = state
-        if state in ("locked", "unauthenticated"):
-            self.refresh_generation += 1
-            if self.session:
-                secret_storage("remove")
+        with self.cache_lock:
+            if generation != self.refresh_generation or self.session != session:
+                return self.cached_status
+            self.last_status_checked = time.monotonic()
+            self.cached_status = state
+            if state in ("locked", "unauthenticated"):
+                self.refresh_generation += 1
+                if not self.authenticating:
+                    self.auth_generation += 1
                 self.session = None
                 self.keyring_saved = False
-            with self.cache_lock:
                 self.items = []
                 self.urls = {}
                 self.search_terms = {}
+                self.last_refresh = 0.0
+        if state in ("locked", "unauthenticated") and session:
+            with self.credential_lock:
+                secret_storage("remove")
         return state
 
     def current_state(self):
@@ -728,11 +749,12 @@ class Worker:
 
     def refresh_async(self, request):
         """Let searches and Lock proceed while the CLI rebuilds the index."""
-        if self.refresh_busy:
+        generation = self.refresh_generation
+        if self.refresh_busy and self.refresh_busy_generation == generation:
             self.send({"id": request.get("id"), "ok": False, "error": "Refresh already running", "state": self.cached_status})
             return
         self.refresh_busy = True
-        generation = self.refresh_generation
+        self.refresh_busy_generation = generation
 
         def run():
             try:
@@ -757,7 +779,8 @@ class Worker:
                 if generation == self.refresh_generation:
                     self.send({"id": request.get("id"), "ok": False, "state": self.cached_status})
             finally:
-                self.refresh_busy = False
+                if self.refresh_busy_generation == generation:
+                    self.refresh_busy = False
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -807,8 +830,14 @@ class Worker:
 
     def copy(self, ident, field):
         """Retrieve only the selected value, without exporting it into QML."""
+        generation = self.refresh_generation
         entry = next((item for item in self.items if item["id"] == ident), None)
-        if not entry or field not in (action["key"] for action in entry["fields"]) or self.status() != "unlocked":
+        if (
+            not entry
+            or field not in (action["key"] for action in entry["fields"])
+            or self.status() != "unlocked"
+            or generation != self.refresh_generation
+        ):
             return False
         session = self.session
         try:
@@ -833,9 +862,14 @@ class Worker:
                     else:
                         group, name = field.split(".", 1)
                         secret = (item.get(group) or {}).get(name)
-            if not isinstance(secret, (str, int, float, bool)) or self.status() != "unlocked" or self.session != session:
+            if (
+                not isinstance(secret, (str, int, float, bool))
+                or self.status() != "unlocked"
+                or self.session != session
+                or self.refresh_generation != generation
+            ):
                 return False
-            if self.private_copy(str(secret)):
+            if self.private_copy(str(secret)) and self.refresh_generation == generation and self.session == session:
                 self.touch()
                 return True
             return False
@@ -853,13 +887,14 @@ class Worker:
 
     def details(self, ident):
         """Return requested record fields for a transient detail view only."""
+        generation = self.refresh_generation
         entry = next((item for item in self.items if item["id"] == ident), None)
-        if not entry or self.status() != "unlocked":
+        if not entry or self.status() != "unlocked" or generation != self.refresh_generation:
             return None
         session = self.session
         try:
             item = json.loads(bw("get", "item", ident, session=session))
-            if self.session != session or self.cached_status != "unlocked":
+            if self.session != session or self.refresh_generation != generation or self.cached_status != "unlocked":
                 return None
             fields = []
             total = 0
@@ -899,6 +934,8 @@ class Worker:
                     or key in ("identity.ssn", "identity.passportNumber", "identity.licenseNumber")
                 )
                 fields.append({"key": key, "name": field["name"], "value": value, "concealed": concealed})
+            if self.refresh_generation != generation or self.session != session:
+                return None
             self.touch()
             return {"id": ident, "name": entry["name"], "kind": entry["kind"], "fields": fields, "url": entry.get("url") or ""}
         except (IndexError, KeyError, OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
@@ -906,7 +943,8 @@ class Worker:
 
     def generate(self, kind):
         """Use the Bitwarden CLI's generator, not a second random implementation."""
-        if self.status() != "unlocked" or kind not in ("password", "passphrase"):
+        generation = self.refresh_generation
+        if self.status() != "unlocked" or generation != self.refresh_generation or kind not in ("password", "passphrase"):
             return False
         try:
             args = (
@@ -915,7 +953,9 @@ class Worker:
                 else ("generate", "--passphrase", "--words", "5", "--separator", "-")
             )
             value = bw(*args).strip()
-            if self.private_copy(value):
+            if self.refresh_generation != generation or self.cached_status != "unlocked":
+                return False
+            if self.private_copy(value) and self.refresh_generation == generation:
                 self.touch()
                 return True
         except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -947,15 +987,22 @@ class Worker:
         result = "failed"
         try:
             outcome, session = authenticate_account(self.status(), self.ask)
-            if generation != self.auth_generation:
-                raise AuthenticationCancelledError
-            self.session = session
-            self.restore_pending = False
+            with self.cache_lock:
+                if generation != self.auth_generation:
+                    raise AuthenticationCancelledError
+                self.session = session
+                self.restore_pending = False
             self.touch()
             state = self.status()
             if outcome == "unlocked" and state == "unlocked":
-                result = "success"
-                self.keyring_saved = bool(secret_storage("write", self.session))
+                with self.credential_lock:
+                    if generation != self.auth_generation or self.session != session:
+                        raise AuthenticationCancelledError
+                    saved = bool(secret_storage("write", session))
+                    if generation != self.auth_generation or self.session != session:
+                        raise AuthenticationCancelledError
+                    self.keyring_saved = saved
+                    result = "success"
             elif outcome == "signed_in" and state == "locked":
                 result = "signed_in"
             elif outcome == "server" and state == "unauthenticated":
@@ -972,12 +1019,12 @@ class Worker:
             result = "failed"
         finally:
             if generation != self.auth_generation:
+                # The revoker owns removal. A stale login must not erase
+                # a newer session after its credential write finishes.
                 result = "cancelled"
-                if self.keyring_saved:
-                    secret_storage("remove")
-                self.keyring_saved = False
-                self.session = None
-            state = self.status()
+                state = self.cached_status
+            else:
+                state = self.status()
             self.authenticating = False
             self.send(
                 {
@@ -995,12 +1042,23 @@ class Worker:
         if op == "prompt_reply":
             reply["ok"] = self.answer_prompt(request)
         elif op == "status":
-            reply["state"] = self.status()
-            reply["remembered"] = reply["state"] == "unlocked" and self.keyring_saved
+            generation = self.refresh_generation
+
+            def check():
+                state = self.status()
+                if generation == self.refresh_generation:
+                    self.send({"id": request.get("id"), "state": state, "remembered": state == "unlocked" and self.keyring_saved})
+
+            threading.Thread(target=check, daemon=True).start()
+            return
         elif op == "search":
-            state = self.current_state()
-            reply["items"] = self.search(request.get("query", "")) if state == "unlocked" else []
+            # The 5-second status poll owns external lock detection; a keystroke
+            # must never block the request loop behind a CLI status check.
+            state = self.cached_status
+            reply["items"] = self.search(request.get("query", "")) if state == "unlocked" and self.session else []
             reply["state"] = state
+            reply["indexReady"] = self.last_refresh > 0
+            reply["stale"] = state == "unlocked" and (not self.last_refresh or time.monotonic() - self.last_refresh >= 300)
         elif op == "set_timeout":
             reply["ok"] = self.set_timeout(request.get("seconds"))
             reply["timeout"] = self.timeout_seconds
@@ -1013,18 +1071,26 @@ class Worker:
         elif op == "refresh" or op == "sync":
             self.refresh_async(request)
             return
-        elif op == "copy":
-            reply["ok"] = self.copy(str(request.get("item", "")), request.get("field"))
-            reply["state"] = self.cached_status
-        elif op == "details":
-            reply["details"] = self.details(str(request.get("item", "")))
-            reply["ok"] = reply["details"] is not None
-            reply["state"] = self.cached_status
-        elif op == "generate":
-            reply["ok"] = self.generate(request.get("kind"))
-            reply["state"] = self.cached_status
-        elif op == "open":
-            reply["ok"] = self.open_url(str(request.get("item", "")))
+        elif op in ("copy", "details", "generate", "open"):
+            generation = self.refresh_generation
+
+            def run():
+                result = {"id": request.get("id")}
+                if op == "copy":
+                    result["ok"] = self.copy(str(request.get("item", "")), request.get("field"))
+                elif op == "details":
+                    result["details"] = self.details(str(request.get("item", "")))
+                    result["ok"] = result["details"] is not None
+                elif op == "generate":
+                    result["ok"] = self.generate(request.get("kind"))
+                else:
+                    result["ok"] = self.open_url(str(request.get("item", "")))
+                if generation == self.refresh_generation:
+                    result["state"] = self.cached_status
+                    self.send(result)
+
+            threading.Thread(target=run, daemon=True).start()
+            return
         elif op == "authenticate":
             reply["started"] = self.authenticate()
         else:
