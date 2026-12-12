@@ -186,6 +186,7 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
+            qmlformat.enable = true;
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -242,6 +243,61 @@
                 ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
+              };
+              prettier.priority = 1;
+              qmlformat.priority = 1;
+              biome.priority = 2;
+              js-unused-locals = {
+                command = lib.getExe' pkgs.eslint "eslint";
+                includes = [ "*.js" ];
+                options = [
+                  "--config"
+                  (toString (
+                    pkgs.writeText "js-unused-locals.config.mjs" ''
+                      export default [{
+                        rules: { "no-unused-vars": ["error", { vars: "local", caughtErrors: "none" }] }
+                      }, {
+                        files: ["**/qml/**/*.js"],
+                        languageOptions: { sourceType: "script" }
+                      }];
+                    ''
+                  ))
+                ];
+                priority = 2;
+              };
+              quick-lint-js = {
+                command = lib.getExe pkgs.quick-lint-js;
+                includes = [
+                  "*.cjs"
+                  "*.js"
+                  "*.jsx"
+                  "*.mjs"
+                  "*.ts"
+                  "*.tsx"
+                ];
+                options = [ "--exit-fail-on=all" ];
+                priority = 2;
+              };
+
+              qml-lint = {
+                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                includes = [ "*.qml" ];
+                options =
+                  lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "--max-warnings"
+                    "0"
+                  ]
+                  ++ [
+                    "-I"
+                    "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  ]
+                  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                    "-I"
+                    "${pkgs.quickshell}/lib/qt-6/qml"
+                    "-I"
+                    "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
+                  ];
+                priority = 2;
               };
 
               ruff-check.options = [
@@ -312,6 +368,7 @@
                   "*.hxx"
                 ];
                 options = [
+                  "--library=qt"
                   "--enable=warning,style,performance,portability"
                   "--check-level=exhaustive"
                   "--inconclusive"
@@ -801,6 +858,51 @@
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 bash ${./tests/update-container-lock.sh} ${./scripts/update-container-lock.sh}
+                touch "$out"
+              '';
+          desktop-tests =
+            pkgs.runCommand "desktop-tests"
+              {
+                nativeBuildInputs = with pkgs; [
+                  nodejs
+                  nix
+                  jq
+                  imagemagick
+                  glslang
+                  (python3.withPackages (
+                    ps:
+                    [
+                      ps.pyyaml
+                      ps.keymap-drawer
+                      ps.json5
+                    ]
+                    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                      ps.watchdog
+                      ps.pexpect
+                      ps.dbus-next
+                    ]
+                  ))
+                ];
+              }
+              ''
+                export HOME="$TMPDIR/home"
+                export NIX_CONFIG='experimental-features = nix-command flakes'
+                mkdir -p "$HOME"
+                cd ${self.outPath}
+                python3 tests/test-lyrics-contracts.py
+                node --test tests/test-lyrics-clock.js
+                node --test tests/test-notification-journal.js
+                python3 tests/test-desktop-capture.py
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-desktop-process-safety.py"}
+                python3 tests/test-window-rule-contracts.py
+                python3 tests/test-shortcut-collisions.py
+                python3 tests/test-keyboard-profiles.py
+                node --test tests/test-keyboard-shortcuts.js
+                python3 tests/test-clipboard-contracts.py
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-bitwarden-contracts.py"}
+                python3 tests/test-palette-index-contracts.py
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-palette-watcher.py"}
+                python3 tests/test-screen-effect-compilation.py glslangValidator
                 touch "$out"
               '';
           git-attributes =

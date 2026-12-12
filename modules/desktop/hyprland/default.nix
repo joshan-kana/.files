@@ -8,6 +8,15 @@
 let
   xwaylandEnabled = true;
   terminal = config.my.defaults.terminal;
+  localScratchpad = pkgs.writeShellApplication {
+    name = "desktop-shell-local-scratchpad";
+    runtimeInputs = [
+      config.programs.hyprland.package
+      pkgs.jq
+      pkgs.libnotify
+    ];
+    text = builtins.readFile ./shell/scripts/local-scratchpad.sh;
+  };
 in
 {
   programs.hyprland = {
@@ -80,114 +89,24 @@ in
     environment.sessionVariables.QT_WAYLAND_RECONNECT = "1";
   };
 
-  eww = _: {
-    home = _: {
-      programs.eww = {
-        yuckConfig = builtins.readFile ./eww/eww.yuck;
-        scssConfig = builtins.readFile ./eww/eww.scss;
+  systemd.user.services = {
+    xdg-desktop-portal-hyprland = {
+      overrideStrategy = "asDropin";
+      serviceConfig.RestartSec = 3;
+    };
+    xdg-desktop-portal-gtk = {
+      overrideStrategy = "asDropin";
+      serviceConfig = {
+        Restart = "on-failure";
+        RestartSec = 3;
       };
     };
   };
 
-  wofi = _: {
-    home = _: {
-      programs.wofi.settings = {
-        allow_images = true;
-        matching = "fuzzy";
-      };
-    };
-  };
+  shell = import ./shell;
 
-  rofi = _: {
-    home = _: {
-      programs.rofi = {
-        settings.terminal = terminal;
-        plugins = with pkgs; [ rofi-calc ];
-      };
-    };
-  };
-
-  tofi = _: {
-    home = _: {
-      home.packages = [ pkgs.tofi ];
-      home.file.".config/tofi/config".text = ''
-        font-size = 18
-        width = 45%
-        height = 35%
-        border-width = 5
-        corner-radius = 20
-      '';
-    };
-  };
-
-  waybar = _: {
-    home = _: {
-      programs.waybar.settings.mainBar = {
-        layer = "top";
-        spacing = 10;
-        modules-left = [
-          "hyprland/workspaces"
-          "mpris"
-        ];
-        modules-center = [ "clock" ];
-        modules-right = [
-          "backlight"
-          "wireplumber"
-          "battery"
-          "tray"
-        ];
-        "hyprland/workspaces" = {
-          on-scroll-up = "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'";
-          on-scroll-down = "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e-1\" })'";
-        };
-        mpris = {
-          interval = 1;
-          format = "{player}: {status_icon} {position}/{length}";
-          status-icons = {
-            playing = "▶";
-            paused = "⏸";
-          };
-        };
-        clock.format = "⎈ {:%a, %b %d |  %R}";
-        backlight = {
-          format = "{percent}% {icon}";
-          format-icons = [
-            ""
-            ""
-          ];
-          scroll-step = 0.35;
-        };
-        battery = {
-          interval = 120;
-          format = "{capacity}% {icon}";
-          format-icons = [
-            ""
-            ""
-            ""
-            ""
-            ""
-          ];
-        };
-        wireplumber = {
-          format = "{volume}% {icon}";
-          format-icons = [
-            ""
-            ""
-            ""
-          ];
-          scroll-step = 0.35;
-        };
-        tray.spacing = 10;
-      };
-    };
-  };
-
-  swaylock = _: {
-    security.pam.services.swaylock = { };
-
-    home = _: {
-      programs.swaylock.package = pkgs.swaylock-effects;
-    };
+  lock = _: {
+    security.pam.services.desktop-shell = { };
   };
 
   cliphist = _: {
@@ -196,72 +115,89 @@ in
     };
   };
 
-  dunst = _: {
-    home = { config, ... }: {
-      services.dunst.settings.global = {
-        mouse_right_click = "do_action";
-        dmenu = "${config.home.homeDirectory}/.nix-profile/bin/rofi -dmenu";
-      };
-    };
-  };
-
-  avizo = _: {
-    home = _: {
-      services.avizo.settings.default = {
-        time = 1.0;
-        fade-in = 0.1;
-        fade-out = 0.2;
-        padding = 10;
-      };
-    };
-  };
-
   home = _: {
     home.packages = with pkgs; [
+      localScratchpad
       wl-clipboard
       brightnessctl
-      polkit_gnome
       awww
       networkmanagerapplet
       playerctl
       grimblast
-      nwg-panel
-      nwg-dock-hyprland
       nwg-displays
       wlr-randr
     ];
 
-    # disable hyprpaper target to prevent crash loops
-    stylix.targets.hyprland.hyprpaper.enable = false;
-
     home.shellAliases = {
-      h = "start-hyprland";
-      HI = "WLR_DRM_DEVICES=/dev/dri/card1 ${lib.getExe' config.programs.hyprland.package "start-hyprland"}";
-      HN = "WLR_DRM_DEVICES=/dev/dri/card0 LIBVA_DRIVER_NAME=nvidia GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia ${lib.getExe' config.programs.hyprland.package "start-hyprland"}";
+      h = "uwsm start hyprland.desktop";
     };
+
+    # The PAM-started secret daemon needs the compositor socket before it
+    # can initialize Qt; UWSM signals readiness through waitenv.
+    systemd.user.services.kwallet-pam-init = {
+      Unit = {
+        Description = "Initialize KWallet from PAM login";
+        ConditionEnvironment = "PAM_KWALLET5_LOGIN";
+        After = [ "wayland-session-waitenv.service" ];
+        PartOf = [ "graphical-session.target" ];
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+
+    # Home Manager's sourced-once flags belong to individual shells, not the
+    # user manager. Their presence suppresses fresh session variables in new
+    # shells after a themed system activation.
+    xdg.configFile."uwsm/env".text = ''
+      export UWSM_NEVER_EXPORT_VARNAMES="__HM_SESS_VARS_SOURCED __HM_ZSH_SESS_VARS_SOURCED"
+    '';
 
     wayland.windowManager.hyprland =
       let
         lua = lib.generators.mkLuaInline;
         mod = keys: lua ''mainMod .. " + ${keys}"'';
-        bind = keys: dispatcher: {
+        meh = keys: lua ''mehMod .. " + ${keys}"'';
+        bind = keys: dispatcher: flags: {
           _args = [
             keys
             (lua dispatcher)
-          ];
+          ]
+          ++ lib.optional (flags != { }) flags;
         };
-        bindWith = keys: dispatcher: flags: {
-          _args = [
-            keys
-            (lua dispatcher)
-            flags
-          ];
+        exec = command: "hl.dsp.exec_cmd(${lib.generators.toLua { } command})";
+        keybindings = (import ./keybindings.nix).bindings {
+          inherit terminal;
+          browser = config.my.defaults.browser;
         };
-        modBind = keys: dispatcher: bind (mod keys) dispatcher;
-        modBindWith =
-          keys: dispatcher: flags:
-          bindWith (mod keys) dispatcher flags;
-        exec = command: ''hl.dsp.exec_cmd("${command}")'';
+        globalKeybindings = lib.filter (binding: binding.submap == null) keybindings;
+        launcherKeybindings = lib.filter (binding: binding.submap == "launcher") keybindings;
+        passthruKeybindings = lib.filter (binding: binding.submap == "passthru") keybindings;
+        actionDispatcher =
+          action:
+          {
+            exec = exec action.value;
+            global = "hl.dsp.global(${lib.generators.toLua { } action.value})";
+            dispatcher = action.value;
+          }
+          .${action.type};
+        renderBinding =
+          binding:
+          let
+            extraMods = lib.filter (name: name != "main" && name != "meh") binding.mods;
+            chord = lib.concatStringsSep " + " ((map lib.toUpper extraMods) ++ [ binding.key ]);
+            keys =
+              if lib.elem "meh" binding.mods then
+                meh chord
+              else if lib.elem "main" binding.mods then
+                mod chord
+              else
+                chord;
+            dispatcher = actionDispatcher binding.action;
+          in
+          bind keys dispatcher binding.flags;
       in
       {
         xwayland.enable = xwaylandEnabled;
@@ -270,6 +206,7 @@ in
 
         settings = {
           mainMod._var = "SUPER";
+          mehMod._var = "CTRL + ALT + SHIFT";
 
           config = {
             xwayland.force_zero_scaling = true;
@@ -304,17 +241,23 @@ in
 
             decoration = {
               rounding = 10;
+              # Modal layer dimming should be subtle, not the compositor's
+              # heavy 0.4 default. Authentication has its own themed scrim.
+              dim_around = 0.12;
+              dim_special = 0.12;
 
               blur = {
                 enabled = true;
-                size = 3;
-                passes = 1;
+                size = 15;
+                passes = 3;
+                special = true;
+                new_optimizations = true;
               };
 
               shadow = {
                 enabled = true;
-                range = 30;
-                render_power = 3;
+                range = 18;
+                render_power = 2;
               };
             };
 
@@ -409,141 +352,50 @@ in
             sensitivity = -0.5;
           };
 
-          window_rule = {
-            match.class = "polkit-kde-authentication-agent-1";
-            float = true;
-            center = true;
-            size = [
-              500
-              250
-            ];
-          };
+          # This 1×1 Top-layer surface appears only for global modal
+          # widgets. The persistent Overlay-level modal host stays undimmed.
+          layer_rule = [
+            {
+              match.namespace = "^desktop-shell-modal-dim$";
+              dim_around = true;
+            }
+          ];
+
+          window_rule = [
+            {
+              # The theme prompt must coexist with the centre picker and the
+              # desktop, even on the system-owned special workspace.
+              match.class = "DesktopShellThemeSwitch";
+              float = true;
+              size = [
+                640
+                390
+              ];
+              move = [
+                64
+                90
+              ];
+            }
+          ];
 
           on = {
             _args = [
               "hyprland.start"
               (lua ''
                 function()
-                  hl.exec_cmd("awww-daemon && awww img ~/.config/home-manager/wallpaper.png")
-                  hl.exec_cmd("waybar")
-                  hl.exec_cmd("nm-applet --indicator")
-                  hl.exec_cmd("dunst")
-                  hl.exec_cmd("avizo-service")
-                  hl.exec_cmd("wl-paste --type text --watch cliphist store")
-                  hl.exec_cmd("wl-paste --type image --watch cliphist store")
-                  hl.exec_cmd("playerctld daemon")
-                  hl.exec_cmd("${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1")
+                  hl.exec_cmd("systemd-run --user --quiet --collect --property=PartOf=wayland-session@hyprland.desktop.target -- nm-applet --indicator")
                 end
               '')
             ];
           };
 
-          bind = [
-            # Favourite apps
-            (modBind "ALT + 1" (exec terminal))
-            (modBind "ALT + 2" (exec "spotify"))
-            (modBind "ALT + 3" (exec config.my.defaults.browser))
-            (modBind "ALT + 5" (exec "thunderbird"))
-            (modBind "ALT + 6" (exec "code"))
-            (modBind "ALT + 7" (exec "obsidian --disable-gpu"))
-            (modBind "ALT + E" (exec "nautilus"))
-            (modBind "SHIFT + V" (
-              exec "${lib.getExe' pkgs.procps "pkill"} pavucontrol; ${lib.getExe' config.programs.hyprland.package "hyprctl"} dispatch exec [float] pavucontrol"
-            ))
-            (modBind "ALT + V" (
-              exec "${lib.getExe' config.programs.hyprland.package "hyprctl"} dispatch exec [float] easyeffects"
-            ))
-
-            # Applets and launchers
-            (modBind "SPACE" (exec "${lib.getExe' pkgs.tofi "tofi-drun"} --drun-launch=true"))
-            (modBind "V" (exec "cliphist list | tofi | cliphist decode | wl-copy"))
-            (bind "ALT + SPACE" (exec "~/repos/rofi-desktop/scripts/rofi-desktop.sh"))
-
-            # Window management
-            (modBind "Q" "hl.dsp.window.close()")
-            (modBind "M" (exec "uwsm stop"))
-            (modBind "SHIFT + F" "hl.dsp.window.float()")
-            (modBind "SHIFT + P" "hl.dsp.window.pin()")
-            (modBind "P" "hl.dsp.window.pseudo()")
-            (modBind "J" ''hl.dsp.layout("togglesplit")'')
-            (modBind "F" ''hl.dsp.window.fullscreen({ mode = "maximized" })'')
-            (modBindWith "mouse:272" "hl.dsp.window.drag()" { mouse = true; })
-            (modBindWith "mouse:273" "hl.dsp.window.resize()" { mouse = true; })
-
-            # Focus
-            (modBind "A" ''hl.dsp.focus({ direction = "l" })'')
-            (modBind "D" ''hl.dsp.focus({ direction = "r" })'')
-            (modBind "W" ''hl.dsp.focus({ direction = "u" })'')
-            (modBind "S" ''hl.dsp.focus({ direction = "d" })'')
-
-            # Workspaces
-            (modBind "1" ''hl.dsp.focus({ workspace = "1" })'')
-            (modBind "2" ''hl.dsp.focus({ workspace = "2" })'')
-            (modBind "3" ''hl.dsp.focus({ workspace = "3" })'')
-            (modBind "4" ''hl.dsp.focus({ workspace = "4" })'')
-            (modBind "5" ''hl.dsp.focus({ workspace = "5" })'')
-            (modBind "6" ''hl.dsp.focus({ workspace = "6" })'')
-            (modBind "7" ''hl.dsp.focus({ workspace = "7" })'')
-            (modBind "8" ''hl.dsp.focus({ workspace = "8" })'')
-            (modBind "9" ''hl.dsp.focus({ workspace = "9" })'')
-            (modBind "0" ''hl.dsp.focus({ workspace = "10" })'')
-
-            (modBind "SHIFT + 1" ''hl.dsp.window.move({ workspace = "1", follow = false })'')
-            (modBind "SHIFT + 2" ''hl.dsp.window.move({ workspace = "2", follow = false })'')
-            (modBind "SHIFT + 3" ''hl.dsp.window.move({ workspace = "3", follow = false })'')
-            (modBind "SHIFT + 4" ''hl.dsp.window.move({ workspace = "4", follow = false })'')
-            (modBind "SHIFT + 5" ''hl.dsp.window.move({ workspace = "5", follow = false })'')
-            (modBind "SHIFT + 6" ''hl.dsp.window.move({ workspace = "6", follow = false })'')
-            (modBind "SHIFT + 7" ''hl.dsp.window.move({ workspace = "7", follow = false })'')
-            (modBind "SHIFT + 8" ''hl.dsp.window.move({ workspace = "8", follow = false })'')
-            (modBind "SHIFT + 9" ''hl.dsp.window.move({ workspace = "9", follow = false })'')
-            (modBind "SHIFT + 0" ''hl.dsp.window.move({ workspace = "10", follow = false })'')
-
-            (modBindWith "SHIFT + D" "hl.dsp.window.resize({ x = 50, y = 0, relative = true })" {
-              repeating = true;
-            })
-            (modBindWith "SHIFT + A" "hl.dsp.window.resize({ x = -50, y = 0, relative = true })" {
-              repeating = true;
-            })
-            (modBindWith "SHIFT + W" "hl.dsp.window.resize({ x = 0, y = -50, relative = true })" {
-              repeating = true;
-            })
-            (modBindWith "SHIFT + S" "hl.dsp.window.resize({ x = 0, y = 50, relative = true })" {
-              repeating = true;
-            })
-
-            (modBind "X" ''hl.dsp.workspace.toggle_special("magic")'')
-            (modBind "SHIFT + X" ''hl.dsp.window.move({ workspace = "special:magic", follow = true })'')
-            (modBind "mouse_down" ''hl.dsp.focus({ workspace = "e+1" })'')
-            (modBind "mouse_up" ''hl.dsp.focus({ workspace = "e-1" })'')
-            (modBind "CTRL + A" ''hl.dsp.focus({ workspace = "e-1" })'')
-            (modBind "CTRL + D" ''hl.dsp.focus({ workspace = "e+1" })'')
-
-            # Media keys
-            (bindWith "XF86AudioRaiseVolume" (exec "volumectl + 5") { repeating = true; })
-            (bindWith "XF86AudioLowerVolume" (exec "volumectl - 5") { repeating = true; })
-            (bind "XF86AudioMute" (exec "volumectl %"))
-            (modBind "ALT + X" (exec "playerctl play-pause"))
-            (modBind "ALT + C" (exec "playerctl next"))
-            (modBind "ALT + Z" (exec "playerctl previous"))
-            (modBindWith "ALT + D" (exec "playerctl position 10+") { repeating = true; })
-            (modBindWith "ALT + S" (exec "playerctl position 10-") { repeating = true; })
-            (modBind "ALT + W" (exec "playerctl shuffle toggle"))
-            (modBind "ALT + F" (exec "playerctld shift"))
-
-            # Brightness
-            (bindWith "XF86MonBrightnessUp" (exec "lightctl + 5") { repeating = true; })
-            (bindWith "XF86MonBrightnessDown" (exec "lightctl - 5") { repeating = true; })
-
-            (modBind "L" (exec "swaylock"))
-            (modBind "SHIFT + E" (exec "code ${config.my.paths.repoPath}"))
-            (modBind "Escape" ''hl.dsp.submap("passthru")'')
-          ];
+          bind = map renderBinding globalKeybindings;
         };
 
-        submaps.passthru.settings.bind = [
-          (modBind "SHIFT + Escape" ''hl.dsp.submap("reset")'')
-        ];
+        submaps = {
+          launcher.settings.bind = map renderBinding launcherKeybindings;
+          passthru.settings.bind = map renderBinding passthruKeybindings;
+        };
 
         # nwg-displays writes ~/.config/hypr/monitors.lua for Hyprland 0.55+.
         extraConfig = ''
@@ -553,6 +405,66 @@ in
             monitorsFile:close()
             require("monitors")
           end
+          local layoutsFile = configHome .. "/hypr/workspace-layouts.lua"
+          local layouts = io.open(layoutsFile, "r")
+          if layouts then
+            layouts:close()
+            dofile(layoutsFile)
+          end
+
+          local inputFile = configHome .. "/hypr/desktop-input.lua"
+          local inputOverrides = io.open(inputFile, "r")
+          if inputOverrides then
+            inputOverrides:close()
+            dofile(inputFile)
+          end
+
+          local appRulesFile = configHome .. "/hypr/desktop-window-rules.lua"
+          local appRules = io.open(appRulesFile, "r")
+          if appRules then
+            appRules:close()
+            dofile(appRulesFile)
+          end
+
+          -- Size the tiled special workspaces relative to their actual output.
+          local function setSpecialWorkspaceGaps(name, monitor)
+            if not monitor or not name or (name ~= "special:magic" and not name:match("^special:local%-%d+$")) then
+              return
+            end
+            local width = monitor.width / monitor.scale
+            local height = monitor.height / monitor.scale
+            local horizontal = math.min(430, math.floor(width / 4))
+            local vertical = math.min(180, math.floor(height / 5))
+            hl.workspace_rule({
+              workspace = name,
+              gaps_in = 12,
+              gaps_out = { top = vertical, right = horizontal, bottom = vertical, left = horizontal },
+            })
+          end
+
+          local function refreshSpecialWorkspaceGaps()
+            local active = hl.get_active_monitor()
+            if active then
+              setSpecialWorkspaceGaps("special:magic", active)
+              for number = 1, 10 do
+                setSpecialWorkspaceGaps("special:local-" .. number, active)
+              end
+            end
+            -- Active workspaces on other outputs must use their own dimensions.
+            for _, monitor in ipairs(hl.get_monitors()) do
+              if monitor.active_special_workspace then
+                setSpecialWorkspaceGaps(monitor.active_special_workspace.name, monitor)
+              end
+            end
+          end
+
+          hl.on("monitor.layout_changed", refreshSpecialWorkspaceGaps)
+          hl.on("workspace.special_active", function(workspace, monitor)
+            if workspace then
+              setSpecialWorkspaceGaps(workspace.name, monitor)
+            end
+          end)
+          refreshSpecialWorkspaceGaps()
         '';
       };
   };

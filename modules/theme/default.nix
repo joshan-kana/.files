@@ -1,6 +1,6 @@
 {
-  inputs,
   configurationName,
+  inputs,
   lib,
   pkgs,
   scopeConfig,
@@ -406,13 +406,13 @@ in
     // lib.optionalAttrs isLinux {
       stylix.targets.qt.platform = "qtct";
       stylix.targets.gtksourceview.enable = true;
-      dconf.settings."org/gnome/desktop/interface".color-scheme = lib.mkForce (
-        {
-          light = "prefer-light";
-          dark = "prefer-dark";
-        }
-        .${activeTheme.polarity} or "default"
-      );
+      dconf.settings."org/gnome/desktop/interface".color-scheme =
+        lib.mkForce
+          {
+            light = "prefer-light";
+            dark = "prefer-dark";
+          }
+          .${activeTheme.polarity} or "default";
       gtk = {
         gtk4.theme = lib.mkDefault config.gtk.theme;
         iconTheme = activeAssets.icons;
@@ -422,21 +422,111 @@ in
     desktop =
       lib.optionalAttrs isLinux {
         hyprland = {
-          home = _: {
+          home = { config, ... }: {
+            stylix.targets.hyprland.hyprpaper.enable = false;
+
+            # Hyprland shadows use theme palette colours; the compositor
+            # module owns the shadow geometry and runtime behavior.
+            wayland.windowManager.hyprland.settings.config.decoration.shadow = {
+              color = lib.mkForce "rgba(${config.lib.stylix.colors.base0D}14)";
+              color_inactive = lib.mkForce "rgba(${config.lib.stylix.colors.base00}0e)";
+            };
+
             # Preserve GTK client headerbars while hiding toolkit window buttons.
             gtk.gtk3.extraConfig.gtk-decoration-layout = ":";
             gtk.gtk4.extraConfig.gtk-decoration-layout = ":";
             dconf.settings."org/gnome/desktop/wm/preferences".button-layout = ":";
           };
-          tofi.home = { config, lib, ... }: {
-            home.file.".config/tofi/config".text = lib.mkAfter ''
-              font = ${config.stylix.fonts.monospace.name}
-              background-color = #${config.lib.stylix.colors.base00}
-              text-color = #${config.lib.stylix.colors.base07}
-              selection-color = #${config.lib.stylix.colors.base0A}
-              border-color = #${config.lib.stylix.colors.base03}
-            '';
-          };
+          shell.home =
+            {
+              config,
+              osConfig,
+              pkgs,
+              ...
+            }:
+            let
+              colors = config.lib.stylix.colors.withHashtag;
+              fonts = {
+                sans = config.stylix.fonts.sansSerif.name;
+                serif = config.stylix.fonts.serif.name;
+                mono = config.stylix.fonts.monospace.name;
+              };
+              wallpaper = toString osConfig.stylix.image;
+            in
+            {
+              home.packages = [ (lib.hiPrio pkgs.breeze-camera-photo-fixed) ];
+              xdg.configFile."desktop-shell/theme.json".source =
+                (pkgs.formats.json { }).generate "desktop-shell-theme.json"
+                  {
+                    theme = {
+                      background = colors.base00;
+                      surface = colors.base01;
+                      surfaceRaised = colors.base02;
+                      outline = colors.base03;
+                      textMuted = colors.base04;
+                      text = colors.base05;
+                      textStrong = colors.base06;
+                      textBright = colors.base07;
+                      critical = colors.base08;
+                      warning = colors.base0A;
+                      positive = colors.base0B;
+                      accent = colors.base0D;
+                      accentSecondary = colors.base0E;
+                      accentTertiary = colors.base0C;
+                      accentWarm = colors.base09;
+                      accentWorkspace = colors.base0D;
+                      accentUtility = colors.base0F;
+                      accentEnergy = colors.base0A;
+                      accentNature = colors.base0B;
+                    };
+                    # Interaction roles are shared across components. Feature roles identify
+                    # destination glyphs and data, not the controls within those destinations.
+                    roles = {
+                      command = colors.base0D;
+                      choice = colors.base0E;
+                      adjustment = colors.base0C;
+                      readback = colors.base09;
+                      utility = colors.base0F;
+                      search = colors.base0A;
+                      toggle = colors.base0B;
+                      progress = colors.base0C;
+                      focus = colors.base0D;
+                      theme = colors.base0D;
+                      media = colors.base0E;
+                      workspace = colors.base0D;
+                      attention = colors.base08;
+                      display = colors.base0D;
+                      connectivity = colors.base0C;
+                      warmth = colors.base09;
+                      capture = colors.base09;
+                      screenshot = colors.base0D;
+                      audio = colors.base0F;
+                      resources = colors.base0A;
+                      power = colors.base0D;
+                      notifications = colors.base0B;
+                      calendar = colors.base0B;
+                      wallpaper = colors.base0B;
+                      clipboard = colors.base0F;
+                      weather = colors.base09;
+                      daylight = colors.base0A;
+                      night = colors.base0E;
+                      temperature = colors.base09;
+                      wind = colors.base0B;
+                      cold = colors.base0D;
+                      motion = colors.base0E;
+                      spectrum = colors.base0E;
+                      reactive = colors.base0F;
+                      inhibition = colors.base0A;
+                      schedule = colors.base0E;
+                      precipitation = colors.base0C;
+                      positive = colors.base0B;
+                      warning = colors.base0A;
+                      critical = colors.base08;
+                    };
+                    inherit fonts wallpaper;
+                    tools.themeSet = "${config.home.profileDirectory}/bin/theme-set";
+                  };
+            };
         };
       }
       // lib.optionalAttrs isDarwin {
