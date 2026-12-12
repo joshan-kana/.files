@@ -9,7 +9,6 @@
     # Use the upstream flake and its own dependency lock.
     configarr.url = "github:raydak-labs/configarr";
 
-    # Vela's terminal client, packaged by its owning repository.
     vela = {
       url = "github:joshan-kana/vela";
       inputs.nixpkgs.follows = "nixpkgs";

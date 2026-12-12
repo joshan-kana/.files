@@ -2,7 +2,6 @@
   config,
   configurationFlakeSubdirectory,
   configurationOutputName,
-  inputs,
   pkgs,
   lib,
   system,
@@ -523,9 +522,7 @@ in
 
   ytTui = _: {
     home = { pkgs, ... }: {
-      home.packages = [
-        inputs.vela.packages.${pkgs.stdenv.hostPlatform.system}.vela-tui
-      ];
+      home.packages = [ pkgs.vela-tui ];
     };
   };
 
