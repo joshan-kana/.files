@@ -12,7 +12,7 @@ PaletteView {
     minimumHeight: 320
     maximumHeight: 710
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : refreshing ? "REFRESHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
-    feedback: ready && !keyringRemembered && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK KDE WALLET" : statusMessage
+    feedback: ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     query: ""
     selectedEntry: null
     entries: ready ? refreshFailed ? [
@@ -57,7 +57,8 @@ PaletteView {
     property int currentRefresh: 0
     property int authenticationRequest: 0
     property int vaultTimeout: 0
-    property bool keyringRemembered: false
+    property bool saveFailed: false
+    property bool authenticateOnEntry: false
     readonly property string timeoutLabel: vaultTimeout === 0 ? "Until locked" : vaultTimeout === 300 ? "5 minutes" : vaultTimeout === 900 ? "15 minutes" : vaultTimeout === 3600 ? "1 hour" : vaultTimeout === 14400 ? "4 hours" : "Custom"
     property var pendingOperations: ({})
     readonly property bool ready: vaultState === "unlocked"
@@ -79,6 +80,8 @@ PaletteView {
                 vault.currentRefresh = 0;
                 vault.currentSearch = 0;
                 vault.matches = [];
+                vault.saveFailed = false;
+                vault.authenticateOnEntry = false;
                 vault.promptDismissed();
                 vault.vaultState = "unavailable";
                 vault.statusMessage = "BITWARDEN BACKEND STOPPED";
@@ -183,6 +186,7 @@ PaletteView {
     function entered(): void {
         workerEnabled = true;
         visibleNow = true;
+        authenticateOnEntry = true;
         refreshFailed = false;
         refreshing = false;
         currentRefresh = 0;
@@ -200,6 +204,7 @@ PaletteView {
 
     function leaving(): void {
         visibleNow = false;
+        authenticateOnEntry = false;
         workerEnabled = true;
         refreshFailed = false;
         refreshing = false;
@@ -214,9 +219,22 @@ PaletteView {
     function beginAuthentication(): void {
         if (vaultState === "unavailable" || authenticationRequest > 0)
             return;
+        authenticateOnEntry = false;
         authenticationRequest = send("authenticate");
         if (authenticationRequest > 0)
             statusMessage = "AUTHENTICATING";
+    }
+
+    function authenticateIfNeeded(state: string): void {
+        if (!authenticateOnEntry || !visibleNow)
+            return;
+        if (state === "unlocked") {
+            authenticateOnEntry = false;
+        } else if (state === "locked" || state === "unauthenticated") {
+            authenticateOnEntry = false;
+            vaultState = state;
+            beginAuthentication();
+        }
     }
 
     function respondToPrompt(promptId: int, value: string, cancelled: bool): void {
@@ -255,6 +273,7 @@ PaletteView {
     function lockVault(): void {
         if (!backendProcess.running)
             return;
+        authenticateOnEntry = false;
         send("lock");
         vaultState = "locked";
         matches = [];
@@ -462,9 +481,11 @@ PaletteView {
         }
         if (message.timeout !== undefined)
             vaultTimeout = message.timeout;
-        if (message.remembered !== undefined)
-            keyringRemembered = !!message.remembered;
+        if (message.remembered === true)
+            saveFailed = false;
         if (message.event === "ready" || message.event === "authentication") {
+            if (message.event === "authentication" && message.result === "success")
+                saveFailed = message.remembered === false;
             if (message.event === "authentication") {
                 authenticationRequest = 0;
                 promptDismissed();
@@ -478,6 +499,8 @@ PaletteView {
             }
             if (!ready || message.result === "cancelled" || message.result === "failed")
                 statusMessage = message.result === "cancelled" ? "AUTHENTICATION CANCELLED" : message.result === "unsupported" ? "SIGN-IN METHOD UNSUPPORTED" : message.result === "server_updated" ? "SERVER UPDATED · SIGN IN AGAIN" : message.result === "signed_out" ? "SIGNED OUT · SIGN IN AGAIN" : message.result === "signed_in" ? "SIGNED IN · UNLOCK VAULT" : message.result === "timeout" ? "BITWARDEN AUTHENTICATION TIMED OUT" : message.result === "failed" ? "AUTHENTICATION FAILED" : vaultState === "unauthenticated" ? "SIGN-IN REQUIRED" : vaultState === "unavailable" ? "BITWARDEN UNAVAILABLE" : "UNLOCK REQUIRED";
+            if (message.event === "ready")
+                authenticateIfNeeded(vaultState);
             return;
         }
         if (message.event === "error") {
@@ -553,5 +576,7 @@ PaletteView {
             }
         } else if (message.state === "locked" || message.state === "unauthenticated" || message.state === "unavailable")
             statusMessage = vaultState === "unauthenticated" ? "SIGN-IN REQUIRED" : vaultState === "locked" ? "UNLOCK REQUIRED" : "BITWARDEN UNAVAILABLE";
+        if (message.state)
+            authenticateIfNeeded(message.state);
     }
 }
