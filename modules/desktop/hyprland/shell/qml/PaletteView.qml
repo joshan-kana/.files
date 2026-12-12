@@ -3,6 +3,7 @@ import QtQuick
 
 // A palette destination provides data and operations, while the palette owns
 // search input, selection, contextual actions, surface geometry, and focus.
+// Independent QML import contexts pass shared shell objects structurally.
 Item {
     property var runtime: null
     property var theme: null

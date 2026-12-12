@@ -4,9 +4,9 @@ import Quickshell
 Item {
     id: root
 
-    required property RuntimeConfig runtime
-    required property Theme theme
-    required property Motion motion
+    required property var runtime
+    required property var theme
+    required property var motion
 
     property string title: ""
     property string subtitle: ""

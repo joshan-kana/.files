@@ -1,8 +1,8 @@
 import QtQuick
 
 Text {
-    required property RuntimeConfig runtime
-    required property Theme theme
+    required property var runtime
+    required property var theme
 
     enum Role {
         Body,

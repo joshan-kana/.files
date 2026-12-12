@@ -12,7 +12,7 @@ NumberAnimation {
         SlowEffects
     }
 
-    required property Motion motion
+    required property var motion
     property int type: Anim.DefaultSpatial
 
     duration: {

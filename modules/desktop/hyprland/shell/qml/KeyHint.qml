@@ -4,8 +4,8 @@ import QtQuick
 // The parent controls placement; this component owns all keycap geometry.
 Item {
     id: hint
-    required property RuntimeConfig runtime
-    required property Theme theme
+    required property var runtime
+    required property var theme
     required property string shortcut
     property string label: ""
     readonly property bool hasShortcut: shortcut.trim().length > 0

@@ -11,8 +11,8 @@ SquircleSurface {
         Control
     }
 
-    required property Theme theme
-    required property Motion motion
+    required property var theme
+    required property var motion
     property int surfaceLayer: ShellSurface.Pane
     property bool selected: false
     property bool outlined: false

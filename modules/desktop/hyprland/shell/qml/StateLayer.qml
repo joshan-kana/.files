@@ -4,8 +4,8 @@ import QtQuick.Shapes
 MouseArea {
     id: root
 
-    required property Theme theme
-    required property Motion motion
+    required property var theme
+    required property var motion
 
     property bool disabled: false
     property bool keyboardFocusable: false

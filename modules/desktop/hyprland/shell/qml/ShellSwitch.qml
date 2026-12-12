@@ -5,9 +5,9 @@ import QtQuick
 // the owning StateLayer, so the track never becomes a competing hit target.
 Item {
     id: control
-    required property RuntimeConfig runtime
-    required property Theme theme
-    required property Motion motion
+    required property var runtime
+    required property var theme
+    required property var motion
     property bool checked: false
     property bool pressed: false
     property color accentColor: theme.toggleColor

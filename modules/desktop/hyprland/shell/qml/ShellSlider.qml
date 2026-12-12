@@ -4,8 +4,8 @@ import QtQuick
 Item {
     id: root
 
-    required property Theme theme
-    required property Motion motion
+    required property var theme
+    required property var motion
 
     property real from: 0
     property real to: 1
