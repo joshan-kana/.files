@@ -99,7 +99,15 @@ def pins():
         if not re.fullmatch(r"[a-f0-9]{64}\.json", item.name):
             continue
         try:
-            metadata, _data = read_pin("pin:" + item.stem)
+            metadata = json.loads(item.read_text())
+            payload = path_for(folder, item.stem, ".bin")
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("kind") not in KINDS
+                or not payload.is_file()
+                or payload.stat().st_size > LIMIT_BYTES
+            ):
+                continue
             found.append((item.stat().st_mtime_ns, item.stem, metadata))
         except (ValueError, OSError, json.JSONDecodeError):
             continue
