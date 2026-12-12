@@ -24,6 +24,7 @@ Item {
     property var externalPrompt: null
     readonly property bool promptActive: !!externalPrompt
     property bool viewDirectEntry: false
+    property bool viewActionDirectEntry: false
     property string pendingViewAction: ""
     property int clipboardHistoryCount: -1
     property string rootQuery: ""
@@ -150,6 +151,7 @@ Item {
         indexSocket.connected = false;
         activeViewId = id;
         pendingViewAction = viewAction;
+        viewActionDirectEntry = viewAction.length > 0;
         if (id === "clipboard")
             clipboardHistoryCount = -1;
         viewDirectEntry = direct;
@@ -177,6 +179,7 @@ Item {
         if (activeView)
             activeView.leaving();
         pendingViewAction = "";
+        viewActionDirectEntry = false;
         externalPrompt = null;
         activeViewId = "";
         actionMode = false;
@@ -407,7 +410,13 @@ Item {
         }
         if (nested && activeView && activeView.detailsOpen) {
             activeView.closeDetails();
-            results.forceActiveFocus();
+            if (viewActionDirectEntry) {
+                if (viewDirectEntry)
+                    hide();
+                else
+                    leaveView();
+            } else
+                results.forceActiveFocus();
             return;
         }
         if (actionMode) {
@@ -1749,7 +1758,7 @@ Item {
         }
         // The opening palette fits actual suggestions; typed searches grow
         // the same surface rather than leaving a mostly empty fixed panel.
-        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView && palette.activeView.detailsOpen ? palette.activeView.detailsMinimumHeight : palette.nested && palette.activeView ? palette.activeView.minimumHeight : 230), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
+        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView && palette.activeView.detailsOpen ? palette.activeView.detailsMinimumHeight : palette.nested && palette.activeView ? palette.activeView.minimumHeight : 230), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + (palette.nested && palette.activeView && palette.activeView.detailsOpen ? 0 : Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1))))
         Behavior on height {
             enabled: palette.open && palette.motion.enabled
             Anim {

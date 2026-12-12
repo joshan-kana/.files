@@ -11,7 +11,7 @@ PaletteView {
     primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : "VIEW"
     minimumHeight: 320
     maximumHeight: detailMode === "generator" ? 1050 : 710
-    detailsMinimumHeight: detailMode === "generator" ? 870 : 620
+    detailsMinimumHeight: detailMode === "generator" ? generatorOptions.kind === "passphrase" ? 740 : 870 : 620
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : currentSearch > 0 || refreshing ? "SEARCHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
     feedback: detailMode === "generator" ? generatorMessage || "GENERATOR READY" : ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     hideSearchInDetails: detailMode === "generator"
