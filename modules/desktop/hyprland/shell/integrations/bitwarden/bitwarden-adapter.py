@@ -1033,7 +1033,7 @@ class Worker:
                     index = int(key.split(":", 1)[1])
                     uris = (item.get("login") or {}).get("uris") or []
                     if index < len(uris) and isinstance(uris[index], dict):
-                        uri = safe_uri(uris[index].get("uri"), include_path=True)
+                        uri = safe_uri(uris[index].get("uri"))
                         if uri:
                             fields.append({"key": key, "name": field["name"], "value": uri, "concealed": False, "openable": True})
                     continue

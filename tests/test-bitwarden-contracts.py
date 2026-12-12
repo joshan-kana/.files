@@ -212,6 +212,27 @@ class BitwardenContracts(unittest.TestCase):
         self.assertIn("custom:0", [field["key"] for field in linked["fields"]])
         self.assertNotIn(SECRET, json.dumps(linked))
 
+    def test_website_details_mask_paths_but_copy_full_url(self):
+        """URI query strings stay out of QML and remain available only on demand."""
+        uri = "https://example.test/login?access_token=synthetic-secret"
+        record = {
+            "id": IDENT,
+            "name": "Example login",
+            "type": 1,
+            "login": {"username": "alice", "uris": [{"uri": uri}]},
+        }
+        entry = self.adapter.metadata(record)
+        worker = self.new_worker(entry)
+        worker.status = lambda: "unlocked"
+        with patch.object(self.adapter, "bw", return_value=json.dumps(record)):
+            details = worker.details(IDENT)
+            website = next(field for field in details["fields"] if field["key"] == "uri:0")
+            self.assertEqual(website["value"], "https://example.test")
+            self.assertNotIn("access_token", json.dumps(details))
+            with patch.object(worker, "private_copy", return_value=True) as copied:
+                self.assertTrue(worker.copy(IDENT, "uri:0"))
+                copied.assert_called_once_with(uri)
+
     def test_search_username_folder_favorites_without_exposing_search_keys(self):
         """Private search terms stay on the worker and favorites rank first."""
         item = self.adapter.metadata({"id": IDENT, "name": "Router", "type": 1, "favorite": True})
