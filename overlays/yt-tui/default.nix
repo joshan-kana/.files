@@ -23,6 +23,7 @@ _: {
           ../../patches/yt-tui/link-directions.patch
           ../../patches/yt-tui/keybindings.patch
           ../../patches/yt-tui/experience.patch
+          ../../patches/yt-tui/runtime-correctness.patch
         ];
         passthru = {
           autoUpdate = false;

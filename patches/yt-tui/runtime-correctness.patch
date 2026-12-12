@@ -1,0 +1,1317 @@
+diff --git a/README.md b/README.md
+index ab12b23..39ed7fa 100644
+--- a/README.md
++++ b/README.md
+@@ -147,7 +147,7 @@ If you manage issues across multiple YouTrack instances, you can configure an ar
+ }
+ ```
+ 
+-If you select one of the configured servers, `yt-tui` will authenticate using those credentials. You can also select the `➕ Connect to another YouTrack...` option to manually input a new server's URL and token.
++If a previously authenticated YouTrack server is configured, the TUI reconnects automatically. Choose **Switch YouTrack server** from Ctrl+K to select another saved server or add a connection. An expired token or unreachable server displays a recovery path without discarding existing credentials.
+ 
+ ### Default Config Structure
+ 
+@@ -300,18 +300,18 @@ The Home view shows assigned unresolved work, saved YouTrack views, and accessib
+ | --- | --- |
+ | `Ctrl+P` | Fuzzy jump to issues, projects, and saved views; local matches appear immediately and issue queries also search YouTrack. |
+ | `Ctrl+K` | Search context-appropriate actions. |
+-| `V` | Browse all accessible saved views; type to find one by name or query, Enter to open. |
++| `v` | Browse all accessible saved views; type to find one by name or query, Enter to open. |
+ | `S` | Search issues with YouTrack's query language. |
+ | `/` | Find in the currently loaded issues, projects, or boards; immediate fuzzy filtering. |
+ | `?` | Scrollable help for the current screen. |
+ | `Esc` | Close the active picker/editor or go back. |
+ | `Ctrl+C` | Exit immediately. |
+ 
+-Navigation and searches retain the current issue selection and filter context when returning to a visited view. Local finding is explicitly limited to loaded records; use global jump or a YouTrack query to search the server.
++Navigation and searches retain the current issue selection and filter context when returning to a visited view. The last visited screen is also saved separately per YouTrack server under $XDG_STATE_HOME/yt-tui/session.json (or ~/.local/state/yt-tui/session.json), so normal launches resume the last issue or view. A direct issue URL overrides the saved location. The session file contains no authentication tokens. Local finding is explicitly limited to loaded records; use global jump or a YouTrack query to search the server.
+ 
+ ### Issues and projects
+ 
+-On Home, use Tab to move between My work, Saved views, and Projects; `m` opens issues reported by you, `p` opens all projects, `b` opens Agile boards, and `n` starts issue creation. The Projects and Boards lists support `/` fuzzy finding; Enter opens a project or expands a board and opens its sprints. The sprint browser retains every returned sprint rather than silently restricting the list to a recent window.
++Home keeps the Work, Views and Projects navigation visible at every terminal size. On wide screens, a workspace navigation rail and selected-item preview make better use of the terminal; on compact screens, the sections remain available as tabs. The status bar stays at the bottom. Use Tab to move between My work, Saved views, and Projects; `m` opens issues reported by you, `p` opens all projects, `b` opens Agile boards, and `n` starts issue creation. The Projects and Boards lists support `/` fuzzy finding; Enter opens a project or expands a board and opens its sprints. The sprint browser retains every returned sprint rather than silently restricting the list to a recent window.
+ 
+ Within an issue list, Enter opens the highlighted issue, `/` finds within the loaded rows, `F` opens a field/value picker based on project metadata, and `Ctrl+R` clears filters added through that picker. `D` opens a fuzzy searchable checklist of available columns. `s` selects sorting and `f` marks or unmarks the current view as a favourite. `n` creates an issue in the current project context, and `r` refreshes the list. Native YouTrack queries remain available via `S` and saved views.
+ 
+diff --git a/internal/ui/app.go b/internal/ui/app.go
+index 38b125c..5c34041 100644
+--- a/internal/ui/app.go
++++ b/internal/ui/app.go
+@@ -94,7 +94,8 @@ type AppModel struct {
+ 	savedFilter   textinput.Model
+ 	savedErr      error
+ 
+-	detailCache map[string]detailSnapshot
++	detailCache   map[string]detailSnapshot
++	resumeSession *sessionLocation
+ 
+ 	// Help Popup fields
+ 	helpShow   bool
+@@ -156,6 +157,10 @@ func NewAppModel(initialURL string) AppModel {
+ 		}
+ 	}
+ 
++	var resume *sessionLocation
++	if initialURL == "" {
++		resume = readSession(client.GetConfiguredBaseURL())
++	}
+ 	detail := newDetailModel(client, cfg)
+ 	if startState == stateDetail {
+ 		detail.issueKey = startData
+@@ -171,19 +176,20 @@ func NewAppModel(initialURL string) AppModel {
+ 	}
+ 
+ 	return AppModel{
+-		client:      client,
+-		cfg:         cfg,
+-		state:       startState,
+-		stateData:   startData,
+-		history:     history,
+-		welcome:     newWelcomeModel(client, cfg, err, prefilledURL),
+-		dashboard:   newDashboardModel(client, cfg),
+-		projects:    newProjectsModel(client),
+-		boards:      newBoardsModel(client),
+-		issues:      newIssuesModel(client, cfg),
+-		detail:      detail,
+-		form:        newFormModel(client, cfg),
+-		detailCache: make(map[string]detailSnapshot),
++		client:        client,
++		cfg:           cfg,
++		state:         startState,
++		stateData:     startData,
++		history:       history,
++		welcome:       newWelcomeModel(client, cfg, err, prefilledURL),
++		dashboard:     newDashboardModel(client, cfg),
++		projects:      newProjectsModel(client),
++		boards:        newBoardsModel(client),
++		issues:        newIssuesModel(client, cfg),
++		detail:        detail,
++		form:          newFormModel(client, cfg),
++		detailCache:   make(map[string]detailSnapshot),
++		resumeSession: resume,
+ 	}
+ }
+ 
+@@ -311,7 +317,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 				return m, m.openPalette(paletteCommands)
+ 			}
+ 		}
+-		if msg.String() == "V" && m.state != stateWelcome && !m.isAnyInputFocused() {
++		if (msg.String() == "v" || msg.String() == "V") && m.state != stateWelcome && !m.isAnyInputFocused() {
+ 			return m, m.openSavedSearches()
+ 		}
+ 		if msg.String() == "r" && m.state == stateDetail && m.detail.mode == modeNormal && !m.isAnyInputFocused() {
+@@ -448,7 +454,21 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			delete(m.detailCache, msg.issueID)
+ 		}
+ 
++	case detailBaseMsg:
++		if m.state != stateDetail || msg.requestKey != m.detail.issueKey {
++			return m, nil
++		}
++	case detailExtrasMsg:
++		if m.state != stateDetail || msg.data.requestKey != m.detail.issueKey {
++			return m, nil
++		}
++		if msg.data.issue != nil {
++			m.detailCache[msg.data.requestKey] = detailSnapshot{data: msg.data, retrieved: time.Now()}
++		}
+ 	case detailDataMsg:
++		if m.state != stateDetail || msg.requestKey != m.detail.issueKey {
++			return m, nil
++		}
+ 		if msg.err == nil && msg.issue != nil && m.state == stateDetail && msg.issue.IDReadable == m.stateData {
+ 			m.detailCache[m.stateData] = detailSnapshot{data: msg, retrieved: time.Now()}
+ 		}
+@@ -475,6 +495,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		return m, nil
+ 
+ 	case switchStateMsg:
++		if m.state == stateWelcome && msg.state == stateDashboard && m.resumeSession != nil {
++			location := m.resumeSession
++			m.resumeSession = nil
++			m.dashboard.active = activePanel(max(0, min(2, location.HomeSection)))
++			if location.Screen != stateDashboard {
++				m.history = []navEntry{{state: stateDashboard}}
++			}
++			return m, m.switchState(location.Screen, location.Data, false)
++		}
+ 		cmd := m.switchState(msg.state, msg.data, false)
+ 		return m, cmd
+ 
+@@ -484,6 +513,9 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		cmd := m.switchState(msg.state, msg.data, false)
+ 		return m, cmd
+ 
++	case formContinueToIssueMsg:
++		clear(m.detailCache)
++		return m, m.switchState(stateDetail, msg.issueID, false)
+ 	case cloneSubmittedMsg:
+ 		if msg.projectCodeToInvalidate != "" {
+ 			m.issues.invalidateCache(msg.projectCodeToInvalidate)
+@@ -516,7 +548,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		cmds = append(cmds, cmd)
+ 
+ 	case stateDashboard:
++		oldSection := m.dashboard.active
+ 		m.dashboard, cmd = m.dashboard.Update(msg)
++		if oldSection != m.dashboard.active {
++			m.persistLocation()
++		}
+ 		cmds = append(cmds, cmd)
+ 
+ 	case stateProjects:
+@@ -546,6 +582,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+ 	m.state = state
+ 	m.stateData = data
++	m.persistLocation()
+ 
+ 	// Clear any errors/status updates
+ 	m.status = ""
+@@ -554,6 +591,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+ 	// Parameterize models if they accept inputs and return appropriate init commands
+ 	switch state {
+ 	case stateWelcome:
++		if m.welcome.selectingServer {
++			return nil
++		}
+ 		return m.welcome.checkAuthCmd()
+ 	case stateDashboard:
+ 		if isBack && m.dashboard.projects != nil && !m.dashboard.loadingIssues && !m.dashboard.loadingProj {
+@@ -675,7 +715,7 @@ func (m AppModel) View() string {
+ 	baseView := lipgloss.JoinVertical(lipgloss.Left,
+ 		topHeader,
+ 		"",
+-		lipgloss.NewStyle().Padding(0, 2).Render(childView),
++		lipgloss.NewStyle().Padding(0, 2).Height(max(1, m.height-5)).MaxHeight(max(1, m.height-5)).Render(childView),
+ 		"",
+ 		statusBar,
+ 	)
+diff --git a/internal/ui/dashboard.go b/internal/ui/dashboard.go
+index 07df243..5a9706e 100644
+--- a/internal/ui/dashboard.go
++++ b/internal/ui/dashboard.go
+@@ -35,6 +35,10 @@ type dashboardModel struct {
+ 	projectScrollOffset int
+ 	loadingIssues       bool
+ 	loadingProj         bool
++	loadingSaved        bool
++	issuesErr           error
++	projectsErr         error
++	generation          uint64
+ 	err                 error
+ 	spinner             spinner.Model
+ 	width               int
+@@ -54,6 +58,7 @@ func newDashboardModel(client *ytcli.Client, cfg *config.Config) dashboardModel
+ 		active:        panelIssues,
+ 		loadingIssues: true,
+ 		loadingProj:   true,
++		loadingSaved:  true,
+ 		spinner:       s,
+ 	}
+ }
+@@ -88,28 +93,39 @@ type dashboardActionFinishedMsg struct {
+ 	err error
+ }
+ 
+-func (m dashboardModel) loadDataCmd() tea.Cmd {
+-	return func() tea.Msg {
+-		// Run both fetches
+-		issues, err1 := m.client.ListIssues("", "for: me #Unresolved", 100, 0)
+-		projects, err2 := m.client.ListProjects()
+-		searches, savedErr := m.client.ListSavedSearches()
+-
+-		var err error
+-		if err1 != nil {
+-			err = err1
+-		} else if err2 != nil {
+-			err = err2
+-		}
++type dashboardIssuesMsg struct {
++	generation uint64
++	issues     []ytcli.Issue
++	err        error
++}
++type dashboardProjectsMsg struct {
++	generation uint64
++	projects   []ytcli.Project
++	err        error
++}
++type dashboardSavedMsg struct {
++	generation uint64
++	searches   []ytcli.SavedSearch
++	err        error
++}
+ 
+-		return dashboardDataMsg{
+-			issues:   issues,
+-			projects: projects,
+-			searches: searches,
+-			savedErr: savedErr,
+-			err:      err,
+-		}
+-	}
++func (m dashboardModel) loadDataCmd() tea.Cmd {
++	client := m.client
++	generation := m.generation
++	return tea.Batch(
++		func() tea.Msg {
++			issues, err := client.ListIssues("", "for: me #Unresolved", 100, 0)
++			return dashboardIssuesMsg{generation, issues, err}
++		},
++		func() tea.Msg {
++			projects, err := client.ListProjects()
++			return dashboardProjectsMsg{generation, projects, err}
++		},
++		func() tea.Msg {
++			views, err := client.ListSavedSearches()
++			return dashboardSavedMsg{generation, views, err}
++		},
++	)
+ }
+ 
+ func (m dashboardModel) Init() tea.Cmd {
+@@ -126,6 +142,45 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 		m.spinner, cmd = m.spinner.Update(msg)
+ 		return m, cmd
+ 
++	case dashboardIssuesMsg:
++		if msg.generation != m.generation {
++			return m, nil
++		}
++		m.loadingIssues = false
++		m.issuesErr = msg.err
++		if msg.err == nil {
++			m.issues = msg.issues
++			if m.issueCursor >= len(m.issues) {
++				m.issueCursor = max(0, len(m.issues)-1)
++			}
++		}
++		return m, nil
++	case dashboardProjectsMsg:
++		if msg.generation != m.generation {
++			return m, nil
++		}
++		m.loadingProj = false
++		m.projectsErr = msg.err
++		if msg.err == nil {
++			m.projects = msg.projects
++			if m.projectCursor >= len(m.projects) {
++				m.projectCursor = max(0, len(m.projects)-1)
++			}
++		}
++		return m, nil
++	case dashboardSavedMsg:
++		if msg.generation != m.generation {
++			return m, nil
++		}
++		m.loadingSaved = false
++		m.savedErr = msg.err
++		if msg.err == nil {
++			m.searches = msg.searches
++			if m.savedCursor >= len(m.searches) {
++				m.savedCursor = max(0, len(m.searches)-1)
++			}
++		}
++		return m, nil
+ 	case dashboardDataMsg:
+ 		m.loadingIssues = false
+ 		m.loadingProj = false
+@@ -237,14 +292,16 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 			case "r":
+ 				m.loadingIssues = true
+ 				m.loadingProj = true
++				m.loadingSaved = true
++				m.generation++
+ 				m.err = nil
++				m.issuesErr = nil
++				m.projectsErr = nil
++				m.savedErr = nil
+ 				return m, m.loadDataCmd()
+ 			}
+ 			return m, nil
+ 		}
+-		if m.loadingIssues || m.loadingProj {
+-			return m, nil
+-		}
+ 		switch msg.String() {
+ 		case "tab", "shift+tab":
+ 			panels := []activePanel{panelIssues, panelSaved, panelProjects}
+@@ -388,6 +445,11 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 		case "r":
+ 			m.loadingIssues = true
+ 			m.loadingProj = true
++			m.loadingSaved = true
++			m.generation++
++			m.issuesErr = nil
++			m.projectsErr = nil
++			m.savedErr = nil
+ 			m.err = nil
+ 			return m, m.loadDataCmd()
+ 		case "n":
+@@ -416,91 +478,174 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 	return m, nil
+ }
+ 
+-func (m dashboardModel) View() string {
+-	if m.err != nil {
+-		return StyleErrorMessage.Render(fmt.Sprintf("Could not load your workspace: %v · r Retry", m.err))
+-	}
+-	if m.loadingIssues || m.loadingProj {
+-		return lipgloss.JoinHorizontal(lipgloss.Left, m.spinner.View(), " Loading your workspace…")
+-	}
+-	wide := m.width >= 108
+-	width := max(20, m.width-7)
+-	leftWidth := width
+-	rightWidth := width
+-	if wide {
+-		leftWidth = max(34, (width*55)/100)
+-		rightWidth = max(25, width-leftWidth-3)
++func (m dashboardModel) panelLabel(panel activePanel) string {
++	switch panel {
++	case panelIssues:
++		return fmt.Sprintf("Work (%d)", len(m.issues))
++	case panelSaved:
++		return fmt.Sprintf("Views (%d)", len(m.searches))
++	default:
++		return fmt.Sprintf("Projects (%d)", len(m.projects))
+ 	}
+-	panelTitle := func(label string, active bool) string {
+-		style := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorSubtext))
+-		if active {
+-			style = style.Foreground(lipgloss.Color(ColorViolet))
++}
++
++func (m dashboardModel) sectionLines(width, height int) []string {
++	lines := []string{}
++	appendSelected := func(index, selected int, label string) {
++		label = truncateString(label, max(10, width-4))
++		if index == selected {
++			lines = append(lines, StyleSelected.Render("▸ "+label))
++		} else {
++			lines = append(lines, "  "+label)
+ 		}
+-		return style.Render(label)
+ 	}
+-	highlight := func(selected, active bool, text string) string {
+-		if selected && active {
+-			return StyleSelected.Render("▸ " + text)
++	switch m.active {
++	case panelIssues:
++		lines = append(lines, StyleTitle.Render("My work"), StyleSubtext.Render("Assigned · Unresolved"), "")
++		if m.issuesErr != nil {
++			return append(lines, StyleErrorMessage.Render("Could not load issues · r Retry"))
+ 		}
+-		if selected {
+-			return StyleTitle.Render("▸ " + text)
++		if m.loadingIssues && len(m.issues) == 0 {
++			return append(lines, StyleSubtext.Render("Loading assigned issues..."))
++		}
++		if len(m.issues) == 0 {
++			return append(lines, StyleSubtext.Render("No unresolved issues assigned to you."))
++		}
++		shown := max(1, height-4)
++		first := calculateScrollOffset(m.issueCursor, m.issueScrollOffset, shown, len(m.issues))
++		for i := first; i < len(m.issues) && i < first+shown; i++ {
++			issue := m.issues[i]
++			appendSelected(i, m.issueCursor, issue.IDReadable+"  "+issue.Summary)
++		}
++		if len(m.issues) > shown {
++			lines = append(lines, StyleSubtext.Render(fmt.Sprintf("%d of %d · ↑↓ Scroll", m.issueCursor+1, len(m.issues))))
++		}
++	case panelSaved:
++		lines = append(lines, StyleTitle.Render("Saved views"), StyleSubtext.Render("Queries from YouTrack"), "")
++		if m.loadingSaved && len(m.searches) == 0 {
++			return append(lines, StyleSubtext.Render("Loading saved views..."))
++		}
++		if m.savedErr != nil {
++			return append(lines, StyleErrorMessage.Render("Could not load saved views · r Retry"))
++		}
++		if len(m.searches) == 0 {
++			return append(lines, StyleSubtext.Render("No saved views."))
++		}
++		shown := max(1, height-4)
++		first := calculateScrollOffset(m.savedCursor, m.savedScrollOffset, shown, len(m.searches))
++		for i := first; i < len(m.searches) && i < first+shown; i++ {
++			appendSelected(i, m.savedCursor, m.searches[i].Name)
++		}
++		if len(m.searches) > shown {
++			lines = append(lines, StyleSubtext.Render(fmt.Sprintf("%d of %d · ↑↓ Scroll", m.savedCursor+1, len(m.searches))))
++		}
++	case panelProjects:
++		lines = append(lines, StyleTitle.Render("Projects"), StyleSubtext.Render("Accessible YouTrack projects"), "")
++		if m.projectsErr != nil {
++			return append(lines, StyleErrorMessage.Render("Could not load projects · r Retry"))
++		}
++		if m.loadingProj && len(m.projects) == 0 {
++			return append(lines, StyleSubtext.Render("Loading projects..."))
++		}
++		if len(m.projects) == 0 {
++			return append(lines, StyleSubtext.Render("No accessible projects."))
++		}
++		shown := max(1, height-4)
++		first := calculateScrollOffset(m.projectCursor, m.projectScrollOffset, shown, len(m.projects))
++		for i := first; i < len(m.projects) && i < first+shown; i++ {
++			project := m.projects[i]
++			appendSelected(i, m.projectCursor, project.ShortName+"  "+project.Name)
++		}
++		if len(m.projects) > shown {
++			lines = append(lines, StyleSubtext.Render(fmt.Sprintf("%d of %d · ↑↓ Scroll", m.projectCursor+1, len(m.projects))))
+ 		}
+-		return "  " + text
+-	}
+-	issueLines := []string{panelTitle("My work", m.active == panelIssues), ""}
+-	if len(m.issues) == 0 {
+-		issueLines = append(issueLines, StyleSubtext.Render("No unresolved issues assigned to you."))
+-	}
+-	shownIssues := max(3, min(len(m.issues), max(3, m.height-11)))
+-	firstIssue := calculateScrollOffset(m.issueCursor, m.issueScrollOffset, shownIssues, len(m.issues))
+-	for i := firstIssue; i < len(m.issues) && i < firstIssue+shownIssues; i++ {
+-		issue := m.issues[i]
+-		line := truncateString(issue.IDReadable+"  "+issue.Summary, leftWidth-5)
+-		issueLines = append(issueLines, highlight(i == m.issueCursor, m.active == panelIssues, line))
+-	}
+-	if len(m.issues) >= 100 {
+-		issueLines = append(issueLines, StyleSubtext.Render("100 shown · Open My work to search more"))
+-	}
+-	savedLines := []string{panelTitle(fmt.Sprintf("Saved views  %d", len(m.searches)), m.active == panelSaved), ""}
+-	if m.savedErr != nil {
+-		savedLines = append(savedLines, StyleSubtext.Render("Unavailable · r Retry"))
+-	}
+-	if len(m.searches) == 0 && m.savedErr == nil {
+-		savedLines = append(savedLines, StyleSubtext.Render("No saved searches available."))
+-	}
+-	savedCount := max(3, min(len(m.searches), max(3, (m.height-14)/2)))
+-	firstSaved := calculateScrollOffset(m.savedCursor, m.savedScrollOffset, savedCount, len(m.searches))
+-	for i := firstSaved; i < len(m.searches) && i < firstSaved+savedCount; i++ {
+-		savedLines = append(savedLines, highlight(i == m.savedCursor, m.active == panelSaved, truncateString(m.searches[i].Name, rightWidth-5)))
+ 	}
+-	projectLines := []string{panelTitle(fmt.Sprintf("Projects  %d", len(m.projects)), m.active == panelProjects), ""}
+-	if len(m.projects) == 0 {
+-		projectLines = append(projectLines, StyleSubtext.Render("No accessible projects."))
++	return lines
++}
++
++func (m dashboardModel) previewLines(width int) []string {
++	lines := []string{StyleTitle.Render("Selected"), ""}
++	switch m.active {
++	case panelIssues:
++		if m.issueCursor >= 0 && m.issueCursor < len(m.issues) {
++			issue := m.issues[m.issueCursor]
++			lines = append(lines, StyleNormal.Bold(true).Render(truncateString(issue.IDReadable+"  "+issue.Summary, width-2)))
++			if issue.Project != nil {
++				lines = append(lines, StyleSubtext.Render("Project · "+issue.Project.Name))
++			}
++			if state := issue.State(); state != "" {
++				lines = append(lines, StyleSubtext.Render("State · "+state))
++			}
++			if priority := issue.Priority(); priority != "" {
++				lines = append(lines, StyleSubtext.Render("Priority · "+priority))
++			}
++			if assigned := issue.Assignee(); assigned != "" {
++				lines = append(lines, StyleSubtext.Render("Assignee · "+assigned))
++			}
++			lines = append(lines, "", StyleHelp.Render("Enter Open · n New · Space Actions"))
++		}
++	case panelSaved:
++		if m.savedCursor >= 0 && m.savedCursor < len(m.searches) {
++			item := m.searches[m.savedCursor]
++			lines = append(lines, StyleNormal.Bold(true).Render(truncateString(item.Name, width-2)), "", StyleSubtext.Render(truncateString(item.Query, width-2)), "", StyleHelp.Render("Enter Open · v Browse all"))
++		}
++	case panelProjects:
++		if m.projectCursor >= 0 && m.projectCursor < len(m.projects) {
++			project := m.projects[m.projectCursor]
++			lines = append(lines, StyleNormal.Bold(true).Render(truncateString(project.Name, width-2)), StyleSubtext.Render(project.ShortName), "", StyleHelp.Render("Enter Issues · n New issue"))
++		}
+ 	}
+-	projectCount := max(3, min(len(m.projects), max(3, (m.height-14)/2)))
+-	firstProject := calculateScrollOffset(m.projectCursor, m.projectScrollOffset, projectCount, len(m.projects))
+-	for i := firstProject; i < len(m.projects) && i < firstProject+projectCount; i++ {
+-		proj := m.projects[i]
+-		label := truncateString(proj.ShortName+"  "+proj.Name, rightWidth-5)
+-		projectLines = append(projectLines, highlight(i == m.projectCursor, m.active == panelProjects, label))
++	return lines
++}
++
++func (m dashboardModel) View() string {
++	if m.err != nil {
++		return StyleErrorMessage.Render(fmt.Sprintf("Could not load your workspace: %v · r Retry", m.err))
+ 	}
++	availableWidth := max(20, m.width-6)
++	availableHeight := max(3, m.height-4)
++	wide := m.width >= 100
+ 	var body string
+ 	if wide {
+-		left := lipgloss.NewStyle().Width(leftWidth).Render(strings.Join(issueLines, "\n"))
+-		right := lipgloss.NewStyle().Width(rightWidth).Render(strings.Join(savedLines, "\n") + "\n\n" + strings.Join(projectLines, "\n"))
+-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, "   ", right)
++		navWidth := min(23, max(15, availableWidth/5))
++		mainWidth := max(20, availableWidth-navWidth-3)
++		nav := []string{StyleTitle.Render("Workspace"), ""}
++		for _, panel := range []activePanel{panelIssues, panelSaved, panelProjects} {
++			label := truncateString(m.panelLabel(panel), navWidth-3)
++			if panel == m.active {
++				nav = append(nav, StyleSelected.Render("▸ "+label))
++			} else {
++				nav = append(nav, "  "+label)
++			}
++		}
++		nav = append(nav, "", "  b  Agile boards")
++		right := m.sectionLines(mainWidth, availableHeight)
++		if mainWidth >= 75 {
++			listWidth := max(33, (mainWidth*57)/100)
++			previewWidth := max(20, mainWidth-listWidth-3)
++			list := lipgloss.NewStyle().Width(listWidth).Render(strings.Join(m.sectionLines(listWidth, availableHeight), "\n"))
++			preview := lipgloss.NewStyle().Width(previewWidth).Render(strings.Join(m.previewLines(previewWidth), "\n"))
++			body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(navWidth).Render(strings.Join(nav, "\n")), "  ", list, "   ", preview)
++		} else {
++			body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(navWidth).Render(strings.Join(nav, "\n")), "   ", strings.Join(right, "\n"))
++		}
+ 	} else {
+-		switch m.active {
+-		case panelIssues:
+-			body = strings.Join(issueLines, "\n")
+-		case panelSaved:
+-			body = strings.Join(savedLines, "\n")
+-		case panelProjects:
+-			body = strings.Join(projectLines, "\n")
++		nav := []string{}
++		for _, panel := range []activePanel{panelIssues, panelSaved, panelProjects} {
++			label := m.panelLabel(panel)
++			if panel == m.active {
++				nav = append(nav, StyleSelected.Render("["+label+"]"))
++			} else {
++				nav = append(nav, label)
++			}
+ 		}
++		tabs := lipgloss.JoinHorizontal(lipgloss.Left, strings.Join(nav, "  "))
++		body = lipgloss.JoinVertical(lipgloss.Left, tabs, "", strings.Join(m.sectionLines(availableWidth, availableHeight-2), "\n"))
+ 	}
+-	help := "Tab Sections · ↑↓ Move · Enter Open · Ctrl+P Find · Ctrl+K Actions · V All views · n New · m Created by me"
+-	result := lipgloss.JoinVertical(lipgloss.Left, StyleTitle.Render("Home"), "", body, "", StyleHelp.Render(truncateString(help, width)))
++	content := lipgloss.JoinVertical(lipgloss.Left, StyleTitle.Render("Home"), "", body)
++	content = lipgloss.NewStyle().Height(max(3, m.height-2)).MaxHeight(max(3, m.height-2)).Render(content)
++	footer := StyleHelp.Render(truncateString("Tab Sections · ↑↓ Navigate · Enter Open · Ctrl+P Find · Ctrl+K Actions · v Views · n New · ? Help", availableWidth))
++	result := lipgloss.JoinVertical(lipgloss.Left, content, footer)
+ 	if m.actionMode {
+ 		actions := m.actionList()
+ 		var entries []string
+diff --git a/internal/ui/help.go b/internal/ui/help.go
+index b5a63ba..61051bd 100644
+--- a/internal/ui/help.go
++++ b/internal/ui/help.go
+@@ -17,7 +17,7 @@ func (m AppModel) helpEntries() []shortcutHelp {
+ 		{"Ctrl+P", "Jump to issue, project, or view"},
+ 		{"Ctrl+K", "Search available actions"},
+ 		{"S", "Search all issues using YouTrack"},
+-		{"V", "Browse all saved views"},
++		{"v", "Browse all saved views"},
+ 		{"?", "Open or close this help"},
+ 		{"Ctrl+C", "Quit immediately"},
+ 	}
+diff --git a/internal/ui/home_async_test.go b/internal/ui/home_async_test.go
+new file mode 100644
+index 0000000..4095a42
+--- /dev/null
++++ b/internal/ui/home_async_test.go
+@@ -0,0 +1,27 @@
++package ui
++
++import (
++	"testing"
++	"yt-tui/internal/ytcli"
++)
++
++func TestDashboardSectionsLoadIndependently(t *testing.T) {
++	m := newDashboardModel(nil, nil)
++	m.width = 78
++	m.height = 25
++	m, _ = m.Update(dashboardSavedMsg{generation: 0, searches: []ytcli.SavedSearch{{Name: "Assigned"}}})
++	if m.loadingSaved {
++		t.Fatal("saved section still pending")
++	}
++	if !m.loadingIssues || !m.loadingProj {
++		t.Fatal("other requests incorrectly marked ready")
++	}
++	if len(m.searches) != 1 {
++		t.Fatal("saved data not presented")
++	}
++	m.generation = 2
++	m, _ = m.Update(dashboardSavedMsg{generation: 1, searches: nil})
++	if len(m.searches) != 1 {
++		t.Fatal("stale reload cleared saved views")
++	}
++}
+diff --git a/internal/ui/home_layout_test.go b/internal/ui/home_layout_test.go
+new file mode 100644
+index 0000000..8ca1b6b
+--- /dev/null
++++ b/internal/ui/home_layout_test.go
+@@ -0,0 +1,44 @@
++package ui
++
++import (
++	tea "github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
++	"strings"
++	"testing"
++	"yt-tui/internal/ytcli"
++)
++
++func TestHomeKeepsNavigationAndBottomBarAtAllWidths(t *testing.T) {
++	for _, shape := range []struct{ width, height int }{{55, 18}, {78, 26}, {100, 30}, {155, 45}} {
++		m := NewAppModel("")
++		m.state = stateDashboard
++		m.dashboard.loadingIssues = false
++		m.dashboard.loadingProj = false
++		m.dashboard.issues = []ytcli.Issue{{IDReadable: "EX-1", Summary: "Test a responsive workspace"}}
++		m.dashboard.searches = []ytcli.SavedSearch{{Name: "All items", Query: "project: EX"}}
++		m.dashboard.projects = []ytcli.Project{{ShortName: "EX", Name: "Example"}}
++		m.width = shape.width
++		m.height = shape.height
++		m.dashboard.width = shape.width
++		m.dashboard.height = shape.height - 5
++		var lastHeight int
++		for i := 0; i < 3; i++ {
++			v := m.View()
++			for _, label := range []string{"Work (1)", "Views (1)", "Projects (1)"} {
++				if !strings.Contains(v, label) {
++					t.Fatalf("%dx%d section %d: missing %q", shape.width, shape.height, i, label)
++				}
++			}
++			height := lipgloss.Height(v)
++			if height != shape.height {
++				t.Fatalf("%dx%d section %d rendered %d rows", shape.width, shape.height, i, height)
++			}
++			if lastHeight != 0 && height != lastHeight {
++				t.Fatalf("changing Home section shifted footer")
++			}
++			lastHeight = height
++			next, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
++			m = next.(AppModel)
++		}
++	}
++}
+diff --git a/internal/ui/issue_detail.go b/internal/ui/issue_detail.go
+index 2a9ee23..865ba90 100644
+--- a/internal/ui/issue_detail.go
++++ b/internal/ui/issue_detail.go
+@@ -311,6 +311,7 @@ func newDetailModel(client *ytcli.Client, cfg *config.Config) detailModel {
+ }
+ 
+ type detailDataMsg struct {
++	requestKey      string
+ 	issue           *ytcli.Issue
+ 	stateOptions    []string
+ 	activities      []ytcli.ActivityItem
+@@ -357,13 +358,29 @@ type openFileFinishedMsg struct {
+ 	err      error
+ }
+ 
++type detailBaseMsg struct {
++	requestKey string
++	issue      *ytcli.Issue
++	err        error
++}
++
++type detailExtrasMsg struct {
++	data        detailDataMsg
++	activityErr error
++}
++
+ func (m detailModel) loadDetailCmd() tea.Cmd {
++	requestKey := m.issueKey
++	client := m.client
+ 	return func() tea.Msg {
+-		issue, err1 := m.client.GetIssue(m.issueKey)
+-		if err1 != nil {
+-			return detailDataMsg{err: err1}
+-		}
++		issue, err := client.GetIssue(requestKey)
++		return detailBaseMsg{requestKey: requestKey, issue: issue, err: err}
++	}
++}
+ 
++func (m detailModel) loadDetailExtrasCmd(issue *ytcli.Issue) tea.Cmd {
++	requestKey := m.issueKey
++	return func() tea.Msg {
+ 		// Fetch activities using the configured filters
+ 		var categories []string
+ 		if m.cfg != nil {
+@@ -371,7 +388,15 @@ func (m detailModel) loadDetailCmd() tea.Cmd {
+ 		} else {
+ 			categories = []string{"CommentsCategory"}
+ 		}
+-		activities, err2 := m.client.ListActivities(issue.IDReadable, categories)
++		type activityResult struct {
++			items []ytcli.ActivityItem
++			err   error
++		}
++		activityResults := make(chan activityResult, 1)
++		go func() {
++			items, err := m.client.ListActivities(issue.IDReadable, categories)
++			activityResults <- activityResult{items, err}
++		}()
+ 
+ 		// Only work types that this project's time tracking settings permit.
+ 		var wTypes []ytcli.WorkItemType
+@@ -494,7 +519,10 @@ func (m detailModel) loadDetailCmd() tea.Cmd {
+ 			}
+ 		}
+ 
+-		return detailDataMsg{
++		result := <-activityResults
++		activities, err2 := result.items, result.err
++		return detailExtrasMsg{data: detailDataMsg{
++			requestKey:      requestKey,
+ 			issue:           issue,
+ 			stateOptions:    stateOptions,
+ 			activities:      activities,
+@@ -506,8 +534,8 @@ func (m detailModel) loadDetailCmd() tea.Cmd {
+ 			boardsUsesAgile: boardsUsesAgile,
+ 			boardsAgileID:   boardsAgileID,
+ 			boardsValues:    boardsValues,
+-			err:             err2,
+-		}
++			err:             nil,
++		}, activityErr: err2}
+ 	}
+ }
+ 
+@@ -651,7 +679,40 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 		}
+ 		return m, tea.ClearScreen
+ 
++	case detailBaseMsg:
++		if msg.requestKey != m.issueKey {
++			return m, nil
++		}
++		m.loading = false
++		if msg.err != nil {
++			m.err = msg.err
++			return m, nil
++		}
++		m.err = nil
++		m.issue = msg.issue
++		m.activities = nil
++		m.stateOptions = nil
++		m.repoOptions = nil
++		m.boardsOptions = nil
++		m.trackTimeTypes = nil
++		m.boardsValues = nil
++		m.boardsHasField = false
++		m.updateViewportSizes()
++		m.updateViewportContents()
++		return m, m.loadDetailExtrasCmd(msg.issue)
++	case detailExtrasMsg:
++		if msg.data.requestKey != m.issueKey || m.issue == nil {
++			return m, nil
++		}
++		if msg.activityErr != nil {
++			m.statusMessage = "Activity could not be loaded: " + msg.activityErr.Error()
++		}
++		msg.data.err = nil
++		return m.Update(msg.data)
+ 	case detailDataMsg:
++		if msg.requestKey != "" && msg.requestKey != m.issueKey {
++			return m, nil
++		}
+ 		m.loading = false
+ 		if msg.err != nil {
+ 			m.err = msg.err
+@@ -1796,16 +1857,10 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 				return popStateMsg{projectCodeToInvalidate: proj}
+ 			}
+ 		case "tab":
+-			// Switch focus between Description, Comments, Links and Attachments viewports
+ 			m.activeViewport = (m.activeViewport + 1) % 4
+-			m.updateViewportSizes()
+-			m.updateViewportContents()
+ 			return m, nil
+ 		case "shift+tab":
+-			// Switch focus in opposite direction
+-			m.activeViewport = (m.activeViewport - 1 + 4) % 4
+-			m.updateViewportSizes()
+-			m.updateViewportContents()
++			m.activeViewport = (m.activeViewport + 3) % 4
+ 			return m, nil
+ 		case "pgup", "pgdown", "home", "end", "G":
+ 			step := max(1, (m.height-12)/2)
+diff --git a/internal/ui/issue_form.go b/internal/ui/issue_form.go
+index 9990be0..1a797bd 100644
+--- a/internal/ui/issue_form.go
++++ b/internal/ui/issue_form.go
+@@ -96,7 +96,8 @@ type formModel struct {
+ 	filteredUsers []ytcli.User // users matching current input
+ 	userCursor    int          // highlighted row in suggestion list
+ 
+-	pastedImages []PastedImage
++	pastedImages     []PastedImage
++	completedIssueID string
+ 
+ 	filepicker       filepicker.Model
+ 	filepickerActive bool
+@@ -202,9 +203,12 @@ type formDataLoadedMsg struct {
+ 	err   error
+ }
+ 
++type formContinueToIssueMsg struct{ issueID string }
++
+ type formSubmittedMsg struct {
+-	issueID string
+-	err     error
++	baseSaved bool
++	issueID   string
++	err       error
+ }
+ 
+ type cloneSubmittedMsg struct {
+@@ -438,6 +442,7 @@ func (m *formModel) setupForm(data string) tea.Cmd {
+ 	m.filteredUsers = nil
+ 	m.userCursor = 0
+ 	m.pastedImages = nil
++	m.completedIssueID = ""
+ 	m.filepickerActive = false
+ 	m.zoxide = m.zoxide.close()
+ 	m.applyInputSizes()
+@@ -688,7 +693,12 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 	case formSubmittedMsg:
+ 		m.loading = false
+ 		if msg.err != nil {
+-			m.err = msg.err
++			if msg.baseSaved && msg.issueID != "" {
++				m.completedIssueID = msg.issueID
++				m.err = fmt.Errorf("Issue %s is saved, but a follow-up operation failed: %w. Enter opens the saved issue; retry missing attachments or links there.", msg.issueID, msg.err)
++			} else {
++				m.err = msg.err
++			}
+ 			m.errPopupShow = true
+ 			return m, nil
+ 		}
+@@ -708,6 +718,16 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 		}
+ 
+ 	case tea.KeyMsg:
++		if m.completedIssueID != "" && !m.errPopupShow {
++			switch msg.String() {
++			case "enter", "ctrl+s":
++				id := m.completedIssueID
++				return m, func() tea.Msg { return formContinueToIssueMsg{issueID: id} }
++			case "esc":
++				return m, func() tea.Msg { return popStateMsg{} }
++			}
++			return m, nil
++		}
+ 		if m.discardPrompt {
+ 			switch msg.String() {
+ 			case "y", "Y":
+@@ -826,13 +846,13 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 							if img.Path != "" {
+ 								content, readErr = os.ReadFile(img.Path)
+ 								if readErr != nil {
+-									return formSubmittedMsg{issueID: m.editKey, err: fmt.Errorf("failed to read file %s: %w", img.Path, readErr)}
++									return formSubmittedMsg{issueID: m.editKey, baseSaved: true, err: fmt.Errorf("failed to read file %s: %w", img.Path, readErr)}
+ 								}
+ 							} else {
+ 								content = img.Bytes
+ 							}
+ 							if uploadErr := m.client.UploadAttachment(m.editKey, img.Name, content); uploadErr != nil {
+-								return formSubmittedMsg{issueID: m.editKey, err: fmt.Errorf("failed to upload %s: %w", img.Name, uploadErr)}
++								return formSubmittedMsg{issueID: m.editKey, baseSaved: true, err: fmt.Errorf("failed to upload %s: %w", img.Name, uploadErr)}
+ 							}
+ 						}
+ 						return formSubmittedMsg{issueID: m.editKey, err: nil}
+@@ -857,7 +877,7 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 						// If we are cloning, add a link pointing from the new issue to the original issue
+ 						if isClone && cloneIssueID != "" {
+ 							if linkErr := m.client.LinkClonedIssue(id, cloneIssueID); linkErr != nil {
+-								return formSubmittedMsg{issueID: id, err: fmt.Errorf("failed to link cloned issue: %w", linkErr)}
++								return formSubmittedMsg{issueID: id, baseSaved: true, err: fmt.Errorf("failed to link cloned issue: %w", linkErr)}
+ 							}
+ 						}
+ 						// Upload files
+@@ -867,13 +887,13 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
+ 							if img.Path != "" {
+ 								content, readErr = os.ReadFile(img.Path)
+ 								if readErr != nil {
+-									return formSubmittedMsg{issueID: id, err: fmt.Errorf("failed to read file %s: %w", img.Path, readErr)}
++									return formSubmittedMsg{issueID: id, baseSaved: true, err: fmt.Errorf("failed to read file %s: %w", img.Path, readErr)}
+ 								}
+ 							} else {
+ 								content = img.Bytes
+ 							}
+ 							if uploadErr := m.client.UploadAttachment(id, img.Name, content); uploadErr != nil {
+-								return formSubmittedMsg{issueID: id, err: fmt.Errorf("failed to upload %s: %w", img.Name, uploadErr)}
++								return formSubmittedMsg{issueID: id, baseSaved: true, err: fmt.Errorf("failed to upload %s: %w", img.Name, uploadErr)}
+ 							}
+ 						}
+ 						return formSubmittedMsg{issueID: id, err: nil}
+diff --git a/internal/ui/issues.go b/internal/ui/issues.go
+index f44e753..2fb0a2b 100644
+--- a/internal/ui/issues.go
++++ b/internal/ui/issues.go
+@@ -562,6 +562,9 @@ func (m *issuesModel) updateTableColumns() {
+ 		}
+ 		columns = append(columns, table.Column{Title: title, Width: f.width})
+ 	}
++	// Bubbles renders existing rows immediately in SetColumns. Clear the old
++	// rows first so a narrower layout cannot index a removed column.
++	m.table.SetRows(nil)
+ 	m.table.SetColumns(columns)
+ 	m.table.SetWidth(budget)
+ }
+diff --git a/internal/ui/palette.go b/internal/ui/palette.go
+index da3a687..7d84f7a 100644
+--- a/internal/ui/palette.go
++++ b/internal/ui/palette.go
+@@ -60,7 +60,7 @@ func (m AppModel) paletteItems() []paletteItem {
+ 	if m.paletteKind == paletteCommands {
+ 		items = append(items,
+ 			paletteItem{label: "Jump to...", kind: "Navigation", shortcut: "ctrl+p"},
+-			paletteItem{label: "Saved views", kind: "Navigation", shortcut: "V"},
++			paletteItem{label: "Saved views", kind: "Navigation", shortcut: "v"},
+ 			paletteItem{label: "My work", kind: "Navigation", state: stateIssues, data: "query:for: me #Unresolved"},
+ 			paletteItem{label: "Home", kind: "Navigation", state: stateDashboard},
+ 			paletteItem{label: "Projects", kind: "Navigation", state: stateProjects},
+@@ -69,6 +69,7 @@ func (m AppModel) paletteItems() []paletteItem {
+ 			paletteItem{label: "Search issues", kind: "Action", shortcut: "S"},
+ 			paletteItem{label: "Refresh", kind: "Action", shortcut: "r"},
+ 			paletteItem{label: "Help", kind: "Action", shortcut: "?"},
++			paletteItem{label: "Switch YouTrack server", kind: "Account", shortcut: "switch-server"},
+ 		)
+ 		switch m.state {
+ 		case stateDetail:
+@@ -173,7 +174,7 @@ func (m *AppModel) updatePalette(msg tea.KeyMsg) tea.Cmd {
+ 		switch chosen.shortcut {
+ 		case "ctrl+p":
+ 			return m.openPalette(paletteJump)
+-		case "V":
++		case "v":
+ 			return m.openSavedSearches()
+ 		default:
+ 			// Dispatch through the normal root handler so existing contextual
+diff --git a/internal/ui/partial_submit_test.go b/internal/ui/partial_submit_test.go
+new file mode 100644
+index 0000000..14d5aab
+--- /dev/null
++++ b/internal/ui/partial_submit_test.go
+@@ -0,0 +1,34 @@
++package ui
++
++import (
++	"fmt"
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++)
++
++func TestPartialCreationCannotCreateDuplicateIssue(t *testing.T) {
++	m := newFormModel(nil, nil)
++	m.width = 100
++	m.height = 30
++	m, _ = m.Update(formSubmittedMsg{issueID: "SAMPLE-8", baseSaved: true, err: fmt.Errorf("attachment failed")})
++	if m.completedIssueID != "SAMPLE-8" || !m.errPopupShow {
++		t.Fatal("saved issue not tracked after follow-up error")
++	}
++	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
++	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
++	if cmd == nil {
++		t.Fatal("expected navigation to already-created issue")
++	}
++	result, ok := cmd().(formContinueToIssueMsg)
++	if !ok || result.issueID != "SAMPLE-8" {
++		t.Fatalf("submission retried original write rather than continuing: %#v", result)
++	}
++}
++
++func TestFailedBaseMutationNeverClaimsSuccess(t *testing.T) {
++	m := newFormModel(nil, nil)
++	m, _ = m.Update(formSubmittedMsg{issueID: "SAMPLE-8", err: fmt.Errorf("write failed")})
++	if m.completedIssueID != "" {
++		t.Fatal("failed base write claimed saved issue")
++	}
++}
+diff --git a/internal/ui/reconnect_test.go b/internal/ui/reconnect_test.go
+new file mode 100644
+index 0000000..9e082e1
+--- /dev/null
++++ b/internal/ui/reconnect_test.go
+@@ -0,0 +1,26 @@
++package ui
++
++import (
++	"testing"
++	"yt-tui/internal/config"
++	"yt-tui/internal/ytcli"
++)
++
++func TestSavedServerAuthenticatesWithoutSelector(t *testing.T) {
++	client := ytcli.NewClient()
++	client.SetCredentials("https://one.example.test", "fixture-secret")
++	cfg := &config.Config{Servers: []config.ServerConfig{{URL: "https://one.example.test", Token: "fixture-secret"}}}
++	welcome := newWelcomeModel(client, cfg, nil, "")
++	if welcome.selectingServer {
++		t.Fatal("known valid server still requires selection")
++	}
++	if !welcome.checking {
++		t.Fatal("saved server was not authenticated automatically")
++	}
++	unknown := ytcli.NewClient()
++	unknown.SetCredentials("", "")
++	fallback := newWelcomeModel(unknown, cfg, nil, "")
++	if !fallback.selectingServer {
++		t.Fatal("no active credentials must allow choosing a saved server")
++	}
++}
+diff --git a/internal/ui/resize_safety_test.go b/internal/ui/resize_safety_test.go
+new file mode 100644
+index 0000000..4213e72
+--- /dev/null
++++ b/internal/ui/resize_safety_test.go
+@@ -0,0 +1,48 @@
++package ui
++
++import (
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++	"yt-tui/internal/ytcli"
++)
++
++func TestResizingIssueTableNeverRendersOldRowsAgainstNewColumns(t *testing.T) {
++	m := NewAppModel("")
++	m.width = 140
++	m.height = 38
++	m.state = stateDetail
++	m.issues.width = 140
++	m.issues.height = 33
++	m.issues.updateTableColumns()
++	m.issues.issues = []ytcli.Issue{{IDReadable: "TEST-9", Summary: "Use all available columns"}}
++	m.issues.updateTableRows()
++	m.issues.table.SetHeight(20)
++	if len(m.issues.visibleFields) < 3 {
++		t.Fatal("fixture did not create a wide table")
++	}
++	for _, width := range []int{45, 155, 50, 120, 35, 180} {
++		next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 25})
++		m = next.(AppModel)
++		if len(m.issues.table.Rows()) != 1 {
++			t.Fatalf("width %d lost issue", width)
++		}
++		if len(m.issues.table.Rows()[0]) != len(m.issues.table.Columns()) {
++			t.Fatalf("width %d: %d values for %d columns", width, len(m.issues.table.Rows()[0]), len(m.issues.table.Columns()))
++		}
++		if m.issues.table.Rows()[0][0] != "TEST-9" {
++			t.Fatalf("width %d changed selected issue", width)
++		}
++	}
++}
++
++func TestLateDetailFromPreviousIssueIsIgnored(t *testing.T) {
++	m := NewAppModel("")
++	m.state = stateDetail
++	m.detail.issueKey = "TEST-2"
++	m.stateData = "TEST-2"
++	next, _ := m.Update(detailDataMsg{requestKey: "TEST-1", issue: &ytcli.Issue{IDReadable: "TEST-1"}})
++	m = next.(AppModel)
++	if m.detail.issue != nil {
++		t.Fatal("stale issue replaced current navigation")
++	}
++}
+diff --git a/internal/ui/session.go b/internal/ui/session.go
+new file mode 100644
+index 0000000..cff4b86
+--- /dev/null
++++ b/internal/ui/session.go
+@@ -0,0 +1,98 @@
++package ui
++
++import (
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++)
++
++type sessionLocation struct {
++	Version     int    `json:"version"`
++	Server      string `json:"server"`
++	Screen      State  `json:"screen"`
++	Data        string `json:"data,omitempty"`
++	HomeSection int    `json:"home_section,omitempty"`
++}
++
++func sessionPath() (string, error) {
++	base := os.Getenv("XDG_STATE_HOME")
++	if base == "" {
++		home, err := os.UserHomeDir()
++		if err != nil {
++			return "", err
++		}
++		base = filepath.Join(home, ".local", "state")
++	}
++	return filepath.Join(base, "yt-tui", "session.json"), nil
++}
++
++func resumableScreen(screen State) bool {
++	switch screen {
++	case stateDashboard, stateProjects, stateBoards, stateIssues, stateDetail:
++		return true
++	}
++	return false
++}
++
++func readSession(server string) *sessionLocation {
++	path, err := sessionPath()
++	if err != nil {
++		return nil
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return nil
++	}
++	var session sessionLocation
++	if json.Unmarshal(data, &session) != nil || session.Version != 1 || !resumableScreen(session.Screen) || normalizeURL(session.Server) != normalizeURL(server) {
++		return nil
++	}
++	if (session.Screen == stateDetail || session.Screen == stateIssues) && session.Data == "" {
++		if session.Screen == stateDetail {
++			return nil
++		}
++	}
++	return &session
++}
++
++func writeSession(session sessionLocation) error {
++	if session.Server == "" || !resumableScreen(session.Screen) {
++		return errors.New("invalid session destination")
++	}
++	path, err := sessionPath()
++	if err != nil {
++		return err
++	}
++	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
++		return err
++	}
++	data, err := json.Marshal(session)
++	if err != nil {
++		return err
++	}
++	f, err := os.CreateTemp(filepath.Dir(path), ".session-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(f.Name())
++	if err = f.Chmod(0600); err != nil {
++		f.Close()
++		return err
++	}
++	if _, err = f.Write(data); err != nil {
++		f.Close()
++		return err
++	}
++	if err = f.Close(); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++func (m AppModel) persistLocation() {
++	if !resumableScreen(m.state) || m.client == nil {
++		return
++	}
++	_ = writeSession(sessionLocation{Version: 1, Server: m.client.GetConfiguredBaseURL(), Screen: m.state, Data: m.stateData, HomeSection: int(m.dashboard.active)})
++}
+diff --git a/internal/ui/session_test.go b/internal/ui/session_test.go
+new file mode 100644
+index 0000000..1e150cb
+--- /dev/null
++++ b/internal/ui/session_test.go
+@@ -0,0 +1,40 @@
++package ui
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestSessionRestoresOnlySupportedRouteForMatchingServer(t *testing.T) {
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	session := sessionLocation{Version: 1, Server: "https://one.example.test", Screen: stateDetail, Data: "ACME-7", HomeSection: 1}
++	if err := writeSession(session); err != nil {
++		t.Fatal(err)
++	}
++	restored := readSession("https://one.example.test/")
++	if restored == nil || restored.Screen != stateDetail || restored.Data != "ACME-7" || restored.HomeSection != 1 {
++		t.Fatalf("lost saved session: %+v", restored)
++	}
++	if wrong := readSession("https://other.example.test"); wrong != nil {
++		t.Fatal("restored route from unrelated server")
++	}
++	path, err := sessionPath()
++	if err != nil {
++		t.Fatal(err)
++	}
++	info, err := os.Stat(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if info.Mode().Perm() != 0600 {
++		t.Fatalf("state file has permissions %o", info.Mode().Perm())
++	}
++	directory, err := os.Stat(filepath.Dir(path))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if directory.Mode().Perm() != 0700 {
++		t.Fatalf("state dir has permissions %o", directory.Mode().Perm())
++	}
++}
+diff --git a/internal/ui/welcome.go b/internal/ui/welcome.go
+index 9d9f46c..e019bcc 100644
+--- a/internal/ui/welcome.go
++++ b/internal/ui/welcome.go
+@@ -73,13 +73,15 @@ func newWelcomeModel(client *ytcli.Client, cfg *config.Config, configErr error,
+ 		m.selectingServer = false
+ 		m.checking = false
+ 	} else {
+-		if cfg != nil && len(cfg.Servers) > 0 {
++		if cfg != nil {
+ 			m.servers = cfg.Servers
++		}
++		// Reconnect to the last valid server automatically; the chooser is
++		// recovery/navigation, not a login step on every launch.
++		if prevURL != "" && client.HasCredentials() {
++			m.checking = true
++		} else if len(m.servers) > 0 {
+ 			m.selectingServer = true
+-		} else {
+-			if prevURL != "" {
+-				m.checking = true
+-			}
+ 		}
+ 	}
+ 
+@@ -116,6 +118,7 @@ func (m welcomeModel) Update(msg tea.Msg) (welcomeModel, tea.Cmd) {
+ 		m.checking = false
+ 		if msg.err != nil {
+ 			m.err = msg.err
++			m.selectingServer = len(m.servers) > 0
+ 			return m, nil
+ 		}
+ 		m.loggedIn = msg.authenticated
+diff --git a/internal/ytcli/client.go b/internal/ytcli/client.go
+index 6ec2d8d..570bd47 100644
+--- a/internal/ytcli/client.go
++++ b/internal/ytcli/client.go
+@@ -1843,6 +1843,10 @@ func (c *Client) GetConfiguredBaseURL() string {
+ }
+ 
+ // SetCredentials sets the credentials for the current session without saving them to config.json.
++func (c *Client) HasCredentials() bool {
++	return c.baseURL != "" && c.token != ""
++}
++
+ func (c *Client) SetCredentials(baseURL, token string) {
+ 	c.choiceMu.Lock()
+ 	c.choiceCache = nil
