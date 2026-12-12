@@ -357,7 +357,7 @@ PaletteView {
             return;
         closeDetails();
         detailMode = "record";
-        detailSource = Qt.resolvedUrl("BitwardenDetails.qml").toString();
+        detailSource = "BitwardenDetails.qml";
         const id = send("details", {
             item: entry.id
         });
@@ -474,7 +474,7 @@ PaletteView {
     function chooseGenerator(): void {
         closeDetails();
         detailMode = "generator";
-        detailSource = Qt.resolvedUrl("BitwardenGenerator.qml").toString();
+        detailSource = "BitwardenGenerator.qml";
         detailsOpen = true;
         if (!generatorReady)
             send("generator_settings");

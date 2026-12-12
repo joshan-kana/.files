@@ -1646,7 +1646,8 @@ in
           mkdir -p "$out/${builtins.dirOf entry.source}"
           cp ${entry.view} "$out/${entry.source}"
           ${lib.concatMapStringsSep "\n" (file: ''
-            cp ${file} "$out/${builtins.dirOf entry.source}/${builtins.baseNameOf file}"
+            # Provider details share the root QML type registry at runtime.
+            sed '/^import "\.\.\/\.\.\/qml"$/d' ${file} > "$out/qml/${builtins.baseNameOf file}"
           '') (entry.extraQml or [ ])}
         '') paletteIntegrations}
       '';
