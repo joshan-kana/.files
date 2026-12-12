@@ -10,6 +10,7 @@ _: {
     ./cosmic-noir-icons
     ./gh-dash
     ./youtrack-tui
+    ./youtrack-mcp-tui
     ./hypr-persist
     ./gimp
     ./gtksourceview
