@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -251,18 +252,23 @@ def bookmarks():
 def index():
     """Rebuild the searchable SQLite index atomically."""
     BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # An interrupted build can leave a disposable SQLite journal behind.
+    for stale in BASE.glob(".search-*.sqlite3*"):
+        if re.fullmatch(r"\.search-[0-9]+\.sqlite3(?:-journal|-wal|-shm)?", stale.name) and stale.stat().st_mtime < time.time() - 3600:
+            stale.unlink(missing_ok=True)
     temp = BASE / f".search-{os.getpid()}.sqlite3"
-    connection = sqlite3.connect(temp)
     try:
-        connection.execute("CREATE TABLE items (path TEXT PRIMARY KEY, name TEXT NOT NULL, kind INTEGER NOT NULL, browser TEXT NOT NULL)")
-        connection.executemany("INSERT OR IGNORE INTO items VALUES (?,?,?,?)", files())
-        connection.executemany("INSERT OR IGNORE INTO items VALUES (?,?,?,?)", bookmarks())
-        connection.execute("CREATE INDEX search_names ON items(name COLLATE NOCASE)")
-        connection.commit()
+        with contextlib.closing(sqlite3.connect(temp)) as connection, connection:
+            connection.execute(
+                "CREATE TABLE items (path TEXT PRIMARY KEY, name TEXT NOT NULL, kind INTEGER NOT NULL, browser TEXT NOT NULL)"
+            )
+            connection.executemany("INSERT OR IGNORE INTO items VALUES (?,?,?,?)", files())
+            connection.executemany("INSERT OR IGNORE INTO items VALUES (?,?,?,?)", bookmarks())
+            connection.execute("CREATE INDEX search_names ON items(name COLLATE NOCASE)")
+        os.chmod(temp, 0o600)
+        os.replace(temp, DB)
     finally:
-        connection.close()
-    os.chmod(temp, 0o600)
-    os.replace(temp, DB)
+        temp.unlink(missing_ok=True)
 
 
 def query(text):
