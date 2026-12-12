@@ -7,7 +7,12 @@
 }:
 
 let
-  inherit (lib.systems.elaborate system) isDarwin isLinux isx86_64;
+  inherit (lib.systems.elaborate system)
+    isDarwin
+    isLinux
+    isx86_64
+    isAarch64
+    ;
   browserMimeTypes = [
     "text/html"
     "application/xhtml+xml"
@@ -46,6 +51,14 @@ in
     lib.optionalAttrs isLinux {
       home = _: {
         home.packages = [ pkgs.nowcaption ];
+      };
+    };
+
+  waifuland =
+    _:
+    lib.optionalAttrs (isLinux && (isx86_64 || isAarch64)) {
+      home = _: {
+        home.packages = [ pkgs.waifuland ];
       };
     };
 
