@@ -20,15 +20,14 @@ _: {
         checkPhase = ''
           runHook preCheck
           bun run check
+          bun run validate
           runHook postCheck
         '';
         patches = [
           ../../patches/youtrack-mcp-tui/schema.patch
           ../../patches/youtrack-mcp-tui/ux.patch
+          ../../patches/youtrack-mcp-tui/npm-lock.patch
         ];
-        postPatch = ''
-          cp ${./package-lock.json} package-lock.json
-        '';
         installPhase = ''
           runHook preInstall
           install -Dm755 dist/youtrack "$out/bin/youtrack-mcp"
@@ -40,7 +39,7 @@ _: {
           homepage = "https://github.com/srsatt/youtrack-tui";
           license = final.lib.licenses.mit;
           mainProgram = "youtrack-mcp";
-          platforms = final.lib.platforms.unix;
+          platforms = final.bun.meta.platforms;
         };
       };
     })
