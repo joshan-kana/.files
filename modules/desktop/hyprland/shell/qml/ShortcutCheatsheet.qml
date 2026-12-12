@@ -27,6 +27,8 @@ Item {
         })
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"
     readonly property string view: preferences.value("view")
+    onViewChanged: if (view === "keyboard")
+        Qt.callLater(window.restoreCamera)
     readonly property string boardId: preferences.value("keyboard")
     readonly property var builtInProfile: parseProfile(builtInBoard.text())
     readonly property var installedBoards: {
@@ -47,6 +49,21 @@ Item {
     readonly property var searchResults: open && view === "keyboard" && query.trim().length > 0 ? ShortcutMap.search(preparedIndex, query, modifierFilter) : []
     property int searchIndex: 0
     property string selectedEncoder: ""
+    property real zoomPercent: 100
+    property real lastMagnification: 200
+    property string hoveredKey: ""
+    property bool restoringCamera: false
+    readonly property real maximumZoom: 1600
+    onZoomPercentChanged: {
+        if (zoomPercent > 100)
+            lastMagnification = zoomPercent;
+        if (!restoringCamera && open && view === "keyboard")
+            cameraSaveDelay.restart();
+    }
+    onSelectedKeyChanged: if (!restoringCamera && open && view === "keyboard")
+        cameraSaveDelay.restart()
+    onLayerIndexChanged: if (!restoringCamera && open && view === "keyboard")
+        cameraSaveDelay.restart()
     readonly property bool listOverflow: view === "list" && flick.contentHeight > flick.height + 1
     readonly property bool resultOverflow: view === "keyboard" && search.activeFocus && searchList.contentHeight > searchList.height + 1
     readonly property bool detailsOverflow: view === "keyboard" && !query.trim().length && detailsViewport.contentHeight > detailsViewport.height + 1
@@ -55,9 +72,8 @@ Item {
     onKeyboardProfileChanged: {
         searchIndex = 0;
         selectedEncoder = "";
-        layerIndex = Math.min(layerIndex, Math.max(0, keyboardProfile.layers.length - 1));
-        if (!keyboardProfile.keys.some(key => key.id === selectedKey))
-            selectedKey = "";
+        if (keyboardProfile.keys.length)
+            Qt.callLater(window.restoreCamera);
     }
     property string modifierFilter: "all"
     onModifierFilterChanged: searchIndex = 0
@@ -69,11 +85,13 @@ Item {
         category: "ShortcutCheatsheet"
         defaults: ({
                 view: "list",
-                keyboard: "us-ansi"
+                keyboard: "us-ansi",
+                cameraStates: ({})
             })
         validators: ({
                 view: value => value === "list" || value === "keyboard",
-                keyboard: value => typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value)
+                keyboard: value => typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value),
+                cameraStates: value => value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length <= 64 && Object.entries(value).every(([name, state]) => /^[a-z0-9][a-z0-9-]*$/.test(name) && state && Number.isFinite(state.zoom) && state.zoom >= 100 && state.zoom <= 1600 && Number.isFinite(state.previousZoom ?? 200) && (state.previousZoom ?? 200) > 100 && (state.previousZoom ?? 200) <= 1600 && Number.isFinite(state.x) && state.x >= 0 && state.x <= 1 && Number.isFinite(state.y) && state.y >= 0 && state.y <= 1 && Number.isInteger(state.layer) && state.layer >= 0 && state.layer <= 63 && typeof state.key === "string" && state.key.length < 80)
             })
     }
 
@@ -193,16 +211,118 @@ Item {
             setLayer((layerIndex + delta + count) % count);
     }
 
+    // Focal coordinates are normalized so resizing and reopening preserve the view.
+    function cameraState(): var {
+        return {
+            zoom: zoomPercent,
+            previousZoom: lastMagnification,
+            x: Math.max(0, Math.min(1, (mapViewport.contentX + mapViewport.width / 2) / Math.max(1, mapViewport.contentWidth))),
+            y: Math.max(0, Math.min(1, (mapViewport.contentY + mapViewport.height / 2) / Math.max(1, mapViewport.contentHeight))),
+            layer: layerIndex,
+            key: selectedKey
+        };
+    }
+
+    function saveCamera(): void {
+        if (restoringCamera || !keyboardProfile.keys.length || !mapViewport.activeMap)
+            return;
+        const states = Object.assign({}, preferences.value("cameraStates"));
+        states[boardId] = cameraState();
+        preferences.set("cameraStates", states);
+    }
+
+    function restoreCamera(): void {
+        if (!keyboardProfile.keys.length)
+            return;
+        restoringCamera = true;
+        const state = preferences.value("cameraStates")[boardId];
+        zoomPercent = state?.zoom ?? 100;
+        lastMagnification = state?.previousZoom ?? (zoomPercent > 100 ? zoomPercent : 200);
+        layerIndex = Math.min(state?.layer ?? 0, Math.max(0, keyboardProfile.layers.length - 1));
+        selectedKey = keyboardProfile.keys.some(key => key.id === state?.key) ? state.key : "";
+        hoveredKey = "";
+        Qt.callLater(() => {
+            if (state && window.boardId === keyboardProfile.id) {
+                mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, state.x * mapViewport.contentWidth - mapViewport.width / 2));
+                mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, state.y * mapViewport.contentHeight - mapViewport.height / 2));
+            }
+            restoringCamera = false;
+        });
+    }
+
+    function setZoom(value: real, anchorX = -1, anchorY = -1): void {
+        const map = mapViewport.activeMap;
+        const next = Math.max(100, Math.min(maximumZoom, value));
+        if (!Number.isFinite(next) || next === zoomPercent)
+            return;
+        const x = anchorX < 0 ? mapViewport.width / 2 : anchorX;
+        const y = anchorY < 0 ? mapViewport.height / 2 : anchorY;
+        const pointX = map ? (mapViewport.contentX + x - map.offsetX) / map.keyScale : 0;
+        const pointY = map ? (mapViewport.contentY + y - map.offsetY) / map.keyScale : 0;
+        zoomPercent = next;
+        if (!map)
+            return;
+        mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, pointX * map.keyScale + map.offsetX - x));
+        mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, pointY * map.keyScale + map.offsetY - y));
+        cameraSaveDelay.restart();
+    }
+
+    function zoomAtSelection(value: real): void {
+        const map = mapViewport.activeMap;
+        const key = keyboardProfile.keys.find(item => item.id === selectedKey);
+        if (!map || !key) {
+            setZoom(value);
+            return;
+        }
+        const x = map.offsetX + (key.x + key.w / 2 - map.bounds.x) * map.keyScale - mapViewport.contentX;
+        const y = map.offsetY + (key.y + key.h / 2 - map.bounds.y) * map.keyScale - mapViewport.contentY;
+        setZoom(value, Math.max(0, Math.min(mapViewport.width, x)), Math.max(0, Math.min(mapViewport.height, y)));
+    }
+
+    function selectNearestVisibleKey(): void {
+        const map = mapViewport.activeMap;
+        if (!map || zoomPercent <= 100 || !keyboardProfile.keys.length)
+            return;
+        const x = mapViewport.contentX + mapViewport.width / 2;
+        const y = mapViewport.contentY + mapViewport.height / 2;
+        const current = keyboardProfile.keys.find(key => key.id === selectedKey);
+        const visible = key => {
+            const cx = map.offsetX + (key.x + key.w / 2 - map.bounds.x) * map.keyScale;
+            const cy = map.offsetY + (key.y + key.h / 2 - map.bounds.y) * map.keyScale;
+            return cx >= mapViewport.contentX && cx <= mapViewport.contentX + mapViewport.width && cy >= mapViewport.contentY && cy <= mapViewport.contentY + mapViewport.height;
+        };
+        if (current && visible(current))
+            return;
+        let nearest = null;
+        let distance = Infinity;
+        for (const key of keyboardProfile.keys) {
+            if (!visible(key))
+                continue;
+            const dx = map.offsetX + (key.x + key.w / 2 - map.bounds.x) * map.keyScale - x;
+            const dy = map.offsetY + (key.y + key.h / 2 - map.bounds.y) * map.keyScale - y;
+            if (dx * dx + dy * dy < distance) {
+                nearest = key;
+                distance = dx * dx + dy * dy;
+            }
+        }
+        if (nearest)
+            selectedKey = nearest.id;
+    }
+
+    function panCamera(dx: real, dy: real): void {
+        mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, mapViewport.contentX + dx));
+        mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, mapViewport.contentY + dy));
+        selectNearestVisibleKey();
+        cameraSaveDelay.restart();
+    }
+
     function nextBoard(): void {
         if (!installedBoards.length)
             return;
+        saveCamera();
         const current = installedBoards.findIndex(board => board.id === boardId);
         preferences.set("keyboard", installedBoards[(current + 1) % installedBoards.length].id);
-        layerIndex = 0;
-        selectedKey = "";
-        selectedEncoder = "";
-        mapViewport.contentX = 0;
-        mapViewport.contentY = 0;
+        hoveredKey = "";
     }
 
     function moveSelection(direction: string): void {
@@ -243,6 +363,13 @@ Item {
     visible: open || closing
 
     anchors.fill: parent
+
+    Timer {
+        id: cameraSaveDelay
+        interval: 600
+        repeat: false
+        onTriggered: window.saveCamera()
+    }
 
     Timer {
         id: closeTimer
@@ -363,6 +490,34 @@ Item {
             if (!event.isAutoRepeat)
                 keyboardAction.trigger();
             event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.zoomEdit", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                zoomNumber.beginEdit();
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.zoomFit", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                zoomFit.trigger();
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.zoomIn", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                zoomIn.trigger();
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.zoomOut", event.key, event.modifiers)) {
+            if (!event.isAutoRepeat)
+                zoomOut.trigger();
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panLeft", event.key, event.modifiers) || event.key === Qt.Key_Left)) {
+            panCamera(-window.theme.minActionTarget, 0);
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panRight", event.key, event.modifiers) || event.key === Qt.Key_Right)) {
+            panCamera(window.theme.minActionTarget, 0);
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panUp", event.key, event.modifiers) || event.key === Qt.Key_Up)) {
+            panCamera(0, -window.theme.minActionTarget);
+            event.accepted = true;
+        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panDown", event.key, event.modifiers) || event.key === Qt.Key_Down)) {
+            panCamera(0, window.theme.minActionTarget);
+            event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.layerSet", event.key, event.modifiers)) {
             if (!event.isAutoRepeat && layerActions.visible)
                 layerNumber.beginEdit();
@@ -417,11 +572,15 @@ Item {
         search.text = "";
         flick.contentY = 0;
         keySink.forceActiveFocus();
+        if (view === "keyboard")
+            Qt.callLater(window.restoreCamera);
     }
 
     function hide(): void {
         if (!open)
             return;
+        cameraSaveDelay.stop();
+        saveCamera();
 
         // Keep the Wayland surface alive throughout the exit animation.
         // Dropping open before raising closing transiently made visible false.
@@ -647,6 +806,7 @@ Item {
                             active: window.view === "list"
                             activeColor: window.theme.choiceColor
                             onActivated: {
+                                window.saveCamera();
                                 preferences.set("view", "list");
                                 keySink.forceActiveFocus();
                             }
@@ -841,6 +1001,48 @@ Item {
                     contentWidth: mapLoader.width
                     contentHeight: mapLoader.height
                     boundsBehavior: Flickable.StopAtBounds
+                    acceptedButtons: Qt.LeftButton
+                    onMovementEnded: {
+                        window.selectNearestVisibleKey();
+                        cameraSaveDelay.restart();
+                    }
+                    onContentXChanged: if (!window.restoringCamera && window.open && window.zoomPercent > 100)
+                        cameraSaveDelay.restart()
+                    onContentYChanged: if (!window.restoringCamera && window.open && window.zoomPercent > 100)
+                        cameraSaveDelay.restart()
+
+                    WheelHandler {
+                        target: null
+                        acceptedModifiers: Qt.ControlModifier
+                        onWheel: event => {
+                            const delta = event.angleDelta.y || event.pixelDelta.y;
+                            if (!delta)
+                                return;
+                            window.setZoom(window.zoomPercent + (delta > 0 ? 25 : -25), event.x, event.y);
+                            event.accepted = true;
+                        }
+                    }
+
+                    DragHandler {
+                        id: middlePan
+                        target: null
+                        acceptedButtons: Qt.MiddleButton
+                        property real originX: 0
+                        property real originY: 0
+                        onActiveChanged: {
+                            if (active) {
+                                originX = mapViewport.contentX;
+                                originY = mapViewport.contentY;
+                            } else {
+                                window.selectNearestVisibleKey();
+                                cameraSaveDelay.restart();
+                            }
+                        }
+                        onTranslationChanged: {
+                            mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, originX - translation.x));
+                            mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, originY - translation.y));
+                        }
+                    }
 
                     function revealSelection(): void {
                         const map = activeMap;
@@ -856,8 +1058,8 @@ Item {
 
                     Loader {
                         id: mapLoader
-                        width: mapViewport.width
-                        height: mapViewport.height
+                        width: Math.max(mapViewport.width, mapViewport.activeMap ? mapViewport.activeMap.bounds.w * mapViewport.activeMap.fitScale * window.zoomPercent / 100 + 12 : mapViewport.width)
+                        height: Math.max(mapViewport.height, mapViewport.activeMap ? mapViewport.activeMap.bounds.h * mapViewport.activeMap.fitScale * window.zoomPercent / 100 + 12 : mapViewport.height)
                         active: window.open && window.view === "keyboard" && window.keyboardProfile.keys.length > 0
                         sourceComponent: Component {
                             KeyboardMap {
@@ -870,6 +1072,9 @@ Item {
                                 theme: window.theme
                                 motion: window.motion
                                 profile: window.keyboardProfile
+                                zoomFactor: window.zoomPercent / 100
+                                viewportWidth: mapViewport.width
+                                viewportHeight: mapViewport.height
                                 layerIndex: window.layerIndex
                                 matches: window.keyboardMatches
                                 selectedKey: window.selectedKey
@@ -877,10 +1082,7 @@ Item {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
                                 }
-                                onKeyHovered: id => {
-                                    if (!window.query.trim().length)
-                                        window.selectedKey = id;
-                                }
+                                onKeyHovered: id => window.hoveredKey = id
                             }
                         }
                     }
@@ -921,26 +1123,118 @@ Item {
                         color: window.theme.textMuted
                     }
 
-                    Text {
-                        text: {
-                            if (!window.keyboardProfile.layers.length)
-                                return "Physical layout only · Firmware mapping unavailable";
-                            const selected = window.keyboardProfile.keys.find(key => key.id === window.selectedKey);
-                            if (!selected)
-                                return window.selectedEncoder || "Hover or select a key · matching shortcuts below";
-                            const assignment = window.selectedAssignment;
-                            const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
-                            const macro = !!assignment.tap?.macro;
-                            const tap = macro ? "Macro" : ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code);
-                            const hold = ShortcutMap.holdDescription(assignment.hold);
-                            const name = label && label !== tap ? label + "  ·  " : "";
-                            if (tap && hold)
-                                return name + "Tap: " + tap + "  ·  Hold: " + hold;
-                            return name + (tap || hold || selected.id);
+                    Row {
+                        id: statusRow
+                        width: parent.width
+                        spacing: window.theme.spacing2
+                        Text {
+                            id: statusLabel
+                            width: Math.max(1, statusRow.width - zoomControls.implicitWidth - statusRow.spacing)
+                            wrapMode: Text.WordWrap
+                            text: {
+                                if (!window.keyboardProfile.layers.length)
+                                    return "Physical layout only · Firmware mapping unavailable";
+                                const selected = window.keyboardProfile.keys.find(key => key.id === (window.hoveredKey || window.selectedKey));
+                                if (!selected)
+                                    return window.selectedEncoder || "Hover or select a key · matching shortcuts below";
+                                const assignment = window.selectedAssignment;
+                                const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
+                                const macro = !!assignment.tap?.macro;
+                                const tap = macro ? "Macro" : ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code);
+                                const hold = ShortcutMap.holdDescription(assignment.hold);
+                                const name = label && label !== tap ? label + "  ·  " : "";
+                                if (tap && hold)
+                                    return name + "Tap: " + tap + "  ·  Hold: " + hold;
+                                return name + (tap || hold || selected.id);
+                            }
+                            font.family: window.runtime.fontSans
+                            font.pixelSize: window.theme.fontSize(14)
+                            color: window.theme.textMuted
                         }
-                        font.family: window.runtime.fontSans
-                        font.pixelSize: window.theme.fontSize(14)
-                        color: window.theme.textMuted
+
+                        Row {
+                            id: zoomControls
+                            spacing: window.theme.spacing1
+                            ShellAction {
+                                id: zoomFit
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "󰁌"
+                                title: window.zoomPercent === 100 ? "Restore" : "Fit"
+                                actionId: "ShortcutCheatsheet.zoomFit"
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent === 100 ? window.lastMagnification : 100);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                            ShellAction {
+                                id: zoomOut
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "−"
+                                title: ""
+                                Accessible.name: "Zoom out"
+                                actionId: "ShortcutCheatsheet.zoomOut"
+                                enabled: window.zoomPercent > 100
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent - 25);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                            ShellNumericInput {
+                                id: zoomNumber
+                                width: Math.max(92, preferredWidth)
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                title: "Keyboard zoom"
+                                value: window.zoomPercent
+                                minimum: 100
+                                maximum: window.maximumZoom
+                                wholeNumber: false
+                                unit: "%"
+                                inlineReadback: true
+                                inlineFilled: true
+                                inlineMinimumHeight: 40
+                                readbackText: window.zoomPercent + "%"
+                                editText: String(window.zoomPercent)
+                                editShortcut: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit")
+                                onValueCommitted: next => window.zoomAtSelection(next)
+                                onEditEnded: keySink.forceActiveFocus()
+                            }
+                            ShellAction {
+                                id: zoomIn
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "+"
+                                title: ""
+                                Accessible.name: "Zoom in"
+                                actionId: "ShortcutCheatsheet.zoomIn"
+                                enabled: window.zoomPercent < window.maximumZoom
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent + 25);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                        }
                     }
 
                     Text {
@@ -1246,6 +1540,15 @@ Item {
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.keys"),
                                     label: "Navigate keys"
                                 });
+                                hints.push({
+                                    shortcut: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit"),
+                                    label: "Zoom"
+                                });
+                                if (window.zoomPercent > 100)
+                                    hints.push({
+                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.panLeft") + " / " + window.runtime.shellHint("ShortcutCheatsheet.panDown"),
+                                        label: "Pan"
+                                    });
                                 if (window.detailsOverflow) {
                                     hints.push({
                                         shortcut: window.runtime.shellHint("ShellExpansionHost.scroll"),
@@ -1337,6 +1640,21 @@ Item {
                     key: window.runtime.shellHint("ShortcutCheatsheet.layerSet"),
                     action: "Enter an exact firmware layer number",
                     visible: window.view === "keyboard" && !search.activeFocus && window.keyboardProfile.layers.length > 1
+                },
+                {
+                    key: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit"),
+                    action: "Enter exact magnification",
+                    visible: window.view === "keyboard" && !search.activeFocus
+                },
+                {
+                    key: window.runtime.shellHint("ShortcutCheatsheet.zoomFit"),
+                    action: "Fit the whole keyboard",
+                    visible: window.view === "keyboard" && !search.activeFocus
+                },
+                {
+                    key: window.runtime.shellHint("ShortcutCheatsheet.panLeft") + " / " + window.runtime.shellHint("ShortcutCheatsheet.panDown"),
+                    action: "Pan the keyboard",
+                    visible: window.view === "keyboard" && !search.activeFocus && window.zoomPercent > 100
                 },
                 {
                     key: window.runtime.shellHint("ShortcutCheatsheet.viewList") + " / " + window.runtime.shellHint("ShortcutCheatsheet.viewKeyboard"),
