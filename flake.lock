@@ -1280,7 +1280,6 @@
       },
       "original": {
         "owner": "joshan-kana",
-        "ref": "feat/terminal-client",
         "repo": "vela",
         "type": "github"
       }

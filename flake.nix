@@ -11,7 +11,7 @@
 
     # Vela's terminal client, packaged by its owning repository.
     vela = {
-      url = "github:joshan-kana/vela/feat/terminal-client";
+      url = "github:joshan-kana/vela";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
