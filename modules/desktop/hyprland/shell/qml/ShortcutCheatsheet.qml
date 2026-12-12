@@ -68,7 +68,8 @@ Item {
     readonly property bool resultOverflow: view === "keyboard" && search.activeFocus && searchList.contentHeight > searchList.height + 1
     readonly property bool detailsOverflow: view === "keyboard" && !query.trim().length && detailsViewport.contentHeight > detailsViewport.height + 1
     onSearchResultsChanged: searchIndex = Math.max(0, Math.min(searchIndex, searchResults.length - 1))
-    readonly property var selectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, selectedKey)
+    readonly property string inspectedKey: hoveredKey || selectedKey
+    readonly property var inspectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, inspectedKey)
     onKeyboardProfileChanged: {
         searchIndex = 0;
         selectedEncoder = "";
@@ -840,7 +841,7 @@ Item {
                             font.family: window.runtime.fontMono
                             font.pixelSize: window.theme.fontSupporting
                         }
-                        readonly property real preferredWidth: boardAction.width + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + window.theme.spacing2 * (layerActions.visible ? 2 : 1)
+                        readonly property real preferredWidth: boardAction.width + modifierAction.implicitWidth + (layerActions.visible ? layerActions.implicitWidth : 0) + zoomControls.implicitWidth + window.theme.spacing2 * (layerActions.visible ? 3 : 2)
                         width: Math.min(viewControls.width, preferredWidth)
                         height: implicitHeight
                         spacing: window.theme.spacing2
@@ -953,6 +954,89 @@ Item {
                                 activeColor: window.theme.roleColor("resources")
                                 onActivated: {
                                     window.changeLayer(1);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                        }
+                        Row {
+                            id: zoomControls
+                            spacing: window.theme.spacing1
+                            ShellAction {
+                                id: zoomFit
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "󰁌"
+                                title: window.zoomPercent === 100 ? "Restore" : "Fit"
+                                actionId: "ShortcutCheatsheet.zoomFit"
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent === 100 ? window.lastMagnification : 100);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                            ShellAction {
+                                id: zoomOut
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "−"
+                                title: ""
+                                Accessible.name: "Zoom out"
+                                actionId: "ShortcutCheatsheet.zoomOut"
+                                enabled: window.zoomPercent > 100
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent - 25);
+                                    keySink.forceActiveFocus();
+                                }
+                            }
+                            ShellNumericInput {
+                                id: zoomNumber
+                                width: Math.max(92, preferredWidth)
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                title: "Keyboard zoom"
+                                value: window.zoomPercent
+                                minimum: 100
+                                maximum: window.maximumZoom
+                                wholeNumber: false
+                                unit: "%"
+                                inlineReadback: true
+                                inlineFilled: true
+                                inlineMinimumHeight: 40
+                                readbackText: window.zoomPercent + "%"
+                                editText: String(window.zoomPercent)
+                                editShortcut: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit")
+                                onValueCommitted: next => window.zoomAtSelection(next)
+                                onEditEnded: keySink.forceActiveFocus()
+                            }
+                            ShellAction {
+                                id: zoomIn
+                                runtime: window.runtime
+                                theme: window.theme
+                                motion: window.motion
+                                compact: true
+                                horizontalCompact: true
+                                height: 40
+                                width: implicitWidth
+                                icon: "+"
+                                title: ""
+                                Accessible.name: "Zoom in"
+                                actionId: "ShortcutCheatsheet.zoomIn"
+                                enabled: window.zoomPercent < window.maximumZoom
+                                activeColor: window.theme.roleColor("resources")
+                                onActivated: {
+                                    window.zoomAtSelection(window.zoomPercent + 25);
                                     keySink.forceActiveFocus();
                                 }
                             }
@@ -1070,7 +1154,10 @@ Item {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
                                 }
-                                onKeyHovered: id => window.hoveredKey = id
+                                onKeyHovered: (id, hovered) => {
+                                    if (hovered || window.hoveredKey === id)
+                                        window.hoveredKey = hovered ? id : "";
+                                }
                             }
                         }
                     }
@@ -1126,122 +1213,33 @@ Item {
                         color: window.theme.textMuted
                     }
 
-                    Flow {
-                        id: statusRow
+                    Text {
+                        id: statusLabel
                         width: parent.width
-                        spacing: window.theme.spacing2
-                        Text {
-                            id: statusLabel
-                            width: statusRow.width >= zoomControls.implicitWidth + window.theme.minActionTarget * 3 + statusRow.spacing ? statusRow.width - zoomControls.implicitWidth - statusRow.spacing : statusRow.width
-                            wrapMode: Text.WordWrap
-                            text: {
-                                if (!window.keyboardProfile.layers.length)
-                                    return "Physical layout only · Firmware mapping unavailable";
-                                const selected = window.keyboardProfile.keys.find(key => key.id === (window.hoveredKey || window.selectedKey));
-                                if (!selected)
-                                    return window.selectedEncoder || "Hover or select a key · matching shortcuts below";
-                                const assignment = window.selectedAssignment;
-                                const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
-                                const macro = !!assignment.tap?.macro;
-                                const tap = macro ? "Macro" : ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code);
-                                const hold = ShortcutMap.holdDescription(assignment.hold);
-                                const name = label && label !== tap ? label + "  ·  " : "";
-                                if (tap && hold)
-                                    return name + "Tap: " + tap + "  ·  Hold: " + hold;
-                                return name + (tap || hold || selected.id);
-                            }
-                            font.family: window.runtime.fontSans
-                            font.pixelSize: window.theme.fontSize(14)
-                            color: window.theme.textMuted
+                        wrapMode: Text.WordWrap
+                        text: {
+                            if (!window.keyboardProfile.layers.length)
+                                return "Physical layout only · Firmware mapping unavailable";
+                            const selected = window.keyboardProfile.keys.find(key => key.id === window.inspectedKey);
+                            if (!selected)
+                                return window.selectedEncoder || "Hover or select a key · matching shortcuts below";
+                            const assignment = window.inspectedAssignment;
+                            const label = window.keyboardProfile.layers[assignment.layer]?.labels?.[selected.id] || selected.label || "";
+                            const macro = !!assignment.tap?.macro;
+                            const tap = macro ? "Macro" : ShortcutMap.tapDescription(assignment.tap) || ShortcutMap.legend(assignment.code);
+                            const hold = ShortcutMap.holdDescription(assignment.hold);
+                            const name = label && label !== tap ? label + "  ·  " : "";
+                            if (tap && hold)
+                                return name + "Tap: " + tap + "  ·  Hold: " + hold;
+                            return name + (tap || hold || selected.id);
                         }
-
-                        Row {
-                            id: zoomControls
-                            spacing: window.theme.spacing1
-                            ShellAction {
-                                id: zoomFit
-                                runtime: window.runtime
-                                theme: window.theme
-                                motion: window.motion
-                                compact: true
-                                horizontalCompact: true
-                                height: 40
-                                width: implicitWidth
-                                icon: "󰁌"
-                                title: window.zoomPercent === 100 ? "Restore" : "Fit"
-                                actionId: "ShortcutCheatsheet.zoomFit"
-                                activeColor: window.theme.roleColor("resources")
-                                onActivated: {
-                                    window.zoomAtSelection(window.zoomPercent === 100 ? window.lastMagnification : 100);
-                                    keySink.forceActiveFocus();
-                                }
-                            }
-                            ShellAction {
-                                id: zoomOut
-                                runtime: window.runtime
-                                theme: window.theme
-                                motion: window.motion
-                                compact: true
-                                horizontalCompact: true
-                                height: 40
-                                width: implicitWidth
-                                icon: "−"
-                                title: ""
-                                Accessible.name: "Zoom out"
-                                actionId: "ShortcutCheatsheet.zoomOut"
-                                enabled: window.zoomPercent > 100
-                                activeColor: window.theme.roleColor("resources")
-                                onActivated: {
-                                    window.zoomAtSelection(window.zoomPercent - 25);
-                                    keySink.forceActiveFocus();
-                                }
-                            }
-                            ShellNumericInput {
-                                id: zoomNumber
-                                width: Math.max(92, preferredWidth)
-                                runtime: window.runtime
-                                theme: window.theme
-                                motion: window.motion
-                                title: "Keyboard zoom"
-                                value: window.zoomPercent
-                                minimum: 100
-                                maximum: window.maximumZoom
-                                wholeNumber: false
-                                unit: "%"
-                                inlineReadback: true
-                                inlineFilled: true
-                                inlineMinimumHeight: 40
-                                readbackText: window.zoomPercent + "%"
-                                editText: String(window.zoomPercent)
-                                editShortcut: window.runtime.shellHint("ShortcutCheatsheet.zoomEdit")
-                                onValueCommitted: next => window.zoomAtSelection(next)
-                                onEditEnded: keySink.forceActiveFocus()
-                            }
-                            ShellAction {
-                                id: zoomIn
-                                runtime: window.runtime
-                                theme: window.theme
-                                motion: window.motion
-                                compact: true
-                                horizontalCompact: true
-                                height: 40
-                                width: implicitWidth
-                                icon: "+"
-                                title: ""
-                                Accessible.name: "Zoom in"
-                                actionId: "ShortcutCheatsheet.zoomIn"
-                                enabled: window.zoomPercent < window.maximumZoom
-                                activeColor: window.theme.roleColor("resources")
-                                onActivated: {
-                                    window.zoomAtSelection(window.zoomPercent + 25);
-                                    keySink.forceActiveFocus();
-                                }
-                            }
-                        }
+                        font.family: window.runtime.fontSans
+                        font.pixelSize: window.theme.fontSize(14)
+                        color: window.theme.textMuted
                     }
 
                     Text {
-                        visible: !window.query.trim().length && window.selectedKey.length > 0 && !(window.keyboardMatches[window.selectedKey] || []).length
+                        visible: !window.query.trim().length && window.inspectedKey.length > 0 && !(window.keyboardMatches[window.inspectedKey] || []).length
                         text: "No desktop shortcuts for this key with the selected filter"
                         color: window.theme.textMuted
                         font.family: window.runtime.fontSans
@@ -1317,7 +1315,7 @@ Item {
                             width: parent.width
                             spacing: window.theme.spacing1
                             Repeater {
-                                model: window.selectedKey ? (window.keyboardMatches[window.selectedKey] || []) : window.previewBindings()
+                                model: window.inspectedKey ? (window.keyboardMatches[window.inspectedKey] || []) : window.previewBindings()
                                 delegate: Item {
                                     id: detailRow
                                     required property var modelData
