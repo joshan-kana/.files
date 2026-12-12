@@ -206,6 +206,8 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
 
     link_review(issue_id, number, source, generated_description)
     if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
+        if review_event in ("opened", "reopened", "labeled"):
+            review_event = "converted_to_draft" if pr["isDraft"] else "ready_for_review"
         sync_review_status(issue_id, review_event)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
@@ -244,7 +246,10 @@ if __name__ == "__main__":
     parser.add_argument("--complete-on-merge", action="store_true")
     parser.add_argument("--summary")
     parser.add_argument("--description", help="Markdown description, or - to read from stdin")
-    parser.add_argument("--review-event", choices=("ready_for_review", "converted_to_draft"))
+    parser.add_argument(
+        "--review-event",
+        choices=("opened", "reopened", "labeled", "ready_for_review", "converted_to_draft"),
+    )
     args = parser.parse_args()
     if not os.environ.get("YOUTRACK_TOKEN"):
         raise SystemExit("YOUTRACK_TOKEN is not configured")
