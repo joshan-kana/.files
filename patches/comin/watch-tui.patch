@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..f0a242e 100644
+index db47699..6decdd7 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,25 @@ import (
@@ -119,7 +119,7 @@ index db47699..f0a242e 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +102,615 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +102,621 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -238,10 +238,16 @@ index db47699..f0a242e 100644
 +		}
 +	}
 +	switch {
-+	case g.EvalStatus == store.EvalFailed.String() || g.EvalStatus == store.EvalCanceled.String():
++	case g.EvalStatus == store.EvalCanceled.String():
++		m.notice = "Evaluation canceled · superseded by newer revision"
++		m.trackedAction = ""
++	case g.EvalStatus == store.EvalFailed.String():
 +		m.notice = "Evaluation failed · " + g.EvalErr
 +		m.trackedAction = ""
-+	case g.BuildStatus == store.BuildFailed.String() || g.BuildStatus == store.BuildCanceled.String():
++	case g.BuildStatus == store.BuildCanceled.String():
++		m.notice = "Build canceled · superseded by newer revision"
++		m.trackedAction = ""
++	case g.BuildStatus == store.BuildFailed.String():
 +		m.notice = "Build failed · " + g.BuildErr
 +		m.trackedAction = ""
 +	case g.BuildStatus == store.Built.String():
@@ -1186,10 +1192,10 @@ index 0000000..d6fddf8
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..c69a2d2
+index 0000000..2fc12e2
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,815 @@
+@@ -0,0 +1,840 @@
 +package cmd
 +
 +import (
@@ -2003,6 +2009,31 @@ index 0000000..c69a2d2
 +	m = next.(Model)
 +	if m.trackedAction != "" || !strings.Contains(m.notice, "upgrade daemon") {
 +		t.Fatalf("older daemon response was treated as new attempt: %q", m.notice)
++	}
++}
++
++func TestRebuildOutcomeDistinguishesCancellationFromFailure(t *testing.T) {
++	cases := []struct {
++		name       string
++		generation *protobuf.Generation
++		expected   string
++	}{
++		{name: "evaluation canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "canceled", EvalErr: "context canceled"}, expected: "Evaluation canceled · superseded by newer revision"},
++		{name: "build canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluated", BuildStatus: "canceled", BuildErr: "context canceled"}, expected: "Build canceled · superseded by newer revision"},
++		{name: "evaluation genuinely failed", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "failed", EvalErr: "evaluation error"}, expected: "Evaluation failed · evaluation error"},
++		{name: "build genuinely failed", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluated", BuildStatus: "failed", BuildErr: "build error"}, expected: "Build failed · build error"},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			m := Model{trackedAction: "rebuild", trackedGenerationID: "requested"}
++			m = m.trackGeneration(tc.generation)
++			if m.notice != tc.expected {
++				t.Fatalf("got %q, want %q", m.notice, tc.expected)
++			}
++			if m.trackedAction != "" {
++				t.Fatalf("terminal outcome still tracking: %q", m.trackedAction)
++			}
++		})
 +	}
 +}
 diff --git a/internal/manager/confirmer.go b/internal/manager/confirmer.go
