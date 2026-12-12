@@ -1,3 +1,35 @@
+diff --git a/cmd/confirmation.go b/cmd/confirmation.go
+index e23ab4f..1898394 100644
+--- a/cmd/confirmation.go
++++ b/cmd/confirmation.go
+@@ -5,8 +5,8 @@ import (
+ 	"time"
+ 
+ 	"github.com/dustin/go-humanize"
+-	"github.com/nlewo/comin/pkg/client"
+ 	"github.com/nlewo/comin/internal/manager"
++	"github.com/nlewo/comin/pkg/client"
+ 	"github.com/nlewo/comin/pkg/protobuf"
+ 	"github.com/sirupsen/logrus"
+ 	"github.com/spf13/cobra"
+@@ -35,11 +35,15 @@ var confirmationAcceptCmd = &cobra.Command{
+ 		build_uuid := state.BuildConfirmer.Submitted
+ 		deploy_uuid := state.DeployConfirmer.Submitted
+ 		if build_uuid != "" {
++			if err := c.Confirm(build_uuid, "all"); err != nil {
++				logrus.Fatal(err)
++			}
+ 			fmt.Printf("Generation %s accepted for building and deploying\n", build_uuid)
+-			c.Confirm(build_uuid, "all") // nolint
+ 		} else if deploy_uuid != "" {
++			if err := c.Confirm(deploy_uuid, "deploy"); err != nil {
++				logrus.Fatal(err)
++			}
+ 			fmt.Printf("Generation %s accepted for deploying\n", deploy_uuid)
+-			c.Confirm(deploy_uuid, "deploy") // nolint
+ 		} else {
+ 			fmt.Printf("No confirmation is required\n")
+ 		}
 diff --git a/internal/fetcher/git.go b/internal/fetcher/git.go
 index 4ae42aa..827263a 100644
 --- a/internal/fetcher/git.go
@@ -34,7 +66,7 @@ index 4ae42aa..827263a 100644
  				// Check if the commit is verified (signed when it should be)
  				verified := !rs.SelectedCommitShouldBeSigned.GetValue() || rs.SelectedCommitSigned.GetValue()
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index b37c200..dbcd296 100644
+index b37c200..823bf6c 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -63,21 +95,27 @@ index b37c200..dbcd296 100644
  	lastFetchedBranchIsTesting *wrapperspb.BoolValue
  
  	broker       *broker.Broker
-@@ -123,22 +126,82 @@ func (m *Manager) toState() *protobuf.State {
+@@ -122,21 +125,86 @@ func (m *Manager) toState() *protobuf.State {
+ }
  
  func (m *Manager) DeploymentLatestSubmit(operation string) error {
++	_, err := m.DeploymentLatestSubmitOrigin(operation)
++	return err
++}
++
++func (m *Manager) DeploymentLatestSubmitOrigin(operation string) (string, error) {
  	latest := m.storage.GetDeploymentLastest()
 -	if latest == nil {
 -		return fmt.Errorf("manager: no previous deployment")
 +	if latest == nil || latest.Generation == nil {
-+		return fmt.Errorf("no previous deployment to resubmit")
++		return "", fmt.Errorf("no previous deployment to resubmit")
 +	}
 +	if m.isSuspended || m.deployer.IsSuspended() {
-+		return fmt.Errorf("comin is suspended")
++		return "", fmt.Errorf("comin is suspended")
 +	}
 +	deployState := m.deployer.State()
 +	if deployState.IsDeploying.GetValue() || deployState.GenerationToDeploy != nil {
-+		return fmt.Errorf("deployment is in progress or queued")
++		return "", fmt.Errorf("deployment is in progress or queued")
  	}
 -	// If no operation is provided, use default based on branch type
  	if operation == "" {
@@ -93,13 +131,14 @@ index b37c200..dbcd296 100644
 +	switch operation {
 +	case "switch", "test", "boot":
 +	default:
-+		return fmt.Errorf("unsupported deployment operation %q", operation)
++		return "", fmt.Errorf("unsupported deployment operation %q", operation)
 +	}
  	reason := fmt.Sprintf("The latest deployment %s has been resubmitted", latest.Uuid)
  	m.deployer.Submit(latest.Generation, operation, true, reason)
- 	return nil
- }
- 
+-	return nil
++	return latest.Uuid, nil
++}
++
 +// Retry retries an unsuccessful generation, or evaluates the latest verified
 +// fetched revision when there is nothing to retry. It uses the daemon's context
 +// so a completed RPC does not cancel the evaluation.
@@ -148,12 +187,10 @@ index b37c200..dbcd296 100644
 +	}
 +	generation := m.storage.NewGeneration(m.Builder.GetHostname(), m.Builder.GetRepositoryDir(), m.Builder.GetSystemAttr(), current, m.Builder.GetBuildAttemptsLimit())
 +	return generation.Uuid, m.Builder.Eval(ctx, &generation)
-+}
-+
+ }
+ 
  func (m *Manager) Suspend() error {
- 	if m.isSuspended {
- 		return fmt.Errorf("the manager is already suspended")
-@@ -175,10 +238,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+@@ -175,10 +243,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
  			case e := <-m.brokerEvents:
  				if fetched := e.GetFetched(); fetched != nil {
  					rs := fetched.GetGitRepositoryStatus()
@@ -168,7 +205,7 @@ index b37c200..dbcd296 100644
  					if !updated {
  						continue
  					}
-@@ -266,6 +332,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
+@@ -266,6 +337,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
  }
  
  func (m *Manager) Run(ctx context.Context) {
@@ -180,10 +217,10 @@ index b37c200..dbcd296 100644
  	if lastDpl != nil {
 diff --git a/internal/manager/manual_actions_test.go b/internal/manager/manual_actions_test.go
 new file mode 100644
-index 0000000..78d99c7
+index 0000000..2790fa7
 --- /dev/null
 +++ b/internal/manager/manual_actions_test.go
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,137 @@
 +package manager
 +
 +import (
@@ -270,7 +307,9 @@ index 0000000..78d99c7
 +	}, previous, "", bkr)
 +	manager := &Manager{storage: state, deployer: deploy}
 +	require.ErrorContains(t, manager.DeploymentLatestSubmit("invalid"), "unsupported deployment operation")
-+	require.NoError(t, manager.DeploymentLatestSubmit(""))
++	origin, err := manager.DeploymentLatestSubmitOrigin("")
++	require.NoError(t, err)
++	require.Equal(t, previous.Uuid, origin)
 +	require.Equal(t, "test", deploy.State().Operation)
 +}
 +
@@ -319,8 +358,48 @@ index 0000000..78d99c7
 +	require.NoError(t, m.DeploymentLatestSubmit(""))
 +	require.Equal(t, "switch", dep.State().Operation)
 +}
+diff --git a/internal/server/confirm_test.go b/internal/server/confirm_test.go
+new file mode 100644
+index 0000000..dabdfbf
+--- /dev/null
++++ b/internal/server/confirm_test.go
+@@ -0,0 +1,34 @@
++package server
++
++import (
++	"context"
++	"testing"
++
++	"github.com/nlewo/comin/internal/broker"
++	"github.com/nlewo/comin/internal/manager"
++	"github.com/nlewo/comin/pkg/protobuf"
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
++)
++
++func TestConfirmRPCRejectsStaleAndUnknownTargets(t *testing.T) {
++	b := broker.New()
++	b.Start()
++	defer b.Stop()
++	build := manager.NewConfirmer(b, manager.Manual, 0, "build")
++	deploy := manager.NewConfirmer(b, manager.Manual, 0, "deploy")
++	build.Start()
++	deploy.Start()
++	build.Submit("current")
++	s := &cominServer{manager: &manager.Manager{BuildConfirmer: build, DeployConfirmer: deploy}}
++	ctx := context.Background()
++	for _, tc := range []struct {
++		target, uuid string
++		want         codes.Code
++	}{{"build", "stale", codes.FailedPrecondition}, {"deploy", "stale", codes.FailedPrecondition}, {"unknown", "current", codes.InvalidArgument}} {
++		_, err := s.Confirm(ctx, &protobuf.ConfirmRequest{For: tc.target, GenerationUuid: tc.uuid})
++		if status.Code(err) != tc.want {
++			t.Fatalf("target %q returned %v instead of %v", tc.target, err, tc.want)
++		}
++	}
++}
 diff --git a/internal/server/server.go b/internal/server/server.go
-index de2b096..6d08331 100644
+index de2b096..38443dc 100644
 --- a/internal/server/server.go
 +++ b/internal/server/server.go
 @@ -17,6 +17,7 @@ import (
@@ -331,21 +410,73 @@ index de2b096..6d08331 100644
  
  	"google.golang.org/grpc"
  )
-@@ -80,6 +81,14 @@ func (s *cominServer) DeploymentLatestSubmit(ctx context.Context, operation *pro
- 	return nil, err
+@@ -61,7 +62,7 @@ func (s *cominServer) Fetch(ctx context.Context, empty *emptypb.Empty) (*emptypb
+ 	fetcher := s.manager.GetState().Fetcher
+ 	gitRepoStatus := fetcher.GetGitRepositoryStatus()
+ 	if gitRepoStatus == nil {
+-		return nil, nil
++		return nil, status.Error(codes.FailedPrecondition, "no repository status available to fetch")
+ 	}
+ 	remotes := make([]string, 0)
+ 	for _, r := range gitRepoStatus.Remotes {
+@@ -71,13 +72,20 @@ func (s *cominServer) Fetch(ctx context.Context, empty *emptypb.Empty) (*emptypb
+ 	return nil, nil
  }
  
+-func (s *cominServer) DeploymentLatestSubmit(ctx context.Context, operation *protobuf.Operation) (*emptypb.Empty, error) {
+-	err := s.manager.DeploymentLatestSubmit(operation.OperationSubmitted)
++func (s *cominServer) DeploymentLatestSubmit(ctx context.Context, operation *protobuf.Operation) (*wrapperspb.StringValue, error) {
++	origin, err := s.manager.DeploymentLatestSubmitOrigin(operation.OperationSubmitted)
+ 	if err != nil {
+-		st := status.New(codes.Aborted, err.Error())
+-		err = st.Err()
++		return nil, status.Error(codes.Aborted, err.Error())
+ 	}
+-	return nil, err
++	return wrapperspb.String(origin), nil
++}
++
 +func (s *cominServer) Retry(ctx context.Context, _ *emptypb.Empty) (*wrapperspb.StringValue, error) {
 +	generationID, err := s.manager.RetryGeneration(ctx)
 +	if err != nil {
 +		return nil, status.Error(codes.FailedPrecondition, err.Error())
 +	}
 +	return wrapperspb.String(generationID), nil
-+}
-+
+ }
+ 
  func (s *cominServer) Suspend(ctx context.Context, empty *emptypb.Empty) (*emptypb.Empty, error) {
- 	err := s.manager.Suspend()
- 	if err != nil {
+@@ -98,16 +106,26 @@ func (s *cominServer) Resume(ctx context.Context, empty *emptypb.Empty) (*emptyp
+ }
+ 
+ func (s *cominServer) Confirm(ctx context.Context, req *protobuf.ConfirmRequest) (*emptypb.Empty, error) {
++	var err error
+ 	switch req.For {
+ 	case "build":
+-		s.manager.BuildConfirmer.Confirm(req.GenerationUuid)
++		err = s.manager.BuildConfirmer.ConfirmPending(req.GenerationUuid)
+ 	case "deploy":
+-		s.manager.DeployConfirmer.Confirm(req.GenerationUuid)
++		err = s.manager.DeployConfirmer.ConfirmPending(req.GenerationUuid)
+ 	case "all":
+-		s.manager.BuildConfirmer.Confirm(req.GenerationUuid)
+-		s.manager.DeployConfirmer.Confirm(req.GenerationUuid)
++		// The CLI accepts the currently pending build and also authorizes
++		// its later deployment of the same generation.
++		err = s.manager.BuildConfirmer.ConfirmPending(req.GenerationUuid)
++		if err == nil {
++			s.manager.DeployConfirmer.Confirm(req.GenerationUuid)
++		}
++	default:
++		return nil, status.Errorf(codes.InvalidArgument, "unknown confirmation target %q", req.For)
+ 	}
+-	return nil, nil
++	if err != nil {
++		return nil, status.Error(codes.FailedPrecondition, err.Error())
++	}
++	return &emptypb.Empty{}, nil
+ }
+ 
+ func (c *cominServer) Init() (*grpc.Server, net.Listener, error) {
 diff --git a/internal/store/generation.go b/internal/store/generation.go
 index eed874a..dee32f2 100644
 --- a/internal/store/generation.go
@@ -415,7 +546,7 @@ index 13de0d2..583c4e3 100644
  	_, err := c.cominClient.Confirm(context.Background(), &protobuf.ConfirmRequest{
  		GenerationUuid: generationUUID, For: for_})
 diff --git a/pkg/protobuf/services.pb.go b/pkg/protobuf/services.pb.go
-index 06fb5a7..1663c46 100644
+index 06fb5a7..7d987d7 100644
 --- a/pkg/protobuf/services.pb.go
 +++ b/pkg/protobuf/services.pb.go
 @@ -3,8 +3,8 @@
@@ -429,21 +560,22 @@ index 06fb5a7..1663c46 100644
  // source: pkg/protobuf/services.proto
  
  package protobuf
-@@ -3144,7 +3144,7 @@ const file_pkg_protobuf_services_proto_rawDesc = "" +
+@@ -3144,15 +3144,16 @@ const file_pkg_protobuf_services_proto_rawDesc = "" +
  	"\x1edeployment_boot_entry_capacity\x18\t \x01(\x05R\x1bdeploymentBootEntryCapacity\x12D\n" +
  	"\x1edeployment_successful_capacity\x18\n" +
  	" \x01(\x05R\x1cdeploymentSuccessfulCapacity\x126\n" +
 -	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xaf\x03\n" +
-+	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xf0\x03\n" +
++	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xf6\x03\n" +
  	"\x05Comin\x125\n" +
  	"\bGetState\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.State\"\x00\x129\n" +
  	"\x05Fetch\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x00\x12;\n" +
-@@ -3152,7 +3152,8 @@ const file_pkg_protobuf_services_proto_rawDesc = "" +
+ 	"\aSuspend\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x00\x12:\n" +
  	"\x06Resume\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x00\x12=\n" +
  	"\aConfirm\x12\x18.protobuf.ConfirmRequest\x1a\x16.google.protobuf.Empty\"\x00\x123\n" +
- 	"\x06Events\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.Event0\x01\x12G\n" +
+-	"\x06Events\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.Event0\x01\x12G\n" +
 -	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x16.google.protobuf.Empty\"\x00B*Z#github.com/nlewo/comin/pkg/protobuf\x92\x03\x02\b\x02b\beditionsp\xe8\a"
-+	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x16.google.protobuf.Empty\"\x00\x12?\n" +
++	"\x06Events\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.Event0\x01\x12M\n" +
++	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x1c.google.protobuf.StringValue\"\x00\x12?\n" +
 +	"\x05Retry\x12\x16.google.protobuf.Empty\x1a\x1c.google.protobuf.StringValue\"\x00B*Z#github.com/nlewo/comin/pkg/protobuf\x92\x03\x02\b\x02b\beditionsp\xe8\a"
  
  var (
@@ -476,7 +608,7 @@ index 06fb5a7..1663c46 100644
 +	39, // 87: protobuf.Comin.Resume:output_type -> google.protobuf.Empty
 +	39, // 88: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
 +	1,  // 89: protobuf.Comin.Events:output_type -> protobuf.Event
-+	39, // 90: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.Empty
++	40, // 90: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.StringValue
 +	40, // 91: protobuf.Comin.Retry:output_type -> google.protobuf.StringValue
 +	84, // [84:92] is the sub-list for method output_type
 +	76, // [76:84] is the sub-list for method input_type
@@ -484,19 +616,21 @@ index 06fb5a7..1663c46 100644
  	76, // [76:76] is the sub-list for extension extendee
  	0,  // [0:76] is the sub-list for field type_name
 diff --git a/pkg/protobuf/services.proto b/pkg/protobuf/services.proto
-index 91f46cd..d09229e 100644
+index 91f46cd..a283b97 100644
 --- a/pkg/protobuf/services.proto
 +++ b/pkg/protobuf/services.proto
-@@ -20,6 +20,7 @@ service Comin {
+@@ -19,7 +19,8 @@ service Comin {
+   rpc Resume(google.protobuf.Empty) returns (google.protobuf.Empty) {}
    rpc Confirm(ConfirmRequest) returns (google.protobuf.Empty) {}
    rpc Events(google.protobuf.Empty) returns (stream Event);
-   rpc DeploymentLatestSubmit(Operation) returns (google.protobuf.Empty) {}
+-  rpc DeploymentLatestSubmit(Operation) returns (google.protobuf.Empty) {}
++  rpc DeploymentLatestSubmit(Operation) returns (google.protobuf.StringValue) {}
 +  rpc Retry(google.protobuf.Empty) returns (google.protobuf.StringValue) {}
  }
  
  message Operation {
 diff --git a/pkg/protobuf/services_grpc.pb.go b/pkg/protobuf/services_grpc.pb.go
-index 58aab3f..b00d3e2 100644
+index 58aab3f..aa69241 100644
 --- a/pkg/protobuf/services_grpc.pb.go
 +++ b/pkg/protobuf/services_grpc.pb.go
 @@ -3,8 +3,8 @@
@@ -526,14 +660,28 @@ index 58aab3f..b00d3e2 100644
  )
  
  // CominClient is the client API for Comin service.
-@@ -43,6 +45,7 @@ type CominClient interface {
+@@ -42,7 +44,8 @@ type CominClient interface {
+ 	Resume(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
  	Confirm(ctx context.Context, in *ConfirmRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
  	Events(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Event], error)
- 	DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*emptypb.Empty, error)
+-	DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*emptypb.Empty, error)
++	DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*wrapperspb.StringValue, error)
 +	Retry(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*wrapperspb.StringValue, error)
  }
  
  type cominClient struct {
+@@ -122,9 +125,9 @@ func (c *cominClient) Events(ctx context.Context, in *emptypb.Empty, opts ...grp
+ // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+ type Comin_EventsClient = grpc.ServerStreamingClient[Event]
+ 
+-func (c *cominClient) DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*emptypb.Empty, error) {
++func (c *cominClient) DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*wrapperspb.StringValue, error) {
+ 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+-	out := new(emptypb.Empty)
++	out := new(wrapperspb.StringValue)
+ 	err := c.cc.Invoke(ctx, Comin_DeploymentLatestSubmit_FullMethodName, in, out, cOpts...)
+ 	if err != nil {
+ 		return nil, err
 @@ -132,6 +135,16 @@ func (c *cominClient) DeploymentLatestSubmit(ctx context.Context, in *Operation,
  	return out, nil
  }
@@ -551,16 +699,22 @@ index 58aab3f..b00d3e2 100644
  // CominServer is the server API for Comin service.
  // All implementations must embed UnimplementedCominServer
  // for forward compatibility.
-@@ -143,6 +156,7 @@ type CominServer interface {
+@@ -142,7 +155,8 @@ type CominServer interface {
+ 	Resume(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
  	Confirm(context.Context, *ConfirmRequest) (*emptypb.Empty, error)
  	Events(*emptypb.Empty, grpc.ServerStreamingServer[Event]) error
- 	DeploymentLatestSubmit(context.Context, *Operation) (*emptypb.Empty, error)
+-	DeploymentLatestSubmit(context.Context, *Operation) (*emptypb.Empty, error)
++	DeploymentLatestSubmit(context.Context, *Operation) (*wrapperspb.StringValue, error)
 +	Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error)
  	mustEmbedUnimplementedCominServer()
  }
  
-@@ -174,6 +188,9 @@ func (UnimplementedCominServer) Events(*emptypb.Empty, grpc.ServerStreamingServe
- func (UnimplementedCominServer) DeploymentLatestSubmit(context.Context, *Operation) (*emptypb.Empty, error) {
+@@ -171,9 +185,12 @@ func (UnimplementedCominServer) Confirm(context.Context, *ConfirmRequest) (*empt
+ func (UnimplementedCominServer) Events(*emptypb.Empty, grpc.ServerStreamingServer[Event]) error {
+ 	return status.Error(codes.Unimplemented, "method Events not implemented")
+ }
+-func (UnimplementedCominServer) DeploymentLatestSubmit(context.Context, *Operation) (*emptypb.Empty, error) {
++func (UnimplementedCominServer) DeploymentLatestSubmit(context.Context, *Operation) (*wrapperspb.StringValue, error) {
  	return nil, status.Error(codes.Unimplemented, "method DeploymentLatestSubmit not implemented")
  }
 +func (UnimplementedCominServer) Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error) {
