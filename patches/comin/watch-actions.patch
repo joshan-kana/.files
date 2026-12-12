@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index 6676df4..7130800 100644
+index 6676df4..fded05d 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -2,7 +2,6 @@ package cmd
@@ -85,7 +85,7 @@ index 6676df4..7130800 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -114,43 +122,107 @@ func (m Model) startAction(name string, action func() error) (tea.Model, tea.Cmd
+@@ -114,43 +122,111 @@ func (m Model) startAction(name string, action func() error) (tea.Model, tea.Cmd
  		return m, nil
  	}
  	m.pendingAction = name
@@ -173,9 +173,13 @@ index 6676df4..7130800 100644
 +		case event.GetBuildStartedType() != nil:
 +			m.notice = "Rebuild · building configuration…"
 +		case event.GetEvalFinishedType() != nil:
-+			if g := event.GetEvalFinishedType().Generation; g != nil && g.EvalErr != "" {
-+				m.notice = "Evaluation failed · " + g.EvalErr
-+				m.trackedAction = ""
++			if g := event.GetEvalFinishedType().Generation; g != nil {
++				if g.EvalErr != "" {
++					m.notice = "Evaluation failed · " + g.EvalErr
++					m.trackedAction = ""
++				} else {
++					m.notice = "Evaluation succeeded · awaiting build…"
++				}
 +			}
 +		case event.GetBuildFinishedType() != nil:
 +			if g := event.GetBuildFinishedType().Generation; g != nil {
@@ -221,7 +225,7 @@ index 6676df4..7130800 100644
  }
  
  func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-@@ -159,6 +231,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -159,6 +235,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		if msg.Event != nil {
  			m.manager.ConnectionMsg = ""
  			tui.UpdateManager(&m.manager, msg.Event)
@@ -232,7 +236,7 @@ index 6676df4..7130800 100644
  			if state := msg.Event.GetManagerState(); state != nil && state.State != nil && state.State.Store != nil {
  				m.history = state.State.Store.Deployments
  			}
-@@ -175,11 +251,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -175,11 +255,43 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  	case actionDone:
  		m.pendingAction = ""
  		if msg.err != nil {
@@ -244,7 +248,16 @@ index 6676df4..7130800 100644
 +				m.trackedAction = ""
 +			}
 +		} else if m.notice == msg.action+" · submitting…" {
-+			m.notice = msg.action + " submitted · awaiting Comin…"
++			switch {
++			case msg.action == "suspend":
++				m.notice = "Automatic deployments suspended"
++			case msg.action == "resume":
++				m.notice = "Automatic deployments resumed"
++			case strings.HasPrefix(msg.action, "confirm "):
++				m.notice = "Approval accepted · " + strings.TrimPrefix(msg.action, "confirm ")
++			default:
++				m.notice = msg.action + " submitted · awaiting Comin…"
++			}
  		}
  		return m, nil
 +	case confirmationsFound:
@@ -270,7 +283,7 @@ index 6676df4..7130800 100644
  	case loadedLogs:
  		m.recentLogsLoaded = true
  		if msg.err == nil {
-@@ -197,49 +296,83 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -197,49 +309,83 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		m.manager.Builder.SpinnerFrame = (m.manager.Builder.SpinnerFrame + 1) % len(tui.SpinnerFrames)
  		return m, spinnerTick()
  	case tea.KeyMsg:
@@ -381,7 +394,7 @@ index 6676df4..7130800 100644
  		case key.Matches(msg, m.keys.Fetch):
  			if m.client == nil {
  				m.notice = "Not connected"
-@@ -256,6 +389,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -256,6 +402,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			}
  			return m.startAction("suspend", m.client.Suspend)
  		}
@@ -389,7 +402,7 @@ index 6676df4..7130800 100644
  	}
  	return m, nil
  }
-@@ -275,15 +409,55 @@ func (m Model) View() string {
+@@ -275,15 +422,55 @@ func (m Model) View() string {
  	case "logs":
  		b.WriteString(m.logsView())
  	case "history":
@@ -580,7 +593,7 @@ index 92d3515..888a8f1 100644
  	return b.String()
  }
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
-index e7e6e5d..fcae04f 100644
+index e7e6e5d..6b06d95 100644
 --- a/cmd/watch_panels_test.go
 +++ b/cmd/watch_panels_test.go
 @@ -59,9 +59,25 @@ func TestWatchPanelKeys(t *testing.T) {
@@ -624,7 +637,7 @@ index e7e6e5d..fcae04f 100644
  }
  
  func TestWatcherActionDebounce(t *testing.T) {
-@@ -123,11 +147,72 @@ func TestWatcherPersistedHistoryDedup(t *testing.T) {
+@@ -123,11 +147,89 @@ func TestWatcherPersistedHistoryDedup(t *testing.T) {
  func TestWatchControlsHaveTwoShortRows(t *testing.T) {
  	m := Model{keys: keys, help: help.New()}
  	first := ansi.Strip(m.helpRow(keys.Fetch, keys.Build, keys.Deploy, keys.Confirm))
@@ -698,6 +711,23 @@ index e7e6e5d..fcae04f 100644
 +	model = model.trackEvent(snapshot("new", "done"))
 +	if model.trackedAction != "" || model.notice != "Deployment succeeded · switch" {
 +		t.Fatalf("reconnect must report persisted completion: %s", model.notice)
++	}
++}
++
++func TestControlActionFeedback(t *testing.T) {
++	for _, test := range []struct{ action, expected string }{
++		{"suspend", "Automatic deployments suspended"},
++		{"resume", "Automatic deployments resumed"},
++		{"confirm build", "Approval accepted · build"},
++	} {
++		model := Model{keys: keys}
++		updated, cmd := model.startAction(test.action, func() error { return nil })
++		model = updated.(Model)
++		updated, _ = model.Update(cmd())
++		model = updated.(Model)
++		if model.notice != test.expected {
++			t.Fatalf("%s feedback: %q", test.action, model.notice)
++		}
 +	}
 +}
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
