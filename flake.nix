@@ -668,13 +668,13 @@
             '';
           };
 
-          formatRepo = pkgs.writeShellScriptBin "fmt" ''
+          formatRepo = pkgs.writeShellScriptBin "f" ''
             exec ${lib.getExe treefmt.config.build.wrapper} "$@"
           '';
-          checkRepo = pkgs.writeShellScriptBin "chk" ''
+          checkRepo = pkgs.writeShellScriptBin "c" ''
             exec nix flake check "$@"
           '';
-          checkRepoAll = pkgs.writeShellScriptBin "chka" ''
+          checkRepoAll = pkgs.writeShellScriptBin "ca" ''
             exec nix flake check --all-systems --no-build "$@"
           '';
 
