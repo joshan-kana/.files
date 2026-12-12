@@ -1,8 +1,8 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..0d189b8 100644
+index db47699..e45ebd7 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
-@@ -11,8 +11,11 @@ import (
+@@ -11,14 +11,15 @@ import (
  	"github.com/charmbracelet/bubbles/help"
  	"github.com/charmbracelet/bubbles/key"
  	tea "github.com/charmbracelet/bubbletea"
@@ -14,8 +14,22 @@ index db47699..0d189b8 100644
  	"github.com/nlewo/comin/pkg/tui"
  	"github.com/spf13/cobra"
  )
-@@ -35,26 +38,30 @@ func tick() tea.Cmd {
  
+-type tickMsg time.Time
+-
+ type spinnerMsg struct{}
+ 
+ func spinnerTick() tea.Cmd {
+@@ -27,34 +28,32 @@ func spinnerTick() tea.Cmd {
+ 	})
+ }
+ 
+-func tick() tea.Cmd {
+-	return tea.Tick(time.Second, func(t time.Time) tea.Msg {
+-		return tickMsg(t)
+-	})
+-}
+-
  type keyMap struct {
  	Fetch   key.Binding
 +	Build   key.Binding
@@ -54,7 +68,7 @@ index db47699..0d189b8 100644
  	),
  	Quit: key.NewBinding(
  		key.WithKeys("q", "ctrl+c"),
-@@ -63,11 +70,28 @@ var keys = keyMap{
+@@ -63,11 +62,28 @@ var keys = keyMap{
  }
  
  type Model struct {
@@ -63,40 +77,45 @@ index db47699..0d189b8 100644
 -	client  *client.Client
 -	help    help.Model
 -	keys    keyMap
-+	manager               tui.ManagerModel
-+	stream                chan client.Streamer
-+	client                *client.Client
-+	help                  help.Model
-+	keys                  keyMap
-+	panel                 string
-+	logs                  []logEntry
-+	logOffset             int
-+	historyOffset         int
-+	recentLogsLoaded      bool
-+	notice                string
-+	width                 int
-+	height                int
-+	history               []*protobuf.Deployment
-+	historyDetails        bool
-+	confirmBuild          string
-+	confirmDeploy         string
-+	pendingAction         string
-+	trackedAction         string
-+	trackedDeploymentID   string
-+	trackedGenerationID   string
-+	trackingLookupPending bool
++	manager             tui.ManagerModel
++	stream              chan client.Streamer
++	client              *client.Client
++	help                help.Model
++	keys                keyMap
++	panel               string
++	logs                []logEntry
++	logOffset           int
++	historyOffset       int
++	recentLogsLoaded    bool
++	notice              string
++	width               int
++	height              int
++	history             []*protobuf.Deployment
++	historyDetails      bool
++	confirmBuild        string
++	confirmDeploy       string
++	pendingAction       string
++	trackedAction       string
++	trackedDeploymentID string
++	trackedGenerationID string
++	stateRevision       uint64
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -80,46 +104,512 @@ func (m Model) Init() tea.Cmd {
- 	return tea.Batch(consumeStream(m), tick(), spinnerTick())
+@@ -77,7 +93,223 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
+ func (m Model) Init() tea.Cmd {
+-	return tea.Batch(consumeStream(m), tick(), spinnerTick())
++	return tea.Batch(consumeStream(m), spinnerTick())
++}
++
 +type actionDone struct {
 +	action               string
 +	err                  error
 +	state                *protobuf.State
 +	previousDeploymentID string
++	generationID         string
 +}
 +
 +type loadedLogs struct {
@@ -134,8 +153,12 @@ index db47699..0d189b8 100644
 +				return result
 +			}
 +		}
-+		result.err = action()
-+		if result.err == nil && m.client != nil && (name == "rebuild" || name == "redeploy") {
++		if name == "rebuild" && m.client != nil {
++			result.generationID, result.err = m.client.RetryGeneration()
++		} else {
++			result.err = action()
++		}
++		if result.err == nil && m.client != nil && name == "redeploy" {
 +			result.state, _ = m.client.GetManagerState()
 +		}
 +		return result
@@ -162,23 +185,28 @@ index db47699..0d189b8 100644
 +}
 +
 +type confirmationsFound struct {
-+	state *protobuf.State
-+	err   error
++	state    *protobuf.State
++	err      error
++	revision uint64
 +}
 +
-+type stateFound confirmationsFound
++type stateFound struct {
++	state    *protobuf.State
++	err      error
++	revision uint64
++}
 +
 +func (m Model) loadConfirmations() tea.Cmd {
 +	return func() tea.Msg {
 +		state, err := m.client.GetManagerState()
-+		return confirmationsFound{state: state, err: err}
++		return confirmationsFound{state: state, err: err, revision: m.stateRevision}
 +	}
 +}
 +
 +func (m Model) refreshState() tea.Cmd {
 +	return func() tea.Msg {
 +		state, err := m.client.GetManagerState()
-+		return stateFound{state: state, err: err}
++		return stateFound{state: state, err: err, revision: m.stateRevision}
 +	}
 +}
 +
@@ -277,14 +305,18 @@ index db47699..0d189b8 100644
 +}
 +
 +func (m Model) followRebuildState(state *protobuf.State) Model {
-+	g := state.GetBuilder().GetGeneration()
-+	if g == nil || g.Uuid == "" {
++	if m.trackedAction != "rebuild" || m.trackedGenerationID == "" {
 +		return m
 +	}
-+	if m.trackedGenerationID == "" {
-+		m.trackedGenerationID = g.Uuid
++	if g := state.GetBuilder().GetGeneration(); g != nil && g.Uuid == m.trackedGenerationID {
++		return m.trackGeneration(g)
 +	}
-+	return m.trackGeneration(g)
++	for _, g := range state.GetStore().GetGenerations() {
++		if g != nil && g.Uuid == m.trackedGenerationID {
++			return m.trackGeneration(g)
++		}
++	}
++	return m
 +}
 +
 +func shortCommit(commit string) string {
@@ -292,23 +324,21 @@ index db47699..0d189b8 100644
 +		return commit[:8]
 +	}
 +	return commit
-+}
-+
+ }
+ 
  func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
- 	switch msg := msg.(type) {
- 	case client.Streamer:
+@@ -86,40 +318,307 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		if msg.Event != nil {
  			m.manager.ConnectionMsg = ""
  			tui.UpdateManager(&m.manager, msg.Event)
 +			m = m.trackEvent(msg.Event)
 +			if state := msg.Event.GetManagerState().GetState(); state != nil {
++				m.stateRevision++
 +				m.updateApprovals(state)
-+				if m.trackedAction == "rebuild" && m.pendingAction == "" && m.trackedGenerationID == "" {
-+					m = m.followRebuildState(state)
-+				}
 +			}
 +			if state := msg.Event.GetManagerState(); state != nil && state.State != nil && state.State.Store != nil {
 +				m.history = state.State.Store.Deployments
++				m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
 +			}
 +			if line := msg.Event.GetLog().GetLine(); line != nil {
 +				entry := logEntryFromStream(msg.Event, line)
@@ -319,33 +349,38 @@ index db47699..0d189b8 100644
 +			}
 +			if deploy := msg.Event.GetDeploymentFinishedType(); deploy != nil && deploy.Deployment != nil {
 +				m.history = upsertDeployment(m.history, deploy.Deployment)
++				m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
 +			}
  		} else {
  			m.manager.ConnectionMsg = msg.FailureMsg
  		}
 +		if msg.Event != nil && m.client != nil && (msg.Event.GetConfirmationSubmittedType() != nil || msg.Event.GetConfirmationConfirmedType() != nil || msg.Event.GetConfirmationCancelledType() != nil) {
++			m.stateRevision++
 +			return m, tea.Batch(consumeStream(m), m.refreshState())
 +		}
  		return m, consumeStream(m)
+-	case tickMsg:
+-		return m, tick()
 +	case actionDone:
 +		m.pendingAction = ""
 +		if msg.err == nil && msg.action == "redeploy" {
 +			m.trackedDeploymentID = msg.previousDeploymentID
 +		}
-+		if msg.err == nil && msg.action == "rebuild" && msg.state != nil {
-+			m = m.followRebuildState(msg.state)
++		if msg.err == nil && msg.action == "rebuild" {
++			m.trackedGenerationID = msg.generationID
 +		}
 +		if msg.err != nil {
 +			m.notice = msg.action + " failed · " + msg.err.Error()
 +			if m.trackedAction == msg.action {
 +				m.trackedAction = ""
 +			}
-+		} else if msg.action == "rebuild" && m.trackedAction == "rebuild" && m.trackedGenerationID != "" {
-+			if m.notice == "rebuild · submitting…" {
++		} else if msg.action == "rebuild" && m.trackedAction == "rebuild" {
++			if m.trackedGenerationID == "" && m.client != nil {
++				m.trackedAction = ""
++				m.notice = "Rebuild submitted · daemon cannot report generation ID"
++			} else {
 +				m.notice = "Rebuild submitted · awaiting Comin…"
 +			}
-+		} else if msg.action == "rebuild" && m.trackedAction == "rebuild" {
-+			m.notice = "Rebuild submitted · reconciling status…"
 +		} else if m.notice == msg.action+" · submitting…" {
 +			switch {
 +			case msg.action == "suspend":
@@ -363,17 +398,24 @@ index db47699..0d189b8 100644
 +		if msg.err == nil && msg.action == "redeploy" && msg.state != nil {
 +			m = m.trackEvent(&protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{State: msg.state}}})
 +		}
++		if msg.err == nil && msg.action == "rebuild" && m.client != nil && m.trackedGenerationID != "" {
++			m.stateRevision++
++			return m, m.refreshState()
++		}
 +		return m, nil
 +	case stateFound:
-+		m.trackingLookupPending = false
++		if msg.revision != m.stateRevision {
++			return m, nil
++		}
 +		if msg.err == nil && msg.state != nil {
 +			m.updateApprovals(msg.state)
-+			if m.trackedAction == "rebuild" && m.trackedGenerationID == "" && m.pendingAction == "" {
-+				m = m.followRebuildState(msg.state)
-+			}
++			m = m.followRebuildState(msg.state)
 +		}
 +		return m, nil
 +	case confirmationsFound:
++		if msg.revision != m.stateRevision {
++			return m, m.loadConfirmations()
++		}
 +		if msg.err != nil {
 +			m.notice = "Could not read approvals · " + msg.err.Error()
 +			return m, nil
@@ -402,12 +444,6 @@ index db47699..0d189b8 100644
 +	case tea.WindowSizeMsg:
 +		m.width, m.height = msg.Width, msg.Height
 +		return m, nil
- 	case tickMsg:
-+		if m.client != nil && !m.trackingLookupPending && m.pendingAction == "" && m.trackedAction == "rebuild" && m.trackedGenerationID == "" {
-+			m.trackingLookupPending = true
-+			return m, tea.Batch(tick(), m.refreshState())
-+		}
- 		return m, tick()
  	case spinnerMsg:
  		m.manager.Builder.SpinnerFrame = (m.manager.Builder.SpinnerFrame + 1) % len(tui.SpinnerFrames)
  		return m, spinnerTick()
@@ -456,7 +492,7 @@ index db47699..0d189b8 100644
 +					}
 +				} else if !m.historyDetails {
 +					m.historyOffset = adjustHistoryOffset(m.historyOffset, keyName, len(historyEntries(m.history)), m.logRows())
- 				}
++				}
 +			case "confirm":
 +				switch keyName {
 +				case "b":
@@ -471,10 +507,10 @@ index db47699..0d189b8 100644
 +			case "help":
 +				if key.Matches(msg, m.keys.Help) {
 +					m.panel = ""
-+				}
-+			}
+ 				}
+ 			}
 +			return m, nil
-+		}
+ 		}
 +		switch {
 +		case key.Matches(msg, m.keys.Help):
 +			m.panel = "help"
@@ -491,7 +527,7 @@ index db47699..0d189b8 100644
 +				m.notice = "Not connected"
 +				return m, nil
 +			}
-+			return m.startAction("rebuild", m.client.Retry)
++			return m.startAction("rebuild", nil)
 +		case key.Matches(msg, m.keys.Deploy):
 +			if m.client == nil {
 +				m.notice = "Not connected"
@@ -502,7 +538,7 @@ index db47699..0d189b8 100644
 +			if m.client == nil {
 +				m.notice = "Not connected"
 +				return m, nil
- 			}
++			}
 +			return m, m.loadConfirmations()
 +		case key.Matches(msg, m.keys.Fetch):
 +			if m.client == nil {
@@ -519,7 +555,7 @@ index db47699..0d189b8 100644
 +				return m.startAction("resume", m.client.Resume)
 +			}
 +			return m.startAction("suspend", m.client.Suspend)
- 		}
++		}
 +
  	}
  	return m, nil
@@ -615,10 +651,10 @@ index db47699..0d189b8 100644
  
 diff --git a/cmd/watch_panels.go b/cmd/watch_panels.go
 new file mode 100644
-index 0000000..2170476
+index 0000000..d6fddf8
 --- /dev/null
 +++ b/cmd/watch_panels.go
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,372 @@
 +package cmd
 +
 +import (
@@ -912,7 +948,7 @@ index 0000000..2170476
 +	if len(entries) == 0 {
 +		return "No recorded deployments yet.\n"
 +	}
-+	d := entries[min(m.historyOffset, len(entries)-1)]
++	d := entries[min(max(0, m.historyOffset), len(entries)-1)]
 +	git := d.Generation.Source.GetGit()
 +	width := max(35, m.width)
 +	var b strings.Builder
@@ -948,7 +984,8 @@ index 0000000..2170476
 +	b.WriteString("\n")
 +	entries := historyEntries(m.history)
 +	rows := m.logRows()
-+	start := max(0, m.historyOffset-rows+1)
++	selected := min(max(0, m.historyOffset), max(0, len(entries)-1))
++	start := max(0, selected-rows+1)
 +	for i, d := range entries[start:min(len(entries), start+rows)] {
 +		git := d.Generation.Source.GetGit()
 +		status := d.Status
@@ -972,7 +1009,7 @@ index 0000000..2170476
 +			title = title[:49] + "…"
 +		}
 +		marker := "  "
-+		if i+start == m.historyOffset {
++		if i+start == selected {
 +			marker = "> "
 +		}
 +		b.WriteString("\n" + marker + lipgloss.NewStyle().Foreground(lipgloss.Color("7")).Render(when) + "  ")
@@ -992,10 +1029,10 @@ index 0000000..2170476
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..a041483
+index 0000000..7b270be
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,499 @@
 +package cmd
 +
 +import (
@@ -1175,7 +1212,7 @@ index 0000000..a041483
 +	}
 +	updated, _ = model.Update(command())
 +	model = updated.(Model)
-+	if model.notice != "Rebuild submitted · reconciling status…" {
++	if model.notice != "Rebuild submitted · awaiting Comin…" {
 +		t.Fatalf("RPC acknowledgement is not completion: %s", model.notice)
 +	}
 +	g := &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "abcd1234"}}}}
@@ -1290,10 +1327,14 @@ index 0000000..a041483
 +func TestRebuildResultUsesItsGeneration(t *testing.T) {
 +	m := Model{keys: keys, trackedAction: "rebuild", pendingAction: "rebuild", notice: "rebuild · submitting…"}
 +	g := &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluating", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "target"}}}}
-+	updated, _ := m.Update(actionDone{action: "rebuild", state: &protobuf.State{Builder: &protobuf.Builder{Generation: g}}})
++	updated, _ := m.Update(actionDone{action: "rebuild", generationID: g.Uuid})
 +	m = updated.(Model)
-+	if m.trackedGenerationID != g.Uuid || !strings.Contains(m.notice, "evaluating") {
-+		t.Fatalf("cannot associate the submitted generation: %#v", m)
++	if m.trackedGenerationID != g.Uuid || m.trackedAction != "rebuild" {
++		t.Fatalf("request ID was not retained: %q", m.trackedGenerationID)
++	}
++	m = m.trackEvent(&protobuf.Event{Type: &protobuf.Event_EvalStartedType{EvalStartedType: &protobuf.Event_EvalStarted{Generation: g}}})
++	if !strings.Contains(m.notice, "evaluating") {
++		t.Fatalf("matching generation progress missing: %s", m.notice)
 +	}
 +	g.EvalStatus = "evaluated"
 +	g.BuildStatus = "built"
@@ -1325,23 +1366,81 @@ index 0000000..a041483
 +	}
 +}
 +
-+func TestRebuildReconcilesAfterStateLookupFailure(t *testing.T) {
-+	m := Model{client: &client.Client{}, pendingAction: "rebuild", trackedAction: "rebuild", notice: "rebuild · submitting…"}
-+	updated, _ := m.Update(actionDone{action: "rebuild"})
++func TestRebuildResultIdentitySurvivesUnrelatedState(t *testing.T) {
++	m := Model{keys: keys, trackedAction: "rebuild", pendingAction: "rebuild", notice: "rebuild · submitting…"}
++	updated, _ := m.Update(actionDone{action: "rebuild", generationID: "accepted"})
 +	m = updated.(Model)
-+	if m.trackedAction != "rebuild" || m.trackedGenerationID != "" {
-+		t.Fatalf("failed follow-up lookup treated as completion: %#v", m)
++	if m.trackedGenerationID != "accepted" {
++		t.Fatalf("accepted UUID lost: %q", m.trackedGenerationID)
 +	}
-+	updated, cmd := m.Update(tickMsg{})
-+	m = updated.(Model)
-+	if cmd == nil || !m.trackingLookupPending {
-+		t.Fatal("rebuild state lookup was not retried")
++	unrelated := &protobuf.Generation{Uuid: "automatic", BuildStatus: "built", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "other"}}}}
++	m = m.followRebuildState(&protobuf.State{Builder: &protobuf.Builder{Generation: unrelated}})
++	if m.trackedAction != "rebuild" || m.notice == "Build succeeded · other" {
++		t.Fatal("unrelated generation credited to manual rebuild")
 +	}
-+	g := &protobuf.Generation{Uuid: "manual-generation", BuildStatus: "built", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision-123"}}}}
-+	updated, _ = m.Update(stateFound{state: &protobuf.State{Builder: &protobuf.Builder{Generation: g}}})
++	accepted := &protobuf.Generation{Uuid: "accepted", BuildStatus: "built", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "requested"}}}}
++	m = m.followRebuildState(&protobuf.State{Builder: &protobuf.Builder{Generation: unrelated}, Store: &protobuf.Store{Generations: []*protobuf.Generation{accepted}}})
++	if m.trackedAction != "" || m.notice != "Build succeeded · requeste" {
++		t.Fatalf("matching generation failed: %q", m.notice)
++	}
++}
++
++func TestHistoryRetentionClampsSelection(t *testing.T) {
++	gen := &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision"}}}}
++	deployment := &protobuf.Deployment{Uuid: "remaining", Generation: gen, Status: "done"}
++	m := Model{keys: keys, panel: "history", height: 16, width: 90, historyOffset: 30, history: []*protobuf.Deployment{deployment}}
++	if !strings.Contains(m.historyView(), "revision") {
++		t.Fatal("retained deployment not rendered")
++	}
++	snapshot := &protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{State: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{deployment}}}}}}
++	updated, _ := m.Update(client.Streamer{Event: snapshot})
 +	m = updated.(Model)
-+	if m.trackedAction != "" || m.notice != "Build succeeded · revision" || m.trackingLookupPending {
-+		t.Fatalf("recovered generation not reported: %#v", m)
++	if m.historyOffset != 0 {
++		t.Fatalf("selection left out of bounds: %d", m.historyOffset)
++	}
++	m.historyDetails = true
++	if !strings.Contains(m.historyDetailView(), "remaining") && !strings.Contains(m.historyDetailView(), "revision") {
++		t.Fatal("details lost retained deployment")
++	}
++	snapshot = &protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{State: &protobuf.State{Store: &protobuf.Store{}}}}}
++	updated, _ = m.Update(client.Streamer{Event: snapshot})
++	m = updated.(Model)
++	if m.historyOffset != 0 || !strings.Contains(m.historyDetailView(), "No recorded deployments") {
++		t.Fatal("empty history handling failed")
++	}
++	if !strings.Contains(m.historyView(), "No recorded deployments") {
++		t.Fatal("empty history rendering failed")
++	}
++}
++
++func TestApprovalRefreshIgnoresOlderResponses(t *testing.T) {
++	m := Model{keys: keys, help: help.New(), client: &client.Client{}, stream: make(chan client.Streamer, 1)}
++	sent := func(id string) *protobuf.Event {
++		return &protobuf.Event{Type: &protobuf.Event_ConfirmationSubmittedType{ConfirmationSubmittedType: &protobuf.Event_ConfirmationSubmitted{Mode: "manual", Uuid: id}}}
++	}
++	updated, _ := m.Update(client.Streamer{Event: sent("old")})
++	m = updated.(Model)
++	oldRevision := m.stateRevision
++	updated, _ = m.Update(client.Streamer{Event: sent("new")})
++	m = updated.(Model)
++	newRevision := m.stateRevision
++	if newRevision <= oldRevision {
++		t.Fatal("new state event did not advance version")
++	}
++	updated, _ = m.Update(stateFound{revision: newRevision, state: &protobuf.State{BuildConfirmer: &protobuf.Confirmer{Submitted: "new"}}})
++	m = updated.(Model)
++	updated, _ = m.Update(stateFound{revision: oldRevision, state: &protobuf.State{}})
++	m = updated.(Model)
++	if m.confirmBuild != "new" {
++		t.Fatal("out-of-order response hid newer approval")
++	}
++	snapshot := &protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{State: &protobuf.State{BuildConfirmer: &protobuf.Confirmer{Submitted: "new"}}}}}
++	updated, _ = m.Update(client.Streamer{Event: snapshot})
++	m = updated.(Model)
++	updated, _ = m.Update(stateFound{revision: newRevision, state: &protobuf.State{}})
++	m = updated.(Model)
++	if m.confirmBuild != "new" {
++		t.Fatal("out-of-order response replaced newer streamed state")
 +	}
 +}
 +
@@ -1371,12 +1470,12 @@ index 0000000..a041483
 +		t.Fatal("approval submit must refresh the live confirmation state")
 +	}
 +	state := &protobuf.State{BuildConfirmer: &protobuf.Confirmer{Submitted: "build-uuid"}}
-+	updated, _ = m.Update(stateFound{state: state})
++	updated, _ = m.Update(stateFound{state: state, revision: m.stateRevision})
 +	m = updated.(Model)
 +	if !strings.Contains(ansi.Strip(m.View()), "c approvals") {
 +		t.Fatal("pending approval not visible")
 +	}
-+	updated, _ = m.Update(stateFound{state: &protobuf.State{}})
++	updated, _ = m.Update(stateFound{state: &protobuf.State{}, revision: m.stateRevision})
 +	m = updated.(Model)
 +	if strings.Contains(ansi.Strip(m.View()), "c approvals") {
 +		t.Fatal("cleared approval remains in controls")
@@ -1421,6 +1520,16 @@ index 0000000..a041483
 +		if before != visible(m) {
 +			t.Fatalf("scrolled viewport jumped at %d buffered lines", count)
 +		}
++	}
++}
++
++func TestApprovalSelectionRejectsStaleLookup(t *testing.T) {
++	m := Model{keys: keys, client: &client.Client{}, stateRevision: 7}
++	older := confirmationsFound{state: &protobuf.State{BuildConfirmer: &protobuf.Confirmer{Submitted: "outdated"}}, revision: 6}
++	updated, cmd := m.Update(older)
++	m = updated.(Model)
++	if m.confirmBuild != "" || m.panel != "" || cmd == nil {
++		t.Fatal("stale approval lookup was accepted instead of refreshed")
 +	}
 +}
 diff --git a/internal/manager/confirmer.go b/internal/manager/confirmer.go

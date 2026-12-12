@@ -164,10 +164,10 @@ index c4e1034..75b2847 100644
  }
 diff --git a/pkg/client/client_integration_test.go b/pkg/client/client_integration_test.go
 new file mode 100644
-index 0000000..615a926
+index 0000000..dfbd759
 --- /dev/null
 +++ b/pkg/client/client_integration_test.go
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,134 @@
 +package client
 +
 +import (
@@ -181,6 +181,7 @@ index 0000000..615a926
 +	"github.com/nlewo/comin/pkg/protobuf"
 +	"google.golang.org/grpc"
 +	"google.golang.org/protobuf/types/known/emptypb"
++	"google.golang.org/protobuf/types/known/wrapperspb"
 +)
 +
 +type stubServer struct {
@@ -199,9 +200,9 @@ index 0000000..615a926
 +	<-stream.Context().Done()
 +	return nil
 +}
-+func (s *stubServer) Retry(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
++func (s *stubServer) Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error) {
 +	s.retries.Add(1)
-+	return &emptypb.Empty{}, nil
++	return wrapperspb.String("accepted-generation"), nil
 +}
 +func (s *stubServer) DeploymentLatestSubmit(context.Context, *protobuf.Operation) (*emptypb.Empty, error) {
 +	s.deployments.Add(1)
@@ -290,8 +291,9 @@ index 0000000..615a926
 +	if err := c.Fetch(); err != nil {
 +		t.Fatal(err)
 +	}
-+	if err := c.Retry(); err != nil {
-+		t.Fatal(err)
++	id, err := c.RetryGeneration()
++	if err != nil || id != "accepted-generation" {
++		t.Fatalf("RetryGeneration returned %q: %v", id, err)
 +	}
 +	if err := c.DeploymentLatestSubmit(""); err != nil {
 +		t.Fatal(err)
