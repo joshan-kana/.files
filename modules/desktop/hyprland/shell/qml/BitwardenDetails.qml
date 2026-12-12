@@ -22,30 +22,31 @@ FocusScope {
     }
 
     function handleKey(event: var): void {
-        if (event.isAutoRepeat && [Qt.Key_Escape, Qt.Key_Return, Qt.Key_Enter, Qt.Key_C, Qt.Key_R].includes(event.key)) {
+        const modifier = event.modifiers || Qt.NoModifier;
+        if (event.isAutoRepeat && (event.key === details.runtime.shellKeyCode("palette", "Escape") || details.runtime.shellMatchesHint("BitwardenDetails.copy", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.copyAlternate", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.reveal", event.key, modifier))) {
             event.accepted = true;
             return;
         }
         const count = details.record ? details.record.fields.length : 0;
-        if (event.key === Qt.Key_Escape) {
+        if (event.key === details.runtime.shellKeyCode("palette", "Escape")) {
             backRequested();
-        } else if (event.key === Qt.Key_J || event.key === Qt.Key_Down || event.key === Qt.Key_K || event.key === Qt.Key_Up) {
+        } else if (details.runtime.shellNavigates("palette", "down", event.key, "all", modifier) || details.runtime.shellNavigates("palette", "up", event.key, "all", modifier)) {
+            const direction = details.runtime.shellNavigates("palette", "down", event.key, "all", modifier) ? 1 : -1;
             if (count > 1) {
-                const direction = event.key === Qt.Key_J || event.key === Qt.Key_Down ? 1 : -1;
                 selectedIndex = Math.max(0, Math.min(count - 1, selectedIndex + direction));
                 revealedIndex = -1;
                 const row = fieldRepeater.itemAt(selectedIndex);
                 if (row)
                     scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, row.y));
             } else {
-                const direction = event.key === Qt.Key_J || event.key === Qt.Key_Down ? 75 : -75;
                 scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + direction));
             }
-        } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
-            scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + (event.key === Qt.Key_PageDown ? scroll.height : -scroll.height)));
-        } else if (count > 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_C)) {
+        } else if (event.key === details.runtime.shellKeyCode("palette", "PageDown") || event.key === details.runtime.shellKeyCode("palette", "PageUp") || event.key === details.runtime.shellKeyCode("palette", "D") || event.key === details.runtime.shellKeyCode("palette", "U")) {
+            const down = event.key === details.runtime.shellKeyCode("palette", "PageDown") || event.key === details.runtime.shellKeyCode("palette", "D");
+            scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + (down ? scroll.height : -scroll.height)));
+        } else if (count > 0 && (details.runtime.shellMatchesHint("BitwardenDetails.copy", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.copyAlternate", event.key, modifier))) {
             details.panel.copyField(details.panel.detailEntry, details.record.fields[selectedIndex].key, true);
-        } else if (count > 0 && event.key === Qt.Key_R) {
+        } else if (count > 0 && details.runtime.shellMatchesHint("BitwardenDetails.reveal", event.key, modifier)) {
             if (details.record.fields[selectedIndex].concealed)
                 revealedIndex = revealedIndex === selectedIndex ? -1 : selectedIndex;
         } else {
@@ -81,6 +82,7 @@ FocusScope {
                     compact: true
                     title: "Back"
                     icon: "󰁍"
+                    actionId: "CommandPalette.back"
                     onActivated: details.backRequested()
                 }
                 Column {
@@ -106,7 +108,7 @@ FocusScope {
 
             Text {
                 width: parent.width
-                text: "J/K Select · Enter Copy · R Reveal · PgUp/PgDn Scroll · Esc Back"
+                text: details.runtime.shellHint("BitwardenDetails.select") + " Select · " + details.runtime.shellHint("BitwardenDetails.copy") + " Copy · " + details.runtime.shellHint("BitwardenDetails.reveal") + " Reveal · " + details.runtime.shellHint("BitwardenDetails.page") + " Scroll · " + details.runtime.shellHint("CommandPalette.back") + " Back"
                 color: details.theme.textMuted
                 font.family: details.runtime.fontMono
                 font.pixelSize: details.theme.fontSize(11)
@@ -152,26 +154,28 @@ FocusScope {
                             ShellAction {
                                 id: revealAction
                                 visible: !!fieldCard.modelData.concealed
-                                width: visible ? 88 : 0
-                                height: 32
+                                width: visible ? 114 : 0
+                                height: 44
                                 compact: true
                                 runtime: details.runtime
                                 theme: details.theme
                                 motion: details.motion
                                 title: fieldCard.revealed ? "Hide" : "Reveal"
                                 icon: fieldCard.revealed ? "󰈈" : "󰈉"
+                                actionId: fieldCard.index === details.selectedIndex ? "BitwardenDetails.reveal" : ""
                                 onActivated: details.revealedIndex = fieldCard.revealed ? -1 : fieldCard.index
                             }
                             ShellAction {
                                 id: copyAction
-                                width: 88
-                                height: 32
+                                width: 114
+                                height: 44
                                 compact: true
                                 runtime: details.runtime
                                 theme: details.theme
                                 motion: details.motion
                                 title: "Copy"
                                 icon: "󰆏"
+                                actionId: fieldCard.index === details.selectedIndex ? "BitwardenDetails.copy" : ""
                                 onActivated: details.panel.copyField(details.panel.detailEntry, fieldCard.modelData.key, true)
                             }
                         }

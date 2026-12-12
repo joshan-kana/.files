@@ -45,4 +45,8 @@ Item {
     }
     function leaving() {
     }
+    function suspend() {
+    }
+    function resume() {
+    }
 }

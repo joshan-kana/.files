@@ -110,6 +110,16 @@ PaletteView {
         previewTimer.restart();
     }
 
+    function suspend(): void {
+        leaving();
+    }
+
+    function resume(): void {
+        visibleNow = true;
+        refresh();
+        previewTimer.restart();
+    }
+
     function leaving(): void {
         visibleNow = false;
         refreshQueued = false;

@@ -846,6 +846,11 @@
           "OverviewPanel.workspace" = "1–0";
         };
         palette = {
+          "BitwardenDetails.copy" = "ENTER";
+          "BitwardenDetails.copyAlternate" = "C";
+          "BitwardenDetails.reveal" = "R";
+          "BitwardenDetails.select" = "NAV_VERTICAL";
+          "BitwardenDetails.page" = "U/D · PGUP/PGDN";
           "BitwardenView.sync" = "Q";
           "BitwardenView.lock" = "W";
           "BitwardenView.logout" = "E";

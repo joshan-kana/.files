@@ -30,6 +30,10 @@ Item {
     property string rootSelection: ""
     property bool bitwardenLoaded: false
     property bool clipboardLoaded: false
+    property bool suspended: false
+    property bool suspendedResultsFocus: false
+    property real suspendedScrollY: 0
+    property int suspendedResultIndex: -1
     readonly property var activeView: activeViewId === "bitwarden" ? bitwardenLoader.item : activeViewId === "clipboard" ? clipboardLoader.item : nestedViewLoader.status === Loader.Ready ? nestedViewLoader.item : null
     readonly property bool nested: activeViewId.length > 0
 
@@ -186,7 +190,7 @@ Item {
 
     Loader {
         id: nestedViewLoader
-        active: palette.nested && !["bitwarden", "clipboard"].includes(palette.activeViewId) && (palette.open || palette.closing)
+        active: palette.nested && !["bitwarden", "clipboard"].includes(palette.activeViewId) && (palette.open || palette.closing || palette.suspended)
         onLoaded: {
             if (!item)
                 return;
@@ -418,17 +422,19 @@ Item {
     }
 
     function dismissOrReset(): void {
-        if (nested && activeView && activeView.detailsOpen) {
-            activeView.closeDetails();
-            results.forceActiveFocus();
-            return;
-        }
         if (helpOpen) {
             helpOpen = false;
-            if (helpResultsFocus)
+            if (nested && activeView && activeView.detailsOpen && bitwardenDetails.item)
+                bitwardenDetails.item.forceActiveFocus();
+            else if (helpResultsFocus)
                 results.forceActiveFocus();
             else
                 search.forceActiveFocus();
+            return;
+        }
+        if (nested && activeView && activeView.detailsOpen) {
+            activeView.closeDetails();
+            results.forceActiveFocus();
             return;
         }
         if (actionMode) {
@@ -693,8 +699,9 @@ Item {
         }) + "\n");
     }
 
-    function queueFileSearch(): void {
-        localResults = [];
+    function queueFileSearch(clearResults = true): void {
+        if (clearResults)
+            localResults = [];
         queuedFileQuery = open && !nested && searchScope === "unified" && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
         if (!queuedFileQuery) {
             fileSearchDebounce.stop();
@@ -706,8 +713,9 @@ Item {
             fileSearchDebounce.restart();
     }
 
-    function queueSymbolSearch(): void {
-        symbolResults = [];
+    function queueSymbolSearch(clearResults = true): void {
+        if (clearResults)
+            symbolResults = [];
         queuedSymbolQuery = open && !nested && ["unified", "emoji"].includes(searchScope) && !parameterTarget && search.text.trim().length >= 2 ? search.text.trim() : "";
         if (!queuedSymbolQuery) {
             symbolSearchDebounce.stop();
@@ -890,7 +898,7 @@ Item {
         interval: motion.normal + (motion.enabled ? 24 : 0)
         onTriggered: {
             palette.closing = false;
-            if (!palette.open && palette.nested)
+            if (!palette.open && !palette.suspended && palette.nested)
                 palette.leaveView();
             // The layer remains until exit animation completion.
         }
@@ -1166,7 +1174,7 @@ Item {
             completePrompt(externalPrompt.id, "", true);
     }
 
-    function show(): void {
+    function show(resume = false): void {
         if (promptActive)
             return;
         invalidateInteraction();
@@ -1174,43 +1182,69 @@ Item {
         // Preserve visibility when reopening during the exit animation.
         open = true;
         closing = false;
+        suspended = false;
         setLauncherSubmap(true);
-        copyFeedback = "";
-        actionMode = false;
-        parameterTarget = null;
-        queueFileSearch();
-        queueSymbolSearch();
-        if (resultModel.values.length === 0) {
+        if (!resume) {
+            copyFeedback = "";
+            actionMode = false;
+            parameterTarget = null;
+        }
+        queueFileSearch(!resume);
+        queueSymbolSearch(!resume);
+        if (!resume && resultModel.values.length === 0) {
             results.currentIndex = -1;
             results.positionViewAtBeginning();
-        } else if (results.currentIndex < 0 || results.currentIndex >= resultModel.values.length) {
+        } else if (!resume && (results.currentIndex < 0 || results.currentIndex >= resultModel.values.length)) {
             results.currentIndex = 0;
         }
+        if (resume && nested && activeView && activeView.resume)
+            activeView.resume();
         search.forceActiveFocus();
+        if (resume)
+            Qt.callLater(() => {
+                if (!palette.open)
+                    return;
+                results.currentIndex = Math.max(-1, Math.min(palette.suspendedResultIndex, displayedModel.values.length - 1));
+                results.contentY = Math.max(0, Math.min(palette.suspendedScrollY, results.contentHeight - results.height));
+                if (palette.suspendedResultsFocus && results.visible)
+                    results.forceActiveFocus();
+                else if (!palette.activeView || !palette.activeView.detailsOpen)
+                    search.forceActiveFocus();
+            });
     }
 
-    function hide(): void {
+    function hide(suspend = false): void {
         if (!open)
             return;
         cancelPrompt();
         invalidateInteraction();
+        if (suspend) {
+            suspendedResultsFocus = results.activeFocus;
+            suspendedScrollY = results.contentY;
+            suspendedResultIndex = results.currentIndex;
+            if (nested && activeView && activeView.suspend)
+                activeView.suspend();
+        }
+        suspended = suspend;
 
-        // Do not momentarily unmap the Wayland surface on close. Its exit
-        // animation must finish before visible changes to false.
+        // Keep the Wayland surface mapped until its exit animation completes.
         closing = motion.enabled;
         open = false;
-        helpOpen = false;
-        actionMode = false;
-        parameterTarget = null;
+        if (!suspend) {
+            helpOpen = false;
+            actionMode = false;
+            parameterTarget = null;
+        }
         fileSocketReconnect.stop();
         fileSearchDebounce.stop();
         symbolSearchDebounce.stop();
-        symbolResults = [];
+        if (!suspend)
+            symbolResults = [];
         indexSocket.connected = false;
         setLauncherSubmap(false);
         if (closing)
             closeTimer.restart();
-        else if (nested)
+        else if (!suspend && nested)
             leaveView();
     }
 
@@ -1218,14 +1252,9 @@ Item {
         if (promptActive)
             return;
         if (open)
-            hide();
-        else {
-            // A direct destination may still be finishing its close animation.
-            // The launcher shortcut always reopens the root palette.
-            if (nested)
-                leaveView();
-            show();
-        }
+            hide(true);
+        else
+            show(suspended);
     }
 
     function identity(entry: var): string {
@@ -1402,8 +1431,10 @@ Item {
                 icon: "edit-copy",
                 key: ""
             });
-        if (entry.kind === "calculation" || entry.kind === "symbol" || entry.kind === "snippet")
+        if (entry.kind === "calculation" || entry.kind === "symbol" || entry.kind === "snippet") {
             options[0].name = "Copy to Clipboard";
+            options[0].key = palette.runtime.shellHint("CommandPalette.confirm") + " COPY";
+        }
         return options;
     }
 
@@ -2028,7 +2059,7 @@ Item {
 
             Row {
                 id: nestedToolbar
-                visible: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.toolbarActions.length > 0 && !palette.actionMode
+                visible: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.toolbarActions.length > 0 && !palette.actionMode && !palette.activeView.detailsOpen
                 spacing: theme.spacing2
                 anchors {
                     top: searchBox.bottom
@@ -2387,7 +2418,24 @@ Item {
                     width: Math.max(1, parent.width - resultCount.implicitWidth - theme.spacing2)
                     runtime: palette.runtime
                     theme: palette.theme
-                    hints: palette.actionMode ? [
+                    hints: palette.activeView && palette.activeView.detailsOpen ? [
+                        {
+                            shortcut: palette.runtime.shellHint("BitwardenDetails.select"),
+                            label: "Field"
+                        },
+                        {
+                            shortcut: palette.runtime.shellHint("BitwardenDetails.copy"),
+                            label: "Copy"
+                        },
+                        {
+                            shortcut: palette.runtime.shellHint("BitwardenDetails.reveal"),
+                            label: "Reveal"
+                        },
+                        {
+                            shortcut: palette.runtime.shellHint("CommandPalette.back"),
+                            label: "Back"
+                        }
+                    ] : palette.actionMode ? [
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.actionMenu"),
                             label: "Results"
@@ -2457,35 +2505,60 @@ Item {
                     visible: !palette.nested && !palette.actionMode && !palette.parameterTarget
                 },
                 {
+                    key: palette.runtime.shellHint("BitwardenDetails.select"),
+                    action: "Select record field",
+                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                },
+                {
+                    key: palette.runtime.shellHint("BitwardenDetails.copy") + " / " + palette.runtime.shellHint("BitwardenDetails.copyAlternate"),
+                    action: "Copy selected field",
+                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                },
+                {
+                    key: palette.runtime.shellHint("BitwardenDetails.reveal"),
+                    action: "Reveal or hide selected sensitive field",
+                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                },
+                {
+                    key: palette.runtime.shellHint("BitwardenDetails.page"),
+                    action: "Scroll the record",
+                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                },
+                {
                     key: palette.runtime.shellHint("CommandPalette.legendTab"),
-                    action: "Switch search and results"
+                    action: "Switch search and results",
+                    visible: !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: search.activeFocus ? palette.runtime.shellHint("CommandPalette.navigateSearch") : palette.runtime.shellHint("CommandPalette.legendSelect"),
-                    action: "Move through results"
+                    action: "Move through results",
+                    visible: !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendPage"),
                     action: "Half-page through results",
-                    visible: !search.activeFocus
+                    visible: !search.activeFocus && !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendEnter"),
-                    action: palette.nested && palette.activeView ? "Run selected " + palette.activeView.title + " action" : "Run selected result"
+                    action: palette.nested && palette.activeView ? "Run selected " + palette.activeView.title + " action" : "Run selected result",
+                    visible: !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.legendShiftEnter"),
-                    action: "Run without closing"
+                    action: "Run without closing",
+                    visible: !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.actionMenu"),
-                    action: "Selected result actions"
+                    action: "Selected result actions",
+                    visible: !(palette.activeView && palette.activeView.detailsOpen)
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.back"),
-                    action: palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
+                    action: palette.activeView && palette.activeView.detailsOpen ? "Back to vault results" : palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
                 }
-            ].filter(entry => entry.visible !== false).concat(palette.nested && palette.activeView ? palette.activeView.toolbarActions.filter(action => !!action.actionId).map(action => ({
+            ].filter(entry => entry.visible !== false).concat(palette.nested && palette.activeView && !palette.activeView.detailsOpen ? palette.activeView.toolbarActions.filter(action => !!action.actionId).map(action => ({
                         key: palette.runtime.shellHint(action.actionId),
                         action: action.title
                     })) : [])
