@@ -50,25 +50,28 @@ def youtrack(path, method="GET", data=None):
         return json.load(response)
 
 
-def existing_issue(source):
-    """Find the issue previously linked to the source pull request."""
+def existing_issue(number, source):
+    """Find the work item by its canonical code-review backlink."""
+    backlink = f"- [PR #{number}]({source})"
     offset = 0
+    matches = []
     while True:
         query = urllib.parse.urlencode(
             {
-                "query": "project: infra",
+                "query": f"project: infra description: {{{source}}}",
                 "fields": "idReadable,description",
                 "$top": 100,
                 "$skip": offset,
             }
         )
         issues = youtrack("/api/issues?" + query)
-        for issue in issues:
-            if re.search(r"^Source PR: " + re.escape(source) + r"$", issue.get("description") or "", re.MULTILINE):
-                return issue["idReadable"]
+        matches.extend(issue["idReadable"] for issue in issues if backlink in (issue.get("description") or "").splitlines())
         if len(issues) < 100:
-            return None
+            break
         offset += len(issues)
+    if len(matches) > 1:
+        raise ValueError("Multiple work items link to the same pull request")
+    return matches[0] if matches else None
 
 
 def preserve_description(issue_id, source, original):
@@ -110,8 +113,8 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, source, event):
-    """Update the issue state when its source PR enters or leaves review."""
+def sync_review_status(issue_id, number, source, event):
+    """Update the issue state only when its sole linked PR changes readiness."""
     transitions = {
         "ready_for_review": ("In Progress", "Review"),
         "converted_to_draft": ("Review", "In Progress"),
@@ -120,7 +123,10 @@ def sync_review_status(issue_id, source, event):
         return
 
     issue = youtrack(f"/api/issues/{issue_id}?fields=description,customFields(name,value(name))")
-    if not re.search(r"^Source PR: " + re.escape(source) + r"$", issue.get("description") or "", re.MULTILINE):
+    description = issue.get("description") or ""
+    backlink = f"- [PR #{number}]({source})"
+    reviews = re.findall(r"(?m)^- \[PR #\d+\]\(https://github\.com/joshan-kana/\.files/pull/\d+\)$", description)
+    if reviews != [backlink]:
         return
 
     current, target = transitions[event]
@@ -152,7 +158,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     body = pr.get("body") or ""
     linked = LINK.search(body)
     titled = TITLE.search(pr["title"])
-    issue_id = (linked.group(1) if linked else None) or (titled.group(1) if titled else None) or existing_issue(source)
+    issue_id = (linked.group(1) if linked else None) or (titled.group(1) if titled else None) or existing_issue(number, source)
 
     if not issue_id:
         description = body.strip()
@@ -164,7 +170,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
             {
                 "project": {"id": "0-8"},
                 "summary": suggested_summary or pr["title"],
-                "description": description + "Source PR: " + source,
+                "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
                 "customFields": [
                     {
                         "name": "Status",
@@ -183,7 +189,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    sync_review_status(issue_id, source, review_event)
+    sync_review_status(issue_id, number, source, review_event)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")
