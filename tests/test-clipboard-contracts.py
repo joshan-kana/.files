@@ -13,7 +13,7 @@ PAYLOAD = b"Private clipboard entry"
 
 
 class ClipboardContracts(unittest.TestCase):
-    """Exercise the pin command without using the user's clipboard."""
+    """Exercise clipboard operations without touching the live selection."""
 
     def setUp(self):
         """Isolate clipboard history, retained data, and external commands."""
@@ -29,7 +29,9 @@ class ClipboardContracts(unittest.TestCase):
         cliphist.write_text(
             "#!/bin/sh\n"
             'case "$1" in\n'
-            '  decode) [ "$2" = 42 ] || exit 2; cat "$XDG_STATE_HOME/history-entry" ;;\n'
+            '  decode) [ "$2" = 42 ] || exit 2; '
+            '[ "$FAKE_DECODE_FAIL" != 1 ] || exit 7; '
+            'cat "$XDG_STATE_HOME/history-entry" ;;\n'
             "  list) printf '42\\tPrivate clipboard entry\\n' ;;\n"
             '  delete) printf "delete\\n" >>"$XDG_STATE_HOME/actions"; '
             '[ "$FAKE_DELETE_FAIL" != 1 ] || exit 7; '
@@ -42,12 +44,6 @@ class ClipboardContracts(unittest.TestCase):
         wl_copy.write_text(
             "#!/bin/sh\n"
             'printf "copy\\n" >>"$XDG_STATE_HOME/actions"\n'
-            "has_sensitive=; has_once=\n"
-            "for argument do\n"
-            '  [ "$argument" != "--sensitive" ] || has_sensitive=1\n'
-            '  [ "$argument" != "--paste-once" ] || has_once=1\n'
-            "done\n"
-            '[ -n "$has_sensitive" ] && [ -n "$has_once" ] || exit 9\n'
             '[ "$FAKE_COPY_FAIL" != 1 ] || exit 8\n'
             'cat >"$XDG_STATE_HOME/clipboard-entry"\n'
         )
@@ -107,29 +103,25 @@ class ClipboardContracts(unittest.TestCase):
         self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
         self.assertEqual(deleted.read_bytes(), b"42\n")
 
-    def test_private_copy_exposes_sensitive_data_before_history_deletion(self):
-        """Only a successful sensitive paste-once handoff permits deletion."""
-        result = self.run_command("private-copy", "42", "TEXT")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "state/clipboard-entry").read_bytes(), PAYLOAD)
-        self.assertEqual((self.root / "state/deleted-ids").read_bytes(), b"42\n")
-        self.assertEqual((self.root / "state/actions").read_text().splitlines(), ["copy", "delete"])
+    def test_copy_keeps_existing_selection_when_history_decode_fails(self):
+        """Missing or corrupt history never clears the previously offered content."""
+        current = self.root / "state/clipboard-entry"
+        current.write_bytes(b"Still-pasteable previous selection")
+        actions = self.root / "state/actions"
 
-    def test_private_copy_failure_preserves_history(self):
-        """A failing clipboard handoff must never destroy the original entry."""
-        result = self.run_command("private-copy", "42", "TEXT", env={**self.env, "FAKE_COPY_FAIL": "1"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.root / "state/deleted-ids").exists())
-        self.assertFalse((self.root / "state/clipboard-entry").exists())
-        self.assertEqual((self.root / "state/actions").read_text().splitlines(), ["copy"])
+        for identifier, env in (
+            ("999999999", self.env),
+            ("42", {**self.env, "FAKE_DECODE_FAIL": "1"}),
+        ):
+            failed = self.run_command("copy", identifier, env=env)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(current.read_bytes(), b"Still-pasteable previous selection")
+            self.assertFalse(actions.exists())
 
-    def test_private_copy_reports_failed_cleanup_without_claiming_copy_failed(self):
-        """When deletion fails after copying, expose that partial success distinctly."""
-        result = self.run_command("private-copy", "42", "TEXT", env={**self.env, "FAKE_DELETE_FAIL": "1"})
-        self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertIn("history removal failed", result.stderr)
-        self.assertEqual((self.root / "state/clipboard-entry").read_bytes(), PAYLOAD)
-        self.assertFalse((self.root / "state/deleted-ids").exists())
+        copied = self.run_command("copy", "42")
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        self.assertEqual(current.read_bytes(), PAYLOAD)
+        self.assertEqual(actions.read_text().splitlines(), ["copy"])
 
     def test_unrecognized_history_identifier_never_reaches_cliphist(self):
         """Reject malformed history identifiers before accessing native history."""

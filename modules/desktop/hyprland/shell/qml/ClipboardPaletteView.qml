@@ -8,20 +8,47 @@ PaletteView {
     id: panel
     title: "Clipboard History"
     placeholder: "Search clipboard history…"
-    primaryLabel: "COPY"
+    primaryLabel: copyProcess.running ? "COPYING" : historyFailed ? "RETRY" : "COPY"
     minimumHeight: 590
     maximumHeight: 810
     emptyMessage: queryProcess.running ? "LOADING HISTORY" : query.length ? "NO MATCHES" : "CLIPBOARD HISTORY IS EMPTY"
-    feedback: copyFeedback
-    preview: clipboardPreview
-    toolbar: clipboardFilters
-    toolbarHeight: 34
+    feedback: copyFeedback || (historyFailed ? "HISTORY LOAD FAILED" : "")
+    previewKind: "clipboard"
+    toolbarActions: [
+        {
+            action: "all",
+            title: "All",
+            icon: "󰅌",
+            active: panel.kindFilter === "all"
+        },
+        {
+            action: "TEXT",
+            title: "Text",
+            icon: "󰉿",
+            active: panel.kindFilter === "TEXT"
+        },
+        {
+            action: "IMAGE",
+            title: "Images",
+            icon: "󰈙",
+            active: panel.kindFilter === "IMAGE"
+        },
+        {
+            action: "pinned",
+            title: "Pinned",
+            icon: "󰆓",
+            active: panel.kindFilter === "pinned"
+        }
+    ]
+    onToolbarAction: action => panel.kindFilter = action
+    toolbarHeight: 44
     property bool visibleNow: false
     property var historyEntries: []
     property bool refreshQueued: false
+    property bool historyFailed: false
+    property bool previewFailed: false
     property string kindFilter: "all"
     property bool hideAfterCopy: false
-    property bool privateCopyPending: false
     property string copyFeedback: ""
     property string previewText: ""
     property var previewTextEntryId: -1
@@ -31,15 +58,33 @@ PaletteView {
     readonly property var currentEntry: selectedEntry
     readonly property string selectedText: currentEntry && currentEntry.kind === "TEXT" ? (previewTextEntryId === currentEntry.id ? previewText : currentEntry.preview) : ""
     readonly property var filteredEntries: ContextActions.historyFilter(historyEntries, query, kindFilter)
-    entries: filteredEntries.map(entry => Object.assign({}, entry, {
+    entries: (historyFailed ? [
+            {
+                id: "__retry__",
+                name: "Retry Clipboard History",
+                genericName: "Could not load ordinary history",
+                icon: "view-refresh",
+                kind: "action",
+                key: ""
+            }
+        ] : []).concat(filteredEntries.filter(entry => !historyFailed || entry.pinned).map(entry => Object.assign({}, entry, {
             name: entry.preview || "[empty entry]",
             genericName: (entry.pinned ? "Pinned · " : "") + entry.kind,
             icon: entry.kind === "IMAGE" ? "image-x-generic" : entry.kind === "TEXT" ? "text-x-generic" : "application-octet-stream",
             key: ""
-        }))
+        })))
 
-    onActivated: (entry, keepOpen) => panel.copyEntry(entry, !keepOpen)
+    onActivated: (entry, keepOpen) => {
+        if (entry.id === "__retry__")
+            panel.refresh();
+        else
+            panel.copyEntry(entry, !keepOpen);
+    }
     onActionExecuted: (entry, action, keepOpen) => panel.executeClipboardAction(entry, action, keepOpen)
+
+    function activateMissing(): void {
+        copyFeedback = queryProcess.running ? "LOADING HISTORY" : historyFailed ? "HISTORY LOAD FAILED" : "NO RESULT SELECTED";
+    }
 
     function entered(): void {
         visibleNow = true;
@@ -52,12 +97,50 @@ PaletteView {
     function leaving(): void {
         visibleNow = false;
         refreshQueued = false;
+        clipboardChangeDebounce.stop();
         if (!previewProcess.running)
             clearPreviewFiles();
     }
 
     function actionsFor(entry): var {
+        if (entry && entry.id === "__retry__")
+            return [
+                {
+                    kind: "paletteAction",
+                    action: "retry",
+                    name: "Retry Clipboard History",
+                    icon: "view-refresh",
+                    key: ""
+                }
+            ];
         return ContextActions.clipboardActions(entry, !!(entry && entry.id === previewTextEntryId && ContextActions.safeWebUrl(previewText)));
+    }
+
+    // Also observe directory creation: FileView cannot watch a database
+    // that does not exist on a fresh installation.
+    FileView {
+        path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/cliphist"
+        watchChanges: panel.visibleNow
+        preload: false
+        printErrors: false
+        onFileChanged: clipboardChangeDebounce.restart()
+    }
+
+    FileView {
+        path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/cliphist/db"
+        watchChanges: panel.visibleNow
+        preload: false
+        printErrors: false
+        onFileChanged: clipboardChangeDebounce.restart()
+    }
+
+    Timer {
+        id: clipboardChangeDebounce
+        interval: 500
+        onTriggered: {
+            if (panel.visibleNow)
+                panel.refresh();
+        }
     }
 
     property StdioCollector queryOutput: StdioCollector {}
@@ -78,10 +161,15 @@ PaletteView {
         stderr: panel.queryError
 
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0)
+            panel.historyFailed = exitCode !== 0;
+            if (exitCode === 0) {
                 panel.historyEntries = panel.parseHistory(panel.queryOutput.text);
-            else
-                panel.historyEntries = [];
+                if (panel.copyFeedback === "HISTORY LOAD FAILED")
+                    panel.copyFeedback = "";
+            } else {
+                panel.historyEntries = panel.parseHistory(panel.queryOutput.text).filter(entry => entry.pinned);
+                panel.copyFeedback = "HISTORY LOAD FAILED · PINS AVAILABLE";
+            }
             if (panel.refreshQueued) {
                 panel.refreshQueued = false;
                 Qt.callLater(() => {
@@ -96,6 +184,8 @@ PaletteView {
     property Process previewProcess: Process {
         stdout: panel.previewOutput
         onExited: (exitCode, exitStatus) => {
+            if (panel.currentEntry && panel.currentEntry.id === panel.previewJobId)
+                panel.previewFailed = exitCode !== 0;
             if (exitCode === 0 && panel.currentEntry && panel.visibleNow && panel.currentEntry.id === panel.previewJobId && (panel.previewJobKind === "text" || panel.currentEntry.kind === "IMAGE")) {
                 if (panel.previewJobKind === "text") {
                     panel.previewText = panel.previewOutput.text.slice(0, 8192);
@@ -124,6 +214,7 @@ PaletteView {
         previewTextEntryId = -1;
         previewText = "";
         previewImagePath = "";
+        previewFailed = false;
         if (visibleNow)
             previewTimer.restart();
     }
@@ -153,9 +244,7 @@ PaletteView {
         stderr: panel.copyError
         onExited: (exitCode, exitStatus) => {
             const success = exitCode === 0;
-            const incomplete = panel.privateCopyPending && exitCode === 3;
-            panel.privateCopyPending = false;
-            panel.copyFeedback = incomplete ? "COPIED · HISTORY NOT REMOVED" : success ? "COPIED" : "COPY FAILED";
+            panel.copyFeedback = success ? "COPIED" : "COPY FAILED";
             if (success && panel.hideAfterCopy)
                 panel.closeRequested();
             panel.hideAfterCopy = false;
@@ -248,31 +337,33 @@ PaletteView {
     }
 
     function copyEntry(entry: var, closeOnSuccess: bool): bool {
-        if (!entry || copyProcess.running)
+        if (copyProcess.running) {
+            copyFeedback = "COPY IN PROGRESS";
             return false;
-        const tool = entry.pinned ? runtime.clipboardOperations : runtime.clipboardCopy;
-        if (!tool)
+        }
+        if (!entry) {
+            activateMissing();
             return false;
+        }
+        if (!runtime.clipboardOperations) {
+            copyFeedback = "COPY UNAVAILABLE";
+            return false;
+        }
         hideAfterCopy = closeOnSuccess;
         copyFeedback = "COPYING";
-        copyProcess.exec(entry.pinned ? [tool, "copy", entry.id] : [tool, String(entry.id)]);
+        copyProcess.exec([runtime.clipboardOperations, "copy", String(entry.id)]);
         return true;
     }
 
     function executeClipboardAction(entry: var, action: string, keepOpen: bool): void {
         if (!entry)
             return;
-        if (action === "copy") {
-            copyEntry(entry, !keepOpen);
+        if (entry.id === "__retry__" && action === "retry") {
+            refresh();
             return;
         }
-        if (action === "privateCopy") {
-            if (entry.pinned || entry.kind === "BINARY" || copyProcess.running || !runtime.clipboardOperations)
-                return;
-            hideAfterCopy = !keepOpen;
-            privateCopyPending = true;
-            copyFeedback = "COPYING ONCE · REMOVING HISTORY";
-            copyProcess.exec([runtime.clipboardOperations, "private-copy", String(entry.id), entry.kind]);
+        if (action === "copy") {
+            copyEntry(entry, !keepOpen);
             return;
         }
         if (action === "openLink") {
@@ -293,132 +384,5 @@ PaletteView {
             return;
         copyFeedback = "APPLYING";
         operationProcess.exec(command);
-    }
-
-    Component {
-        id: clipboardFilters
-        Row {
-            height: 34
-            spacing: panel.theme.spacing2
-            Repeater {
-                model: [
-                    {
-                        id: "all",
-                        name: "All"
-                    },
-                    {
-                        id: "TEXT",
-                        name: "Text"
-                    },
-                    {
-                        id: "IMAGE",
-                        name: "Images"
-                    },
-                    {
-                        id: "pinned",
-                        name: "Pinned"
-                    }
-                ]
-                delegate: ShellAction {
-                    required property var modelData
-                    width: Math.max(74, implicitWidth)
-                    height: 34
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    motion: panel.motion
-                    compact: true
-                    title: modelData.name
-                    active: panel.kindFilter === modelData.id
-                    onActivated: panel.kindFilter = modelData.id
-                }
-            }
-        }
-    }
-
-    Component {
-        id: clipboardPreview
-        ShellSurface {
-            anchors.fill: parent
-            theme: panel.theme
-            motion: panel.motion
-            surfaceLayer: ShellSurface.Group
-            cornerRadius: panel.theme.radiusMedium
-            clip: true
-
-            Column {
-                anchors {
-                    fill: parent
-                    margins: panel.theme.spacing4
-                }
-                spacing: panel.theme.spacing3
-
-                ShellText {
-                    width: parent.width
-                    runtime: panel.runtime
-                    theme: panel.theme
-                    text: panel.currentEntry ? (panel.currentEntry.pinned ? "PINNED · " : "") + panel.currentEntry.kind : "SELECTED ITEM"
-                    color: panel.theme.readableRoleColor("clipboard")
-                    font.pixelSize: panel.theme.fontSize(12)
-                    font.weight: Font.DemiBold
-                }
-
-                ShellSurface {
-                    width: parent.width
-                    height: Math.max(80, parent.height - panel.theme.fontSize(70))
-                    theme: panel.theme
-                    motion: panel.motion
-                    surfaceLayer: ShellSurface.Control
-                    cornerRadius: panel.theme.radiusMedium
-                    clip: true
-
-                    Flickable {
-                        id: previewScroll
-                        anchors {
-                            fill: parent
-                            margins: panel.theme.spacing3
-                        }
-                        visible: !!panel.currentEntry && panel.currentEntry.kind === "TEXT"
-                        contentHeight: previewText.implicitHeight
-                        contentWidth: width
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        Text {
-                            id: previewText
-                            width: previewScroll.width
-                            text: panel.selectedText
-                            wrapMode: Text.WrapAnywhere
-                            color: panel.theme.textStrong
-                            font.family: panel.runtime.fontMono
-                            font.pixelSize: panel.theme.fontSize(12)
-                            textFormat: Text.PlainText
-                        }
-                    }
-
-                    Image {
-                        anchors {
-                            fill: parent
-                            margins: panel.theme.spacing2
-                        }
-                        visible: !!panel.currentEntry && panel.currentEntry.kind === "IMAGE" && panel.previewImagePath.length > 0
-                        source: panel.previewImagePath.length > 0 ? "file://" + panel.previewImagePath : ""
-                        asynchronous: true
-                        cache: false
-                        fillMode: Image.PreserveAspectFit
-                    }
-
-                    ShellText {
-                        anchors.centerIn: parent
-                        width: parent.width - panel.theme.spacing5 * 2
-                        visible: !!panel.currentEntry && panel.currentEntry.kind !== "TEXT" && panel.previewImagePath.length === 0
-                        text: panel.currentEntry && panel.currentEntry.kind === "IMAGE" ? "Loading image preview…" : "No preview available"
-                        runtime: panel.runtime
-                        theme: panel.theme
-                        wrapMode: Text.WordWrap
-                        horizontalAlignment: Text.AlignHCenter
-                        color: panel.theme.textMuted
-                    }
-                }
-            }
-        }
     }
 }

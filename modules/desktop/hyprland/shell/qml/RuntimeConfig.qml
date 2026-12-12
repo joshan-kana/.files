@@ -30,7 +30,6 @@ QtObject {
     readonly property string findmnt: root.configData.tools.findmnt
     readonly property string df: root.configData.tools.df
     readonly property string copyText: root.configData.tools.copyText
-    readonly property string clipboardCopy: root.configData.tools.clipboardCopy
     readonly property string clipboardPreview: root.configData.tools.clipboardPreview
     readonly property string clipboardOperations: root.configData.tools.clipboardOperations
     readonly property string lockSession: root.configData.tools.lockSession
