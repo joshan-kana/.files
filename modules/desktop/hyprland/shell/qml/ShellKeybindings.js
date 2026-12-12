@@ -173,12 +173,14 @@ function resolvedActionChord(registry, action) {
   if (!entry || entry.literal === true || typeof entry.template !== "string")
     return "";
   const navigation = entry.template.match(
-    /^NAV_KEY_(UP|DOWN|LEFT|RIGHT)_(PRIMARY(?:_SHIFT)?|ARROW)$/,
+    /^NAV_KEY_(UP|DOWN|LEFT|RIGHT)_(PRIMARY(?:_SHIFT)?|ARROW(?:_SHIFT)?)$/,
   );
   if (navigation) {
     const [, direction, variant] = navigation;
     const slot =
-      registry.navigation[direction.toLowerCase()][variant === "ARROW" ? 1 : 0];
+      registry.navigation[direction.toLowerCase()][
+        variant.startsWith("ARROW") ? 1 : 0
+      ];
     const key = assigned(registry, entry.scope, slot);
     return variant.endsWith("_SHIFT")
       ? `${assigned(registry, entry.scope, "Shift")}+${key}`
@@ -215,7 +217,7 @@ function hint(registry, action) {
     const separator = entry.separator ?? " / ";
     if (entry.compactModifiers && shortcuts.length > 1) {
       const prefix =
-        shortcuts[0].match(/^(?:(?:SHIFT|CTRL|ALT|SUPER)\+)+/)?.[0] ?? "";
+        shortcuts[0].match(/^(?:(?:SHIFT|CTRL|ALT|SUPER)\+)+/i)?.[0] ?? "";
       if (
         prefix &&
         shortcuts.every(
@@ -235,6 +237,17 @@ function hint(registry, action) {
   }
   const resolved = resolvedActionChord(registry, action);
   if (resolved) {
+    if (entry.template.endsWith("_ARROW_SHIFT"))
+      return resolved.replace(
+        /\b(UP|DOWN|LEFT|RIGHT)\b/g,
+        (key) =>
+          ({
+            UP: "↑",
+            DOWN: "↓",
+            LEFT: "←",
+            RIGHT: "→",
+          })[key],
+      );
     if (entry.template.startsWith("NAV_KEY_"))
       return resolved.replace(
         /\b(UP|DOWN|LEFT|RIGHT)\b/g,
