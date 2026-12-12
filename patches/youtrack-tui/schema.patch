@@ -1,18 +1,21 @@
 diff --git a/app.json b/app.json
-index f275bd3..ece921a 100644
+index f275bd3..32162fe 100644
 --- a/app.json
 +++ b/app.json
-@@ -104,6 +104,9 @@
-         "customFieldsToReturn": [
-           "Type",
-           "State",
-+          "Status",
-+          "Stage",
-+          "Workflow State",
-           "Assignee",
-           "Priority"
-         ],
-@@ -130,8 +133,8 @@
+@@ -101,12 +101,6 @@
+           "bind": "params.query",
+           "fallback": ""
+         },
+-        "customFieldsToReturn": [
+-          "Type",
+-          "State",
+-          "Assignee",
+-          "Priority"
+-        ],
+         "offset": {
+           "bind": "params.offset",
+           "fallback": 0
+@@ -130,8 +124,8 @@
            "width": 42
          },
          {
@@ -23,7 +26,7 @@ index f275bd3..ece921a 100644
            "width": 16
          },
          {
-@@ -229,9 +232,9 @@
+@@ -229,9 +223,9 @@
            "field": "project"
          },
          {
@@ -37,7 +40,7 @@ index f275bd3..ece921a 100644
          {
            "field": "customFields.Priority",
 diff --git a/generation.lock.json b/generation.lock.json
-index 5744c15..d80325c 100644
+index 5744c15..0984a86 100644
 --- a/generation.lock.json
 +++ b/generation.lock.json
 @@ -4,16 +4,16 @@
@@ -50,15 +53,15 @@ index 5744c15..d80325c 100644
      "app": {
 -      "hash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
 -      "approvedAt": "2026-08-13T10:56:13.627Z"
-+      "hash": "873c249a68a00f74478cb2647b89cdbb0877b29993fd4bea89e0004a6add8ad4",
-+      "approvedAt": "2026-12-12T13:12:11.829Z"
++      "hash": "02e0e3efb3a68a3e371a2bc83c29102a05dc3f366cddc35845d444af6398d6f5",
++      "approvedAt": "2026-12-12T13:53:50.476Z"
      }
    },
 -  "sourceHash": "5139d7466b64f50134d906506033857404eefa3c2367e8c6b4cc5d186a16de7e",
 +  "sourceHash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d",
    "domainHash": "2b0545136f15beda77429b1bc5794106f03e14b9dd23660cd6308c3bb5452ee7",
 -  "appHash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
-+  "appHash": "873c249a68a00f74478cb2647b89cdbb0877b29993fd4bea89e0004a6add8ad4",
++  "appHash": "02e0e3efb3a68a3e371a2bc83c29102a05dc3f366cddc35845d444af6398d6f5",
    "coverage": {
      "mapped": [
        {
@@ -1293,20 +1296,23 @@ index 040144a..73844f5 100644
 +  "hash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d"
  }
 diff --git a/src/generated/app.ts b/src/generated/app.ts
-index 21156e4..763c238 100644
+index 21156e4..5344388 100644
 --- a/src/generated/app.ts
 +++ b/src/generated/app.ts
-@@ -107,6 +107,9 @@ export const app = {
-         "customFieldsToReturn": [
-           "Type",
-           "State",
-+          "Status",
-+          "Stage",
-+          "Workflow State",
-           "Assignee",
-           "Priority"
-         ],
-@@ -133,8 +136,8 @@ export const app = {
+@@ -104,12 +104,6 @@ export const app = {
+           "bind": "params.query",
+           "fallback": ""
+         },
+-        "customFieldsToReturn": [
+-          "Type",
+-          "State",
+-          "Assignee",
+-          "Priority"
+-        ],
+         "offset": {
+           "bind": "params.offset",
+           "fallback": 0
+@@ -133,8 +127,8 @@ export const app = {
            "width": 42
          },
          {
@@ -1317,7 +1323,7 @@ index 21156e4..763c238 100644
            "width": 16
          },
          {
-@@ -232,9 +235,9 @@ export const app = {
+@@ -232,9 +226,9 @@ export const app = {
            "field": "project"
          },
          {
@@ -1331,7 +1337,7 @@ index 21156e4..763c238 100644
          {
            "field": "customFields.Priority",
 diff --git a/src/generated/manifest.json b/src/generated/manifest.json
-index d7e8c23..ead9dbb 100644
+index d7e8c23..738f18b 100644
 --- a/src/generated/manifest.json
 +++ b/src/generated/manifest.json
 @@ -2,7 +2,7 @@
@@ -1339,7 +1345,7 @@ index d7e8c23..ead9dbb 100644
    "files": {
      "domain.ts": "db3df9dc7c5a4786ba936938348177e10d7b1ca1d6b66307f7ccb6e49b9d78c2",
 -    "app.ts": "0600da9b09d35ee5aaeec71fcc2a954d19add480848b6979ce41388e288532c8",
-+    "app.ts": "ebecefc53d3421ea6b5f57d6a7f406bee6b9de91a267ce42293ee742854f50aa",
++    "app.ts": "de38ec198fa9f7b16d89adddbfee15241d6ea1f7ee8393632807d5b8e9933aba",
      "operations.ts": "47a82b12cdf640edb9be4bbb5c917b81db4eeb1ac5e36870df129f416902d251"
    }
  }

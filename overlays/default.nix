@@ -10,8 +10,8 @@ _: {
     ./configarr
     ./cosmic-noir-icons
     ./gh-dash
+    ./yt-tui
     ./youtrack-tui
-    ./youtrack-mcp-tui
     ./hypr-persist
     ./hyprland
     ./gimp
