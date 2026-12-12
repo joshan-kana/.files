@@ -25,6 +25,7 @@ QtObject {
     readonly property string resourceProbe: root.configData.tools.resourceProbe
     readonly property string resourceProcess: root.configData.tools.resourceProcess
     readonly property string inputSettings: root.configData.tools.inputSettings
+    readonly property string keyboardPreset: root.configData.tools.keyboardPreset || ""
     readonly property string portalPermissions: root.configData.tools.portalPermissions
     readonly property string findmnt: root.configData.tools.findmnt
     readonly property string df: root.configData.tools.df

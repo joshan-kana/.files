@@ -28,8 +28,21 @@ Item {
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"
     readonly property string view: preferences.value("view")
     readonly property string boardId: preferences.value("keyboard")
-    readonly property var installedBoards: parseBoardIndex(boardIndex.text())
-    readonly property var keyboardProfile: parseProfile(boardFile.text())
+    readonly property var builtInProfile: parseProfile(builtInBoard.text())
+    readonly property var installedBoards: {
+        const profiles = parseBoardIndex(boardIndex.text());
+        if (builtInProfile.keys.length && !profiles.some(item => item.id === "us-ansi"))
+            profiles.push({
+                id: "us-ansi",
+                name: builtInProfile.name,
+                short: builtInProfile.short || "US"
+            });
+        return profiles.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    readonly property var keyboardProfile: {
+        const personal = parseProfile(boardFile.text());
+        return personal.keys.length ? personal : boardId === "us-ansi" ? builtInProfile : personal;
+    }
     readonly property var keyboardMatches: open && view === "keyboard" ? ShortcutMap.matches(keyboardProfile, filteredBindings, modifierFilter, layerIndex) : ({})
     readonly property var searchResults: open && view === "keyboard" && query.trim().length > 0 ? ShortcutMap.search(preparedIndex, query, modifierFilter) : []
     property int searchIndex: 0
@@ -62,6 +75,12 @@ Item {
                 view: value => value === "list" || value === "keyboard",
                 keyboard: value => typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value)
             })
+    }
+
+    FileView {
+        id: builtInBoard
+        path: window.runtime.keyboardPreset
+        printErrors: false
     }
 
     FileView {

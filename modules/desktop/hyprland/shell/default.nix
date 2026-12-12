@@ -1841,15 +1841,22 @@ in
         }) (lib.filter (binding: binding.id != null) keybindings)
       );
 
+      keyboardPython = pkgs.python3.withPackages (ps: [
+        ps.keymap-drawer
+        ps.json5
+      ]);
+
+      builtInKeyboard =
+        pkgs.runCommand "desktop-shell-us-ansi" { nativeBuildInputs = [ keyboardPython ]; }
+          ''
+            python3 ${./scripts/keyboard-profiles.py} --directory "$out" preset us-ansi
+          '';
+
       keyboardProfiles = pkgs.writeShellApplication {
         name = "desktop-shell-keyboards";
-        runtimeInputs = [
-          (pkgs.python3.withPackages (ps: [
-            ps.keymap-drawer
-            ps.json5
-          ]))
-        ];
+        runtimeInputs = [ keyboardPython ];
         text = ''
+          export DESKTOP_SHELL_BUILTIN_KEYBOARD=${lib.escapeShellArg "${builtInKeyboard}/us-ansi.json"}
           exec python3 ${./scripts/keyboard-profiles.py} "$@"
         '';
       };
@@ -2009,6 +2016,7 @@ in
           emojiTest = "${pkgs.unicode-emoji}/share/unicode/emoji/emoji-test.txt";
           resourceProbe = lib.getExe resourceProbe;
           resourceProcess = lib.getExe resourceProcess;
+          keyboardPreset = "${builtInKeyboard}/us-ansi.json";
           inputSettings = lib.getExe inputSettings;
           portalPermissions = lib.getExe portalPermissions;
           findmnt = lib.getExe' pkgs.util-linux "findmnt";
