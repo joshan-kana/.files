@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import "DesktopIcons.js" as DesktopIcons
@@ -673,8 +674,20 @@ Item {
         }
 
         Item {
+            id: sheetContent
             anchors.fill: parent
             anchors.margins: window.theme.spacing5
+            opacity: window.theme.shellGlassEnabled ? 1 - scopedHelp.opacity * 0.56 : 1
+            layer.enabled: scopedHelp.visible && window.theme.shellGlassEnabled
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blur: scopedHelp.opacity
+                blurMax: 48
+                maskEnabled: true
+                maskSource: helpBlurMask
+                autoPaddingEnabled: false
+            }
 
             Item {
                 id: header
@@ -1654,12 +1667,21 @@ Item {
             }
         }
 
+        EdgeFeatherMask {
+            id: helpBlurMask
+            anchors.fill: sheetContent
+            active: scopedHelp.visible && window.theme.shellGlassEnabled
+        }
+
         WidgetHelp {
+            id: scopedHelp
             anchors.fill: parent
             runtime: window.runtime
             theme: window.theme
             motion: window.motion
             open: window.helpOpen
+            backdropRadius: window.theme.radiusPanel
+            contentArea: sheetContent
             title: "Shortcut sheet controls"
             bindings: [
                 {
