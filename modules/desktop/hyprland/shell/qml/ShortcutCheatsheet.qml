@@ -7,6 +7,10 @@ import "KeyboardShortcutMap.js" as ShortcutMap
 
 Item {
     id: window
+    Keys.onPressed: event => {
+        if (!keySink.activeFocus)
+            window.handleNavigation(event);
+    }
     // Pre-constructed content hosted by the single permanent modal layer.
     property var screen: null
 
@@ -27,8 +31,11 @@ Item {
         })
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"
     readonly property string view: preferences.value("view")
-    onViewChanged: if (view === "keyboard")
-        Qt.callLater(window.restoreCamera)
+    onViewChanged: {
+        previewHoveredKey = "";
+        if (view === "keyboard")
+            Qt.callLater(window.restoreCamera);
+    }
     readonly property string boardId: preferences.value("keyboard")
     readonly property var builtInProfile: parseProfile(builtInBoard.text())
     readonly property var installedBoards: {
@@ -52,6 +59,7 @@ Item {
     property real zoomPercent: 100
     property real lastMagnification: 200
     property string hoveredKey: ""
+    property string previewHoveredKey: ""
     property point lastHoverPosition: Qt.point(-1, -1)
     property point blockedHoverPosition: Qt.point(-1, -1)
     property bool hoverBlocked: false
@@ -71,11 +79,14 @@ Item {
     readonly property bool resultOverflow: view === "keyboard" && search.activeFocus && searchList.contentHeight > searchList.height + 1
     readonly property bool detailsOverflow: view === "keyboard" && !query.trim().length && detailsViewport.contentHeight > detailsViewport.height + 1
     onSearchResultsChanged: searchIndex = Math.max(0, Math.min(searchIndex, searchResults.length - 1))
-    readonly property string inspectedKey: hoveredKey || selectedKey
+    onQueryChanged: previewHoveredKey = ""
+    readonly property string inspectedKey: hoveredKey || previewHoveredKey || selectedKey
+    readonly property string detailsKey: hoveredKey || selectedKey
     readonly property var inspectedAssignment: ShortcutMap.effectiveKey(keyboardProfile, layerIndex, inspectedKey)
     onKeyboardProfileChanged: {
         searchIndex = 0;
         selectedEncoder = "";
+        previewHoveredKey = "";
         if (keyboardProfile.keys.length)
             Qt.callLater(window.restoreCamera);
     }
@@ -442,31 +453,36 @@ Item {
     }
 
     function handleNavigation(event: var): void {
-        if (event.isAutoRepeat && event.key === window.runtime.shellKeyCode("help", "Escape")) {
+        const matches = action => window.runtime.shellMatchesHint(action, event.key, event.modifiers);
+        const pageUp = matches("ShortcutCheatsheet.pageUp");
+        const pageDown = matches("ShortcutCheatsheet.pageDown");
+        const halfPageUp = matches("ShortcutCheatsheet.halfPageUp");
+        const halfPageDown = matches("ShortcutCheatsheet.halfPageDown");
+        const back = matches(helpOpen || search.activeFocus ? "ShortcutCheatsheet.back" : "ShortcutCheatsheet.close");
+        if (back) {
+            if (!event.isAutoRepeat) {
+                if (helpOpen)
+                    helpOpen = false;
+                else if (search.activeFocus)
+                    keySink.forceActiveFocus();
+                else
+                    window.hide();
+            }
             event.accepted = true;
-            return;
-        }
-        if (event.key === window.runtime.shellKeyCode("help", "Escape")) {
-            if (helpOpen)
-                helpOpen = false;
-            else if (search.activeFocus)
-                keySink.forceActiveFocus();
-            else
-                window.hide();
+        } else if ((helpOpen || !search.activeFocus) && matches("HubTabs.help")) {
+            if (!event.isAutoRepeat)
+                helpPress.trigger();
             event.accepted = true;
         } else if (helpOpen) {
-            if (event.key === window.runtime.shellKeyCode("help", "Question")) {
-                if (!event.isAutoRepeat)
-                    helpPress.trigger();
-                event.accepted = true;
-            }
-        } else if (view === "keyboard" && search.activeFocus && query.trim() && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            event.accepted = true;
+        } else if (view === "keyboard" && search.activeFocus && query.trim() && (window.runtime.shellNavigates("help", "up", event.key, "arrows", event.modifiers) || window.runtime.shellNavigates("help", "down", event.key, "arrows", event.modifiers))) {
+            const down = window.runtime.shellNavigates("help", "down", event.key, "arrows", event.modifiers);
             if (searchResults.length) {
-                searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (event.key === Qt.Key_Down ? 1 : -1)));
+                searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (down ? 1 : -1)));
                 searchList.positionViewAtIndex(searchIndex, ListView.Contain);
             }
             event.accepted = true;
-        } else if (view === "keyboard" && search.activeFocus && query.trim() && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        } else if (view === "keyboard" && search.activeFocus && query.trim() && matches("ShortcutCheatsheet.locate")) {
             if (!event.isAutoRepeat) {
                 if (searchList.currentItem)
                     searchList.activateSelected();
@@ -474,27 +490,26 @@ Item {
                     jumpToResult(searchIndex);
             }
             event.accepted = true;
-        } else if (view === "keyboard" && search.activeFocus && resultOverflow && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
-            searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (event.key === Qt.Key_PageDown ? 1 : -1) * Math.max(1, Math.floor(searchList.height / window.theme.minActionTarget))));
+        } else if (view === "keyboard" && search.activeFocus && resultOverflow && (pageUp || pageDown)) {
+            searchIndex = Math.max(0, Math.min(searchResults.length - 1, searchIndex + (pageDown ? 1 : -1) * Math.max(1, Math.floor(searchList.height / window.theme.minActionTarget))));
             searchList.positionViewAtIndex(searchIndex, ListView.Contain);
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && detailsOverflow && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown || event.key === window.runtime.shellKeyCode("help", "U") || event.key === window.runtime.shellKeyCode("help", "D"))) {
+        } else if (view === "keyboard" && !search.activeFocus && detailsOverflow && (pageUp || pageDown || halfPageUp || halfPageDown)) {
             const owner = detailsViewport;
-            const delta = (event.key === Qt.Key_PageDown || event.key === window.runtime.shellKeyCode("help", "D") ? 1 : -1) * owner.height * 0.8;
+            const delta = (pageDown || halfPageDown ? 1 : -1) * owner.height * 0.8;
             owner.contentY = Math.max(0, Math.min(owner.contentHeight - owner.height, owner.contentY + delta));
             event.accepted = true;
-        } else if (event.key === window.runtime.shellKeyCode("help", "Tab")) {
-            if (search.activeFocus)
-                keySink.forceActiveFocus();
-            else
-                search.forceActiveFocus();
+        } else if (matches("ShortcutCheatsheet.navigate")) {
+            if (!event.isAutoRepeat) {
+                if (search.activeFocus)
+                    keySink.forceActiveFocus();
+                else
+                    search.forceActiveFocus();
+            }
             event.accepted = true;
-        } else if (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "Slash")) {
-            search.forceActiveFocus();
-            event.accepted = true;
-        } else if (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "Question")) {
+        } else if (!search.activeFocus && matches("ShortcutCheatsheet.search")) {
             if (!event.isAutoRepeat)
-                helpPress.trigger();
+                search.forceActiveFocus();
             event.accepted = true;
         } else if (!search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.viewList", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
@@ -564,17 +579,17 @@ Item {
         } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "down", event.key, "all", event.modifiers)) {
             moveSelection("down");
             event.accepted = true;
-        } else if (view === "list" && window.runtime.shellNavigates("help", "up", event.key, search.activeFocus ? "arrows" : "all")) {
+        } else if (view === "list" && window.runtime.shellNavigates("help", "up", event.key, search.activeFocus ? "arrows" : "all", event.modifiers)) {
             flick.contentY = Math.max(0, flick.contentY - 72);
             event.accepted = true;
-        } else if (view === "list" && window.runtime.shellNavigates("help", "down", event.key, search.activeFocus ? "arrows" : "all")) {
+        } else if (view === "list" && window.runtime.shellNavigates("help", "down", event.key, search.activeFocus ? "arrows" : "all", event.modifiers)) {
             flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), flick.contentY + 72);
             event.accepted = true;
-        } else if (view === "list" && (event.key === window.runtime.shellKeyCode("help", "PageUp") || (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "U")))) {
-            flick.contentY = Math.max(0, flick.contentY - flick.height * (event.key === window.runtime.shellKeyCode("help", "U") ? 0.5 : 0.8));
+        } else if (view === "list" && (pageUp || (!search.activeFocus && halfPageUp))) {
+            flick.contentY = Math.max(0, flick.contentY - flick.height * (halfPageUp ? 0.5 : 0.8));
             event.accepted = true;
-        } else if (view === "list" && (event.key === window.runtime.shellKeyCode("help", "PageDown") || (!search.activeFocus && event.key === window.runtime.shellKeyCode("help", "D")))) {
-            flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), flick.contentY + flick.height * (event.key === window.runtime.shellKeyCode("help", "D") ? 0.5 : 0.8));
+        } else if (view === "list" && (pageDown || (!search.activeFocus && halfPageDown))) {
+            flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), flick.contentY + flick.height * (halfPageDown ? 0.5 : 0.8));
             event.accepted = true;
         }
     }
@@ -583,6 +598,7 @@ Item {
         closeTimer.stop();
         open = true;
         closing = false;
+        previewHoveredKey = "";
         search.text = "";
         flick.contentY = 0;
         keySink.forceActiveFocus();
@@ -594,6 +610,7 @@ Item {
         if (!open)
             return;
         cameraSaveDelay.stop();
+        previewHoveredKey = "";
         saveCamera();
 
         // Keep the Wayland surface alive throughout the exit animation.
@@ -1175,7 +1192,7 @@ Item {
                                 layerIndex: window.layerIndex
                                 matches: window.keyboardMatches
                                 selectedKey: window.selectedKey
-                                hoveredKey: window.hoveredKey
+                                hoveredKey: window.hoveredKey || window.previewHoveredKey
                                 onKeySelected: id => {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
@@ -1349,7 +1366,7 @@ Item {
                             width: parent.width
                             spacing: window.theme.spacing1
                             Repeater {
-                                model: window.inspectedKey ? (window.keyboardMatches[window.inspectedKey] || []) : window.previewBindings()
+                                model: window.detailsKey ? (window.keyboardMatches[window.detailsKey] || []) : window.previewBindings()
                                 delegate: Item {
                                     id: detailRow
                                     required property var modelData
@@ -1378,7 +1395,9 @@ Item {
                                         HoverHandler {
                                             onHoveredChanged: {
                                                 if (hovered)
-                                                    window.selectedKey = detailRow.modelData.physicalId;
+                                                    window.previewHoveredKey = detailRow.modelData.physicalId;
+                                                else if (window.previewHoveredKey === detailRow.modelData.physicalId)
+                                                    window.previewHoveredKey = "";
                                             }
                                         }
                                     }
@@ -1558,7 +1577,7 @@ Item {
                                 });
                                 if (window.searchResults.length)
                                     hints.push({
-                                        shortcut: "Enter",
+                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.locate"),
                                         label: "Locate"
                                     });
                                 if (window.resultOverflow)
@@ -1566,10 +1585,6 @@ Item {
                                         shortcut: window.runtime.shellHint("ShortcutCheatsheet.page"),
                                         label: "Page"
                                     });
-                                hints.push({
-                                    shortcut: window.runtime.shellHint("ShortcutCheatsheet.back"),
-                                    label: "Back"
-                                });
                             } else {
                                 hints.push({
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.keys"),
@@ -1582,7 +1597,7 @@ Item {
                                     });
                                 if (window.detailsOverflow) {
                                     hints.push({
-                                        shortcut: window.runtime.shellHint("ShellExpansionHost.scroll"),
+                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.half_page_up_down"),
                                         label: "Scroll"
                                     });
                                     hints.push({
@@ -1594,10 +1609,6 @@ Item {
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.search"),
                                     label: "Search"
                                 });
-                                hints.push({
-                                    shortcut: window.runtime.shellHint("ShortcutCheatsheet.close"),
-                                    label: "Close"
-                                });
                             }
                         } else {
                             if (window.listOverflow) {
@@ -1607,7 +1618,7 @@ Item {
                                 });
                                 if (!search.activeFocus)
                                     hints.push({
-                                        shortcut: window.runtime.shellHint("ShellExpansionHost.scroll"),
+                                        shortcut: window.runtime.shellHint("ShortcutCheatsheet.legend.half_page_up_down"),
                                         label: "Half page"
                                     });
                                 hints.push({
@@ -1620,11 +1631,15 @@ Item {
                                     shortcut: window.runtime.shellHint("ShortcutCheatsheet.search"),
                                     label: "Search"
                                 });
-                            hints.push({
-                                shortcut: window.runtime.shellHint(search.activeFocus ? "ShortcutCheatsheet.back" : "ShortcutCheatsheet.close"),
-                                label: search.activeFocus ? "Back" : "Close"
-                            });
                         }
+                        hints.push({
+                            shortcut: window.runtime.shellHint("ShortcutCheatsheet.navigate"),
+                            label: search.activeFocus ? "Navigate" : "Focus search"
+                        });
+                        hints.push({
+                            shortcut: window.runtime.shellHint(search.activeFocus ? "ShortcutCheatsheet.back" : "ShortcutCheatsheet.close"),
+                            label: search.activeFocus ? "Back" : "Close"
+                        });
                         return hints;
                     }
                 }
@@ -1693,7 +1708,7 @@ Item {
                     visible: !search.activeFocus
                 },
                 {
-                    key: search.activeFocus ? window.runtime.shellHint("ShortcutCheatsheet.scrollSearch") : window.runtime.shellHint("ShortcutCheatsheet.legend.scroll_down_up"),
+                    key: search.activeFocus ? window.runtime.shellHint("ShortcutCheatsheet.scrollSearch") : window.runtime.shellHint("ShortcutCheatsheet.scroll"),
                     action: "Scroll down / up",
                     visible: window.listOverflow
                 },
@@ -1703,7 +1718,7 @@ Item {
                     visible: window.listOverflow && !search.activeFocus
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.scroll_by_page"),
+                    key: window.runtime.shellHint("ShortcutCheatsheet.page"),
                     action: "Scroll by page",
                     visible: window.listOverflow
                 },
@@ -1713,20 +1728,20 @@ Item {
                     visible: window.view === "keyboard" && !search.activeFocus && window.detailsOverflow
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.focus_search"),
+                    key: window.runtime.shellHint("ShortcutCheatsheet.search"),
                     action: "Focus search",
                     visible: !search.activeFocus
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.switch_search_navigation"),
-                    action: window.view === "keyboard" && search.activeFocus ? "Search results: ↑/↓, Enter to locate" : "Switch search / navigation"
+                    key: window.runtime.shellHint("ShortcutCheatsheet.navigate"),
+                    action: "Switch search / navigation"
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.leave_search_then_close"),
+                    key: window.runtime.shellHint("ShortcutCheatsheet.back"),
                     action: "Leave search, then close"
                 },
                 {
-                    key: window.runtime.shellHint("ShortcutCheatsheet.legend.toggle_these_controls"),
+                    key: window.runtime.shellHint("HubTabs.help"),
                     action: "Toggle these controls"
                 }
             ].filter(entry => entry.visible !== false)

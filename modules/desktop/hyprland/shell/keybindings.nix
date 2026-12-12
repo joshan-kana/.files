@@ -686,15 +686,24 @@
           "ShortcutCheatsheet.panArrowRight" = "NAV_KEY_RIGHT_ARROW_SHIFT";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
-          "ShortcutCheatsheet.legend.focus_search" = "/";
-          "ShortcutCheatsheet.legend.half_page_up_down" = "U / D";
-          "ShortcutCheatsheet.legend.leave_search_then_close" = "Esc";
-          "ShortcutCheatsheet.legend.scroll_by_page" = "PgUp / PgDn";
-          "ShortcutCheatsheet.legend.scroll_down_up" = "NAV_VERTICAL";
-          "ShortcutCheatsheet.legend.switch_search_navigation" = "Tab";
-          "ShortcutCheatsheet.legend.toggle_these_controls" = "?";
+          "ShortcutCheatsheet.halfPageDown" = "D";
+          "ShortcutCheatsheet.halfPageUp" = "U";
+          "ShortcutCheatsheet.legend.half_page_up_down" = {
+            actions = [
+              "ShortcutCheatsheet.halfPageUp"
+              "ShortcutCheatsheet.halfPageDown"
+            ];
+          };
+          "ShortcutCheatsheet.locate" = "ENTER";
           "ShortcutCheatsheet.navigate" = "TAB";
-          "ShortcutCheatsheet.page" = "PGUP/PGDN";
+          "ShortcutCheatsheet.pageDown" = "PGDN";
+          "ShortcutCheatsheet.pageUp" = "PGUP";
+          "ShortcutCheatsheet.page" = {
+            actions = [
+              "ShortcutCheatsheet.pageUp"
+              "ShortcutCheatsheet.pageDown"
+            ];
+          };
           "ShortcutCheatsheet.scroll" = "NAV_VERTICAL";
           "ShortcutCheatsheet.scrollSearch" = "NAV_VERTICAL_ARROWS";
           "ShortcutCheatsheet.search" = "/";
