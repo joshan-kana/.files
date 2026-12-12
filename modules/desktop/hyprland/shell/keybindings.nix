@@ -653,7 +653,24 @@
           "ShortcutCheatsheet.layerPrevious" = "[";
           "ShortcutCheatsheet.layerNext" = "]";
           "ShortcutCheatsheet.legend.keys" = "NAV_ALL";
-          "ShortcutCheatsheet.legend.pan" = "NAV_ALL_SHIFT";
+          "ShortcutCheatsheet.legend.pan" = {
+            actions = [
+              "ShortcutCheatsheet.legend.panActions"
+              "ShortcutCheatsheet.legend.panArrows"
+            ];
+            separator = " · ";
+          };
+          "ShortcutCheatsheet.legend.panActions" = {
+            actions = [
+              "ShortcutCheatsheet.panLeft"
+              "ShortcutCheatsheet.panDown"
+              "ShortcutCheatsheet.panUp"
+              "ShortcutCheatsheet.panRight"
+            ];
+            compactModifiers = true;
+            separator = "/";
+          };
+          "ShortcutCheatsheet.legend.panArrows" = "NAV_ALL_ARROWS_SHIFT";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
           "ShortcutCheatsheet.legend.focus_search" = "/";
