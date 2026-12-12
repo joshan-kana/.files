@@ -1,0 +1,33 @@
+_: {
+  nixpkgs.overlays = [
+    (final: _prev: {
+      youtrack-tui = final.buildGoModule {
+        pname = "youtrack-tui";
+        version = "0.8.7";
+
+        src = final.fetchFromGitHub {
+          owner = "nospor";
+          repo = "yt-tui";
+          rev = "36060855e27bff65577eec066f240352be920699";
+          hash = "sha256-5cqlXFtA5+rITmEQ8Uyvr1KdZRm+mScOAF4dcnoos3I=";
+        };
+        vendorHash = "sha256-5/BqDP8b9XNqwbh/0d9Vsyi0lg8JmjcDk6CYkLdAXvM=";
+        patches = [
+          ../../patches/youtrack-tui/field-editing.patch
+          ../../patches/youtrack-tui/navigation.patch
+        ];
+        postInstall = ''
+          mv "$out/bin/yt-tui" "$out/bin/yt"
+        '';
+        passthru.autoUpdate = false;
+        meta = {
+          description = "Terminal interface for YouTrack";
+          homepage = "https://github.com/nospor/yt-tui";
+          license = final.lib.licenses.mit;
+          mainProgram = "yt";
+          platforms = final.lib.platforms.unix;
+        };
+      };
+    })
+  ];
+}
