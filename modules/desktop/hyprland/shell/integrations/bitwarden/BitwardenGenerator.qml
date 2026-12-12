@@ -88,6 +88,20 @@ FocusScope {
 
     property int selectedIndex: 0
     property bool revealed: false
+    readonly property string activeKind: generator.options.kind || ""
+
+    onActiveKindChanged: {
+        selectedIndex = 0;
+        Qt.callLater(() => scroll.contentY = 0);
+    }
+    onSelectedIndexChanged: Qt.callLater(() => {
+        const row = controlsRepeater.itemAt(selectedIndex);
+        if (!row)
+            return;
+        const top = row.y;
+        const bottom = top + row.height;
+        scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, top < scroll.contentY ? top : bottom > scroll.contentY + scroll.height ? bottom - scroll.height : scroll.contentY));
+    })
     readonly property var separators: ["-", "_", ".", "space", "empty"]
 
     Connections {
@@ -353,7 +367,7 @@ FocusScope {
 
                         Column {
                             id: fieldLabel
-                            width: Math.max(1, parent.width * 0.46)
+                            width: control.modelData.type === "toggle" ? Math.max(1, controlRow.width - controlRow.spacing - 110) : Math.max(1, controlRow.width * 0.46)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: generator.theme.spacing1
                             Text {
@@ -380,15 +394,15 @@ FocusScope {
                             enabled: generator.panel.generatorReady && !generator.panel.generatorBusy && control.modelData.enabled !== false
                             theme: generator.theme
                             motion: generator.motion
-                            from: control.modelData.min || 0
-                            to: control.modelData.max || 1
-                            value: generator.panel.generatorReady ? generator.options[control.modelData.key] : 0
+                            from: typeof control.modelData.min === "number" ? control.modelData.min : 0
+                            to: typeof control.modelData.max === "number" ? control.modelData.max : 1
+                            value: generator.panel.generatorReady && control.modelData.type === "range" && typeof generator.options[control.modelData.key] === "number" ? generator.options[control.modelData.key] : 0
                             wheelStep: 1
                             onValueRequested: value => generator.update(control.modelData.key, Math.round(value))
                         }
                         ShellAction {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(1, controlRow.width - controlRow.spacing - fieldLabel.width)
+                            width: control.modelData.type === "toggle" ? 110 : Math.max(1, controlRow.width - controlRow.spacing - fieldLabel.width)
                             height: 44
                             visible: control.modelData.type !== "range"
                             enabled: generator.panel.generatorReady && !generator.panel.generatorBusy
@@ -397,8 +411,10 @@ FocusScope {
                             motion: generator.motion
                             compact: true
                             switchControl: control.modelData.type === "toggle"
+                            iconOnly: control.modelData.type === "toggle"
                             active: control.modelData.type === "toggle" && generator.options[control.modelData.key] === true
-                            title: control.modelData.type === "cycle" ? generator.valueLabel(control.modelData) : control.modelData.title
+                            title: control.modelData.type === "toggle" ? "" : generator.valueLabel(control.modelData)
+                            Accessible.name: control.modelData.title
                             onActivated: {
                                 generator.selectedIndex = control.index;
                                 const field = control.modelData;

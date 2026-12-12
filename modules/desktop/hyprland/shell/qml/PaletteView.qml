@@ -18,6 +18,7 @@ Item {
     property var entries: []
     property var selectedEntry: null
     property bool detailsOpen: false
+    property int detailsMinimumHeight: 620
     property var detailData: null
     property Component detailsComponent: null
     property string detailSource: ""

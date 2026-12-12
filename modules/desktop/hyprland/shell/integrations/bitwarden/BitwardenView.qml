@@ -10,7 +10,8 @@ PaletteView {
     placeholder: "Search vault items…"
     primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : "VIEW"
     minimumHeight: 320
-    maximumHeight: 710
+    maximumHeight: detailMode === "generator" ? 1050 : 710
+    detailsMinimumHeight: detailMode === "generator" ? 870 : 620
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : currentSearch > 0 || refreshing ? "SEARCHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
     feedback: ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     query: ""
