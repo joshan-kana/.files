@@ -15,7 +15,7 @@ ISSUE_URL = BASE + "/issue/"
 LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.IGNORECASE)
 TITLE = re.compile(r"\b(infra-[1-9][0-9]*)\b", re.IGNORECASE)
 REVIEW_LINK = re.compile(r"(?m)^- \[PR #(\d+)\]\(https://github\.com/joshan-kana/\.files/pull/\1\)$")
-REVIEW_STATUS_TAG = "Sync PR review status"
+COMPLETE_ON_MERGE = "complete-issue-on-merge"
 
 
 def github(*args):
@@ -52,16 +52,6 @@ def youtrack(path, method="GET", data=None):
         return json.load(response)
 
 
-def review_status_tag():
-    """Find the tag that permits PR review readiness to update work-item status."""
-    query = urllib.parse.urlencode({"query": REVIEW_STATUS_TAG, "fields": "id,name"})
-    tags = youtrack("/api/tags?" + query)
-    matches = [tag["id"] for tag in tags if tag["name"] == REVIEW_STATUS_TAG]
-    if len(matches) != 1:
-        raise ValueError("Expected one YouTrack review-status tag")
-    return matches[0]
-
-
 def review_section(description):
     """Locate the PR backlinks within the Code reviews section."""
     heading = re.search(r"(?m)^## Code reviews$", description)
@@ -71,27 +61,16 @@ def review_section(description):
     return heading.end(), heading.end() + following.start() if following else len(description)
 
 
-def managed_review(issue, number):
-    """Check whether this issue delegates review readiness to its first PR."""
-    description = issue.get("description") or ""
-    section = review_section(description)
-    if not section:
-        return False
-    links = REVIEW_LINK.findall(description, *section)
-    return links[:1] == [str(number)] and any(tag["name"] == REVIEW_STATUS_TAG for tag in issue.get("tags") or [])
-
-
 def existing_issue(number, source):
-    """Recover the primary work item without mistaking a contextual backlink for ownership."""
+    """Recover the linked issue only when the backlink is unambiguous."""
     backlink = f"- [PR #{number}]({source})"
     offset = 0
     matches = []
-    owners = []
     while True:
         query = urllib.parse.urlencode(
             {
                 "query": f"project: infra description: {{{source}}}",
-                "fields": "idReadable,description,tags(name)",
+                "fields": "idReadable,description",
                 "$top": 100,
                 "$skip": offset,
             }
@@ -101,14 +80,10 @@ def existing_issue(number, source):
             if backlink not in (issue.get("description") or "").splitlines():
                 continue
             matches.append(issue["idReadable"])
-            if managed_review(issue, number):
-                owners.append(issue["idReadable"])
         if len(issues) < 100:
             break
         offset += len(issues)
-    if len(owners) == 1:
-        return owners[0]
-    if len(owners) > 1 or len(matches) > 1:
+    if len(matches) > 1:
         raise ValueError("Multiple YouTrack issues link this PR; restore its canonical issue URL in the PR body")
     return matches[0] if matches else None
 
@@ -159,8 +134,8 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, number, event):
-    """Update review readiness only for the delegated originating PR."""
+def sync_review_status(issue_id, event):
+    """Synchronize review readiness when the PR controls issue completion."""
     transitions = {
         "ready_for_review": ("In Progress", "Review"),
         "converted_to_draft": ("Review", "In Progress"),
@@ -168,9 +143,7 @@ def sync_review_status(issue_id, number, event):
     if event not in transitions:
         return
 
-    issue = youtrack(f"/api/issues/{issue_id}?fields=description,tags(name),customFields(name,value(name))")
-    if not managed_review(issue, number):
-        return
+    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(name))")
 
     current, target = transitions[event]
     if not any(
@@ -196,7 +169,7 @@ def sync_review_status(issue_id, number, event):
 def link(number, complete=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
     os.environ["PR_NUMBER"] = str(number)
-    pr = github("title,body,isDraft,url")
+    pr = github("title,body,isDraft,url,labels")
     source = pr["url"]
     body = pr.get("body") or ""
     linked = LINK.search(body)
@@ -214,7 +187,6 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
                 "project": {"id": "0-8"},
                 "summary": suggested_summary or pr["title"],
                 "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
-                "tags": [{"id": review_status_tag()}],
                 "customFields": [
                     {
                         "name": "Status",
@@ -233,7 +205,8 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    sync_review_status(issue_id, number, review_event)
+    if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
+        sync_review_status(issue_id, review_event)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")
@@ -248,7 +221,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
         preserve_description(issue_id, source, body)
         changes.extend(["--body", url])
     if complete:
-        changes.extend(["--add-label", "complete-issue-on-merge"])
+        changes.extend(["--add-label", COMPLETE_ON_MERGE])
     if changes:
         subprocess.run(
             [
