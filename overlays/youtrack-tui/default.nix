@@ -1,39 +1,51 @@
 _: {
   nixpkgs.overlays = [
     (final: _prev: {
-      youtrack-tui = final.buildGoModule rec {
+      youtrack-tui = final.buildNpmPackage rec {
         pname = "youtrack-tui";
-        version = "0.8.7";
+        version = "0.3.1";
 
         src = final.fetchFromGitHub {
-          owner = "nospor";
-          repo = "yt-tui";
+          owner = "srsatt";
+          repo = "youtrack-tui";
           rev = "v${version}";
-          hash = "sha256-5cqlXFtA5+rITmEQ8Uyvr1KdZRm+mScOAF4dcnoos3I=";
+          hash = "sha256-9wEDIpvsIBhSppsSH7kZhfihNmQg0Upzl53rc+2i/SI=";
         };
-        vendorHash = "sha256-5/BqDP8b9XNqwbh/0d9Vsyi0lg8JmjcDk6CYkLdAXvM=";
-        ldflags = [
-          "-s"
-          "-w"
-          "-X main.version=${version}"
-        ];
+        npmDepsHash = "sha256-rkTiQJwCuaXojB4kLC/H5d7Osol4snM8xcatMp56F6Q=";
+        forceGitDeps = true;
+        makeCacheWritable = true;
+        npmBuildScript = "build";
+        nativeBuildInputs = [ final.bun ];
+        preBuild = ''
+          patch -d node_modules/mcp-app-generator -p1 < ${../../patches/youtrack-tui/generator-form.patch}
+        '';
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          bun run check
+          bun run validate
+          runHook postCheck
+        '';
         patches = [
-          ../../patches/youtrack-tui/field-editing.patch
-          ../../patches/youtrack-tui/navigation.patch
+          ../../patches/youtrack-tui/schema.patch
+          ../../patches/youtrack-tui/ux.patch
+          ../../patches/youtrack-tui/npm-lock.patch
         ];
-        postInstall = ''
-          mv "$out/bin/yt-tui" "$out/bin/yt"
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 dist/youtrack "$out/bin/youtrack"
+          runHook postInstall
         '';
         passthru = {
           autoUpdate = false;
           updateGithubReleases = true;
         };
         meta = {
-          description = "Terminal interface for YouTrack";
-          homepage = "https://github.com/nospor/yt-tui";
+          description = "Schema-aware terminal client for YouTrack";
+          homepage = "https://github.com/srsatt/youtrack-tui";
           license = final.lib.licenses.mit;
-          mainProgram = "yt";
-          platforms = final.lib.platforms.unix;
+          mainProgram = "youtrack";
+          platforms = final.bun.meta.platforms;
         };
       };
     })

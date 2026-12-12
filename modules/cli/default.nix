@@ -523,8 +523,8 @@ in
   youtrack = _: {
     home = _: {
       home.packages = [
+        pkgs.yt-tui
         pkgs.youtrack-tui
-        pkgs.youtrack-mcp-tui
       ];
     };
   };
