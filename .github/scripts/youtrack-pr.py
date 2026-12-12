@@ -134,18 +134,11 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, event):
-    """Synchronize review readiness when the PR controls issue completion."""
-    transitions = {
-        "ready_for_review": ("In Progress", "Review"),
-        "converted_to_draft": ("Review", "In Progress"),
-    }
-    if event not in transitions:
-        return
-
+def sync_review_status(issue_id, is_draft):
+    """Synchronize the issue with the PR's current review readiness."""
     issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(name))")
 
-    current, target = transitions[event]
+    current, target = ("Review", "In Progress") if is_draft else ("In Progress", "Review")
     if not any(
         field["name"] == "Status" and (field.get("value") or {}).get("name") == current for field in issue.get("customFields") or []
     ):
@@ -206,9 +199,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
 
     link_review(issue_id, number, source, generated_description)
     if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
-        if review_event in ("opened", "reopened", "labeled"):
-            review_event = "converted_to_draft" if pr["isDraft"] else "ready_for_review"
-        sync_review_status(issue_id, review_event)
+        sync_review_status(issue_id, pr["isDraft"])
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")
