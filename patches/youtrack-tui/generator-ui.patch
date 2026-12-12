@@ -31,7 +31,7 @@ index 107af9d..b5e859b 100644
  }
  
 diff --git a/src/renderers/form.tsx b/src/renderers/form.tsx
-index d3cff17..f5c560b 100644
+index d3cff17..3fe6fb8 100644
 --- a/src/renderers/form.tsx
 +++ b/src/renderers/form.tsx
 @@ -1,5 +1,6 @@
@@ -81,7 +81,7 @@ index d3cff17..f5c560b 100644
    const baseSchema = runtime.operation(operation).inputSchema;
    const seed = useMemo(() => (resolveValue(action?.input ?? screen?.initial ?? {}, scope) ?? {}) as Record<string, unknown>, [action, screen, scope]);
    const defaults = useMemo(() => (resolveValue(screen?.defaults ?? {}, scope) ?? {}) as Record<string, unknown>, [screen, scope]);
-@@ -106,6 +133,12 @@ export function FullScreenForm({ runtime, operation, action, screen, scope, onCa
+@@ -106,59 +133,179 @@ export function FullScreenForm({ runtime, operation, action, screen, scope, onCa
    const fields = useMemo(() => fieldsFor(schema, screen?.fields ?? "auto").filter(field => getPath(seed, field.name) === undefined), [schema, screen, seed]);
    const [focused, setFocused] = useState(0);
    const [errors, setErrors] = useState<Record<string, string>>({});
@@ -91,11 +91,29 @@ index d3cff17..f5c560b 100644
 +  const [filteringChoices, setFilteringChoices] = useState(false);
 +  const [dateCursor, setDateCursor] = useState(() => new Date());
 +  const awaitingSchema = Boolean(provider && providerReady && providerQuery.isPending);
++  const unavailableSchema = Boolean(provider && providerReady && providerQuery.isError);
  
    useEffect(() => {
      setValues(current => {
-@@ -117,48 +150,143 @@ export function FullScreenForm({ runtime, operation, action, screen, scope, onCa
-   }, [fields, defaults]);
+       const next = { ...current };
+-      for (const field of fields) if (next[field.name] === undefined) next[field.name] = initialValue(field, defaults);
++      for (const field of fields) {
++        if (next[field.name] === undefined) next[field.name] = initialValue(field, defaults);
++        if (provider && providerReady && providerQuery.isSuccess) {
++          const options = fieldChoices(field);
++          if (options.length && next[field.name]) {
++            if (isMulti(field)) {
++              const valid = selectedArray(next[field.name]!).filter(value => options.includes(value));
++              next[field.name] = JSON.stringify(valid);
++            } else if (!options.includes(next[field.name]!)) next[field.name] = "";
++          }
++        }
++      }
+       return next;
+     });
+     setFocused(current => Math.min(current, Math.max(0, fields.length - 1)));
+-  }, [fields, defaults]);
++  }, [fields, defaults, providerReady, providerQuery.isSuccess]);
  
    const commit = (nextValues = values) => setCommittedForm(materialize(seed, fields, nextValues));
 -  const move = (offset: number) => { commit(); setFocused(index => Math.max(0, Math.min(fields.length - 1, index + offset))); };
@@ -110,6 +128,7 @@ index d3cff17..f5c560b 100644
 +    return next;
 +  };
    const submit = () => {
++    if (provider && (!providerReady || !providerQuery.isSuccess)) return;
      const nextErrors = Object.fromEntries(fields.map(field => [field.name, validateField(field, values[field.name] ?? "")]).filter((entry): entry is [string, string] => Boolean(entry[1])));
      setErrors(nextErrors);
      if (!Object.keys(nextErrors).length) onSubmit(materialize(seed, fields, values));
@@ -119,8 +138,9 @@ index d3cff17..f5c560b 100644
 +  const filtered = options.filter(option => option.toLowerCase().includes(filter.toLowerCase()));
  
    useInput((character, key) => {
-+    if (awaitingSchema) {
++    if (awaitingSchema || unavailableSchema) {
 +      if (key.escape) onCancel();
++      else if (unavailableSchema && character === "r") void providerQuery.refetch();
 +      return;
 +    }
      const field = fields[focused];
@@ -220,6 +240,11 @@ index d3cff17..f5c560b 100644
 +  const visibleOptions = Math.max(1, availableRows - 5);
 +  const optionFirst = Math.max(0, choiceIndex - visibleOptions + 1);
 +
++  if (unavailableSchema) return <Box flexDirection="column" borderStyle="round" borderColor={theme.error} paddingX={2}>
++    <Text bold color={theme.error}>Could not load project fields</Text>
++    <Text color={theme.text}>{clipped(providerQuery.error?.message ?? "Unknown error", width)}</Text>
++    <Text color={theme.muted}>r Retry · Esc Cancel · Saving disabled</Text>
++  </Box>;
 +  if (awaitingSchema) return <Box flexDirection="column" borderStyle="round" borderColor={theme.border} paddingX={2}>
 +    <Text bold color={theme.accent}>{title}</Text>
 +    <Text color={theme.muted}>Loading available fields…</Text>
@@ -266,18 +291,24 @@ index d3cff17..f5c560b 100644
 -  return Array.isArray(field.schema.enum) ? field.schema.enum.map(String) : field.schema.type === "boolean" ? ["false", "true"] : [];
 -}
 diff --git a/src/renderers/ink.tsx b/src/renderers/ink.tsx
-index 0ddb5c7..5d5cc3c 100644
+index 0ddb5c7..5031008 100644
 --- a/src/renderers/ink.tsx
 +++ b/src/renderers/ink.tsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useMemo, useState } from "react";
++import React, { useCallback, useMemo, useRef, useState } from "react";
+ import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+ import { Box, Text, render, useApp, useInput } from "ink";
+ import type { AppScreen, AppSpec, DomainSpec, FormScreen, ScreenAction, UiNode } from "../core/types.ts";
 @@ -6,11 +6,24 @@ import { getPath, resolveValue } from "../core/bindings.ts";
  import { AppQueryProvider, createAppQueryClient, fetchOperation, invalidateOperationQueries } from "../react/query.tsx";
  import type { AppRuntime } from "../runtime/app.ts";
  import { FullScreenForm } from "./form.tsx";
-+import { bound, theme, uiSettings, useTerminalSize, configureTui } from "./preferences.ts";
++import { bound, keysFor, theme, uiSettings, useTerminalSize, configureTui } from "./preferences.ts";
 +import type { TuiConfig } from "./preferences.ts";
  
  export { dynamicSchema, fieldsFor, parseField, FullScreenForm } from "./form.tsx";
-+export { bound, theme, useTerminalSize, configureTui } from "./preferences.ts";
++export { bound, keysFor, theme, useTerminalSize, configureTui } from "./preferences.ts";
 +export type { TuiConfig } from "./preferences.ts";
  
  export type ScreenState = { screen: string; params: Record<string, unknown> };
@@ -393,7 +424,7 @@ index 0ddb5c7..5d5cc3c 100644
  }
  
  export async function loadScreenData(queryClient: QueryClient, runtime: AppRuntime, screen: AppScreen, params: Record<string, unknown>): Promise<unknown> {
-@@ -109,92 +154,220 @@ export async function loadScreenData(queryClient: QueryClient, runtime: AppRunti
+@@ -109,92 +154,230 @@ export async function loadScreenData(queryClient: QueryClient, runtime: AppRunti
    return primary && typeof primary === "object" && !Array.isArray(primary) ? { ...primary as Record<string, unknown>, __related: Object.fromEntries(related) } : primary;
  }
  
@@ -413,13 +444,14 @@ index 0ddb5c7..5d5cc3c 100644
 +  const [history, setHistory] = useState<HistoryEntry[]>([]);
 +  const [result, setResult] = useState<unknown>();
 +  const [busy, setBusy] = useState(false);
++  const running = useRef(false);
 +  const [localError, setLocalError] = useState<string>();
 +  const [selected, setSelected] = useState(0);
 +  const [actionIndex, setActionIndex] = useState(0);
 +  const [focus, setFocus] = useState<"content" | "actions">("content");
 +  const [pendingFirst, setPendingFirst] = useState(false);
 +  const [buffer, setBuffer] = useState("");
-+  const [mode, setMode] = useState<"screen" | "search" | "form" | "confirm" | "result" | "help">("screen");
++  const [mode, setMode] = useState<"screen" | "search" | "form" | "confirm" | "running" | "result" | "help">("screen");
 +  const [activeAction, setActiveAction] = useState<ScreenAction>();
 +  const [activeFormScreen, setActiveFormScreen] = useState<FormScreen>();
 +  const [formInput, setFormInput] = useState<Record<string, unknown>>({});
@@ -475,6 +507,9 @@ index 0ddb5c7..5d5cc3c 100644
 +    setActiveFormScreen(formScreen); setLocalError(undefined); setMode("form");
 +  }, [runtime]);
    const run = useCallback(async (operation: string, input: Record<string, unknown>) => {
++    if (running.current) return;
++    running.current = true;
++    setMode("running");
      setBusy(true); setLocalError(undefined);
      try {
 -      const output = (await runtime.executeOperation(operation, input, scope)).data; setResult(output); await invalidateOperationQueries(queryClient, runtime, operation);
@@ -484,11 +519,13 @@ index 0ddb5c7..5d5cc3c 100644
        if (activeFormScreen?.success) navigate({ screen: activeFormScreen.success.screen, params: (resolveValue(activeFormScreen.success.params ?? {}, { ...scope, data: output }) ?? {}) as Record<string, unknown> });
        else { setMode("result"); void screenQuery.refetch(); }
      } catch (caught) { setLocalError((caught as Error).message); setMode("result"); }
-     finally { setBusy(false); }
+-    finally { setBusy(false); }
++    finally { running.current = false; setBusy(false); }
    }, [runtime, scope, queryClient, activeFormScreen, navigate, screenQuery]);
 -  const submitForm = useCallback((input: Record<string, unknown>) => { setFormInput(input); const operation = activeAction?.operation; if (!operation) return; if (runtime.operation(operation).confirm) setMode("confirm"); else void run(operation, input); }, [activeAction, runtime, run]);
 -  const activate = useCallback((action: ScreenAction) => { if (action.navigate) navigate({ screen: action.navigate.screen, params: (resolveValue(action.navigate.params ?? {}, scope) ?? {}) as Record<string, unknown> }); else if (action.operation) beginForm(action.operation, action); }, [beginForm, scope, navigate]);
 +  const submitForm = useCallback((input: Record<string, unknown>) => {
++    if (running.current) return;
 +    setFormInput(input);
 +    const operation = activeAction?.operation;
 +    if (!operation) return;
@@ -534,6 +571,7 @@ index 0ddb5c7..5d5cc3c 100644
 +      } else if (!key.ctrl && !key.meta && character) setBuffer(value => value + character);
 +      return;
 +    }
++    if (mode === "running") return;
 +    if (mode === "confirm") {
 +      if (character.toLowerCase() === "y" && activeAction?.operation) void run(activeAction.operation, formInput);
 +      else if (character.toLowerCase() === "n" || key.escape) setMode(activeFormScreen ? "form" : "screen");
@@ -544,6 +582,7 @@ index 0ddb5c7..5d5cc3c 100644
 +      return;
 +    }
 +    if (mode !== "screen") return;
++    if (focus === "content" && !key.escape && uiSettings.captureInputScreens?.includes(location.screen)) return;
 +    if (character === "?") { setMode("help"); return; }
 +    if (character === "q") { exit(); return; }
 +    if (bound("back", character, key)) {
@@ -596,15 +635,16 @@ index 0ddb5c7..5d5cc3c 100644
 +  const Body = components[location.screen] ?? DefaultScreen;
 +  const width = size.width;
 +  const compact = width < 100;
++  const capturesInput = focus === "content" && uiSettings.captureInputScreens?.includes(location.screen);
 +  const action = actions[actionIndex];
    return <Box flexDirection="column" paddingX={1}>
 -    <Box justifyContent="space-between"><Text bold color="cyan">{app.app.title}</Text><Text dimColor>{screen.title} · {history.length ? "b/Esc back · " : ""}q quit · r refresh</Text></Box>
 -    {app.navigation?.length ? <Box>{app.navigation.map(item => <Text key={item.screen} {...(item.screen === location.screen ? { color: "cyan" as const, bold: true } : {})}> {item.shortcut ? `${item.shortcut} ` : ""}{item.title} </Text>)}</Box> : null}
 +    <Box justifyContent="space-between">
 +      <Text bold color={theme.accent}>{app.app.title}</Text>
-+      <Text color={theme.muted}>{width > 70 ? `${screen.title} · ${history.length ? "Esc Back · " : ""}q Quit · ? Help` : "? Help · q Quit"}</Text>
++      <Text color={theme.muted}>{capturesInput ? `${screen.title} · Esc Back` : width > 70 ? `${screen.title} · ${history.length ? "Esc Back · " : ""}q Quit · ? Help` : "? Help · q Quit"}</Text>
 +    </Box>
-+    {app.navigation?.length ? width < 70 ? <Text color={theme.muted}>
++    {app.navigation?.length && !capturesInput ? width < 70 ? <Text color={theme.muted}>
 +      {app.navigation.map(item => `${item.shortcut ?? ""} ${item.title === "Articles" ? "Docs" : item.title}`).join(" ")}
 +    </Text> : <Box flexWrap="wrap">{app.navigation.map(item =>
 +      <Text key={item.screen} color={item.screen === location.screen ? theme.accent : theme.muted} bold={item.screen === location.screen}> {item.shortcut ? `${item.shortcut} ` : ""}{item.title} </Text>
@@ -616,9 +656,11 @@ index 0ddb5c7..5d5cc3c 100644
 -        : <Body runtime={runtime} screen={screen} data={data} selected={selected} params={location.params} />}
 +      {mode === "help" ? <Box borderStyle="round" borderColor={theme.border} paddingX={2} flexDirection="column">
 +        <Text bold color={theme.accent}>Keyboard shortcuts</Text>
-+        <Text>j/k or ↑↓   Move selection</Text><Text>h/l or ←→   Navigate tabs / actions</Text>
-+        <Text>Ctrl+D/U     Scroll half-page</Text><Text>gg / G       First / last</Text>
-+        <Text>Enter/Space  Open or activate</Text><Text>Tab          Switch focus region</Text>
++        <Text>{keysFor("up").join("/")} / {keysFor("down").join("/")}   Move selection</Text>
++        <Text>{keysFor("left").join("/")} / {keysFor("right").join("/")}   Tabs / actions</Text>
++        <Text>{keysFor("pageUp").join("/")} / {keysFor("pageDown").join("/")}   Scroll half-page</Text>
++        <Text>gg / {keysFor("last").join("/")}       First / last</Text>
++        <Text>{keysFor("activate").join("/")}  Open or activate</Text><Text>Tab          Switch focus region</Text>
 +        <Text>/            Search · r Refresh</Text><Text>Esc/b        Back · q Quit</Text>
 +        {actions.length ? <Text color={theme.muted}>Actions: {actions.map(item => `${item.shortcut ?? ""} ${item.title}`).join(" · ")}</Text> : null}
 +        <Text color={theme.muted}>Esc or ? closes help</Text>
@@ -668,10 +710,10 @@ index 0ddb5c7..5d5cc3c 100644
  }
 diff --git a/src/renderers/preferences.ts b/src/renderers/preferences.ts
 new file mode 100644
-index 0000000..9f73412
+index 0000000..3c0f1e3
 --- /dev/null
 +++ b/src/renderers/preferences.ts
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,95 @@
 +import { useEffect, useState } from "react";
 +import { useStdout } from "ink";
 +
@@ -679,6 +721,7 @@ index 0000000..9f73412
 +  theme?: Partial<Record<"background" | "surface" | "selected" | "border" | "muted" | "text" | "accent" | "success" | "warning" | "error", string>>;
 +  keys?: Record<string, string[]>;
 +  settings?: {startScreen?: string; pageSize?: number};
++  captureInputScreens?: string[];
 +};
 +
 +const defaultTheme = {
@@ -688,7 +731,7 @@ index 0000000..9f73412
 +};
 +
 +export const theme = {...defaultTheme};
-+export const uiSettings: {startScreen?: string; pageSize?: number} = {};
++export const uiSettings: {startScreen?: string; pageSize?: number; captureInputScreens?: string[]} = {};
 +let overrides: Record<string,string[]> = {};
 +
 +export function configureTui(config: TuiConfig = {}) {
@@ -699,9 +742,28 @@ index 0000000..9f73412
 +  }
 +  delete uiSettings.startScreen;
 +  delete uiSettings.pageSize;
++  uiSettings.captureInputScreens = config.captureInputScreens?.filter(name => typeof name === "string") ?? [];
 +  if (typeof config.settings?.startScreen === "string") uiSettings.startScreen = config.settings.startScreen;
 +  if (Number.isInteger(config.settings?.pageSize) && (config.settings?.pageSize ?? 0) > 0) uiSettings.pageSize = config.settings?.pageSize;
-+  overrides = config.keys ?? {};
++  const custom = config.keys ?? {};
++  const seen = new Map<string,string>();
++  for (const [action, bindings] of Object.entries(custom)) {
++    if (!(action in defaults)) throw new Error(`Unknown navigation action: ${action}`);
++    if (!Array.isArray(bindings)) throw new Error(`Invalid bindings for ${action}`);
++    for (const binding of bindings) {
++      if (typeof binding !== "string" || binding.trim() === "") throw new Error(`Invalid key for ${action}`);
++      const previous = seen.get(binding);
++      if (previous && previous !== action && !([previous,action].includes("open") && [previous,action].includes("activate"))) {
++        throw new Error(`Key ${binding} is assigned to both ${previous} and ${action}`);
++      }
++      seen.set(binding,action);
++    }
++  }
++  overrides = custom;
++}
++
++export function keysFor(action: string): string[] {
++  return [...(defaults[action] ?? []), ...(overrides[action] ?? [])];
 +}
 +
 +const defaults: Record<string, string[]> = {
@@ -712,8 +774,7 @@ index 0000000..9f73412
 +};
 +
 +export function bound(action: string, character: string, key: Record<string, unknown>): boolean {
-+  const additional = Array.isArray(overrides[action]) ? overrides[action] : [];
-+  return [...(defaults[action] ?? []), ...additional].some(name => {
++  return keysFor(action).some(name => {
 +    switch (name.toLowerCase()) {
 +      case "up": return Boolean(key.upArrow);
 +      case "down": return Boolean(key.downArrow);
