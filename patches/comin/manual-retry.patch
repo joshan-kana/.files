@@ -1,5 +1,40 @@
+diff --git a/internal/fetcher/git.go b/internal/fetcher/git.go
+index 4ae42aa..827263a 100644
+--- a/internal/fetcher/git.go
++++ b/internal/fetcher/git.go
+@@ -2,6 +2,7 @@ package fetcher
+ 
+ import (
+ 	"context"
++	"google.golang.org/protobuf/proto"
+ 	"slices"
+ 	"sync"
+ 	"sync/atomic"
+@@ -58,7 +59,7 @@ func (f *GitFetcher) GetState() *protobuf.Fetcher {
+ 	return &protobuf.Fetcher{
+ 		IsFetching: wrapperspb.Bool(f.isFetching.Load()),
+ 		Status: &protobuf.Fetcher_GitRepositoryStatus{
+-			GitRepositoryStatus: f.repo.GetRepositoryStatus(),
++			GitRepositoryStatus: proto.CloneOf(f.repositoryStatus),
+ 		},
+ 	}
+ }
+@@ -76,12 +77,7 @@ func (f *GitFetcher) Start(ctx context.Context) {
+ 			case rs := <-workerRepositoryStatusCh:
+ 				f.isFetching.Store(false)
+ 				f.mu.Lock()
+-				updated := rs.SelectedCommitId != f.repositoryStatus.SelectedCommitId ||
+-					(rs.SelectedBranchIsTesting != nil &&
+-						rs.SelectedBranchIsTesting.GetValue() != f.repositoryStatus.SelectedBranchIsTesting.GetValue())
+-				if updated {
+-					f.repositoryStatus = rs
+-				}
++				f.repositoryStatus = rs
+ 				f.mu.Unlock()
+ 				// Check if the commit is verified (signed when it should be)
+ 				verified := !rs.SelectedCommitShouldBeSigned.GetValue() || rs.SelectedCommitSigned.GetValue()
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index b37c200..8f7026b 100644
+index b37c200..90cf371 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -28,18 +63,51 @@ index b37c200..8f7026b 100644
  	lastFetchedBranchIsTesting *wrapperspb.BoolValue
  
  	broker       *broker.Broker
-@@ -139,6 +142,40 @@ func (m *Manager) DeploymentLatestSubmit(operation string) error {
+@@ -123,22 +126,76 @@ func (m *Manager) toState() *protobuf.State {
+ 
+ func (m *Manager) DeploymentLatestSubmit(operation string) error {
+ 	latest := m.storage.GetDeploymentLastest()
+-	if latest == nil {
+-		return fmt.Errorf("manager: no previous deployment")
++	if latest == nil || latest.Generation == nil {
++		return fmt.Errorf("no previous deployment to resubmit")
++	}
++	if m.isSuspended || m.deployer.IsSuspended() {
++		return fmt.Errorf("comin is suspended")
++	}
++	deployState := m.deployer.State()
++	if deployState.IsDeploying.GetValue() || deployState.GenerationToDeploy != nil {
++		return fmt.Errorf("deployment is in progress or queued")
+ 	}
+-	// If no operation is provided, use default based on branch type
+ 	if operation == "" {
+-		if latest.Generation.Source != nil && latest.Generation.Source.GetGit() != nil && latest.Generation.Source.GetGit().SelectedBranchIsTesting != nil && latest.Generation.Source.GetGit().SelectedBranchIsTesting.Value {
+-			operation = "test"
+-		} else {
+-			operation = "switch"
++		operation = latest.OperationSubmitted
++		if operation == "" {
++			operation = latest.Operation
+ 		}
+ 	}
++	switch operation {
++	case "switch", "test", "boot":
++	default:
++		return fmt.Errorf("unsupported deployment operation %q", operation)
++	}
+ 	reason := fmt.Sprintf("The latest deployment %s has been resubmitted", latest.Uuid)
+ 	m.deployer.Submit(latest.Generation, operation, true, reason)
  	return nil
  }
  
-+// Retry restarts an unsuccessful generation through the normal build/deploy pipeline.
++// Retry retries an unsuccessful generation, or evaluates the latest verified
++// fetched revision when there is nothing to retry. It uses the daemon's context
++// so a completed RPC does not cancel the evaluation.
 +func (m *Manager) Retry(_ context.Context) error {
-+	// gRPC request contexts end when the RPC returns; builds and evaluations
-+	// must instead use the daemon's lifetime context.
 +	m.runContextMu.RLock()
 +	ctx := m.runContext
 +	m.runContextMu.RUnlock()
-+	if ctx == nil {
++	if ctx == nil || ctx.Err() != nil {
 +		return fmt.Errorf("manager is not running")
 +	}
 +	b := m.Builder.State()
@@ -49,27 +117,43 @@ index b37c200..8f7026b 100644
 +	if b.IsEvaluating.GetValue() || b.IsBuilding.GetValue() {
 +		return fmt.Errorf("builder is busy")
 +	}
-+	if b.Generation == nil {
-+		return fmt.Errorf("no generation to retry")
-+	}
-+	generation := b.Generation
-+	if generation.Source == nil || generation.Source.GetGit() == nil {
-+		return fmt.Errorf("the current generation is not a Git generation")
++	if m.Fetcher.GetState().IsFetching.GetValue() {
++		return fmt.Errorf("fetch is in progress")
 +	}
 +	current := m.Fetcher.GetState().GetGitRepositoryStatus()
-+	if current == nil || current.SelectedCommitId != generation.Source.GetGit().SelectedCommitId {
-+		return fmt.Errorf("the selected revision has changed; fetch again")
++	if current == nil || current.SelectedCommitId == "" {
++		return fmt.Errorf("no fetched revision to build")
 +	}
-+	if generation.EvalStatus == store.EvalFailed.String() {
-+		return m.Builder.Eval(ctx, generation)
++	if current.SelectedCommitShouldBeSigned.GetValue() && !current.SelectedCommitSigned.GetValue() {
++		return fmt.Errorf("the selected revision is not verified")
 +	}
-+	return m.Builder.RetryBuild(ctx)
++	if b.Generation != nil && b.Generation.Source.GetGit() != nil {
++		git := b.Generation.Source.GetGit()
++		if git.SelectedCommitId == current.SelectedCommitId &&
++			git.SelectedBranchName == current.SelectedBranchName &&
++			git.SelectedRemoteName == current.SelectedRemoteName {
++			if b.Generation.EvalStatus == store.EvalFailed.String() || b.Generation.EvalStatus == store.EvalCanceled.String() {
++				return m.Builder.Eval(ctx, b.Generation)
++			}
++			if b.Generation.BuildStatus == store.BuildFailed.String() || b.Generation.BuildStatus == store.BuildCanceled.String() {
++				return m.Builder.RetryBuild(ctx)
++			}
++		}
++	}
++	generation := m.storage.NewGeneration(m.Builder.GetHostname(), m.Builder.GetRepositoryDir(), m.Builder.GetSystemAttr(), current, m.Builder.GetBuildAttemptsLimit())
++	return m.Builder.Eval(ctx, &generation)
 +}
 +
  func (m *Manager) Suspend() error {
  	if m.isSuspended {
  		return fmt.Errorf("the manager is already suspended")
-@@ -178,7 +215,7 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+@@ -175,10 +232,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+ 			case e := <-m.brokerEvents:
+ 				if fetched := e.GetFetched(); fetched != nil {
+ 					rs := fetched.GetGitRepositoryStatus()
++					if rs == nil {
++						continue
++					}
  					// Check if the repository has been updated by comparing with last fetched state
  					updated := m.lastFetchedCommitId != rs.SelectedCommitId ||
  						(m.lastFetchedBranchIsTesting != nil && rs.SelectedBranchIsTesting != nil &&
@@ -78,7 +162,7 @@ index b37c200..8f7026b 100644
  					if !updated {
  						continue
  					}
-@@ -266,6 +303,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
+@@ -266,6 +326,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
  }
  
  func (m *Manager) Run(ctx context.Context) {
@@ -88,6 +172,144 @@ index b37c200..8f7026b 100644
  	logrus.Infof("manager: starting with machineId=%s", m.machineId)
  	lastDpl := m.deployer.State().Deployment
  	if lastDpl != nil {
+diff --git a/internal/manager/manual_actions_test.go b/internal/manager/manual_actions_test.go
+new file mode 100644
+index 0000000..df344ef
+--- /dev/null
++++ b/internal/manager/manual_actions_test.go
+@@ -0,0 +1,132 @@
++package manager
++
++import (
++	"context"
++	"io"
++	"testing"
++	"time"
++
++	"github.com/nlewo/comin/internal/broker"
++	"github.com/nlewo/comin/internal/builder"
++	"github.com/nlewo/comin/internal/deployer"
++	"github.com/nlewo/comin/internal/fetcher"
++	"github.com/nlewo/comin/internal/prometheus"
++	"github.com/nlewo/comin/internal/scheduler"
++	"github.com/nlewo/comin/internal/store"
++	"github.com/nlewo/comin/internal/utils"
++	"github.com/nlewo/comin/pkg/protobuf"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/protobuf/types/known/wrapperspb"
++)
++
++func TestRebuildSuccessfulFetchedRevision(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	repository := utils.NewRepositoryMock()
++	fetch := fetcher.NewGitFetcher(repository, bkr)
++	fetch.Start(t.Context())
++	state, err := store.New(bkr, t.TempDir()+"/state.json", t.TempDir()+"/gcroots", 3, 3, 3)
++	require.NoError(t, err)
++	executor := NewExecutorMock("")
++	build := builder.New(state, executor, bkr, "repo", "", "", "test-machine", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	deploy := deployer.New(state, func(context.Context, string, string, []string, io.WriteCloser, io.WriteCloser) (bool, string, error) {
++		return false, "profile", nil
++	}, nil, "", bkr)
++	buildConfirm := NewConfirmer(bkr, Without, 0, "build")
++	deployConfirm := NewConfirmer(bkr, Without, 0, "deploy")
++	buildConfirm.Start()
++	deployConfirm.Start()
++	manager := New(state, prometheus.New(), scheduler.New(), fetch, build, deploy, "", "test-machine", executor, buildConfirm, deployConfirm, bkr, emptyConfigurationOperations)
++	go manager.Run(t.Context())
++
++	fetch.TriggerFetch([]string{"origin"})
++	repository.RsCh <- &protobuf.GitRepositoryStatus{SelectedCommitId: "signed-revision", SelectedRemoteName: "origin", SelectedBranchName: "main", SelectedCommitShouldBeSigned: nil}
++	require.Eventually(t, func() bool { return build.State().IsEvaluating.GetValue() }, 5*time.Second, 10*time.Millisecond)
++	executor.evalOk <- true
++	executor.buildOk <- true
++	require.Eventually(t, func() bool { g := build.State().Generation; return g != nil && g.BuildStatus == store.Built.String() }, 5*time.Second, 10*time.Millisecond)
++	original := build.State().Generation.Uuid
++
++	require.NoError(t, manager.Retry(context.Background()))
++	require.Eventually(t, func() bool { return build.State().GenerationUuid != original && build.State().IsEvaluating.GetValue() }, 5*time.Second, 10*time.Millisecond)
++	require.ErrorContains(t, manager.Retry(context.Background()), "busy")
++	executor.evalOk <- true
++	executor.buildOk <- true
++	require.Eventually(t, func() bool {
++		g := build.State().Generation
++		return g != nil && g.Uuid != original && g.BuildStatus == store.Built.String()
++	}, 5*time.Second, 10*time.Millisecond)
++	fetch.TriggerFetch([]string{"origin"})
++	repository.RsCh <- &protobuf.GitRepositoryStatus{
++		SelectedCommitId: "signed-revision", SelectedRemoteName: "origin", SelectedBranchName: "main",
++		SelectedCommitShouldBeSigned: wrapperspb.Bool(true), SelectedCommitSigned: wrapperspb.Bool(false),
++	}
++	require.Eventually(t, func() bool {
++		selected := manager.Fetcher.GetState().GetGitRepositoryStatus()
++		return selected.SelectedCommitShouldBeSigned.GetValue() && !selected.SelectedCommitSigned.GetValue()
++	}, 5*time.Second, 10*time.Millisecond)
++	require.ErrorContains(t, manager.Retry(context.Background()), "not verified")
++}
++
++func TestRedeployUsesRecordedOperation(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	state, err := store.New(bkr, t.TempDir()+"/state.json", t.TempDir()+"/gcroots", 3, 3, 3)
++	require.NoError(t, err)
++	gen := state.NewGeneration("test-machine", "", "", &protobuf.GitRepositoryStatus{SelectedCommitId: "revision"}, 1)
++	previous := state.NewDeployment(&gen, "test", "initial", "", "")
++	require.Equal(t, "test", previous.Operation)
++	deploy := deployer.New(state, func(context.Context, string, string, []string, io.WriteCloser, io.WriteCloser) (bool, string, error) {
++		return false, "", nil
++	}, previous, "", bkr)
++	manager := &Manager{storage: state, deployer: deploy}
++	require.ErrorContains(t, manager.DeploymentLatestSubmit("invalid"), "unsupported deployment operation")
++	require.NoError(t, manager.DeploymentLatestSubmit(""))
++	require.Equal(t, "test", deploy.State().Operation)
++}
++
++// The fetcher restores its selected revision from the repository before any
++// fetch event arrives. Manual builds must work immediately after daemon startup.
++type restoredRepository struct{ status *protobuf.GitRepositoryStatus }
++
++func (r restoredRepository) GetRepositoryStatus() *protobuf.GitRepositoryStatus { return r.status }
++func (r restoredRepository) FetchAndUpdate(context.Context, []string) chan *protobuf.GitRepositoryStatus {
++	return make(chan *protobuf.GitRepositoryStatus)
++}
++
++func TestRebuildFromRestoredRevision(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	r := restoredRepository{status: &protobuf.GitRepositoryStatus{
++		SelectedCommitId: "restored-revision", SelectedRemoteName: "origin", SelectedBranchName: "main",
++		SelectedCommitShouldBeSigned: wrapperspb.Bool(true), SelectedCommitSigned: wrapperspb.Bool(true),
++	}}
++	fetch := fetcher.NewGitFetcher(r, bkr)
++	dir := t.TempDir()
++	st, err := store.New(bkr, dir+"/state.json", dir+"/gcroots", 3, 3, 3)
++	require.NoError(t, err)
++	exec := NewExecutorMock("")
++	b := builder.New(st, exec, bkr, "repo", "", "", "host", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	m := &Manager{Fetcher: fetch, Builder: b, storage: st, runContext: ctx}
++	require.NoError(t, m.Retry(context.Background()))
++	require.Equal(t, "restored-revision", b.State().Generation.GetSource().GetGit().SelectedCommitId)
++}
++
++func TestRedeployReevaluatesOperation(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	dir := t.TempDir()
++	st, err := store.New(bkr, dir+"/state.json", dir+"/gcroots", 3, 3, 3)
++	require.NoError(t, err)
++	gen := st.NewGeneration("host", "", "", &protobuf.GitRepositoryStatus{SelectedCommitId: "revision"}, 1)
++	previous := st.NewDeployment(&gen, "switch", "initial", "", "")
++	previous.Operation = "boot" // previous switch was inhibited; the submitted intent was not
++	dep := deployer.New(st, func(context.Context, string, string, []string, io.WriteCloser, io.WriteCloser) (bool, string, error) {
++		return false, "", nil
++	}, previous, "", bkr)
++	m := &Manager{storage: st, deployer: dep}
++	require.NoError(t, m.DeploymentLatestSubmit(""))
++	require.Equal(t, "switch", dep.State().Operation)
++}
 diff --git a/internal/server/server.go b/internal/server/server.go
 index de2b096..8399fc6 100644
 --- a/internal/server/server.go

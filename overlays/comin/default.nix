@@ -39,7 +39,6 @@ in
             ../../patches/comin/deployment-restart.patch
             ../../patches/comin/stream-reconnect.patch
             ../../patches/comin/watch-tui.patch
-            ../../patches/comin/watch-actions.patch
           ];
           passthru = (old.passthru or { }) // {
             autoUpdate = false;
