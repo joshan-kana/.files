@@ -876,7 +876,11 @@
                       ps.keymap-drawer
                       ps.json5
                     ]
-                    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ ps.watchdog ]
+                    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                      ps.watchdog
+                      ps.pexpect
+                      ps.dbus-next
+                    ]
                   ))
                 ];
               }
@@ -895,6 +899,7 @@
                 python3 tests/test-keyboard-profiles.py
                 node --test tests/test-keyboard-shortcuts.js
                 python3 tests/test-clipboard-contracts.py
+                ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-bitwarden-contracts.py"}
                 python3 tests/test-palette-index-contracts.py
                 ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "python3 tests/test-palette-watcher.py"}
                 python3 tests/test-screen-effect-compilation.py glslangValidator

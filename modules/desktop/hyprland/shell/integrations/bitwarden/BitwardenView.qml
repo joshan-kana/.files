@@ -8,7 +8,7 @@ PaletteView {
 
     title: "Bitwarden Vault"
     placeholder: "Search vault items…"
-    primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : selectedEntry && (selectedEntry.hasPassword || selectedEntry.hasUsername || selectedEntry.hasTotp) ? "COPY" : selectedEntry && selectedEntry.url ? "OPEN" : "ACTIONS"
+    primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : selectedEntry && selectedEntry.fields && selectedEntry.fields.length > 0 ? "COPY" : selectedEntry && selectedEntry.url ? "OPEN" : "ACTIONS"
     minimumHeight: 320
     maximumHeight: 710
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : refreshing ? "REFRESHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
@@ -59,7 +59,7 @@ PaletteView {
     property int vaultTimeout: 0
     property bool saveFailed: false
     property bool authenticateOnEntry: false
-    readonly property string timeoutLabel: vaultTimeout === 0 ? "Until locked" : vaultTimeout === 300 ? "5 minutes" : vaultTimeout === 900 ? "15 minutes" : vaultTimeout === 3600 ? "1 hour" : vaultTimeout === 14400 ? "4 hours" : "Custom"
+    readonly property string timeoutLabel: vaultTimeout === 0 ? "Manual lock" : vaultTimeout === 300 ? "5 minutes" : vaultTimeout === 900 ? "15 minutes" : vaultTimeout === 3600 ? "1 hour" : vaultTimeout === 14400 ? "4 hours" : "Custom"
     property var pendingOperations: ({})
     readonly property bool ready: vaultState === "unlocked"
 
@@ -250,6 +250,20 @@ PaletteView {
                 send("logout");
             return;
         }
+        if (promptId === -13) {
+            if (!cancelled && ["password", "passphrase"].includes(value)) {
+                const id = send("generate", {
+                    kind: value
+                });
+                if (id > 0) {
+                    pendingOperations[id] = {
+                        type: "generate"
+                    };
+                    statusMessage = "GENERATING";
+                }
+            }
+            return;
+        }
         const result = send("prompt_reply", {
             prompt: promptId,
             value: cancelled ? "" : value,
@@ -274,10 +288,13 @@ PaletteView {
         if (!backendProcess.running)
             return;
         authenticateOnEntry = false;
-        send("lock");
-        vaultState = "locked";
-        matches = [];
-        statusMessage = "VAULT LOCKED";
+        const id = send("lock");
+        if (id > 0) {
+            pendingOperations[id] = {
+                type: "lock"
+            };
+            statusMessage = "LOCKING VAULT";
+        }
     }
 
     function chooseTimeout(): void {
@@ -288,7 +305,7 @@ PaletteView {
             choices: [
                 {
                     value: "0",
-                    label: "Until screen lock or shell exit"
+                    label: "Manual lock only · keep after reboot"
                 },
                 {
                     value: "300",
@@ -305,6 +322,24 @@ PaletteView {
                 {
                     value: "14400",
                     label: "After 4 hours"
+                }
+            ]
+        });
+    }
+
+    function chooseGenerator(): void {
+        promptRequested({
+            id: -13,
+            kind: "choice",
+            title: "Generate and copy",
+            choices: [
+                {
+                    value: "password",
+                    label: "24-character password"
+                },
+                {
+                    value: "passphrase",
+                    label: "Five-word passphrase"
                 }
             ]
         });
@@ -374,13 +409,7 @@ PaletteView {
             return [action("refresh", "Retry vault refresh", "view-refresh")];
         if (entry.id === "__retry__")
             return [action("retry", "Reconnect to Bitwarden", "view-refresh")];
-        const available = [];
-        if (entry.hasPassword)
-            available.push(action("password", "Copy Password", "dialog-password"));
-        if (entry.hasUsername)
-            available.push(action("username", "Copy Username", "edit-copy"));
-        if (entry.hasTotp)
-            available.push(action("totp", "Copy TOTP Code", "chronometer"));
+        const available = (entry.fields || []).map(field => action(field.key, "Copy " + field.name, "edit-copy"));
         if (entry.url)
             available.push(action("open", "Open Website", "internet-web-browser"));
         available.push(action("refresh", "Refresh Vault", "view-refresh"));
@@ -400,12 +429,8 @@ PaletteView {
             retryBackend();
             return;
         }
-        if (entry.hasPassword)
-            copyField(entry, "password", keepOpen);
-        else if (entry.hasUsername)
-            copyField(entry, "username", keepOpen);
-        else if (entry.hasTotp)
-            copyField(entry, "totp", keepOpen);
+        if (entry.fields && entry.fields.length > 0)
+            copyField(entry, entry.fields[0].key, keepOpen);
         else if (entry.url)
             openWebsite(entry, keepOpen);
         else
@@ -415,7 +440,7 @@ PaletteView {
     onActionExecuted: (entry, action, keepOpen) => {
         if (action === "authenticate") {
             beginAuthentication();
-        } else if (["username", "password", "totp"].includes(action)) {
+        } else if (entry && (entry.fields || []).some(field => field.key === action)) {
             copyField(entry, action, keepOpen);
         } else if (action === "open") {
             openWebsite(entry, keepOpen);
@@ -450,6 +475,12 @@ PaletteView {
             icon: "󰔟",
             action: "timeout",
             actionId: "BitwardenView.timeout"
+        },
+        {
+            title: "Generate",
+            icon: "󰌆",
+            action: "generate",
+            actionId: "BitwardenView.generate"
         }
     ] : []
     toolbarHeight: vault.ready ? 44 : 0
@@ -462,6 +493,8 @@ PaletteView {
             confirmSignOut();
         else if (action === "timeout")
             chooseTimeout();
+        else if (action === "generate")
+            chooseGenerator();
     }
 
     function handleMessage(line: string): void {
@@ -538,6 +571,10 @@ PaletteView {
                 statusMessage = message.ok ? "COPIED SECURELY" : message.state && message.state !== "unlocked" ? "UNLOCK REQUIRED" : "COPY FAILED";
                 if (message.ok && !pending.keepOpen)
                     vault.closeRequested();
+            } else if (pending.type === "lock") {
+                statusMessage = message.ok ? "VAULT LOCKED" : "LOCK FAILED · CHECK BITWARDEN";
+            } else if (pending.type === "generate") {
+                statusMessage = message.ok ? "GENERATED · COPIED SECURELY" : "GENERATION FAILED";
             } else if (pending.type === "open") {
                 if (message.ok) {
                     if (!pending.keepOpen)
