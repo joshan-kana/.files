@@ -525,31 +525,6 @@ in
       home.packages = [
         pkgs.youtrack-tui
         pkgs.youtrack-mcp-tui
-        (pkgs.writeShellApplication {
-          name = "yt-mcp";
-          runtimeInputs = [ pkgs.jq ];
-          text = ''
-            config_file="''${XDG_CONFIG_HOME:-$HOME/.config}/youtrack/config.json"
-            if [[ -z "''${YOUTRACK_URL:-}" || -z "''${YOUTRACK_TOKEN:-}" ]]; then
-              if [[ ! -r "$config_file" ]]; then
-                echo "YouTrack credentials are unavailable. Configure yt first." >&2
-                exit 1
-              fi
-              YOUTRACK_URL="''${YOUTRACK_URL:-$(jq -er '.servers[0].url' "$config_file")}" || exit 1
-              YOUTRACK_TOKEN="''${YOUTRACK_TOKEN:-$(jq -er '.servers[0].token' "$config_file")}" || exit 1
-              if [[ "$YOUTRACK_TOKEN" == '$'* ]]; then
-                token_var="''${YOUTRACK_TOKEN#\$}"
-                YOUTRACK_TOKEN="''${!token_var:-}"
-              fi
-            fi
-            if [[ -z "$YOUTRACK_URL" || -z "$YOUTRACK_TOKEN" ]]; then
-              echo "YouTrack credentials are unavailable. Configure yt first." >&2
-              exit 1
-            fi
-            export YOUTRACK_URL YOUTRACK_TOKEN
-            exec ${pkgs.youtrack-mcp-tui}/bin/youtrack-mcp "$@"
-          '';
-        })
       ];
     };
   };

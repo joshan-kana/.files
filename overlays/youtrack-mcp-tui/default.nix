@@ -30,7 +30,7 @@ _: {
         ];
         installPhase = ''
           runHook preInstall
-          install -Dm755 dist/youtrack "$out/bin/youtrack-mcp"
+          install -Dm755 dist/youtrack "$out/bin/yt-mcp"
           runHook postInstall
         '';
         passthru = {
@@ -41,7 +41,7 @@ _: {
           description = "Schema-aware terminal client for YouTrack";
           homepage = "https://github.com/srsatt/youtrack-tui";
           license = final.lib.licenses.mit;
-          mainProgram = "youtrack-mcp";
+          mainProgram = "yt-mcp";
           platforms = final.bun.meta.platforms;
         };
       };
