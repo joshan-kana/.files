@@ -33,6 +33,7 @@ class ClipboardContracts(unittest.TestCase):
             '[ "$FAKE_DECODE_FAIL" != 1 ] || exit 7; '
             'cat "$XDG_STATE_HOME/history-entry" ;;\n'
             "  list) printf '42\\tPrivate clipboard entry\\n' ;;\n"
+            '  wipe) printf "wipe\\n" >>"$XDG_STATE_HOME/actions" ;;\n'
             '  delete) printf "delete\\n" >>"$XDG_STATE_HOME/actions"; '
             '[ "$FAKE_DELETE_FAIL" != 1 ] || exit 7; '
             'cat >"$XDG_STATE_HOME/deleted-ids" ;;\n'
@@ -122,6 +123,26 @@ class ClipboardContracts(unittest.TestCase):
         self.assertEqual(copied.returncode, 0, copied.stderr)
         self.assertEqual(current.read_bytes(), PAYLOAD)
         self.assertEqual(actions.read_text().splitlines(), ["copy"])
+
+    def test_bulk_clear_keeps_pins_unless_explicitly_requested(self):
+        """Clearing history and deleting all pinned data are distinct operations."""
+        self.assertEqual(self.run_command("pin", "42", "TEXT").returncode, 0)
+        folder = self.root / "state/desktop-shell/clipboard-pins"
+        self.assertEqual(self.run_command("wipe").returncode, 0)
+        self.assertEqual(len(list(folder.glob("*.bin"))), 1)
+        self.assertEqual(self.run_command("wipe-all").returncode, 0)
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual((self.root / "state/actions").read_text().splitlines(), ["wipe", "wipe"])
+
+    def test_decode_above_payload_ceiling_never_replaces_selection(self):
+        """Reject oversize entries before copying them to the Wayland clipboard."""
+        existing = self.root / "state/clipboard-entry"
+        existing.write_bytes(b"previous value")
+        (self.root / "state/history-entry").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
+        result = self.run_command("copy", "42")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(existing.read_bytes(), b"previous value")
+        self.assertFalse((self.root / "state/actions").exists())
 
     def test_unrecognized_history_identifier_never_reaches_cliphist(self):
         """Reject malformed history identifiers before accessing native history."""

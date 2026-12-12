@@ -54,6 +54,21 @@ Item {
         return (viewRegistrations || []).find(item => item.id === id) || null;
     }
 
+    function handleHelpKey(key: int, modifiers: int, repeated: bool): void {
+        if (key === runtime.shellKeyCode("palette", "Escape") || runtime.shellMatchesHint("CommandPalette.help", key, modifiers)) {
+            if (!repeated)
+                dismissOrReset();
+        } else if (runtime.shellNavigates("palette", "down", key, "all", modifiers)) {
+            paletteHelp.scrollHints(1);
+        } else if (runtime.shellNavigates("palette", "up", key, "all", modifiers)) {
+            paletteHelp.scrollHints(-1);
+        } else if (key === runtime.shellKeyCode("palette", "PageDown") || key === runtime.shellKeyCode("palette", "D")) {
+            paletteHelp.scrollHints(4);
+        } else if (key === runtime.shellKeyCode("palette", "PageUp") || key === runtime.shellKeyCode("palette", "U")) {
+            paletteHelp.scrollHints(-4);
+        }
+    }
+
     function activateToolbarHint(key: int, modifiers: int): bool {
         if (!nestedToolbar.visible || !activeView)
             return false;
@@ -188,8 +203,8 @@ Item {
         }
     }
 
-    // Keep the already-opened CLI session across palette visits; the CLI itself
-    // persists account sign-in across shell restarts, and the shell locks on screen lock.
+    // Keep the wallet-backed session across palette visits and shell restarts.
+    // The screen lock hides the palette; explicit vault locking removes the saved session.
     Loader {
         id: bitwardenLoader
         active: palette.bitwardenLoaded
@@ -792,9 +807,21 @@ Item {
         }
     }
 
+    property string pendingCopyText: ""
     Process {
         id: calculationCopy
+        stdinEnabled: true
+        onRunningChanged: {
+            if (running)
+                Qt.callLater(() => {
+                    if (calculationCopy.running) {
+                        calculationCopy.write(palette.pendingCopyText);
+                        calculationCopy.stdinEnabled = false;
+                    }
+                });
+        }
         onExited: (exitCode, exitStatus) => {
+            palette.pendingCopyText = "";
             if (!palette.open || palette.calculationGeneration !== palette.interactionGeneration)
                 return;
             palette.copyFeedback = exitCode === 0 ? "COPIED" : "COPY FAILED";
@@ -1187,8 +1214,13 @@ Item {
             return;
         if (open)
             hide();
-        else
+        else {
+            // A direct destination may still be finishing its close animation.
+            // The launcher shortcut always reopens the root palette.
+            if (nested)
+                leaveView();
             show();
+        }
     }
 
     function identity(entry: var): string {
@@ -1296,6 +1328,14 @@ Item {
             });
             options.push({
                 kind: "paletteAction",
+                action: "terminalFolder",
+                name: "Open Containing Folder in Terminal",
+                genericName: entry.path,
+                icon: "utilities-terminal",
+                key: ""
+            });
+            options.push({
+                kind: "paletteAction",
                 action: "copyPath",
                 name: "Copy Path",
                 genericName: entry.path,
@@ -1391,7 +1431,9 @@ Item {
         copyFeedback = "COPYING";
         copyOnSuccessClose = !keepOpen;
         calculationGeneration = interactionGeneration;
-        calculationCopy.exec([runtime.copyText, "--type", "text/plain;charset=utf-8", value]);
+        pendingCopyText = value;
+        calculationCopy.stdinEnabled = true;
+        calculationCopy.exec([runtime.copyText, "--type", "text/plain;charset=utf-8"]);
     }
 
     function beginParameter(entry: var, mode: string): void {
@@ -1555,6 +1597,12 @@ Item {
             Quickshell.execDetached([runtime.urlOpen, target.path.substring(0, target.path.lastIndexOf("/")) || "/"]);
             return;
         }
+        if (option.action === "terminalFolder") {
+            if (!keepOpen)
+                hide();
+            Quickshell.execDetached([runtime.terminal, "--directory", target.path.substring(0, target.path.lastIndexOf("/")) || "/"]);
+            return;
+        }
         if (!keepOpen)
             hide();
         if (option.action === "float" && target.kind === "window" && /^0x[0-9a-f]+$/i.test(target.address)) {
@@ -1674,7 +1722,7 @@ Item {
     ShellSurface {
         id: card
 
-        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 ? 1100 : 780)
+        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 && palette.activeView.currentEntry ? 1100 : 780)
         Behavior on width {
             Anim {
                 motion: palette.motion
@@ -1683,7 +1731,7 @@ Item {
         }
         // The opening palette fits actual suggestions; typed searches grow
         // the same surface rather than leaving a mostly empty fixed panel.
-        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView ? palette.activeView.minimumHeight : 350), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
+        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView ? palette.activeView.minimumHeight : 230), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
         Behavior on height {
             enabled: palette.open && palette.motion.enabled
             Anim {
@@ -1940,8 +1988,7 @@ Item {
 
                     Keys.onPressed: event => {
                         if (palette.helpOpen) {
-                            if (event.key === palette.runtime.shellKeyCode("palette", "Escape") && !event.isAutoRepeat)
-                                palette.dismissOrReset();
+                            palette.handleHelpKey(event.key, event.modifiers, event.isAutoRepeat);
                             event.accepted = true;
                             return;
                         }
@@ -2045,8 +2092,7 @@ Item {
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: event => {
                     if (palette.helpOpen) {
-                        if (event.key === palette.runtime.shellKeyCode("palette", "Escape") && !event.isAutoRepeat)
-                            palette.dismissOrReset();
+                        palette.handleHelpKey(event.key, event.modifiers, event.isAutoRepeat);
                         event.accepted = true;
                         return;
                     }
@@ -2056,6 +2102,8 @@ Item {
                     }
                     if ((event.key === palette.runtime.shellKeyCode("palette", "Return") || event.key === palette.runtime.shellKeyCode("palette", "Enter")) && (palette.runtime.shellModifier("palette", "Alt", event.modifiers))) {
                         palette.toggleActions();
+                    } else if (!event.isAutoRepeat && palette.runtime.shellMatchesHint("CommandPalette.help", event.key, event.modifiers)) {
+                        palette.helpOpen = true;
                     } else if (!event.isAutoRepeat && palette.activateToolbarHint(event.key, event.modifiers)) {
                         event.accepted = true;
                         return;
@@ -2270,7 +2318,7 @@ Item {
 
             Loader {
                 id: nestedPreview
-                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.previewKind === "clipboard" && !palette.actionMode && card.width >= theme.fontSize(875)
+                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.previewKind === "clipboard" && !!palette.activeView.currentEntry && !palette.actionMode && card.width >= theme.fontSize(875)
                 visible: active
                 sourceComponent: active ? clipboardPreviewComponent : null
                 anchors {
@@ -2361,7 +2409,9 @@ Item {
         }
 
         WidgetHelp {
+            id: paletteHelp
             anchors.fill: parent
+            keyboardScroll: true
             runtime: palette.runtime
             theme: palette.theme
             motion: palette.motion
@@ -2402,7 +2452,10 @@ Item {
                     key: palette.runtime.shellHint("CommandPalette.back"),
                     action: palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
                 }
-            ].filter(entry => entry.visible !== false)
+            ].filter(entry => entry.visible !== false).concat(palette.nested && palette.activeView ? palette.activeView.toolbarActions.filter(action => !!action.actionId).map(action => ({
+                        key: palette.runtime.shellHint(action.actionId),
+                        action: action.title
+                    })) : [])
             onDismissed: palette.dismissOrReset()
         }
     }

@@ -6,9 +6,11 @@ import json
 import os
 import re
 import secrets
+import select
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 LIMIT_BYTES = 8 * 1024 * 1024
@@ -64,7 +66,10 @@ def read_pin(value):
     key = valid_pin(value)
     folder = store()
     metadata = json.loads(path_for(folder, key, ".json").read_text())
-    data = path_for(folder, key, ".bin").read_bytes()
+    path = path_for(folder, key, ".bin")
+    if path.stat().st_size > LIMIT_BYTES:
+        raise ValueError("Pinned item exceeds the size limit")
+    data = path.read_bytes()
     if not isinstance(metadata, dict) or metadata.get("kind") not in KINDS:
         raise ValueError("Invalid pinned item")
     if hashlib.sha256(data).hexdigest() != key or len(data) > LIMIT_BYTES:
@@ -120,10 +125,29 @@ def list_items():
 
 def decoded_history(ident):
     """Read one selected clipboard row with an explicit payload ceiling."""
-    data = subprocess.run(["cliphist", "decode", valid_history(ident)], check=True, capture_output=True, timeout=6).stdout
-    if len(data) > LIMIT_BYTES:
-        raise ValueError("Clipboard item exceeds the size limit")
-    return data
+    process = subprocess.Popen(["cliphist", "decode", valid_history(ident)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 6
+    data = bytearray()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([process.stdout], [], [], remaining)[0]:
+                raise subprocess.TimeoutExpired(process.args, 6)
+            chunk = os.read(process.stdout.fileno(), min(65536, LIMIT_BYTES + 1 - len(data)))
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > LIMIT_BYTES:
+                raise ValueError("Clipboard item exceeds the size limit")
+        result = process.wait(timeout=max(0.01, deadline - time.monotonic()))
+        if result:
+            raise subprocess.CalledProcessError(result, process.args)
+        return bytes(data)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        process.stdout.close()
 
 
 def copy_history(ident):
@@ -141,8 +165,11 @@ def clear_history(include_pins):
     """Erase native history, optionally removing explicitly retained pins."""
     subprocess.run(["cliphist", "wipe"], check=True, timeout=8)
     if include_pins:
-        for _, key, _ in pins():
-            remove_pin("pin:" + key)
+        folder = store()
+        if folder.is_dir() and not folder.is_symlink():
+            for file in folder.iterdir():
+                if re.fullmatch(r"[a-f0-9]{64}\.(?:json|bin)", file.name):
+                    file.unlink()
 
 
 def mime_for(kind, data):
