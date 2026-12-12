@@ -524,8 +524,11 @@ in
     home = { config, ... }: {
       home.shellAliases = {
         dh = "gh dash";
+        gp = "gh pr";
         gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
         gm = "gh pr merge --auto --delete-branch --squash";
+        gps = "gh pr list";
+        gpc = "gh pr checkout";
         gpw = "gh pr view --web";
       };
       home.packages = [ pkgs.gh-dash ];
