@@ -536,19 +536,19 @@ Item {
             if (!event.isAutoRepeat && layerActions.visible)
                 layerNumber.beginEdit();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "B")) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.board", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 boardAction.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "M")) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.modifiers", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 modifierAction.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "BracketLeft")) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.layerPrevious", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 layerBack.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && event.key === window.runtime.shellKeyCode("help", "BracketRight")) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.layerNext", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 layerForward.trigger();
             event.accepted = true;
@@ -1110,6 +1110,14 @@ Item {
 
                     HoverHandler {
                         id: mapPointer
+                        onHoveredChanged: {
+                            if (!hovered)
+                                window.hoverBlocked = false;
+                        }
+                        onPointChanged: {
+                            if (window.hoverBlocked && (point.scenePosition.x !== window.blockedHoverPosition.x || point.scenePosition.y !== window.blockedHoverPosition.y))
+                                window.hoverBlocked = false;
+                        }
                     }
 
                     DragHandler {
