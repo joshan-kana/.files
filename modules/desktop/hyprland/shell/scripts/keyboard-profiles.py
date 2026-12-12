@@ -338,7 +338,12 @@ def main():
     args = parser.parse_args()
     if args.command == "list":
         index = args.directory / "index.json"
-        for entry in json.loads(index.read_text())["profiles"] if index.exists() else []:
+        entries = json.loads(index.read_text())["profiles"] if index.exists() else []
+        built_in = os.environ.get("DESKTOP_SHELL_BUILTIN_KEYBOARD")
+        if built_in and not any(entry["id"] == "us-ansi" for entry in entries):
+            profile = json.loads(Path(built_in).read_text())
+            entries.append({"id": profile["id"], "name": profile["name"]})
+        for entry in sorted(entries, key=lambda item: item["name"].casefold()):
             print(f"{entry['id']}\t{entry['name']}")
         return
     if args.command == "preset":
