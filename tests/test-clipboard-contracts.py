@@ -1,12 +1,15 @@
 """Verify private clipboard-pin storage through the command interface."""
 
 import hashlib
+import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "modules/desktop/hyprland/shell/scripts/clipboard-operations.py"
 PAYLOAD = b"Private clipboard entry"
@@ -143,6 +146,47 @@ class ClipboardContracts(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(existing.read_bytes(), b"previous value")
         self.assertFalse((self.root / "state/actions").exists())
+
+    def test_listing_pins_does_not_read_the_payload(self):
+        """The list is metadata-only; actual copy still verifies integrity."""
+        created = self.run_command("pin", "42", "TEXT")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        folder = self.root / "state/desktop-shell/clipboard-pins"
+        binary = next(folder.glob("*.bin"))
+        binary.write_bytes(b"corrupt after saving")
+        listing = self.run_command("list")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertIn("pin:", listing.stdout)
+        identifier = next(line.split("\t", 1)[0] for line in listing.stdout.splitlines() if line.startswith("pin:"))
+        copied = self.run_command("copy", identifier)
+        self.assertNotEqual(copied.returncode, 0)
+
+    def test_old_sensitive_copy_timer_cannot_clear_a_newer_identical_copy(self):
+        """Only the most recently scheduled copy can expire the selection."""
+        source = SOURCE.with_name("clipboard-privacy.py")
+        spec = importlib.util.spec_from_file_location("clipboard_privacy_contract", source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        mime = "text/plain;charset=utf-8"
+        payload = b"same synthetic password"
+        commands = []
+        with (
+            patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}, clear=False),
+            patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload))),
+            patch.object(module.subprocess, "run", side_effect=lambda args, **kwargs: commands.append(args)),
+            patch.object(module, "checked_selection", return_value=hashlib.sha256(payload).hexdigest()),
+        ):
+            module.schedule(mime)
+            folder = module.expiry_directory()
+            first = next(path.name for path in folder.glob("expiry-*"))
+            sys.stdin.buffer.seek(0)
+            module.schedule(mime)
+            second = (folder / "current").read_text()
+            self.assertNotEqual(first, second)
+            module.main(["clear", mime, first])
+            self.assertFalse(any(command[0] == "wl-copy" for command in commands))
+            module.main(["clear", mime, second])
+            self.assertEqual(sum(command[0] == "wl-copy" for command in commands), 1)
 
     def test_unrecognized_history_identifier_never_reaches_cliphist(self):
         """Reject malformed history identifiers before accessing native history."""

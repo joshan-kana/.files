@@ -7,6 +7,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 LIMIT_BYTES = 8 * 1024 * 1024
@@ -85,6 +86,14 @@ def schedule(mime):
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
+    # Only the newest scheduled copy may clear the current selection.
+    fd, temporary = tempfile.mkstemp(prefix=".current-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w") as output:
+            output.write(ticket)
+        os.replace(temporary, destination.parent / "current")
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def main(args):
@@ -99,8 +108,12 @@ def main(args):
             digest = destination.read_text()
         finally:
             destination.unlink(missing_ok=True)
-        if DIGEST.fullmatch(digest) and checked_selection(args[1]) == digest:
+        current = destination.parent / "current"
+        if current.is_symlink():
+            raise ValueError("Invalid clipboard expiry marker")
+        if DIGEST.fullmatch(digest) and current.is_file() and current.read_text() == args[2] and checked_selection(args[1]) == digest:
             subprocess.run(["wl-copy", "--clear"], check=True, timeout=5)
+            current.unlink(missing_ok=True)
     else:
         raise ValueError("Invalid clipboard expiry operation")
 
