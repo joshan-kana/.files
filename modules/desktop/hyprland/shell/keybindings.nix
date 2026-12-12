@@ -639,6 +639,14 @@
         help = {
           "ShortcutCheatsheet.board" = "B";
           "ShortcutCheatsheet.layerSet" = "G";
+          "ShortcutCheatsheet.zoomEdit" = "Z";
+          "ShortcutCheatsheet.zoomFit" = "F";
+          "ShortcutCheatsheet.zoomIn" = "=";
+          "ShortcutCheatsheet.zoomOut" = "-";
+          "ShortcutCheatsheet.panLeft" = "SHIFT+H";
+          "ShortcutCheatsheet.panDown" = "SHIFT+J";
+          "ShortcutCheatsheet.panUp" = "SHIFT+K";
+          "ShortcutCheatsheet.panRight" = "SHIFT+L";
           "ShortcutCheatsheet.viewList" = "1";
           "ShortcutCheatsheet.viewKeyboard" = "2";
           "ShortcutCheatsheet.modifiers" = "M";

@@ -12,6 +12,9 @@ Item {
     property int layerIndex: 0
     property var matches: ({})
     property string selectedKey: ""
+    property real zoomFactor: 1
+    property real viewportWidth: width
+    property real viewportHeight: height
 
     signal keySelected(string id)
     signal keyHovered(string id)
@@ -19,7 +22,8 @@ Item {
 
     readonly property var keys: profile?.keys || []
     readonly property var bounds: measure(keys)
-    readonly property real keyScale: Math.min((width - 12) / Math.max(1, bounds.w), (height - 12) / Math.max(1, bounds.h))
+    readonly property real fitScale: Math.max(0.1, Math.min((viewportWidth - 12) / Math.max(1, bounds.w), (viewportHeight - 12) / Math.max(1, bounds.h)))
+    readonly property real keyScale: fitScale * zoomFactor
     readonly property real offsetX: (width - bounds.w * keyScale) / 2
     readonly property real offsetY: (height - bounds.h * keyScale) / 2
 
