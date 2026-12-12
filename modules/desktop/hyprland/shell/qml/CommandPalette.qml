@@ -24,6 +24,7 @@ Item {
     property var externalPrompt: null
     readonly property bool promptActive: !!externalPrompt
     property bool viewDirectEntry: false
+    property string pendingViewAction: ""
     property int clipboardHistoryCount: -1
     property string rootQuery: ""
     property string rootSelection: ""
@@ -39,6 +40,18 @@ Item {
         const index = (viewRegistrations || []).findIndex(entry => entry.id === id);
         const loader = index >= 0 ? registeredLoaders.itemAt(index) : null;
         return loader ? loader.item : null;
+    }
+
+    function applyViewAction(id: string): void {
+        if (activeViewId !== id || !pendingViewAction)
+            return;
+        const view = registeredViewItem(id);
+        if (!view)
+            return;
+        const action = pendingViewAction;
+        pendingViewAction = "";
+        if (!view.openCommand(action))
+            copyFeedback = "ACTION UNAVAILABLE";
     }
 
     function settleViewSelection(): void {
@@ -102,7 +115,7 @@ Item {
         }
     }
 
-    function enterView(id: string, direct: bool): void {
+    function enterView(id: string, direct: bool, viewAction = ""): void {
         if (promptActive)
             return;
         const registration = registeredView(id);
@@ -136,6 +149,7 @@ Item {
         fileSocketReconnect.stop();
         indexSocket.connected = false;
         activeViewId = id;
+        pendingViewAction = viewAction;
         if (id === "clipboard")
             clipboardHistoryCount = -1;
         viewDirectEntry = direct;
@@ -151,6 +165,8 @@ Item {
         search.text = "";
         results.currentIndex = -1;
         search.forceActiveFocus();
+        if (pendingViewAction)
+            Qt.callLater(() => palette.applyViewAction(id));
     }
 
     function leaveView(): void {
@@ -160,6 +176,7 @@ Item {
             clipboardHistoryCount = -1;
         if (activeView)
             activeView.leaving();
+        pendingViewAction = "";
         externalPrompt = null;
         activeViewId = "";
         actionMode = false;
@@ -196,6 +213,7 @@ Item {
                     item.entered();
                     results.currentIndex = item.entries.length > 0 ? 0 : -1;
                     Qt.callLater(palette.settleViewSelection);
+                    Qt.callLater(() => palette.applyViewAction(providerId));
                     search.forceActiveFocus();
                 }
             }
@@ -430,13 +448,21 @@ Item {
 
     // Rebuild these indexes only when desktop entries or registered actions
     // change, not once per typed character or scope selection.
-    readonly property var indexedCommands: (commands || []).concat((viewRegistrations || []).filter(view => view.commandId && view.id !== "clipboard").map(view => ({
-                id: view.commandId,
-                name: view.title,
-                description: "Open " + view.title,
-                icon: view.icon || "system-run",
-                keywords: view.keywords || []
-            }))).map(command => indexSearchEntry({
+    readonly property var indexedCommands: (commands || []).concat((viewRegistrations || []).filter(view => view.id !== "clipboard").flatMap(view => (view.commandId ? [
+                {
+                    id: view.commandId,
+                    name: view.title,
+                    description: "Open " + view.title,
+                    icon: view.icon || "system-run",
+                    keywords: view.keywords || []
+                }
+            ] : []).concat((view.commands || []).map(command => ({
+                    id: command.id,
+                    name: command.title,
+                    description: command.description || command.title,
+                    icon: command.icon || view.icon || "system-run",
+                    keywords: command.keywords || []
+                }))))).map(command => indexSearchEntry({
             kind: "command",
             name: command.name,
             genericName: command.description || "Desktop action",
@@ -1503,10 +1529,11 @@ Item {
             openQuicklinkUrl(entry, entry.url, keepOpen);
             return;
         }
-        const destination = entry.kind === "command" ? (viewRegistrations || []).find(view => view.commandId === entry.commandId) : null;
+        const destination = entry.kind === "command" ? (viewRegistrations || []).find(view => view.commandId === entry.commandId || (view.commands || []).some(command => command.id === entry.commandId)) : null;
         if (destination) {
             rememberEntry(entry);
-            enterView(destination.id, false);
+            const subcommand = (destination.commands || []).find(command => command.id === entry.commandId);
+            enterView(destination.id, false, subcommand ? subcommand.viewAction || "" : "");
             return;
         }
         if (!keepOpen)

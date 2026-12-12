@@ -623,6 +623,7 @@ ShellRoot {
         ].concat(qmlRuntime.paletteIntegrations.map(entry => ({
                     id: entry.id,
                     commandId: entry.commandId,
+                    commands: entry.commands || [],
                     title: entry.title,
                     icon: entry.icon,
                     keywords: entry.keywords,

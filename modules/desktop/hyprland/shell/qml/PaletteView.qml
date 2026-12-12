@@ -49,6 +49,9 @@ Item {
     }
     function activateMissing(): void {
     }
+    function openCommand(action: string): bool {
+        return false;
+    }
     function entered() {
     }
     function leaving() {

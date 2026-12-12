@@ -481,6 +481,14 @@ PaletteView {
         });
     }
 
+    function openCommand(action: string): bool {
+        if (action !== "generator")
+            return false;
+        authenticateOnEntry = false;
+        chooseGenerator();
+        return true;
+    }
+
     function chooseGenerator(): void {
         closeDetails();
         detailMode = "generator";
