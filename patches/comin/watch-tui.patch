@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..3a50eab 100644
+index db47699..f0a242e 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,25 @@ import (
@@ -79,7 +79,7 @@ index db47699..3a50eab 100644
  	),
  	Quit: key.NewBinding(
  		key.WithKeys("q", "ctrl+c"),
-@@ -63,11 +65,35 @@ var keys = keyMap{
+@@ -63,11 +65,34 @@ var keys = keyMap{
  }
  
  type Model struct {
@@ -112,15 +112,14 @@ index db47699..3a50eab 100644
 +	stateRevision             uint64
 +	approvalStateUnknown      bool
 +	trackingReadFailures      int
-+	retryBaselineGenerationID string
-+	retryBaselineKind         string
-+	retryBaselineEvalStarted  time.Time
-+	retryBaselineBuildAttempt int32
++	acceptedAttemptKind       string
++	acceptedEvalStarted       time.Time
++	acceptedBuildAttempt      int32
 +	approvalNavigationPending bool
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +103,614 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +102,615 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -133,6 +132,7 @@ index db47699..3a50eab 100644
 +	err                  error
 +	previousDeploymentID string
 +	generationID         string
++	acceptedGeneration   *protobuf.Generation
 +	startedRevision      uint64
 +}
 +
@@ -156,22 +156,7 @@ index db47699..3a50eab 100644
 +		m.trackedGenerationID = ""
 +		m.trackedDeploymentID = ""
 +		m.trackingReadFailures = 0
-+		m.retryBaselineGenerationID, m.retryBaselineKind = "", ""
-+		if name == "rebuild" {
-+			if generation := m.manager.Builder.Generation; generation != nil {
-+				m.retryBaselineGenerationID = generation.Uuid
-+				m.retryBaselineBuildAttempt = generation.AttemptNumber
-+				if generation.EvalStartedAt != nil {
-+					m.retryBaselineEvalStarted = generation.EvalStartedAt.AsTime()
-+				}
-+				switch {
-+				case generation.EvalStatus == store.EvalFailed.String() || generation.EvalStatus == store.EvalCanceled.String():
-+					m.retryBaselineKind = "evaluation"
-+				case generation.BuildStatus == store.BuildFailed.String() || generation.BuildStatus == store.BuildCanceled.String():
-+					m.retryBaselineKind = "build"
-+				}
-+			}
-+		}
++		m.acceptedAttemptKind = ""
 +	}
 +	m.notice = name + " · submitting…"
 +	return m, func() tea.Msg {
@@ -180,7 +165,10 @@ index db47699..3a50eab 100644
 +		case name == "redeploy" && m.client != nil:
 +			result.previousDeploymentID, result.err = m.client.DeploymentLatestSubmitOrigin("")
 +		case name == "rebuild" && m.client != nil:
-+			result.generationID, result.err = m.client.RetryGeneration()
++			result.acceptedGeneration, result.err = m.client.RetryAttempt()
++			if result.acceptedGeneration != nil {
++				result.generationID = result.acceptedGeneration.Uuid
++			}
 +		default:
 +			result.err = action()
 +		}
@@ -239,16 +227,14 @@ index db47699..3a50eab 100644
 +	if g == nil || g.Uuid == "" || g.Uuid != m.trackedGenerationID {
 +		return m
 +	}
-+	if m.retryBaselineGenerationID == g.Uuid {
-+		switch m.retryBaselineKind {
-+		case "evaluation":
-+			if g.EvalStartedAt == nil || !g.EvalStartedAt.AsTime().After(m.retryBaselineEvalStarted) {
-+				return m
-+			}
-+		case "build":
-+			if g.AttemptNumber <= m.retryBaselineBuildAttempt {
-+				return m
-+			}
++	switch m.acceptedAttemptKind {
++	case "evaluation":
++		if g.EvalStartedAt == nil || g.EvalStartedAt.AsTime().Before(m.acceptedEvalStarted) {
++			return m
++		}
++	case "build":
++		if g.AttemptNumber < m.acceptedBuildAttempt {
++			return m
 +		}
 +	}
 +	switch {
@@ -424,6 +410,20 @@ index db47699..3a50eab 100644
 +		}
 +		if msg.err == nil && msg.action == "rebuild" {
 +			m.trackedGenerationID = msg.generationID
++			m.acceptedAttemptKind = ""
++			if g := msg.acceptedGeneration; g != nil {
++				switch {
++				case g.EvalStatus == store.Evaluating.String() && g.EvalStartedAt != nil:
++					m.acceptedAttemptKind = "evaluation"
++					m.acceptedEvalStarted = g.EvalStartedAt.AsTime()
++				case g.EvalStatus == store.Evaluated.String() && g.BuildStatus != store.BuildInit.String() && g.AttemptNumber > 0:
++					m.acceptedAttemptKind = "build"
++					m.acceptedBuildAttempt = g.AttemptNumber
++				case g.EvalStartedAt != nil:
++					m.acceptedAttemptKind = "evaluation"
++					m.acceptedEvalStarted = g.EvalStartedAt.AsTime()
++				}
++			}
 +		}
 +		if msg.err != nil {
 +			m.notice = msg.action + " failed · " + msg.err.Error()
@@ -431,9 +431,9 @@ index db47699..3a50eab 100644
 +				m.trackedAction = ""
 +			}
 +		} else if msg.action == "rebuild" && m.trackedAction == "rebuild" {
-+			if m.trackedGenerationID == "" && m.client != nil {
++			if m.client != nil && (m.trackedGenerationID == "" || m.acceptedAttemptKind == "") {
 +				m.trackedAction = ""
-+				m.notice = "Rebuild submitted · daemon cannot report generation ID"
++				m.notice = "Rebuild accepted · daemon cannot report attempt identity; upgrade daemon"
 +			} else {
 +				m.notice = "Rebuild submitted · awaiting Comin…"
 +			}
@@ -1186,10 +1186,10 @@ index 0000000..d6fddf8
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..d93ca47
+index 0000000..c69a2d2
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,764 @@
+@@ -0,0 +1,815 @@
 +package cmd
 +
 +import (
@@ -1719,12 +1719,13 @@ index 0000000..d93ca47
 +}
 +
 +func TestRebuildCompletionBeforeAcknowledgement(t *testing.T) {
-+	generation := &protobuf.Generation{Uuid: "accepted", BuildStatus: "built", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision"}}}}
++	startedAt := timestamppb.New(time.Date(2024, 4, 1, 10, 0, 0, 0, time.UTC))
++	generation := &protobuf.Generation{Uuid: "accepted", EvalStatus: "evaluated", BuildStatus: "built", EvalStartedAt: startedAt, Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision"}}}}
 +	m := Model{pendingAction: "rebuild", trackedAction: "rebuild", notice: "rebuild · submitting…", client: &client.Client{}}
 +	event := &protobuf.Event{Type: &protobuf.Event_BuildFinishedType{BuildFinishedType: &protobuf.Event_BuildFinished{Generation: generation}}}
 +	updated, _ := m.Update(client.Streamer{Event: event})
 +	m = updated.(Model)
-+	updated, _ = m.Update(actionDone{action: "rebuild", generationID: generation.Uuid})
++	updated, _ = m.Update(actionDone{action: "rebuild", generationID: generation.Uuid, acceptedGeneration: &protobuf.Generation{Uuid: generation.Uuid, EvalStatus: "evaluating", EvalStartedAt: startedAt}})
 +	m = updated.(Model)
 +	if m.trackedAction != "" || m.notice != "Build succeeded · revision" {
 +		t.Fatalf("completed build missed before acknowledgement: %q", m.notice)
@@ -1846,11 +1847,14 @@ index 0000000..d93ca47
 +		name     string
 +		original *protobuf.Generation
 +		newer    *protobuf.Generation
++		accepted *protobuf.Generation
 +	}{
 +		{name: "evaluation", original: &protobuf.Generation{Uuid: "shared", EvalStatus: "failed", EvalErr: "old evaluation error", EvalStartedAt: previousStart},
-+			newer: &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", EvalStartedAt: nextStart}},
++			newer:    &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", EvalStartedAt: nextStart},
++			accepted: &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluating", EvalStartedAt: nextStart}},
 +		{name: "build", original: &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "failed", BuildErr: "old build error", AttemptNumber: 2},
-+			newer: &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", AttemptNumber: 3}},
++			newer:    &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", AttemptNumber: 3},
++			accepted: &protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "building", AttemptNumber: 3}},
 +	}
 +	for _, tc := range cases {
 +		t.Run(tc.name, func(t *testing.T) {
@@ -1860,7 +1864,7 @@ index 0000000..d93ca47
 +			m := Model{keys: keys, manager: tui.ManagerModel{Builder: tui.BuilderModel{Generation: original}}, client: &client.Client{}}
 +			next, _ := m.startAction("rebuild", nil)
 +			m = next.(Model)
-+			next, _ = m.Update(actionDone{action: "rebuild", generationID: "shared"})
++			next, _ = m.Update(actionDone{action: "rebuild", generationID: "shared", acceptedGeneration: tc.accepted})
 +			m = next.(Model)
 +			if m.trackedAction != "rebuild" || strings.Contains(m.notice, "failed") {
 +				t.Fatalf("prior failure completed accepted retry: %q", m.notice)
@@ -1952,6 +1956,53 @@ index 0000000..d93ca47
 +	m = next.(Model)
 +	if m.manager.Builder.Generation == nil || m.manager.Builder.Generation.Uuid != "current" {
 +		t.Fatalf("older RPC snapshot replaced newer build event: %v", m.manager.Builder.Generation)
++	}
++}
++
++func TestRebuildRetryWithMissedPriorFailureEvent(t *testing.T) {
++	oldStart := timestamppb.New(time.Date(2024, 5, 3, 9, 0, 0, 0, time.UTC))
++	newStart := timestamppb.New(time.Date(2024, 5, 3, 9, 1, 0, 0, time.UTC))
++	for _, tc := range []struct {
++		name                              string
++		shown, prior, accepted, completed *protobuf.Generation
++	}{
++		{"evaluation",
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluating", EvalStartedAt: oldStart},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "failed", EvalErr: "old failure", EvalStartedAt: oldStart},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluating", EvalStartedAt: newStart},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", EvalStartedAt: newStart}},
++		{"build",
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "building", AttemptNumber: 2},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "failed", BuildErr: "old failure", AttemptNumber: 2},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "building", AttemptNumber: 3},
++			&protobuf.Generation{Uuid: "shared", EvalStatus: "evaluated", BuildStatus: "built", AttemptNumber: 3}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			tc.completed.Source = &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "new-revision"}}}
++			m := Model{client: &client.Client{}, manager: tui.ManagerModel{Builder: tui.BuilderModel{Generation: tc.shown}}}
++			next, _ := m.startAction("rebuild", nil)
++			m = next.(Model)
++			next, _ = m.Update(actionDone{action: "rebuild", generationID: "shared", acceptedGeneration: tc.accepted})
++			m = next.(Model)
++			next, _ = m.Update(stateFound{revision: m.stateRevision, state: &protobuf.State{Store: &protobuf.Store{Generations: []*protobuf.Generation{tc.prior}}}})
++			m = next.(Model)
++			if m.trackedAction != "rebuild" || strings.Contains(m.notice, "old failure") {
++				t.Fatalf("stale prior failure completed accepted retry: %q", m.notice)
++			}
++			m = m.trackGeneration(tc.completed)
++			if m.trackedAction != "" || !strings.HasPrefix(m.notice, "Build succeeded") {
++				t.Fatalf("accepted retry did not complete: %q", m.notice)
++			}
++		})
++	}
++}
++
++func TestRetryAgainstOlderDaemonIsUntrackable(t *testing.T) {
++	m := Model{client: &client.Client{}, pendingAction: "rebuild", trackedAction: "rebuild"}
++	next, _ := m.Update(actionDone{action: "rebuild", generationID: "shared", acceptedGeneration: &protobuf.Generation{Uuid: "shared"}})
++	m = next.(Model)
++	if m.trackedAction != "" || !strings.Contains(m.notice, "upgrade daemon") {
++		t.Fatalf("older daemon response was treated as new attempt: %q", m.notice)
 +	}
 +}
 diff --git a/internal/manager/confirmer.go b/internal/manager/confirmer.go

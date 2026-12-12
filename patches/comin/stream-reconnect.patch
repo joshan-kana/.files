@@ -1,5 +1,5 @@
 diff --git a/internal/server/server.go b/internal/server/server.go
-index 6d08331..072f0d0 100644
+index 38443dc..4725a0e 100644
 --- a/internal/server/server.go
 +++ b/internal/server/server.go
 @@ -33,23 +33,24 @@ type cominServer struct {
@@ -232,7 +232,7 @@ index 0000000..6d08331
 +	return gid, nil
 +}
 diff --git a/pkg/client/client.go b/pkg/client/client.go
-index 583c4e3..299c119 100644
+index 583c4e3..2260593 100644
 --- a/pkg/client/client.go
 +++ b/pkg/client/client.go
 @@ -39,7 +39,9 @@ func (c Client) Close() {
@@ -246,7 +246,7 @@ index 583c4e3..299c119 100644
  }
  
  type Streamer struct {
-@@ -50,52 +52,84 @@ type Streamer struct {
+@@ -50,69 +52,107 @@ type Streamer struct {
  func (c Client) Stream(ctx context.Context) (ch chan Streamer) {
  	ch = make(chan Streamer)
  	go func() {
@@ -356,7 +356,24 @@ index 583c4e3..299c119 100644
  func (c Client) Retry() error {
  	_, err := c.RetryGeneration()
  	return err
-@@ -112,7 +146,9 @@ func (c Client) RetryGeneration() (string, error) {
+ }
+ 
+ func (c Client) RetryGeneration() (string, error) {
+-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+-	defer cancel()
+-	generation, err := c.cominClient.Retry(ctx, &emptypb.Empty{})
++	generation, err := c.RetryAttempt()
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	return generation.Value, nil
++	return generation.GetUuid(), nil
++}
++
++func (c Client) RetryAttempt() (*protobuf.Generation, error) {
++	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++	defer cancel()
++	return c.cominClient.Retry(ctx, &emptypb.Empty{})
  }
  
  func (c Client) Confirm(generationUUID, for_ string) error {
@@ -493,10 +510,10 @@ index 0000000..583c4e3
 +}
 diff --git a/pkg/client/client_integration_test.go b/pkg/client/client_integration_test.go
 new file mode 100644
-index 0000000..d74deb6
+index 0000000..e33ba23
 --- /dev/null
 +++ b/pkg/client/client_integration_test.go
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,167 @@
 +package client
 +
 +import (
@@ -509,7 +526,9 @@ index 0000000..d74deb6
 +
 +	"github.com/nlewo/comin/pkg/protobuf"
 +	"google.golang.org/grpc"
++	"google.golang.org/protobuf/proto"
 +	"google.golang.org/protobuf/types/known/emptypb"
++	"google.golang.org/protobuf/types/known/timestamppb"
 +	"google.golang.org/protobuf/types/known/wrapperspb"
 +)
 +
@@ -529,9 +548,9 @@ index 0000000..d74deb6
 +	<-stream.Context().Done()
 +	return nil
 +}
-+func (s *stubServer) Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error) {
++func (s *stubServer) Retry(context.Context, *emptypb.Empty) (*protobuf.Generation, error) {
 +	s.retries.Add(1)
-+	return wrapperspb.String("accepted-generation"), nil
++	return &protobuf.Generation{Uuid: "accepted-generation", EvalStatus: "evaluating", EvalStartedAt: timestamppb.Now()}, nil
 +}
 +func (s *stubServer) DeploymentLatestSubmit(context.Context, *protobuf.Operation) (*wrapperspb.StringValue, error) {
 +	s.deployments.Add(1)
@@ -620,6 +639,10 @@ index 0000000..d74deb6
 +	if err := c.Fetch(); err != nil {
 +		t.Fatal(err)
 +	}
++	accepted, err := c.RetryAttempt()
++	if err != nil || accepted.GetEvalStartedAt() == nil {
++		t.Fatalf("missing retry attempt marker: %v %v", accepted, err)
++	}
 +	id, err := c.RetryGeneration()
 +	if err != nil || id != "accepted-generation" {
 +		t.Fatalf("RetryGeneration returned %q: %v", id, err)
@@ -628,7 +651,33 @@ index 0000000..d74deb6
 +	if err != nil || origin != "accepted-origin" {
 +		t.Fatalf("unexpected replay origin %q: %v", origin, err)
 +	}
-+	if svc.fetches.Load() != 1 || svc.retries.Load() != 1 || svc.deployments.Load() != 1 {
++	if svc.fetches.Load() != 1 || svc.retries.Load() != 2 || svc.deployments.Load() != 1 {
 +		t.Fatalf("missing RPC calls fetch=%d retry=%d deploy=%d", svc.fetches.Load(), svc.retries.Load(), svc.deployments.Load())
++	}
++}
++
++func TestRetryResponseKeepsLegacyUUIDField(t *testing.T) {
++	current := &protobuf.Generation{Uuid: "accepted-uuid", EvalStatus: "evaluating", EvalStartedAt: timestamppb.Now()}
++	encoded, err := proto.Marshal(current)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var legacy wrapperspb.StringValue
++	if err := proto.Unmarshal(encoded, &legacy); err != nil {
++		t.Fatal(err)
++	}
++	if legacy.Value != current.Uuid {
++		t.Fatalf("older client received UUID %q", legacy.Value)
++	}
++	oldBytes, err := proto.Marshal(wrapperspb.String(current.Uuid))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var decoded protobuf.Generation
++	if err := proto.Unmarshal(oldBytes, &decoded); err != nil {
++		t.Fatal(err)
++	}
++	if decoded.Uuid != current.Uuid || decoded.EvalStartedAt != nil {
++		t.Fatalf("older daemon response unexpectedly has attempt data: %v", &decoded)
 +	}
 +}

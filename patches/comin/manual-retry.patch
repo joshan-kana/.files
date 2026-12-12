@@ -221,7 +221,7 @@ index 4ae42aa..827263a 100644
  				// Check if the commit is verified (signed when it should be)
  				verified := !rs.SelectedCommitShouldBeSigned.GetValue() || rs.SelectedCommitSigned.GetValue()
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index b37c200..a8d690e 100644
+index b37c200..cd59da3 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -232,16 +232,17 @@ index b37c200..a8d690e 100644
  	"time"
  
  	"github.com/nlewo/comin/internal/broker"
-@@ -38,6 +39,8 @@ type Manager struct {
+@@ -38,6 +39,9 @@ type Manager struct {
  	stateResultCh  chan *protobuf.State
  
  	needToReboot bool
 +	runContext   context.Context
 +	runContextMu sync.RWMutex
++	retryMu      sync.Mutex
  
  	prometheus      prometheus.Prometheus
  	storage         *store.Store
-@@ -54,7 +57,7 @@ type Manager struct {
+@@ -54,7 +58,7 @@ type Manager struct {
  	isSuspended bool
  
  	// Store the last fetched repository state to detect updates
@@ -250,7 +251,7 @@ index b37c200..a8d690e 100644
  	lastFetchedBranchIsTesting *wrapperspb.BoolValue
  
  	broker       *broker.Broker
-@@ -122,21 +125,84 @@ func (m *Manager) toState() *protobuf.State {
+@@ -122,21 +126,97 @@ func (m *Manager) toState() *protobuf.State {
  }
  
  func (m *Manager) DeploymentLatestSubmit(operation string) error {
@@ -303,6 +304,8 @@ index b37c200..a8d690e 100644
 +
 +// RetryGeneration returns the exact generation accepted by the manager.
 +func (m *Manager) RetryGeneration(_ context.Context) (string, error) {
++	m.retryMu.Lock()
++	defer m.retryMu.Unlock()
 +	m.runContextMu.RLock()
 +	ctx := m.runContext
 +	m.runContextMu.RUnlock()
@@ -341,10 +344,21 @@ index b37c200..a8d690e 100644
 +	}
 +	generation := m.storage.NewGeneration(m.Builder.GetHostname(), m.Builder.GetRepositoryDir(), m.Builder.GetSystemAttr(), current, m.Builder.GetBuildAttemptsLimit())
 +	return generation.Uuid, m.Builder.Eval(ctx, &generation)
++}
++
++// RetryAttempt returns the accepted attempt's state, including its evaluation
++// start time or build attempt number. Both are assigned before Eval/RetryBuild returns.
++func (m *Manager) RetryAttempt(ctx context.Context) (*protobuf.Generation, error) {
++	id, err := m.RetryGeneration(ctx)
++	if err != nil {
++		return nil, err
++	}
++	generation, err := m.storage.GenerationGet(id)
++	return &generation, err
  }
  
  func (m *Manager) Suspend() error {
-@@ -175,10 +241,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+@@ -175,10 +255,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
  			case e := <-m.brokerEvents:
  				if fetched := e.GetFetched(); fetched != nil {
  					rs := fetched.GetGitRepositoryStatus()
@@ -359,7 +373,7 @@ index b37c200..a8d690e 100644
  					if !updated {
  						continue
  					}
-@@ -266,6 +335,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
+@@ -266,6 +349,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
  }
  
  func (m *Manager) Run(ctx context.Context) {
@@ -371,10 +385,10 @@ index b37c200..a8d690e 100644
  	if lastDpl != nil {
 diff --git a/internal/manager/manual_actions_test.go b/internal/manager/manual_actions_test.go
 new file mode 100644
-index 0000000..8f5bd6c
+index 0000000..016ca4e
 --- /dev/null
 +++ b/internal/manager/manual_actions_test.go
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,257 @@
 +package manager
 +
 +import (
@@ -543,6 +557,95 @@ index 0000000..8f5bd6c
 +	workers.Wait()
 +	require.EqualValues(t, 1, successes.Load(), "only one request can reserve the unconsumed deployment slot")
 +}
++
++// A manual retry uses one builder slot even when independent clients submit
++// at the same moment. Race detection also covers concurrent generation creation.
++type canceledEvaluation struct{ ExecutorMock }
++
++func (e canceledEvaluation) Eval(ctx context.Context, _ *protobuf.Source, _ io.WriteCloser, _ io.WriteCloser) (string, string, string, error) {
++	<-ctx.Done()
++	return "", "", "", ctx.Err()
++}
++
++func TestConcurrentManualRebuildAdmissions(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	repo := restoredRepository{status: &protobuf.GitRepositoryStatus{SelectedCommitId: "revision", SelectedRemoteName: "origin", SelectedBranchName: "main", SelectedCommitShouldBeSigned: wrapperspb.Bool(true), SelectedCommitSigned: wrapperspb.Bool(true)}}
++	fetch := fetcher.NewGitFetcher(repo, bkr)
++	dir := t.TempDir()
++	st, err := store.New(bkr, dir+"/state.json", dir+"/gcroots", 8, 8, 8)
++	require.NoError(t, err)
++	b := builder.New(st, canceledEvaluation{NewExecutorMock("")}, bkr, "repo", "", "", "host", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	m := &Manager{Fetcher: fetch, Builder: b, storage: st, runContext: ctx}
++	var successes atomic.Int32
++	var wg sync.WaitGroup
++	start := make(chan struct{})
++	for i := 0; i < 16; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			<-start
++			_, err := m.RetryGeneration(ctx)
++			if err == nil {
++				successes.Add(1)
++			}
++		}()
++	}
++	close(start)
++	wg.Wait()
++	require.EqualValues(t, 1, successes.Load(), "only one rebuild may be admitted")
++	b.Stop()
++}
++
++func TestRetryAttemptReturnsDaemonStartMarker(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	repo := restoredRepository{status: &protobuf.GitRepositoryStatus{SelectedCommitId: "revision", SelectedRemoteName: "origin", SelectedBranchName: "main"}}
++	st, err := store.New(bkr, t.TempDir()+"/state.json", t.TempDir()+"/gcroots", 8, 8, 8)
++	require.NoError(t, err)
++	b := builder.New(st, canceledEvaluation{NewExecutorMock("")}, bkr, "repo", "", "", "host", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	m := &Manager{Fetcher: fetcher.NewGitFetcher(repo, bkr), Builder: b, storage: st, runContext: ctx}
++	accepted, err := m.RetryAttempt(ctx)
++	require.NoError(t, err)
++	require.NotEmpty(t, accepted.Uuid)
++	require.Equal(t, store.Evaluating.String(), accepted.EvalStatus)
++	require.NotNil(t, accepted.EvalStartedAt)
++	b.Stop()
++}
++
++func TestRetryAttemptReportsStartedBuildAttempt(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	repo := restoredRepository{status: &protobuf.GitRepositoryStatus{SelectedCommitId: "revision", SelectedRemoteName: "origin", SelectedBranchName: "main"}}
++	dir := t.TempDir()
++	st, err := store.New(bkr, dir+"/state.json", dir+"/gcroots", 8, 8, 8)
++	require.NoError(t, err)
++	executor := NewExecutorMock("")
++	b := builder.New(st, executor, bkr, "repo", "", "", "host", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	m := &Manager{Fetcher: fetcher.NewGitFetcher(repo, bkr), Builder: b, storage: st, runContext: ctx}
++	first, err := m.RetryAttempt(ctx)
++	require.NoError(t, err)
++	executor.evalOk <- true
++	require.Eventually(t, func() bool { return b.State().Generation.EvalStatus == store.Evaluated.String() }, 3*time.Second, 10*time.Millisecond)
++	b.SubmitBuild(ctx, first.Uuid)
++	executor.buildOk <- false
++	require.Eventually(t, func() bool { return b.State().Generation.BuildStatus == store.BuildFailed.String() }, 3*time.Second, 10*time.Millisecond)
++	accepted, err := m.RetryAttempt(ctx)
++	require.NoError(t, err)
++	require.Equal(t, first.Uuid, accepted.Uuid)
++	require.Equal(t, store.Building.String(), accepted.BuildStatus)
++	require.EqualValues(t, 2, accepted.AttemptNumber)
++	require.NotNil(t, accepted.BuildStartedAt)
++	executor.buildOk <- true
++	require.Eventually(t, func() bool { return b.State().Generation.BuildStatus == store.Built.String() }, 3*time.Second, 10*time.Millisecond)
++	b.Stop()
++}
 diff --git a/internal/server/confirm_test.go b/internal/server/confirm_test.go
 new file mode 100644
 index 0000000..dabdfbf
@@ -584,7 +687,7 @@ index 0000000..dabdfbf
 +	}
 +}
 diff --git a/internal/server/server.go b/internal/server/server.go
-index de2b096..38443dc 100644
+index de2b096..5c9b6d1 100644
 --- a/internal/server/server.go
 +++ b/internal/server/server.go
 @@ -17,6 +17,7 @@ import (
@@ -621,12 +724,12 @@ index de2b096..38443dc 100644
 +	return wrapperspb.String(origin), nil
 +}
 +
-+func (s *cominServer) Retry(ctx context.Context, _ *emptypb.Empty) (*wrapperspb.StringValue, error) {
-+	generationID, err := s.manager.RetryGeneration(ctx)
++func (s *cominServer) Retry(ctx context.Context, _ *emptypb.Empty) (*protobuf.Generation, error) {
++	generation, err := s.manager.RetryAttempt(ctx)
 +	if err != nil {
 +		return nil, status.Error(codes.FailedPrecondition, err.Error())
 +	}
-+	return wrapperspb.String(generationID), nil
++	return generation, nil
  }
  
  func (s *cominServer) Suspend(ctx context.Context, empty *emptypb.Empty) (*emptypb.Empty, error) {
@@ -663,10 +766,19 @@ index de2b096..38443dc 100644
  
  func (c *cominServer) Init() (*grpc.Server, net.Listener, error) {
 diff --git a/internal/store/generation.go b/internal/store/generation.go
-index eed874a..dee32f2 100644
+index eed874a..aaf022b 100644
 --- a/internal/store/generation.go
 +++ b/internal/store/generation.go
-@@ -123,7 +123,7 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
+@@ -113,6 +113,8 @@ func StringToBuildStatus(statusStr string) BuildStatus {
+ }
+ 
+ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *protobuf.GitRepositoryStatus, buildAttemptsLimit int) (g protobuf.Generation) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
+ 	// Find the selected remote URL
+ 	selectedRemoteUrl := ""
+ 	for _, remote := range rs.Remotes {
+@@ -123,7 +125,7 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
  	}
  
  	g = protobuf.Generation{
@@ -675,7 +787,7 @@ index eed874a..dee32f2 100644
  		Source: &protobuf.Source{
  			Source: &protobuf.Source_Git{
  				Git: &protobuf.Git{
-@@ -142,9 +142,9 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
+@@ -142,9 +144,9 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
  				},
  			},
  		},
@@ -688,7 +800,7 @@ index eed874a..dee32f2 100644
  		BuildAttemptsLimit: int32(buildAttemptsLimit),
  	}
  	s.persisted.Generations = append(s.persisted.Generations, &g)
-@@ -222,6 +222,7 @@ func (s *Store) GenerationEvalStarted(uuid string) error {
+@@ -222,6 +224,7 @@ func (s *Store) GenerationEvalStarted(uuid string) error {
  	}
  	g.EvalStartedAt = timestamppb.New(time.Now().UTC())
  	g.EvalStatus = Evaluating.String()
@@ -696,7 +808,7 @@ index eed874a..dee32f2 100644
  
  	s.lastEvalStarted = g
  	s.generationsGC()
-@@ -266,6 +267,7 @@ func (s *Store) GenerationBuildStart(uuid, reason string) error {
+@@ -266,6 +269,7 @@ func (s *Store) GenerationBuildStart(uuid, reason string) error {
  	}
  	g.BuildStartedAt = timestamppb.New(time.Now().UTC())
  	g.BuildStatus = Building.String()
@@ -704,6 +816,52 @@ index eed874a..dee32f2 100644
  	g.BuildReason = reason
  	g.AttemptNumber++
  	s.lastBuildStarted = g
+diff --git a/internal/store/store_test.go b/internal/store/store_test.go
+index 90422be..9a03a3f 100644
+--- a/internal/store/store_test.go
++++ b/internal/store/store_test.go
+@@ -5,6 +5,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"slices"
++	"sync"
+ 	"testing"
+ 	"time"
+ 
+@@ -304,3 +305,33 @@ func TestGenerationBuildErrorIsAFailure(t *testing.T) {
+ 	assert.Nil(t, err)
+ 	assert.Equal(t, BuildFailed.String(), got.BuildStatus)
+ }
++
++func TestConcurrentGenerationCreation(t *testing.T) {
++	bkr := broker.New()
++	bkr.Start()
++	dir := t.TempDir()
++	st, err := New(bkr, dir+"/state.json", dir+"/gcroots", 8, 8, 8)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const workers = 24
++	start := make(chan struct{})
++	var wg sync.WaitGroup
++	for i := 0; i < workers; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			<-start
++			st.NewGeneration("host", "", "", &protobuf.GitRepositoryStatus{SelectedCommitId: "revision"}, 1)
++		}()
++	}
++	close(start)
++	wg.Wait()
++	seen := make(map[string]bool)
++	for _, g := range st.GetState().Generations {
++		seen[g.Uuid] = true
++	}
++	if len(seen) != workers {
++		t.Fatalf("expected %d distinct generations, found %d", workers, len(seen))
++	}
++}
 diff --git a/pkg/client/client.go b/pkg/client/client.go
 index 13de0d2..583c4e3 100644
 --- a/pkg/client/client.go
@@ -731,7 +889,7 @@ index 13de0d2..583c4e3 100644
  	_, err := c.cominClient.Confirm(context.Background(), &protobuf.ConfirmRequest{
  		GenerationUuid: generationUUID, For: for_})
 diff --git a/pkg/protobuf/services.pb.go b/pkg/protobuf/services.pb.go
-index 06fb5a7..7d987d7 100644
+index 06fb5a7..beb493d 100644
 --- a/pkg/protobuf/services.pb.go
 +++ b/pkg/protobuf/services.pb.go
 @@ -3,8 +3,8 @@
@@ -750,7 +908,7 @@ index 06fb5a7..7d987d7 100644
  	"\x1edeployment_successful_capacity\x18\n" +
  	" \x01(\x05R\x1cdeploymentSuccessfulCapacity\x126\n" +
 -	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xaf\x03\n" +
-+	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xf6\x03\n" +
++	"\x17deployment_any_capacity\x18\v \x01(\x05R\x15deploymentAnyCapacity2\xee\x03\n" +
  	"\x05Comin\x125\n" +
  	"\bGetState\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.State\"\x00\x129\n" +
  	"\x05Fetch\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x00\x12;\n" +
@@ -760,8 +918,8 @@ index 06fb5a7..7d987d7 100644
 -	"\x06Events\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.Event0\x01\x12G\n" +
 -	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x16.google.protobuf.Empty\"\x00B*Z#github.com/nlewo/comin/pkg/protobuf\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 +	"\x06Events\x12\x16.google.protobuf.Empty\x1a\x0f.protobuf.Event0\x01\x12M\n" +
-+	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x1c.google.protobuf.StringValue\"\x00\x12?\n" +
-+	"\x05Retry\x12\x16.google.protobuf.Empty\x1a\x1c.google.protobuf.StringValue\"\x00B*Z#github.com/nlewo/comin/pkg/protobuf\x92\x03\x02\b\x02b\beditionsp\xe8\a"
++	"\x16DeploymentLatestSubmit\x12\x13.protobuf.Operation\x1a\x1c.google.protobuf.StringValue\"\x00\x127\n" +
++	"\x05Retry\x12\x16.google.protobuf.Empty\x1a\x14.protobuf.Generation\"\x00B*Z#github.com/nlewo/comin/pkg/protobuf\x92\x03\x02\b\x02b\beditionsp\xe8\a"
  
  var (
  	file_pkg_protobuf_services_proto_rawDescOnce sync.Once
@@ -794,14 +952,14 @@ index 06fb5a7..7d987d7 100644
 +	39, // 88: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
 +	1,  // 89: protobuf.Comin.Events:output_type -> protobuf.Event
 +	40, // 90: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.StringValue
-+	40, // 91: protobuf.Comin.Retry:output_type -> google.protobuf.StringValue
++	5,  // 91: protobuf.Comin.Retry:output_type -> protobuf.Generation
 +	84, // [84:92] is the sub-list for method output_type
 +	76, // [76:84] is the sub-list for method input_type
  	76, // [76:76] is the sub-list for extension type_name
  	76, // [76:76] is the sub-list for extension extendee
  	0,  // [0:76] is the sub-list for field type_name
 diff --git a/pkg/protobuf/services.proto b/pkg/protobuf/services.proto
-index 91f46cd..a283b97 100644
+index 91f46cd..952da17 100644
 --- a/pkg/protobuf/services.proto
 +++ b/pkg/protobuf/services.proto
 @@ -19,7 +19,8 @@ service Comin {
@@ -810,12 +968,12 @@ index 91f46cd..a283b97 100644
    rpc Events(google.protobuf.Empty) returns (stream Event);
 -  rpc DeploymentLatestSubmit(Operation) returns (google.protobuf.Empty) {}
 +  rpc DeploymentLatestSubmit(Operation) returns (google.protobuf.StringValue) {}
-+  rpc Retry(google.protobuf.Empty) returns (google.protobuf.StringValue) {}
++  rpc Retry(google.protobuf.Empty) returns (Generation) {}
  }
  
  message Operation {
 diff --git a/pkg/protobuf/services_grpc.pb.go b/pkg/protobuf/services_grpc.pb.go
-index 58aab3f..aa69241 100644
+index 58aab3f..718d34b 100644
 --- a/pkg/protobuf/services_grpc.pb.go
 +++ b/pkg/protobuf/services_grpc.pb.go
 @@ -3,8 +3,8 @@
@@ -851,7 +1009,7 @@ index 58aab3f..aa69241 100644
  	Events(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Event], error)
 -	DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*emptypb.Empty, error)
 +	DeploymentLatestSubmit(ctx context.Context, in *Operation, opts ...grpc.CallOption) (*wrapperspb.StringValue, error)
-+	Retry(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*wrapperspb.StringValue, error)
++	Retry(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*Generation, error)
  }
  
  type cominClient struct {
@@ -871,9 +1029,9 @@ index 58aab3f..aa69241 100644
  	return out, nil
  }
  
-+func (c *cominClient) Retry(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*wrapperspb.StringValue, error) {
++func (c *cominClient) Retry(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*Generation, error) {
 +	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-+	out := new(wrapperspb.StringValue)
++	out := new(Generation)
 +	err := c.cc.Invoke(ctx, Comin_Retry_FullMethodName, in, out, cOpts...)
 +	if err != nil {
 +		return nil, err
@@ -890,7 +1048,7 @@ index 58aab3f..aa69241 100644
  	Events(*emptypb.Empty, grpc.ServerStreamingServer[Event]) error
 -	DeploymentLatestSubmit(context.Context, *Operation) (*emptypb.Empty, error)
 +	DeploymentLatestSubmit(context.Context, *Operation) (*wrapperspb.StringValue, error)
-+	Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error)
++	Retry(context.Context, *emptypb.Empty) (*Generation, error)
  	mustEmbedUnimplementedCominServer()
  }
  
@@ -902,7 +1060,7 @@ index 58aab3f..aa69241 100644
 +func (UnimplementedCominServer) DeploymentLatestSubmit(context.Context, *Operation) (*wrapperspb.StringValue, error) {
  	return nil, status.Error(codes.Unimplemented, "method DeploymentLatestSubmit not implemented")
  }
-+func (UnimplementedCominServer) Retry(context.Context, *emptypb.Empty) (*wrapperspb.StringValue, error) {
++func (UnimplementedCominServer) Retry(context.Context, *emptypb.Empty) (*Generation, error) {
 +	return nil, status.Error(codes.Unimplemented, "method Retry not implemented")
 +}
  func (UnimplementedCominServer) mustEmbedUnimplementedCominServer() {}
