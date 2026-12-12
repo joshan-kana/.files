@@ -8,23 +8,14 @@ PaletteView {
 
     title: "Bitwarden Vault"
     placeholder: "Search vault items…"
-    primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : selectedEntry && selectedEntry.fields && selectedEntry.fields.length > 0 ? "COPY" : selectedEntry && selectedEntry.url ? "OPEN" : "ACTIONS"
+    primaryLabel: selectedEntry && (selectedEntry.id === "__retry__" || selectedEntry.id === "__refresh__") ? "RETRY" : !ready ? vaultState === "unauthenticated" ? "SIGN IN" : "UNLOCK" : "VIEW"
     minimumHeight: 320
     maximumHeight: 710
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : refreshing ? "REFRESHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
     feedback: ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     query: ""
     selectedEntry: null
-    entries: ready ? refreshFailed ? [
-        {
-            id: "__refresh__",
-            name: "Retry vault refresh",
-            genericName: "The vault could not be loaded",
-            icon: "view-refresh",
-            kind: "action",
-            key: ""
-        }
-    ] : matches : vaultState === "unavailable" ? [
+    entries: ready ? matches : vaultState === "unavailable" ? [
         {
             id: "__retry__",
             name: "Retry Bitwarden",
@@ -48,6 +39,9 @@ PaletteView {
     property bool workerEnabled: true
     property bool refreshFailed: false
     property bool refreshing: false
+    property bool hasIndex: false
+    property var detailEntry: null
+    property int currentDetail: 0
     property string vaultState: "loading"
     property string statusMessage: ""
     property string refreshQuery: ""
@@ -80,6 +74,8 @@ PaletteView {
                 vault.currentRefresh = 0;
                 vault.currentSearch = 0;
                 vault.matches = [];
+                vault.hasIndex = false;
+                vault.closeDetails();
                 vault.saveFailed = false;
                 vault.authenticateOnEntry = false;
                 vault.promptDismissed();
@@ -140,7 +136,7 @@ PaletteView {
     }
 
     function searchVault(): void {
-        if (!ready || refreshFailed || refreshing)
+        if (!ready)
             return;
         const id = send("search", {
             query: vault.query
@@ -160,24 +156,25 @@ PaletteView {
         });
         if (id < 0) {
             currentRefresh = 0;
-            currentSearch = 0;
             refreshFailed = true;
-            matches = [];
             statusMessage = id === -2 ? "SEARCH QUERY TOO LONG" : "VAULT REFRESH FAILED";
             return;
         }
         refreshFailed = false;
         refreshing = true;
-        currentSearch = 0;
-        matches = [];
         refreshQuery = vault.query;
         currentRefresh = id;
         statusMessage = "REFRESHING VAULT";
     }
 
+    onSelectedEntryChanged: {
+        if (detailsOpen && detailEntry && (!selectedEntry || selectedEntry.id !== detailEntry.id))
+            closeDetails();
+    }
+
     onQueryChanged: {
-        // Old results must stop being actionable as soon as the query changes,
-        // before the asynchronous search responds.
+        closeDetails();
+        // Results for the previous query must not remain actionable.
         matches = [];
         currentSearch = 0;
         searchVault();
@@ -188,16 +185,15 @@ PaletteView {
         visibleNow = true;
         authenticateOnEntry = true;
         refreshFailed = false;
-        refreshing = false;
-        currentRefresh = 0;
-        currentSearch = 0;
+        closeDetails();
         vaultState = backendProcess.running ? vaultState : backend ? "loading" : "unavailable";
         statusMessage = backend ? "" : "BITWARDEN BACKEND UNAVAILABLE";
-        matches = [];
         if (backendProcess.running) {
-            if (ready)
-                refreshVault();
-            else
+            if (ready) {
+                searchVault();
+                if (!hasIndex && !refreshing)
+                    refreshVault();
+            } else
                 send("status");
         }
     }
@@ -207,13 +203,34 @@ PaletteView {
         authenticateOnEntry = false;
         workerEnabled = true;
         refreshFailed = false;
-        refreshing = false;
         statusMessage = "";
+        closeDetails();
         matches = [];
         currentSearch = 0;
-        currentRefresh = 0;
         authenticationRequest = 0;
         pendingOperations = ({});
+    }
+
+    function closeDetails(): void {
+        detailsOpen = false;
+        detailData = null;
+        detailEntry = null;
+        currentDetail = 0;
+    }
+
+    function openDetails(entry: var): void {
+        if (!ready || !entry || !entry.id)
+            return;
+        closeDetails();
+        const id = send("details", {
+            item: entry.id
+        });
+        if (id > 0) {
+            detailEntry = entry;
+            currentDetail = id;
+            detailsOpen = true;
+            statusMessage = "LOADING RECORD";
+        }
     }
 
     function beginAuthentication(): void {
@@ -288,6 +305,7 @@ PaletteView {
         if (!backendProcess.running)
             return;
         authenticateOnEntry = false;
+        closeDetails();
         const id = send("lock");
         if (id > 0) {
             pendingOperations[id] = {
@@ -409,7 +427,8 @@ PaletteView {
             return [action("refresh", "Retry vault refresh", "view-refresh")];
         if (entry.id === "__retry__")
             return [action("retry", "Reconnect to Bitwarden", "view-refresh")];
-        const available = (entry.fields || []).map(field => action(field.key, "Copy " + field.name, "edit-copy"));
+        const available = [action("view", "View Details", "document-properties")];
+        available.push(...(entry.fields || []).map(field => action(field.key, "Copy " + field.name, "edit-copy")));
         if (entry.url)
             available.push(action("open", "Open Website", "internet-web-browser"));
         available.push(action("refresh", "Refresh Vault", "view-refresh"));
@@ -429,17 +448,14 @@ PaletteView {
             retryBackend();
             return;
         }
-        if (entry.fields && entry.fields.length > 0)
-            copyField(entry, entry.fields[0].key, keepOpen);
-        else if (entry.url)
-            openWebsite(entry, keepOpen);
-        else
-            statusMessage = "CHOOSE AN ACTION";
+        openDetails(entry);
     }
 
     onActionExecuted: (entry, action, keepOpen) => {
         if (action === "authenticate") {
             beginAuthentication();
+        } else if (action === "view") {
+            openDetails(entry);
         } else if (entry && (entry.fields || []).some(field => field.key === action)) {
             copyField(entry, action, keepOpen);
         } else if (action === "open") {
@@ -498,8 +514,6 @@ PaletteView {
     }
 
     function handleMessage(line: string): void {
-        if (!visibleNow && !line.includes('"state":"locked"') && !line.includes('"state":"unauthenticated"'))
-            return;
         let message;
         try {
             message = JSON.parse(line);
@@ -507,6 +521,8 @@ PaletteView {
             statusMessage = "INVALID BACKEND RESPONSE";
             return;
         }
+        if (!visibleNow && message.id !== currentRefresh && message.state !== "locked" && message.state !== "unauthenticated")
+            return;
         if (message.event === "prompt") {
             if (authenticationRequest > 0 && message.prompt)
                 promptRequested(message.prompt);
@@ -524,10 +540,15 @@ PaletteView {
                 promptDismissed();
             }
             vaultState = message.state || "unavailable";
-            if (ready)
-                refreshVault();
-            else {
+            if (ready) {
+                if (hasIndex)
+                    searchVault();
+                else if (!refreshing)
+                    refreshVault();
+            } else {
                 refreshFailed = false;
+                closeDetails();
+                hasIndex = false;
                 matches = [];
             }
             if (!ready || message.result === "cancelled" || message.result === "failed")
@@ -552,6 +573,8 @@ PaletteView {
             refreshing = false;
             currentRefresh = 0;
             currentSearch = 0;
+            closeDetails();
+            hasIndex = false;
             matches = [];
         }
         if (message.id > 0 && message.state === "unauthenticated") {
@@ -584,6 +607,17 @@ PaletteView {
             }
             return;
         }
+        if (message.id > 0 && message.id === currentDetail) {
+            currentDetail = 0;
+            if (message.ok && detailEntry && message.details && message.details.id === detailEntry.id) {
+                detailData = message.details;
+                statusMessage = "RECORD READY";
+            } else {
+                closeDetails();
+                statusMessage = "RECORD UNAVAILABLE";
+            }
+            return;
+        }
         if (message.id > 0 && message.id !== currentRefresh && message.id !== currentSearch && message.state === "unlocked" && !ready) {
             vaultState = "unlocked";
             refreshVault();
@@ -592,10 +626,10 @@ PaletteView {
             currentRefresh = 0;
             refreshing = false;
             refreshFailed = message.ok !== true && ready;
-            if (refreshFailed) {
-                matches = [];
-                statusMessage = message.error === "Request too long" ? "SEARCH QUERY TOO LONG" : "VAULT REFRESH FAILED";
-            } else if (message.ok === true && message.state === "unlocked") {
+            if (refreshFailed)
+                statusMessage = message.error === "Request too long" ? "SEARCH QUERY TOO LONG" : "REFRESH FAILED · USING SAVED RESULTS";
+            else if (message.ok === true && message.state === "unlocked") {
+                hasIndex = true;
                 if (refreshQuery === vault.query) {
                     matches = message.items || [];
                     statusMessage = "VAULT READY";
@@ -603,7 +637,7 @@ PaletteView {
                     searchVault();
                 }
             }
-        } else if (message.id > 0 && message.id === currentSearch && !refreshing && !refreshFailed) {
+        } else if (message.id > 0 && message.id === currentSearch) {
             if (message.error) {
                 matches = [];
                 statusMessage = message.error === "Request too long" ? "SEARCH QUERY TOO LONG" : "VAULT SEARCH FAILED";
