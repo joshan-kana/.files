@@ -107,7 +107,14 @@ def list_items():
         kind = metadata["kind"]
         preview = str(metadata.get("preview", "")).replace("\t", " ").replace("\n", " ")
         print(f"pin:{key}\t{kind}\t{preview}")
-    history = subprocess.run(["cliphist", "list"], check=True, capture_output=True)
+    try:
+        history = subprocess.run(["cliphist", "list"], check=True, capture_output=True)
+    except subprocess.CalledProcessError:
+        # cliphist has no database until the first clipboard entry is stored.
+        database = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cliphist" / "db"
+        if database.exists():
+            raise
+        return
     sys.stdout.write(history.stdout.decode("utf-8", "replace"))
 
 
@@ -117,6 +124,12 @@ def decoded_history(ident):
     if len(data) > LIMIT_BYTES:
         raise ValueError("Clipboard item exceeds the size limit")
     return data
+
+
+def copy_history(ident):
+    """Replace the clipboard only after a bounded history decode succeeds."""
+    data = decoded_history(ident)
+    subprocess.run(["wl-copy"], input=data, check=True, timeout=8)
 
 
 def delete_history(ident):
@@ -138,19 +151,9 @@ def mime_for(kind, data):
         return "image/webp"
     if data.startswith(b"GIF8"):
         return "image/gif"
+    if data.startswith(b"BM"):
+        return "image/bmp"
     raise ValueError("Unrecognized image clipboard format")
-
-
-def private_copy(ident, kind):
-    """Offer history as sensitive paste-once data before removing its stored entry."""
-    data = decoded_history(ident)
-    mime = mime_for(kind, data)
-    subprocess.run(["wl-copy", "--type", mime, "--sensitive", "--paste-once"], input=data, check=True, timeout=8)
-    try:
-        delete_history(ident)
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        print(f"clipboard copy succeeded, but history removal failed: {error}", file=sys.stderr)
-        raise SystemExit(3) from None
 
 
 def expire_history(ident, seconds):
@@ -204,7 +207,7 @@ def pin_history(ident, kind):
     if not path_for(folder, key, ".json").exists() and len(pins()) >= LIMIT_ITEMS:
         raise ValueError("Clipboard pin limit reached")
     detected = kind
-    if kind == "IMAGE" and not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"RIFF", b"GIF8")):
+    if kind == "IMAGE" and not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM")):
         raise ValueError("Unsupported image clipboard encoding")
     metadata = {"kind": detected, "preview": safe_preview(data) if kind == "TEXT" else "Pinned " + kind.lower()}
     atomic_write(folder, key + ".bin", data)
@@ -243,14 +246,15 @@ def main(args):
             remove_pin(ident)
         else:
             delete_history(ident)
-    elif action == "private-copy" and len(params) == 2:
-        private_copy(*params)
     elif action == "expire" and len(params) == 2:
         expire_history(*params)
     elif action == "expire-now" and len(params) == 2:
         expire_if_same(*params)
     elif action == "copy" and len(params) == 1:
-        copy_pin(params[0])
+        if PIN_ID.fullmatch(params[0]):
+            copy_pin(params[0])
+        else:
+            copy_history(params[0])
     elif action == "read" and len(params) == 1:
         _, data = read_pin(params[0])
         sys.stdout.buffer.write(data)

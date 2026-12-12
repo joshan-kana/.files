@@ -1768,15 +1768,6 @@ in
         text = builtins.readFile ./scripts/clipboard-preview.sh;
       };
 
-      clipboardCopy = pkgs.writeShellApplication {
-        name = "desktop-shell-clipboard-copy";
-        runtimeInputs = [
-          pkgs.cliphist
-          pkgs.wl-clipboard
-        ];
-        text = builtins.readFile ./scripts/clipboard-copy.sh;
-      };
-
       clipboardOperations = pkgs.writeShellApplication {
         name = "desktop-shell-clipboard-operations";
         runtimeInputs = [
@@ -2021,7 +2012,6 @@ in
           portalPermissions = lib.getExe portalPermissions;
           findmnt = lib.getExe' pkgs.util-linux "findmnt";
           df = lib.getExe' pkgs.coreutils "df";
-          clipboardCopy = lib.getExe clipboardCopy;
           copyText = lib.getExe' pkgs.wl-clipboard "wl-copy";
           clipboardPreview = lib.getExe clipboardPreview;
           clipboardOperations = lib.getExe clipboardOperations;
@@ -2353,7 +2343,6 @@ in
         developmentLauncher
         lockCommand
         sessionCommand
-        clipboardCopy
         clipboardOperations
         wallpaperLibrary
         recordingToggle

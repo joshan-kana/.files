@@ -40,14 +40,6 @@ function clipboardActions(entry, canOpenLink) {
   } else {
     if (entry.kind !== "BINARY") {
       actions.push(
-        action(
-          "privateCopy",
-          "Paste once",
-          "edit-copy",
-          "Remove history row and offer sensitive paste-once clipboard data",
-        ),
-      );
-      actions.push(
         action("pin", "Pin Entry", "bookmark-new", "Keep a private local copy"),
       );
     }
