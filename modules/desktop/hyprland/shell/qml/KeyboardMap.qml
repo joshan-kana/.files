@@ -18,7 +18,7 @@ Item {
     property real viewportHeight: height
 
     signal keySelected(string id)
-    signal keyHovered(string id, bool hovered)
+    signal keyHovered(string id, bool hovered, real sceneX, real sceneY)
     signal keyTriggered(string id)
 
     readonly property var keys: profile?.keys || []
@@ -146,13 +146,13 @@ Item {
                 property point lastPosition: Qt.point(-1, -1)
                 onHoveredChanged: {
                     lastPosition = point.scenePosition;
-                    board.keyHovered(keycap.modelData.id, hovered);
+                    board.keyHovered(keycap.modelData.id, hovered, point.scenePosition.x, point.scenePosition.y);
                 }
                 onPointChanged: {
                     if (!hovered || point.scenePosition.x === lastPosition.x && point.scenePosition.y === lastPosition.y)
                         return;
                     lastPosition = point.scenePosition;
-                    board.keyHovered(keycap.modelData.id, true);
+                    board.keyHovered(keycap.modelData.id, true, point.scenePosition.x, point.scenePosition.y);
                 }
             }
 

@@ -670,7 +670,20 @@
             compactModifiers = true;
             separator = "/";
           };
-          "ShortcutCheatsheet.legend.panArrows" = "NAV_ALL_ARROWS_SHIFT";
+          "ShortcutCheatsheet.legend.panArrows" = {
+            actions = [
+              "ShortcutCheatsheet.panArrowLeft"
+              "ShortcutCheatsheet.panArrowDown"
+              "ShortcutCheatsheet.panArrowUp"
+              "ShortcutCheatsheet.panArrowRight"
+            ];
+            compactModifiers = true;
+            separator = "/";
+          };
+          "ShortcutCheatsheet.panArrowLeft" = "NAV_KEY_LEFT_ARROW_SHIFT";
+          "ShortcutCheatsheet.panArrowDown" = "NAV_KEY_DOWN_ARROW_SHIFT";
+          "ShortcutCheatsheet.panArrowUp" = "NAV_KEY_UP_ARROW_SHIFT";
+          "ShortcutCheatsheet.panArrowRight" = "NAV_KEY_RIGHT_ARROW_SHIFT";
           "ShortcutCheatsheet.back" = "ESC";
           "ShortcutCheatsheet.close" = "ESC";
           "ShortcutCheatsheet.legend.focus_search" = "/";

@@ -52,6 +52,9 @@ Item {
     property real zoomPercent: 100
     property real lastMagnification: 200
     property string hoveredKey: ""
+    property point lastHoverPosition: Qt.point(-1, -1)
+    property point blockedHoverPosition: Qt.point(-1, -1)
+    property bool hoverBlocked: false
     property bool restoringCamera: false
     readonly property real maximumZoom: 1600
     onZoomPercentChanged: {
@@ -183,13 +186,20 @@ Item {
         return name + " · " + (result.keyLabel || result.physicalId) + (availability ? " · inherited on " + availability + " other layer" + (availability === 1 ? "" : "s") : "");
     }
 
+    function preferKeyboardInspection(): void {
+        const pointer = mapPointer.hovered ? mapPointer.point.scenePosition : lastHoverPosition;
+        blockedHoverPosition = pointer;
+        hoverBlocked = true;
+        hoveredKey = "";
+    }
+
     function jumpToResult(index: int): void {
         const result = searchResults[index];
         if (!result)
             return;
         searchIndex = index;
         layerIndex = result.layer;
-        hoveredKey = "";
+        preferKeyboardInspection();
         selectedKey = result.physicalId;
         selectedEncoder = result.kind === "encoder" ? result.description + ": " + result.key : "";
         if (result.physicalId) {
@@ -312,7 +322,7 @@ Item {
     }
 
     function panCamera(dx: real, dy: real): void {
-        hoveredKey = "";
+        preferKeyboardInspection();
         mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, mapViewport.contentX + dx));
         mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, mapViewport.contentY + dy));
         selectNearestVisibleKey();
@@ -332,7 +342,7 @@ Item {
         const keys = keyboardProfile.keys;
         if (!keys.length)
             return;
-        hoveredKey = "";
+        preferKeyboardInspection();
         const selected = keys.find(key => key.id === selectedKey);
         if (!selected) {
             selectedKey = keys[0].id;
@@ -510,16 +520,16 @@ Item {
             if (!event.isAutoRepeat)
                 zoomOut.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panLeft", event.key, event.modifiers) || event.key === Qt.Key_Left)) {
+        } else if (view === "keyboard" && !search.activeFocus && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panLeft", event.key, event.modifiers) || window.runtime.shellMatchesHint("ShortcutCheatsheet.panArrowLeft", event.key, event.modifiers))) {
             panCamera(-window.theme.minActionTarget, 0);
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panRight", event.key, event.modifiers) || event.key === Qt.Key_Right)) {
+        } else if (view === "keyboard" && !search.activeFocus && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panRight", event.key, event.modifiers) || window.runtime.shellMatchesHint("ShortcutCheatsheet.panArrowRight", event.key, event.modifiers))) {
             panCamera(window.theme.minActionTarget, 0);
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panUp", event.key, event.modifiers) || event.key === Qt.Key_Up)) {
+        } else if (view === "keyboard" && !search.activeFocus && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panUp", event.key, event.modifiers) || window.runtime.shellMatchesHint("ShortcutCheatsheet.panArrowUp", event.key, event.modifiers))) {
             panCamera(0, -window.theme.minActionTarget);
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && (event.modifiers & Qt.ShiftModifier) && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panDown", event.key, event.modifiers) || event.key === Qt.Key_Down)) {
+        } else if (view === "keyboard" && !search.activeFocus && (window.runtime.shellMatchesHint("ShortcutCheatsheet.panDown", event.key, event.modifiers) || window.runtime.shellMatchesHint("ShortcutCheatsheet.panArrowDown", event.key, event.modifiers))) {
             panCamera(0, window.theme.minActionTarget);
             event.accepted = true;
         } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellMatchesHint("ShortcutCheatsheet.layerSet", event.key, event.modifiers)) {
@@ -542,16 +552,16 @@ Item {
             if (!event.isAutoRepeat)
                 layerForward.trigger();
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "left", event.key)) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "left", event.key, "all", event.modifiers)) {
             moveSelection("left");
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "right", event.key)) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "right", event.key, "all", event.modifiers)) {
             moveSelection("right");
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "up", event.key)) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "up", event.key, "all", event.modifiers)) {
             moveSelection("up");
             event.accepted = true;
-        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "down", event.key)) {
+        } else if (view === "keyboard" && !search.activeFocus && window.runtime.shellNavigates("help", "down", event.key, "all", event.modifiers)) {
             moveSelection("down");
             event.accepted = true;
         } else if (view === "list" && window.runtime.shellNavigates("help", "up", event.key, search.activeFocus ? "arrows" : "all")) {
@@ -1098,6 +1108,10 @@ Item {
                     onContentYChanged: if (!window.restoringCamera && window.open && window.zoomPercent > 100)
                         cameraSaveDelay.restart()
 
+                    HoverHandler {
+                        id: mapPointer
+                    }
+
                     DragHandler {
                         id: middlePan
                         target: null
@@ -1158,9 +1172,17 @@ Item {
                                     window.selectedKey = id;
                                     keySink.forceActiveFocus();
                                 }
-                                onKeyHovered: (id, hovered) => {
-                                    if (hovered || window.hoveredKey === id)
-                                        window.hoveredKey = hovered ? id : "";
+                                onKeyHovered: (id, hovered, sceneX, sceneY) => {
+                                    if (!hovered) {
+                                        if (window.hoveredKey === id)
+                                            window.hoveredKey = "";
+                                        return;
+                                    }
+                                    if (window.hoverBlocked && sceneX === window.blockedHoverPosition.x && sceneY === window.blockedHoverPosition.y)
+                                        return;
+                                    window.hoverBlocked = false;
+                                    window.lastHoverPosition = Qt.point(sceneX, sceneY);
+                                    window.hoveredKey = id;
                                 }
                             }
                         }
