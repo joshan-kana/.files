@@ -13,14 +13,14 @@ nix develop -c $SHELL
 Common commands:
 
 ```sh
-nix fmt | fmt               # apply repository formatting/fixes
-nix flake check | chk                           # run repository validation
+nix fmt | fmt                                    # apply repository formatting/fixes
+nix flake check | chk                            # run repository validation
 nix flake check --all-systems --no-build | chka  # portable validation across supported systems
-nix run .#theme-set         # select and activate a registered theme
-nix run .#theme-warm        # prebuild and cache all theme variants
-docs                        # build the generated manual
-docs-serve                  # live-preview the generated manual
-nf                          # browse evaluated Nix options
+nix run .#theme-set                              # select and activate a registered theme
+nix run .#theme-warm                             # prebuild and cache all theme variants
+docs                                             # build the generated manual
+docs-serve                                       # live-preview the generated manual
+nf                                               # browse evaluated Nix options
 ```
 
 Use native NixOS/Home Manager options inside semantic scopes. Shared behaviour belongs under `modules/`; host-specific differences stay with the same semantic scope under `hosts/<host>/`.
