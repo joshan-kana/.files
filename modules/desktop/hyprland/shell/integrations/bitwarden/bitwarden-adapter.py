@@ -158,9 +158,9 @@ def metadata(item, folders=None):
     for index, field in enumerate(item.get("fields") or []):
         if (
             isinstance(field, dict)
-            and field.get("type") in (0, 1, 2)
+            and field.get("type") in (0, 1, 2, 3)
             and field.get("name")
-            and field.get("value") is not None
+            and (field.get("value") is not None if field.get("type") != 3 else field.get("linkedId") in (100, 101))
             and len(fields) < 32
         ):
             fields.append({"key": "custom:" + str(index), "name": str(field["name"])[:80]})
@@ -477,6 +477,10 @@ class Worker:
         self.items = []
         self.urls = {}
         self.search_terms = {}
+        self.cache_lock = threading.Lock()
+        self.refresh_generation = 0
+        self.refresh_busy = False
+        self.last_refresh = 0.0
         self.authenticating = False
         self.auth_generation = 0
         self.prompt_lock = threading.Lock()
@@ -523,6 +527,7 @@ class Worker:
         self.restore_pending = False
         forgotten = secret_storage("remove") is True
         self.auth_generation += 1
+        self.refresh_generation += 1
         with self.prompt_lock:
             if self.pending_prompt and not self.pending_prompt["event"].is_set():
                 self.pending_prompt["response"] = {"cancelled": True}
@@ -538,9 +543,10 @@ class Worker:
         # Stop exposing this session even if an external store/CLI failed.
         self.session = None
         self.keyring_saved = False
-        self.items = []
-        self.urls = {}
-        self.search_terms = {}
+        with self.cache_lock:
+            self.items = []
+            self.urls = {}
+            self.search_terms = {}
         self.cached_status = "locked" if forgotten and cli_locked else "unavailable"
         self.last_status_checked = time.monotonic()
         return forgotten and cli_locked
@@ -553,9 +559,11 @@ class Worker:
             with self.cli_lock:
                 bw("logout")
             self.session = None
-            self.items = []
-            self.urls = {}
-            self.search_terms = {}
+            self.refresh_generation += 1
+            with self.cache_lock:
+                self.items = []
+                self.urls = {}
+                self.search_terms = {}
             self.last_status_checked = 0
             return self.status() == "unauthenticated"
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
@@ -647,14 +655,16 @@ class Worker:
             state = "unavailable"
         self.last_status_checked = time.monotonic()
         self.cached_status = state
-        if state != "unlocked":
-            if state in ("locked", "unauthenticated") and self.session:
+        if state in ("locked", "unauthenticated"):
+            self.refresh_generation += 1
+            if self.session:
                 secret_storage("remove")
                 self.session = None
                 self.keyring_saved = False
-            self.items = []
-            self.urls = {}
-            self.search_terms = {}
+            with self.cache_lock:
+                self.items = []
+                self.urls = {}
+                self.search_terms = {}
         return state
 
     def current_state(self):
@@ -663,19 +673,17 @@ class Worker:
             return self.status()
         return self.cached_status
 
-    def refresh(self):
-        """Fetch item data, retaining only safe search fields and browser routes."""
-        if not self.session or self.status() != "unlocked":
+    def refresh(self, generation):
+        """Build a replacement index without monopolising request handling."""
+        if not self.session or self.current_state() != "unlocked":
             return False
         session = self.session
         try:
-            with self.cli_lock:
-                payload = json.loads(bw("list", "items", session=session))
+            payload = json.loads(bw("list", "items", session=session))
             if not isinstance(payload, list):
                 raise ValueError("Invalid vault response")
             try:
-                with self.cli_lock:
-                    folder_list = json.loads(bw("list", "folders", session=session))
+                folder_list = json.loads(bw("list", "folders", session=session))
                 folders = {
                     folder["id"]: str(folder["name"])[:80]
                     for folder in folder_list
@@ -690,6 +698,10 @@ class Worker:
                     continue
                 login = item.get("login") if isinstance(item.get("login"), dict) else {}
                 names = [str(login.get("username") or ""), folders.get(item.get("folderId"), ""), ITEM_TYPES.get(item.get("type"), "")]
+                identity = item.get("identity") if isinstance(item.get("identity"), dict) else {}
+                card = item.get("card") if isinstance(item.get("card"), dict) else {}
+                names.extend(str(identity.get(key) or "") for key in ("firstName", "lastName", "email", "company"))
+                names.append(str(card.get("cardholderName") or ""))
                 names.extend(str(field.get("name") or "") for field in item.get("fields") or [] if isinstance(field, dict))
                 search_terms[str(item["id"])] = " ".join(names).lower()
             urls = {}
@@ -702,18 +714,52 @@ class Worker:
                     if uri:
                         urls[str(item["id"])] = uri
                         break
-            if self.status() != "unlocked" or self.session != session:
-                return False
-            self.items = items
-            self.urls = urls
-            self.search_terms = search_terms
+            with self.cache_lock:
+                if self.refresh_generation != generation or self.session != session or self.cached_status != "unlocked":
+                    return False
+                self.items = items
+                self.urls = urls
+                self.search_terms = search_terms
+                self.last_refresh = time.monotonic()
             self.touch()
             return True
-        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
-            self.items = []
-            self.urls = {}
-            self.search_terms = {}
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired):
             return False
+
+    def refresh_async(self, request):
+        """Let searches and Lock proceed while the CLI rebuilds the index."""
+        if self.refresh_busy:
+            self.send({"id": request.get("id"), "ok": False, "error": "Refresh already running", "state": self.cached_status})
+            return
+        self.refresh_busy = True
+        generation = self.refresh_generation
+
+        def run():
+            try:
+                if request["op"] == "sync":
+                    try:
+                        bw("sync", session=self.session, timeout=45)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                        self.send({"id": request.get("id"), "ok": False, "state": self.cached_status})
+                        return
+                ok = self.refresh(generation)
+                # A stale response must never republish results after a lock.
+                if generation == self.refresh_generation:
+                    self.send(
+                        {
+                            "id": request.get("id"),
+                            "ok": ok,
+                            "state": self.cached_status,
+                            "items": self.search(request.get("query", "")) if ok else [],
+                        }
+                    )
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired):
+                if generation == self.refresh_generation:
+                    self.send({"id": request.get("id"), "ok": False, "state": self.cached_status})
+            finally:
+                self.refresh_busy = False
+
+        threading.Thread(target=run, daemon=True).start()
 
     def search(self, query):
         """Search names, usernames, folder names and field labels in memory."""
@@ -721,18 +767,19 @@ class Worker:
         favorites = words and words[0] in ("favorite", "favorites", "favourite", "favourites")
         if favorites:
             words = words[1:]
-        return sorted(
-            (
-                item
-                for item in self.items
-                if (not favorites or item["favorite"])
-                and all(
-                    word in (item["name"] + " " + item["genericName"] + " " + self.search_terms.get(item["id"], "")).lower()
-                    for word in words
-                )
-            ),
-            key=lambda item: (not item["favorite"], item["name"].lower()),
-        )[:100]
+        with self.cache_lock:
+            return sorted(
+                (
+                    item
+                    for item in self.items
+                    if (not favorites or item["favorite"])
+                    and all(
+                        word in (item["name"] + " " + item["genericName"] + " " + self.search_terms.get(item["id"], "")).lower()
+                        for word in words
+                    )
+                ),
+                key=lambda item: (not item["favorite"], item["name"].lower()),
+            )[:100]
 
     @staticmethod
     def private_copy(value):
@@ -776,11 +823,13 @@ class Worker:
                         index = int(field.split(":", 1)[1])
                         selected = (item.get("fields") or [])[index]
                         label = next(action["name"] for action in entry["fields"] if action["key"] == field)
-                        secret = (
-                            selected.get("value")
-                            if isinstance(selected, dict) and str(selected.get("name"))[:80] == label and selected.get("type") in (0, 1, 2)
-                            else None
-                        )
+                        secret = None
+                        if isinstance(selected, dict) and str(selected.get("name"))[:80] == label:
+                            if selected.get("type") in (0, 1, 2):
+                                secret = selected.get("value")
+                            elif selected.get("type") == 3:
+                                linked = {100: "username", 101: "password"}.get(selected.get("linkedId"))
+                                secret = (item.get("login") or {}).get(linked) if linked else None
                     else:
                         group, name = field.split(".", 1)
                         secret = (item.get(group) or {}).get(name)
@@ -801,6 +850,59 @@ class Worker:
             subprocess.TimeoutExpired,
         ):
             return False
+
+    def details(self, ident):
+        """Return requested record fields for a transient detail view only."""
+        entry = next((item for item in self.items if item["id"] == ident), None)
+        if not entry or self.status() != "unlocked":
+            return None
+        session = self.session
+        try:
+            item = json.loads(bw("get", "item", ident, session=session))
+            if self.session != session or self.cached_status != "unlocked":
+                return None
+            fields = []
+            total = 0
+            for field in entry["fields"]:
+                key = field["key"]
+                if key == "totp":
+                    continue  # Generate time-dependent codes only through Copy.
+                if key in ("username", "password"):
+                    value = (item.get("login") or {}).get(key)
+                elif key == "notes":
+                    value = item.get("notes")
+                elif key.startswith("custom:"):
+                    index = int(key.split(":", 1)[1])
+                    custom = (item.get("fields") or [])[index]
+                    value = custom.get("value") if isinstance(custom, dict) else None
+                    if isinstance(custom, dict) and custom.get("type") == 3:
+                        linked = {100: "username", 101: "password"}.get(custom.get("linkedId"))
+                        value = (item.get("login") or {}).get(linked) if linked else None
+                else:
+                    group, name = key.split(".", 1)
+                    value = (item.get(group) or {}).get(name)
+                if not isinstance(value, (str, int, float, bool)):
+                    continue
+                value = str(value)
+                total += len(value)
+                if total > 1024 * 1024:
+                    return None
+                concealed = (
+                    key in ("password", "card.number", "card.code", "sshKey.privateKey")
+                    or (
+                        key.startswith("custom:")
+                        and (
+                            (item.get("fields") or [])[int(key.split(":", 1)[1])].get("type") == 1
+                            or (item.get("fields") or [])[int(key.split(":", 1)[1])].get("linkedId") == 101
+                        )
+                    )
+                    or key in ("identity.ssn", "identity.passportNumber", "identity.licenseNumber")
+                )
+                fields.append({"key": key, "name": field["name"], "value": value, "concealed": concealed})
+            self.touch()
+            return {"id": ident, "name": entry["name"], "kind": entry["kind"], "fields": fields, "url": entry.get("url") or ""}
+        except (IndexError, KeyError, OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
+            return None
 
     def generate(self, kind):
         """Use the Bitwarden CLI's generator, not a second random implementation."""
@@ -830,17 +932,6 @@ class Worker:
                 self.touch()
             return requested
         except (OSError, RuntimeError, TimeoutError):
-            return False
-
-    def sync(self):
-        """Fetch server changes before rebuilding the local search cache."""
-        if not self.session or self.status() != "unlocked":
-            return False
-        try:
-            with self.cli_lock:
-                bw("sync", session=self.session, timeout=45)
-            return self.refresh()
-        except (OSError, RuntimeError, subprocess.TimeoutExpired):
             return False
 
     def authenticate(self):
@@ -920,11 +1011,14 @@ class Worker:
             reply["ok"] = self.logout()
             reply["state"] = self.cached_status
         elif op == "refresh" or op == "sync":
-            reply["ok"] = self.sync() if op == "sync" else self.refresh()
-            reply["items"] = self.search(request.get("query", "")) if reply["ok"] else []
-            reply["state"] = self.cached_status
+            self.refresh_async(request)
+            return
         elif op == "copy":
             reply["ok"] = self.copy(str(request.get("item", "")), request.get("field"))
+            reply["state"] = self.cached_status
+        elif op == "details":
+            reply["details"] = self.details(str(request.get("item", "")))
+            reply["ok"] = reply["details"] is not None
             reply["state"] = self.cached_status
         elif op == "generate":
             reply["ok"] = self.generate(request.get("kind"))

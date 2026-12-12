@@ -418,6 +418,11 @@ Item {
     }
 
     function dismissOrReset(): void {
+        if (nested && activeView && activeView.detailsOpen) {
+            activeView.closeDetails();
+            results.forceActiveFocus();
+            return;
+        }
         if (helpOpen) {
             helpOpen = false;
             if (helpResultsFocus)
@@ -1722,7 +1727,7 @@ Item {
     ShellSurface {
         id: card
 
-        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 && palette.activeView.currentEntry ? 1100 : 780)
+        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.detailsOpen ? 1000 : palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 && palette.activeView.currentEntry ? 1100 : 780)
         Behavior on width {
             Anim {
                 motion: palette.motion
@@ -1731,7 +1736,7 @@ Item {
         }
         // The opening palette fits actual suggestions; typed searches grow
         // the same surface rather than leaving a mostly empty fixed panel.
-        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView ? palette.activeView.minimumHeight : 230), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
+        height: palette.promptActive ? Math.min(palette.height - 120, Math.max(theme.fontSize(350), paletteIntro.implicitHeight + theme.spacing5 * 2 + (palette.externalPrompt.kind === "choice" ? palette.externalPrompt.choices.length * (theme.minActionTarget + theme.spacing2) + 130 : 190))) : Math.min(palette.height - 120, theme.fontSize(palette.nested && palette.activeView ? palette.activeView.maximumHeight : 675), Math.max(theme.fontSize(palette.nested && palette.activeView && palette.activeView.detailsOpen ? 620 : palette.nested && palette.activeView ? palette.activeView.minimumHeight : 230), paletteIntro.implicitHeight + searchBox.height + footer.implicitHeight + theme.spacing5 * 2 + theme.spacing3 * 3 + (nestedToolbar.visible ? nestedToolbar.height + theme.spacing2 : 0) + Math.min(displayedModel.values.length, 9) * (theme.fontSize(57) + theme.spacing1)))
         Behavior on height {
             enabled: palette.open && palette.motion.enabled
             Anim {
@@ -2059,8 +2064,8 @@ Item {
 
             ListView {
                 id: results
-                visible: !palette.promptActive
-                enabled: !palette.promptActive
+                visible: !palette.promptActive && !(palette.activeView && palette.activeView.detailsOpen)
+                enabled: visible
 
                 anchors {
                     top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
@@ -2304,6 +2309,34 @@ Item {
                     font.pixelSize: theme.fontSize(12)
                     font.letterSpacing: 1.5
                 }
+            }
+
+            Component {
+                id: bitwardenDetailsComponent
+                BitwardenDetails {
+                    panel: palette.activeView
+                    runtime: palette.runtime
+                    theme: palette.theme
+                    motion: palette.motion
+                    onBackRequested: palette.dismissOrReset()
+                }
+            }
+
+            Loader {
+                id: bitwardenDetails
+                active: !palette.promptActive && palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                visible: active
+                sourceComponent: active ? bitwardenDetailsComponent : null
+                anchors {
+                    top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
+                    bottom: footer.top
+                    left: parent.left
+                    right: parent.right
+                    topMargin: theme.spacing3
+                    bottomMargin: theme.spacing3
+                }
+                onLoaded: if (item)
+                    item.forceActiveFocus()
             }
 
             Component {

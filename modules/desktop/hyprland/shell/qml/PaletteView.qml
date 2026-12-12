@@ -17,6 +17,12 @@ Item {
     property string query: ""
     property var entries: []
     property var selectedEntry: null
+    property bool detailsOpen: false
+    property var detailData: null
+    function closeDetails(): void {
+        detailsOpen = false;
+        detailData = null;
+    }
     property string previewKind: ""
     property var toolbarActions: []
     property int toolbarHeight: 0
