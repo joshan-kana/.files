@@ -448,7 +448,7 @@ Item {
 
     // Rebuild these indexes only when desktop entries or registered actions
     // change, not once per typed character or scope selection.
-    readonly property var indexedCommands: (commands || []).concat((viewRegistrations || []).filter(view => view.id !== "clipboard").flatMap(view => (view.commandId ? [
+    readonly property var indexedCommands: (commands || []).concat((viewRegistrations || []).filter(view => view.id !== "clipboard").map(view => (view.commandId ? [
                 {
                     id: view.commandId,
                     name: view.title,
@@ -462,7 +462,7 @@ Item {
                     description: command.description || command.title,
                     icon: command.icon || view.icon || "system-run",
                     keywords: command.keywords || []
-                }))))).map(command => indexSearchEntry({
+                })))).reduce((items, group) => items.concat(group), [])).map(command => indexSearchEntry({
             kind: "command",
             name: command.name,
             genericName: command.description || "Desktop action",
