@@ -4,9 +4,9 @@ import QtQuick
 FocusScope {
     id: details
     required property var panel
-    required property RuntimeConfig runtime
-    required property Theme theme
-    required property Motion motion
+    required property var runtime
+    required property var theme
+    required property var motion
     readonly property var record: panel.detailData
     signal backRequested
 

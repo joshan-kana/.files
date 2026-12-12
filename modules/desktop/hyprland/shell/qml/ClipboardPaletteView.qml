@@ -5,7 +5,7 @@ import Quickshell.Io
 import "ContextActions.js" as ContextActions
 
 PaletteView {
-    id: panel
+    id: historyPanel
     title: "Clipboard History"
     placeholder: "Search clipboard history…"
     primaryLabel: copyProcess.running ? "COPYING" : historyFailed ? "RETRY" : "COPY"
@@ -13,35 +13,43 @@ PaletteView {
     maximumHeight: 810
     emptyMessage: queryProcess.running ? "LOADING HISTORY" : query.length ? "NO MATCHES" : "CLIPBOARD HISTORY IS EMPTY"
     feedback: copyFeedback || (historyFailed ? "HISTORY LOAD FAILED" : "")
-    previewKind: "clipboard"
+    previewVisible: !!currentEntry
+    previewComponent: Component {
+        ClipboardPreview {
+            panel: historyPanel
+            runtime: historyPanel.runtime
+            theme: historyPanel.theme
+            motion: historyPanel.motion
+        }
+    }
     toolbarActions: [
         {
             action: "all",
             actionId: "ClipboardPaletteView.all",
             title: "All",
             icon: "󰅌",
-            active: panel.kindFilter === "all"
+            active: historyPanel.kindFilter === "all"
         },
         {
             action: "TEXT",
             actionId: "ClipboardPaletteView.text",
             title: "Text",
             icon: "󰉿",
-            active: panel.kindFilter === "TEXT"
+            active: historyPanel.kindFilter === "TEXT"
         },
         {
             action: "IMAGE",
             actionId: "ClipboardPaletteView.images",
             title: "Images",
             icon: "󰈙",
-            active: panel.kindFilter === "IMAGE"
+            active: historyPanel.kindFilter === "IMAGE"
         },
         {
             action: "pinned",
             actionId: "ClipboardPaletteView.pinned",
             title: "Pinned",
             icon: "󰆓",
-            active: panel.kindFilter === "pinned"
+            active: historyPanel.kindFilter === "pinned"
         },
         {
             action: "clear",
@@ -52,9 +60,9 @@ PaletteView {
     ]
     onToolbarAction: action => {
         if (action === "clear")
-            panel.confirmClear();
+            historyPanel.confirmClear();
         else
-            panel.kindFilter = action;
+            historyPanel.kindFilter = action;
     }
     toolbarHeight: 44
     property bool visibleNow: false
@@ -92,11 +100,11 @@ PaletteView {
 
     onActivated: (entry, keepOpen) => {
         if (entry.id === "__retry__")
-            panel.refresh();
+            historyPanel.refresh();
         else
-            panel.copyEntry(entry, !keepOpen);
+            historyPanel.copyEntry(entry, !keepOpen);
     }
-    onActionExecuted: (entry, action, keepOpen) => panel.executeClipboardAction(entry, action, keepOpen)
+    onActionExecuted: (entry, action, keepOpen) => historyPanel.executeClipboardAction(entry, action, keepOpen)
 
     function activateMissing(): void {
         copyFeedback = queryProcess.running ? "LOADING HISTORY" : historyFailed ? "HISTORY LOAD FAILED" : "NO RESULT SELECTED";
@@ -188,7 +196,7 @@ PaletteView {
     // that does not exist on a fresh installation.
     FileView {
         path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/cliphist"
-        watchChanges: panel.visibleNow
+        watchChanges: historyPanel.visibleNow
         preload: false
         printErrors: false
         onFileChanged: clipboardChangeDebounce.restart()
@@ -196,7 +204,7 @@ PaletteView {
 
     FileView {
         path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/cliphist/db"
-        watchChanges: panel.visibleNow
+        watchChanges: historyPanel.visibleNow
         preload: false
         printErrors: false
         onFileChanged: clipboardChangeDebounce.restart()
@@ -206,8 +214,8 @@ PaletteView {
         id: clipboardChangeDebounce
         interval: 500
         onTriggered: {
-            if (panel.visibleNow)
-                panel.refresh();
+            if (historyPanel.visibleNow)
+                historyPanel.refresh();
         }
     }
 
@@ -216,40 +224,40 @@ PaletteView {
     property StdioCollector copyError: StdioCollector {}
     property StdioCollector operationError: StdioCollector {}
     property Process operationProcess: Process {
-        stderr: panel.operationError
+        stderr: historyPanel.operationError
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0)
-                panel.copyFeedback = "OPERATION FAILED";
-            else if (panel.operationAction === "wipe-all")
-                panel.copyFeedback = "ALL ENTRIES DELETED";
-            else if (panel.operationAction === "wipe")
-                panel.copyFeedback = "HISTORY CLEARED · PINS KEPT";
+                historyPanel.copyFeedback = "OPERATION FAILED";
+            else if (historyPanel.operationAction === "wipe-all")
+                historyPanel.copyFeedback = "ALL ENTRIES DELETED";
+            else if (historyPanel.operationAction === "wipe")
+                historyPanel.copyFeedback = "HISTORY CLEARED · PINS KEPT";
             else
-                panel.copyFeedback = "UPDATED";
-            panel.operationAction = "";
-            panel.refresh();
+                historyPanel.copyFeedback = "UPDATED";
+            historyPanel.operationAction = "";
+            historyPanel.refresh();
         }
     }
 
     property Process queryProcess: Process {
-        stdout: panel.queryOutput
-        stderr: panel.queryError
+        stdout: historyPanel.queryOutput
+        stderr: historyPanel.queryError
 
         onExited: (exitCode, exitStatus) => {
-            panel.historyFailed = exitCode !== 0;
+            historyPanel.historyFailed = exitCode !== 0;
             if (exitCode === 0) {
-                panel.historyEntries = panel.parseHistory(panel.queryOutput.text);
-                if (panel.copyFeedback === "HISTORY LOAD FAILED")
-                    panel.copyFeedback = "";
+                historyPanel.historyEntries = historyPanel.parseHistory(historyPanel.queryOutput.text);
+                if (historyPanel.copyFeedback === "HISTORY LOAD FAILED")
+                    historyPanel.copyFeedback = "";
             } else {
-                panel.historyEntries = panel.parseHistory(panel.queryOutput.text).filter(entry => entry.pinned);
-                panel.copyFeedback = "HISTORY LOAD FAILED · PINS AVAILABLE";
+                historyPanel.historyEntries = historyPanel.parseHistory(historyPanel.queryOutput.text).filter(entry => entry.pinned);
+                historyPanel.copyFeedback = "HISTORY LOAD FAILED · PINS AVAILABLE";
             }
-            if (panel.refreshQueued) {
-                panel.refreshQueued = false;
+            if (historyPanel.refreshQueued) {
+                historyPanel.refreshQueued = false;
                 Qt.callLater(() => {
-                    if (panel.visibleNow)
-                        panel.refresh();
+                    if (historyPanel.visibleNow)
+                        historyPanel.refresh();
                 });
             }
         }
@@ -257,21 +265,21 @@ PaletteView {
 
     property StdioCollector previewOutput: StdioCollector {}
     property Process previewProcess: Process {
-        stdout: panel.previewOutput
+        stdout: historyPanel.previewOutput
         onExited: (exitCode, exitStatus) => {
-            if (panel.currentEntry && panel.currentEntry.id === panel.previewJobId)
-                panel.previewFailed = exitCode !== 0;
-            if (exitCode === 0 && panel.currentEntry && panel.visibleNow && panel.currentEntry.id === panel.previewJobId && (panel.previewJobKind === "text" || panel.currentEntry.kind === "IMAGE")) {
-                if (panel.previewJobKind === "text") {
-                    panel.previewText = panel.previewOutput.text.slice(0, 8192);
-                    panel.previewTextEntryId = panel.previewJobId;
+            if (historyPanel.currentEntry && historyPanel.currentEntry.id === historyPanel.previewJobId)
+                historyPanel.previewFailed = exitCode !== 0;
+            if (exitCode === 0 && historyPanel.currentEntry && historyPanel.visibleNow && historyPanel.currentEntry.id === historyPanel.previewJobId && (historyPanel.previewJobKind === "text" || historyPanel.currentEntry.kind === "IMAGE")) {
+                if (historyPanel.previewJobKind === "text") {
+                    historyPanel.previewText = historyPanel.previewOutput.text.slice(0, 8192);
+                    historyPanel.previewTextEntryId = historyPanel.previewJobId;
                 } else
-                    panel.previewImagePath = panel.previewOutput.text.trim();
+                    historyPanel.previewImagePath = historyPanel.previewOutput.text.trim();
             }
-            if (panel.currentEntry && panel.visibleNow && (panel.currentEntry.id !== panel.previewJobId || (panel.currentEntry.kind === "IMAGE" && panel.previewJobKind !== "image")))
+            if (historyPanel.currentEntry && historyPanel.visibleNow && (historyPanel.currentEntry.id !== historyPanel.previewJobId || (historyPanel.currentEntry.kind === "IMAGE" && historyPanel.previewJobKind !== "image")))
                 previewTimer.restart();
-            if (!panel.visibleNow)
-                panel.clearPreviewFiles();
+            if (!historyPanel.visibleNow)
+                historyPanel.clearPreviewFiles();
         }
     }
 
@@ -279,7 +287,7 @@ PaletteView {
         id: previewTimer
         // Coalesce rapid navigation within one event loop, not 100 ms.
         interval: 0
-        onTriggered: panel.loadPreview()
+        onTriggered: historyPanel.loadPreview()
     }
 
     onPreviewTextChanged: actionsChanged()
@@ -316,13 +324,13 @@ PaletteView {
     }
 
     property Process copyProcess: Process {
-        stderr: panel.copyError
+        stderr: historyPanel.copyError
         onExited: (exitCode, exitStatus) => {
             const success = exitCode === 0;
-            panel.copyFeedback = success ? "COPIED" : "COPY FAILED";
-            if (success && panel.hideAfterCopy)
-                panel.closeRequested();
-            panel.hideAfterCopy = false;
+            historyPanel.copyFeedback = success ? "COPIED" : "COPY FAILED";
+            if (success && historyPanel.hideAfterCopy)
+                historyPanel.closeRequested();
+            historyPanel.hideAfterCopy = false;
         }
     }
 

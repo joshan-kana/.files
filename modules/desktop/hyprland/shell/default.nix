@@ -1645,6 +1645,12 @@ in
         ${lib.concatMapStringsSep "\n" (entry: ''
           mkdir -p "$out/${builtins.dirOf entry.source}"
           cp ${entry.view} "$out/${entry.source}"
+          ${lib.optionalString (entry ? detailView) ''
+            cp --remove-destination ${entry.detailView} "$out/qml/${builtins.baseNameOf entry.detailView}"
+          ''}
+          ${lib.concatMapStringsSep "\n" (file: ''
+            cp ${file} "$out/${builtins.dirOf entry.source}/${builtins.baseNameOf file}"
+          '') (entry.extraQml or [ ])}
         '') paletteIntegrations}
       '';
       productionShellPath = "${shellRoot}/qml";
@@ -1944,9 +1950,14 @@ in
           fileRoots = scopeConfig.fileSearchRoots;
           integrations = map (
             entry:
-            (builtins.removeAttrs entry [ "view" ])
+            (builtins.removeAttrs entry [
+              "view"
+              "extraQml"
+              "detailView"
+            ])
             // {
               view = "${shellRoot}/${entry.source}";
+              detailsView = if entry ? detailView then builtins.baseNameOf entry.detailView else "";
             }
           ) paletteIntegrations;
         };

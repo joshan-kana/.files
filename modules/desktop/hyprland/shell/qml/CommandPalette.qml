@@ -24,27 +24,21 @@ Item {
     property var externalPrompt: null
     readonly property bool promptActive: !!externalPrompt
     property bool viewDirectEntry: false
-    property string viewSource: ""
     property int clipboardHistoryCount: -1
     property string rootQuery: ""
     property string rootSelection: ""
-    property bool bitwardenLoaded: false
-    property bool clipboardLoaded: false
+    property var activatedViews: ({})
     property bool suspended: false
     property bool suspendedResultsFocus: false
     property real suspendedScrollY: 0
     property int suspendedResultIndex: -1
-    readonly property var activeView: activeViewId === "bitwarden" ? bitwardenLoader.item : activeViewId === "clipboard" ? clipboardLoader.item : nestedViewLoader.status === Loader.Ready ? nestedViewLoader.item : null
+    readonly property var activeView: registeredViewItem(activeViewId)
     readonly property bool nested: activeViewId.length > 0
 
-    onViewSourceChanged: {
-        if (!["bitwarden", "clipboard"].includes(activeViewId))
-            nestedViewLoader.setSource(viewSource, {
-                runtime: palette.runtime,
-                theme: palette.theme,
-                motion: palette.motion,
-                backend: (palette.registeredView(palette.activeViewId) || {}).backend || ""
-            });
+    function registeredViewItem(id: string): var {
+        const index = (viewRegistrations || []).findIndex(entry => entry.id === id);
+        const loader = index >= 0 ? registeredLoaders.itemAt(index) : null;
+        return loader ? loader.item : null;
     }
 
     function settleViewSelection(): void {
@@ -144,18 +138,12 @@ Item {
         activeViewId = id;
         if (id === "clipboard")
             clipboardHistoryCount = -1;
-        if (id === "bitwarden")
-            bitwardenLoaded = true;
-        if (id === "clipboard")
-            clipboardLoaded = true;
         viewDirectEntry = direct;
-        viewSource = registration.view;
-        if (id === "bitwarden" && bitwardenLoader.item) {
-            bitwardenLoader.item.entered();
-            Qt.callLater(palette.settleViewSelection);
-        }
-        if (id === "clipboard" && clipboardLoader.item) {
-            clipboardLoader.item.entered();
+        activatedViews = Object.assign({}, activatedViews, {
+            [id]: true
+        });
+        if (activeView) {
+            activeView.entered();
             Qt.callLater(palette.settleViewSelection);
         }
         copyFeedback = "";
@@ -174,7 +162,6 @@ Item {
             activeView.leaving();
         externalPrompt = null;
         activeViewId = "";
-        viewSource = "";
         actionMode = false;
         actionEntries = [];
         actionTarget = null;
@@ -188,65 +175,34 @@ Item {
         search.forceActiveFocus();
     }
 
-    Loader {
-        id: nestedViewLoader
-        active: palette.nested && !["bitwarden", "clipboard"].includes(palette.activeViewId) && (palette.open || palette.closing || palette.suspended)
-        onLoaded: {
-            if (!item)
-                return;
-            item.query = search.text;
-            item.selectedEntry = null;
-            item.entered();
-            results.currentIndex = item.entries.length > 0 ? 0 : -1;
-            Qt.callLater(palette.settleViewSelection);
-            search.forceActiveFocus();
-        }
-        onStatusChanged: {
-            if (status === Loader.Error)
-                palette.copyFeedback = "VIEW UNAVAILABLE";
-        }
-    }
-
-    // Keep the wallet-backed session across palette visits and shell restarts.
-    // The screen lock hides the palette; explicit vault locking removes the saved session.
-    Loader {
-        id: bitwardenLoader
-        active: palette.bitwardenLoaded
-        source: (palette.registeredView("bitwarden") || {}).view || ""
-        onLoaded: {
-            if (!item)
-                return;
-            item.runtime = palette.runtime;
-            item.theme = palette.theme;
-            item.motion = palette.motion;
-            item.backend = (palette.registeredView("bitwarden") || {}).backend || "";
-            if (palette.activeViewId === "bitwarden") {
-                item.query = search.text;
-                item.entered();
-                results.currentIndex = item.entries.length > 0 ? 0 : -1;
-                search.forceActiveFocus();
+    Repeater {
+        id: registeredLoaders
+        model: palette.viewRegistrations
+        delegate: Loader {
+            id: providerLoader
+            required property var modelData
+            readonly property string providerId: modelData.id
+            active: palette.activeViewId === providerId || (modelData.keepAlive === true && !!palette.activatedViews[providerId])
+            source: modelData.view || ""
+            onLoaded: {
+                if (!item)
+                    return;
+                item.runtime = palette.runtime;
+                item.theme = palette.theme;
+                item.motion = palette.motion;
+                item.backend = modelData.backend || "";
+                item.detailsView = modelData.detailsView || "";
+                if (palette.activeViewId === providerId) {
+                    item.query = search.text;
+                    item.entered();
+                    results.currentIndex = item.entries.length > 0 ? 0 : -1;
+                    Qt.callLater(palette.settleViewSelection);
+                    search.forceActiveFocus();
+                }
             }
-        }
-    }
-
-    // Clipboard copies are asynchronous and must finish even if the palette
-    // is closed or another destination is opened.
-    Loader {
-        id: clipboardLoader
-        active: palette.clipboardLoaded
-        source: (palette.registeredView("clipboard") || {}).view || ""
-        onLoaded: {
-            if (!item)
-                return;
-            item.runtime = palette.runtime;
-            item.theme = palette.theme;
-            item.motion = palette.motion;
-            item.backend = (palette.registeredView("clipboard") || {}).backend || "";
-            if (palette.activeViewId === "clipboard") {
-                item.query = search.text;
-                item.entered();
-                results.currentIndex = item.entries.length > 0 ? 0 : -1;
-                search.forceActiveFocus();
+            onStatusChanged: {
+                if (status === Loader.Error && palette.activeViewId === providerId)
+                    palette.copyFeedback = "VIEW UNAVAILABLE";
             }
         }
     }
@@ -424,8 +380,8 @@ Item {
     function dismissOrReset(): void {
         if (helpOpen) {
             helpOpen = false;
-            if (nested && activeView && activeView.detailsOpen && bitwardenDetails.item)
-                bitwardenDetails.item.forceActiveFocus();
+            if (nested && activeView && activeView.detailsOpen && nestedDetails.item)
+                nestedDetails.item.forceActiveFocus();
             else if (helpResultsFocus)
                 results.forceActiveFocus();
             else
@@ -1758,7 +1714,7 @@ Item {
     ShellSurface {
         id: card
 
-        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.detailsOpen ? 1000 : palette.nested && palette.activeView && palette.activeView.previewKind.length > 0 && palette.activeView.currentEntry ? 1100 : 780)
+        width: Math.min(palette.width - 80, palette.nested && palette.activeView && palette.activeView.detailsOpen ? 1000 : palette.nested && palette.activeView && palette.activeView.previewVisible ? 1100 : 780)
         Behavior on width {
             Anim {
                 motion: palette.motion
@@ -2342,22 +2298,29 @@ Item {
                 }
             }
 
-            Component {
-                id: bitwardenDetailsComponent
-                BitwardenDetails {
-                    panel: palette.activeView
-                    runtime: palette.runtime
-                    theme: palette.theme
-                    motion: palette.motion
-                    onBackRequested: palette.dismissOrReset()
-                }
-            }
-
             Loader {
-                id: bitwardenDetails
-                active: !palette.promptActive && palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
+                id: nestedDetails
+                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.detailsOpen && (!!palette.activeView.detailsComponent || palette.activeView.detailsView.length > 0)
                 visible: active
-                sourceComponent: active ? bitwardenDetailsComponent : null
+                sourceComponent: active && !palette.activeView.detailsView ? palette.activeView.detailsComponent : null
+                function loadDetails(): void {
+                    if (active && palette.activeView && palette.activeView.detailsView)
+                        setSource(Qt.resolvedUrl(palette.activeView.detailsView), {
+                            panel: palette.activeView,
+                            runtime: palette.runtime,
+                            theme: palette.theme,
+                            motion: palette.motion
+                        });
+                }
+                onActiveChanged: if (active)
+                    Qt.callLater(loadDetails)
+                Keys.priority: Keys.AfterItem
+                Keys.onPressed: event => {
+                    if (event.key === palette.runtime.shellKeyCode("palette", "Escape") && !event.isAutoRepeat) {
+                        palette.dismissOrReset();
+                        event.accepted = true;
+                    }
+                }
                 anchors {
                     top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
                     bottom: footer.top
@@ -2370,21 +2333,19 @@ Item {
                     item.forceActiveFocus()
             }
 
-            Component {
-                id: clipboardPreviewComponent
-                ClipboardPreview {
-                    panel: palette.activeView
-                    runtime: palette.runtime
-                    theme: palette.theme
-                    motion: palette.motion
+            Connections {
+                target: nestedDetails.item
+                ignoreUnknownSignals: true
+                function onBackRequested(): void {
+                    palette.dismissOrReset();
                 }
             }
 
             Loader {
                 id: nestedPreview
-                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.previewKind === "clipboard" && !!palette.activeView.currentEntry && !palette.actionMode && card.width >= theme.fontSize(875)
+                active: !palette.promptActive && palette.nested && !!palette.activeView && !!palette.activeView.previewComponent && palette.activeView.previewVisible && !palette.activeView.detailsOpen && !palette.actionMode && card.width >= theme.fontSize(875)
                 visible: active
-                sourceComponent: active ? clipboardPreviewComponent : null
+                sourceComponent: active ? palette.activeView.previewComponent : null
                 anchors {
                     top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
                     bottom: footer.top
@@ -2418,20 +2379,12 @@ Item {
                     width: Math.max(1, parent.width - resultCount.implicitWidth - theme.spacing2)
                     runtime: palette.runtime
                     theme: palette.theme
-                    hints: palette.activeView && palette.activeView.detailsOpen ? [
-                        {
-                            shortcut: palette.runtime.shellHint("BitwardenDetails.select"),
-                            label: "Field"
-                        },
-                        {
-                            shortcut: palette.runtime.shellHint("BitwardenDetails.page"),
-                            label: "Page"
-                        },
+                    hints: palette.activeView && palette.activeView.detailsOpen ? (palette.activeView.detailsFooterHints || []).concat([
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.back"),
                             label: "Back"
                         }
-                    ] : palette.actionMode ? [
+                    ]) : palette.actionMode ? [
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.actionMenu"),
                             label: "Results"
@@ -2501,26 +2454,6 @@ Item {
                     visible: !palette.nested && !palette.actionMode && !palette.parameterTarget
                 },
                 {
-                    key: palette.runtime.shellHint("BitwardenDetails.select"),
-                    action: "Select record field",
-                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
-                },
-                {
-                    key: palette.runtime.shellHint("BitwardenDetails.copy") + " / " + palette.runtime.shellHint("BitwardenDetails.copyAlternate"),
-                    action: "Copy selected field",
-                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
-                },
-                {
-                    key: palette.runtime.shellHint("BitwardenDetails.reveal"),
-                    action: "Reveal or hide selected sensitive field",
-                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
-                },
-                {
-                    key: palette.runtime.shellHint("BitwardenDetails.page"),
-                    action: "Scroll the record",
-                    visible: palette.activeViewId === "bitwarden" && !!palette.activeView && palette.activeView.detailsOpen
-                },
-                {
                     key: palette.runtime.shellHint("CommandPalette.legendTab"),
                     action: "Switch search and results",
                     visible: !(palette.activeView && palette.activeView.detailsOpen)
@@ -2552,9 +2485,9 @@ Item {
                 },
                 {
                     key: palette.runtime.shellHint("CommandPalette.back"),
-                    action: palette.activeView && palette.activeView.detailsOpen ? "Back to vault results" : palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
+                    action: palette.activeView && palette.activeView.detailsOpen ? "Back to results" : palette.nested && palette.activeView ? "Back or close " + palette.activeView.title : "Close help or palette"
                 }
-            ].filter(entry => entry.visible !== false).concat(palette.nested && palette.activeView && !palette.activeView.detailsOpen ? palette.activeView.toolbarActions.filter(action => !!action.actionId).map(action => ({
+            ].filter(entry => entry.visible !== false).concat(palette.nested && palette.activeView ? palette.activeView.detailsOpen ? palette.activeView.detailsHelpBindings || [] : palette.activeView.toolbarActions.filter(action => !!action.actionId).map(action => ({
                         key: palette.runtime.shellHint(action.actionId),
                         action: action.title
                     })) : [])

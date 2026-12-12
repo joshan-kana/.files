@@ -617,6 +617,7 @@ ShellRoot {
                 id: "clipboard",
                 commandId: "clipboard.toggle",
                 title: "Clipboard History",
+                keepAlive: true,
                 view: Qt.resolvedUrl("ClipboardPaletteView.qml").toString()
             }
         ].concat(qmlRuntime.paletteIntegrations.map(entry => ({
@@ -626,6 +627,8 @@ ShellRoot {
                     icon: entry.icon,
                     keywords: entry.keywords,
                     backend: entry.backend,
+                    keepAlive: entry.keepAlive === true,
+                    detailsView: entry.detailsView || "",
                     view: Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") ? "file://" + Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") + "/" + entry.source : entry.view
                 })))
         parent: modalHost.contentItem

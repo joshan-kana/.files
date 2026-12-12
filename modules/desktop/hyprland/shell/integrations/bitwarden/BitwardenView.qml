@@ -35,6 +35,35 @@ PaletteView {
         }
     ]
 
+    detailsFooterHints: vault.runtime ? [
+        {
+            shortcut: vault.runtime.shellHint("BitwardenDetails.select"),
+            label: "Field"
+        },
+        {
+            shortcut: vault.runtime.shellHint("BitwardenDetails.page"),
+            label: "Page"
+        }
+    ] : []
+    detailsHelpBindings: vault.runtime ? [
+        {
+            key: vault.runtime.shellHint("BitwardenDetails.select"),
+            action: "Select record field"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenDetails.copy") + " / " + vault.runtime.shellHint("BitwardenDetails.copyAlternate"),
+            action: "Copy selected field"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenDetails.reveal"),
+            action: "Reveal or hide selected sensitive field"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenDetails.page"),
+            action: "Scroll the record"
+        }
+    ] : []
+
     property bool visibleNow: false
     property bool workerEnabled: true
     property bool refreshFailed: false

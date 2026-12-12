@@ -19,11 +19,16 @@ Item {
     property var selectedEntry: null
     property bool detailsOpen: false
     property var detailData: null
+    property Component detailsComponent: null
+    property string detailsView: ""
+    property var detailsHelpBindings: []
+    property var detailsFooterHints: []
     function closeDetails(): void {
         detailsOpen = false;
         detailData = null;
     }
-    property string previewKind: ""
+    property Component previewComponent: null
+    property bool previewVisible: false
     property var toolbarActions: []
     property int toolbarHeight: 0
     signal toolbarAction(string action)

@@ -12,5 +12,7 @@
   ];
   source = "integrations/bitwarden/BitwardenView.qml";
   view = ./BitwardenView.qml;
+  detailView = ../../qml/BitwardenDetails.qml;
+  keepAlive = true;
   backend = lib.getExe (import ./package.nix { inherit pkgs; });
 }
