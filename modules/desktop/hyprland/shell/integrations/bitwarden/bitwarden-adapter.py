@@ -395,6 +395,7 @@ class Worker:
     def __init__(self):
         """Start with no session or cached vault metadata."""
         self.session = system_wallet("read")
+        self.restore_pending = self.session is None
         self.timeout_seconds = self.load_timeout()
         self.last_activity = time.monotonic()
         self.items = []
@@ -442,6 +443,7 @@ class Worker:
     def lock(self):
         """Lock the CLI vault, including any authentication still in progress."""
         global _active_cli
+        self.restore_pending = False
         system_wallet("remove")
         self.auth_generation += 1
         with self.prompt_lock:
@@ -465,6 +467,7 @@ class Worker:
 
     def logout(self):
         """Sign out of the CLI account only when explicitly requested."""
+        self.restore_pending = False
         system_wallet("remove")
         try:
             with self.cli_lock:
@@ -544,6 +547,11 @@ class Worker:
 
     def status(self):
         """Detect locks and clear cached metadata when the session expires."""
+        if self.restore_pending and not self.session and not self.authenticating:
+            self.session = system_wallet("read")
+            if self.session:
+                self.restore_pending = False
+                self.keyring_saved = True
         if self.session and self.timeout_seconds and time.monotonic() - self.last_activity >= self.timeout_seconds:
             return self.lock()
         try:
@@ -558,9 +566,10 @@ class Worker:
         self.last_status_checked = time.monotonic()
         self.cached_status = state
         if state != "unlocked":
-            if self.session:
+            if state in ("locked", "unauthenticated") and self.session:
                 system_wallet("remove")
-            self.session = None
+                self.session = None
+                self.keyring_saved = False
             self.items = []
             self.urls = {}
         return state
@@ -686,6 +695,7 @@ class Worker:
             if generation != self.auth_generation:
                 raise AuthenticationCancelledError
             self.session = session
+            self.restore_pending = False
             self.touch()
             state = self.status()
             if outcome == "unlocked" and state == "unlocked":
@@ -731,6 +741,7 @@ class Worker:
             reply["ok"] = self.answer_prompt(request)
         elif op == "status":
             reply["state"] = self.status()
+            reply["remembered"] = reply["state"] == "unlocked" and self.keyring_saved
         elif op == "search":
             state = self.current_state()
             reply["items"] = self.search(request.get("query", "")) if state == "unlocked" else []
