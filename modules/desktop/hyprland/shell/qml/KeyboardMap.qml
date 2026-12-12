@@ -17,7 +17,7 @@ Item {
     property real viewportHeight: height
 
     signal keySelected(string id)
-    signal keyHovered(string id)
+    signal keyHovered(string id, bool hovered)
     signal keyTriggered(string id)
 
     readonly property var keys: profile?.keys || []
@@ -110,7 +110,7 @@ Item {
                 radius: Math.min(width, height) * 0.17
                 scale: keycap.activeEffect?.defaultEffectScale || 1
                 color: keycap.highlighted ? board.theme.choiceFill(board.theme.choiceColor) : board.theme.controlBase
-                border.color: keycap.selected ? board.theme.focusColor : (keycap.activeEffect?.pointerHovered || hoverHit.containsMouse) ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
+                border.color: keycap.selected ? board.theme.focusColor : keyHover.hovered ? board.theme.searchColor : keycap.highlighted ? board.theme.readableRoleColor("choice") : board.theme.outline
                 border.width: keycap.selected ? 2 : 1
                 Behavior on color {
                     ColorAnimation {
@@ -140,11 +140,13 @@ Item {
                 }
             }
 
+            HoverHandler {
+                id: keyHover
+                onHoveredChanged: board.keyHovered(keycap.modelData.id, hovered)
+            }
+
             MouseArea {
-                id: hoverHit
                 anchors.fill: parent
-                hoverEnabled: true
-                onEntered: board.keyHovered(keycap.modelData.id)
                 onPressed: keycap.trigger()
             }
 
@@ -155,7 +157,7 @@ Item {
                 id: effects
                 anchors.fill: parent
                 anchors.margins: keycap.visualInset
-                active: keycap.selected || hoverHit.containsMouse
+                active: keycap.selected || keyHover.hovered
                 sourceComponent: Component {
                     StateLayer {
                         Component.onCompleted: keycap.activeEffect = this
@@ -168,7 +170,6 @@ Item {
                         cornerRadius: keyBody.radius
                         stateColor: keycap.selected ? board.theme.focusColor : board.theme.choiceColor
                         selected: keycap.selected
-                        onEntered: board.keyHovered(keycap.modelData.id)
                         onActivated: board.keySelected(keycap.modelData.id)
                     }
                 }
