@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 2162c3a..edf06a4 100644
+index 2162c3a..879f612 100644
 --- a/README.md
 +++ b/README.md
 @@ -105,7 +105,7 @@ When you pass a URL:
@@ -20,7 +20,7 @@ index 2162c3a..edf06a4 100644
  
  If you do not specify a `url` or `token` in `config.json` at all, `yt-tui` will check standard fallback variables: `YOUTRACK_BASE_URL` and `YOUTRACK_TOKEN`.
  
-@@ -406,3 +406,15 @@ TeamsTUI is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+@@ -406,3 +406,19 @@ TeamsTUI is licensed under the MIT License. See [LICENSE](LICENSE) for details.
  ## Thanks For Visiting
  Hope you liked it. Wanna **[buy Me a coffee](https://www.buymeacoffee.com/nospor)**?
  
@@ -36,6 +36,10 @@ index 2162c3a..edf06a4 100644
 +The create/edit form loads the selected project's actual YouTrack field schema. Single-value fields open a searchable selector, multi-value fields allow multiple choices, and date fields open a keyboard calendar. Focus custom fields with Tab, choose a field with Left/Right, and press Enter. In selectors, type to filter, use Up/Down to navigate, press Enter or Space to select, and Esc to close. In the calendar, Left/Right move by day, Up/Down by week, PgUp/PgDn by month, `t` selects today, Enter confirms the selected day, and `x` clears the date. The form follows its focused field when the terminal is short.
 +
 +The configuration lives at `~/.config/youtrack/config.json`, with a one-time import from the older `yt-tui` config when the new file is missing. Credentials and settings are saved with owner-only file permissions.
++
++### Issue details
++
++Issue details use four adjacent sections on wider terminals. In compact terminals the focused section fills the available space; Tab and Shift+Tab switch between Description, Comments, Links, and Attachments without losing the issue context. The metadata header and context-sensitive shortcuts adapt to the available width, and custom category labels reflect the actual project fields.
 diff --git a/internal/config/config.go b/internal/config/config.go
 index a5f005a..ff2c8ae 100644
 --- a/internal/config/config.go
@@ -180,7 +184,7 @@ index 0000000..42adb65
 +	}
 +}
 diff --git a/internal/ui/app.go b/internal/ui/app.go
-index 95ed7e9..0b71600 100644
+index 95ed7e9..345cf83 100644
 --- a/internal/ui/app.go
 +++ b/internal/ui/app.go
 @@ -4,6 +4,7 @@ import (
@@ -279,7 +283,20 @@ index 95ed7e9..0b71600 100644
  		if msg.String() == "S" {
  			if m.state != stateWelcome && !m.isAnyInputFocused() {
  				m.searchShow = true
-@@ -346,6 +376,35 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -334,6 +364,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 
+ 		m.issues.width = childWidth
+ 		m.issues.height = childHeight
++		if cursor := m.issues.table.Cursor(); cursor >= 0 && cursor < len(m.issues.visibleIssueIDs) {
++			m.issues.lastSelectedIssueID = m.issues.visibleIssueIDs[cursor]
++		}
++		m.issues.updateTableColumns()
++		m.issues.updateTableRows()
++		m.issues.restoreCursor()
+ 
+ 		m.detail.width = childWidth
+ 		m.detail.height = childHeight
+@@ -346,6 +382,35 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			m.detail.updateViewportSizes()
  		}
  
@@ -315,7 +332,7 @@ index 95ed7e9..0b71600 100644
  	case globalSearchResultMsg:
  		if m.searchShow && msg.query == m.searchInput.Value() {
  			m.searchLoading = false
-@@ -437,6 +496,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+@@ -437,6 +502,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
  	case stateWelcome:
  		return m.welcome.checkAuthCmd()
  	case stateDashboard:
@@ -325,7 +342,7 @@ index 95ed7e9..0b71600 100644
  		return m.dashboard.loadDataCmd()
  	case stateProjects:
  		return m.projects.loadProjectsCmd()
-@@ -455,6 +517,18 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+@@ -455,6 +523,18 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
  		}
  		return m.issues.initProject(data, isBack)
  	case stateDetail:
@@ -344,7 +361,7 @@ index 95ed7e9..0b71600 100644
  		m.detail.issueKey = data
  		m.detail.loading = true
  		m.detail.err = nil
-@@ -546,6 +620,19 @@ func (m AppModel) View() string {
+@@ -546,6 +626,19 @@ func (m AppModel) View() string {
  		statusBar,
  	)
  
@@ -364,7 +381,7 @@ index 95ed7e9..0b71600 100644
  	if m.searchShow {
  		popup := m.renderSearchPopup()
  		popupWidth := lipgloss.Width(popup)
-@@ -790,6 +877,7 @@ func (m AppModel) renderHelpPopup() string {
+@@ -790,6 +883,7 @@ func (m AppModel) renderHelpPopup() string {
  	col1Content := lipgloss.JoinVertical(lipgloss.Left,
  		formatSection("Global & Search", [][2]string{
  			{"S", "Global search"},
@@ -733,15 +750,70 @@ index 0000000..cbf2ffb
 + if m.choiceOpen {t.Fatal("escape did not close picker")}
 +}
 diff --git a/internal/ui/dashboard.go b/internal/ui/dashboard.go
-index 3715c0b..b5de4df 100644
+index 3715c0b..cc191f7 100644
 --- a/internal/ui/dashboard.go
 +++ b/internal/ui/dashboard.go
-@@ -492,7 +492,7 @@ func (m dashboardModel) View() string {
- 	panels := lipgloss.JoinHorizontal(lipgloss.Top, issuesPanel, "  ", projectsPanel)
+@@ -124,6 +124,9 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 			return m, nil
+ 		}
+ 		m.issues = msg.issues
++		if len(m.issues) == 0 {
++			m.active = panelProjects
++		}
+ 		// Prepend the special "ME" project and a blank separator
+ 		m.projects = append([]ytcli.Project{
+ 			{
+@@ -235,12 +238,20 @@ func (m dashboardModel) Update(msg tea.Msg) (res dashboardModel, retCmd tea.Cmd)
+ 		}
+ 		switch msg.String() {
+ 		case "tab":
++			if len(m.issues) == 0 {
++				m.active = panelProjects
++				return m, nil
++			}
+ 			if m.active == panelIssues {
+ 				m.active = panelProjects
+ 			} else {
+ 				m.active = panelIssues
+ 			}
+ 		case "shift+tab":
++			if len(m.issues) == 0 {
++				m.active = panelProjects
++				return m, nil
++			}
+ 			if m.active == panelIssues {
+ 				m.active = panelProjects
+ 			} else {
+@@ -348,7 +359,10 @@ func (m dashboardModel) View() string {
+ 	}
  
- 	title := StyleTitle.Render(" YouTrack Dashboard ")
+ 	// Calculate size
+-	panelWidth := (m.width - 6) / 2
++	panelWidth := (m.width - 12) / 2
++	if len(m.issues) == 0 {
++		panelWidth = m.width - 8
++	}
+ 	panelHeight := m.height - 4
+ 
+ 	maxVisibleIssues := panelHeight - 4
+@@ -489,10 +503,17 @@ func (m dashboardModel) View() string {
+ 		Height(panelHeight).
+ 		Render(lipgloss.JoinVertical(lipgloss.Left, projectsTitle, "", projectsContent))
+ 
+-	panels := lipgloss.JoinHorizontal(lipgloss.Top, issuesPanel, "  ", projectsPanel)
++	panels := projectsPanel
++	if len(m.issues) > 0 {
++		panels = lipgloss.JoinHorizontal(lipgloss.Top, issuesPanel, "  ", projectsPanel)
++	}
+ 
+-	title := StyleTitle.Render(" YouTrack Dashboard ")
 -	help := StyleHelp.Render(" [Tab] Switch Panels  [↑↓] Move  [Space] Action  [Enter] Select  [n] New Issue  [p] Projects  [b] Agile Boards  [f] Favorite View  [r] Refresh  [?] Help  [q] Quit ")
-+	help := StyleHelp.Render(" [Tab] Switch Panels  [↑↓] Move  [Space] Action  [Enter] Select  [n] New Issue  [p] Projects  [b] Agile Boards  [f] Favorite View  [V] Saved Searches  [r] Refresh  [?] Help  [q] Quit ")
++	title := StyleTitle.Render(" Home ")
++	helpText := " ↑↓ Select · Enter Open · V Saved searches · n New · b Boards · ? Help "
++	if m.width >= 110 {
++		helpText = " Tab Panels · ↑↓ Navigate · Enter Open · Space Action · V Saved · n New · b Boards · f Favourite · r Refresh · ? Help "
++	}
++	help := StyleHelp.Render(truncateString(helpText, m.width-8))
  
  	view := lipgloss.JoinVertical(lipgloss.Left, title, panels, "", help)
  
@@ -840,6 +912,220 @@ index 0000000..91654b8
 +	}
 +	lines = append(lines, "", StyleHelp.Render("←→ Day  ↑↓ Week  PgUp/Dn Month"), StyleHelp.Render("t Today  Enter Set  x Clear  Esc"))
 +	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(ColorViolet)).Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Width(width).Render(strings.Join(lines, "\n"))
++}
+diff --git a/internal/ui/issue_detail.go b/internal/ui/issue_detail.go
+index 318b5d7..203d831 100644
+--- a/internal/ui/issue_detail.go
++++ b/internal/ui/issue_detail.go
+@@ -2274,6 +2274,10 @@ func (m detailModel) hasActionView() bool {
+ 
+ // footerHelp renders the bottom help/status footer, wrapping long help text
+ // onto multiple lines so every action stays visible without overflowing.
++func (m detailModel) compactLayout() bool {
++	return m.width < 100 || m.height < 30
++}
++
+ func (m detailModel) footerHelp() string {
+ 	if m.statusMessage != "" {
+ 		return StyleStatusMessage.Render(" " + m.statusMessage + " ")
+@@ -2284,6 +2288,16 @@ func (m detailModel) footerHelp() string {
+ 		}
+ 		return StyleHelp.Render(" [j/k/↑/↓] Navigate  [Enter] Select  [h/Esc] Parent Dir  [s] Toggle Sort Type  [o] Toggle Sort Order  [z] zoxide  [q/Esc] Close picker ")
+ 	}
++	if m.compactLayout() {
++		switch m.mode {
++		case modeCommentInput, modeCommentEdit:
++			return StyleHelp.Render("Enter Submit · Alt+Enter Newline · @ Mention · Ctrl+G Editor · Esc Cancel")
++		case modeStateSelect, modeRepoSelect:
++			return StyleHelp.Render("←→ Choose · Enter Save · Esc Cancel")
++		case modeAssignInput:
++			return StyleHelp.Render("↑↓ Suggestions · Tab Select · Enter Save · Esc Cancel")
++		}
++	}
+ 	if m.mode == modeCommentInput || m.mode == modeCommentEdit {
+ 		mentionHelp := ""
+ 		if m.mentionActive && len(m.mentionFiltered) > 0 {
+@@ -2333,6 +2347,11 @@ func (m detailModel) footerHelp() string {
+ 			editorViewAction = "  [Ctrl+g] Ext View"
+ 		}
+ 	}
++	if m.compactLayout() {
++		panes := []string{"Description", "Comments", "Links", "Attachments"}
++		help := "Esc Back · Tab " + panes[m.activeViewport] + " · e Edit · s State · c Comment · Space Menu · ? Help"
++		return StyleHelp.Render(truncateString(help, max(12, m.width-4)))
++	}
+ 	helpStr := fmt.Sprintf(" [Esc] Back  [Tab] Pane  [Space] Action  [Enter] %s  [c] Comment  [Ctrl+f] Attach  [t] Time  [s] State  [R] Repo  [a] Assign  [E] Estimate", enterAction)
+ 	if m.boardsHasField && len(m.boardsOptions) > 0 {
+ 		helpStr += "  [B] Boards"
+@@ -2358,6 +2377,9 @@ func (m *detailModel) updateViewportSizes() {
+ 		footerHeight = 1
+ 	}
+ 	bottomHeight := m.height - 10 - actionHeight - (footerHeight - 1)
++	if m.compactLayout() {
++		bottomHeight = m.height - 7 - actionHeight
++	}
+ 	if bottomHeight < 3 {
+ 		bottomHeight = 3
+ 	}
+@@ -2402,7 +2424,7 @@ func (m *detailModel) updateViewportSizes() {
+ 	targetLinksHeight := bottomPanelHeight
+ 	targetAttachmentsHeight := bottomPanelHeight
+ 
+-	if m.fullView {
++	if m.fullView || m.compactLayout() {
+ 		fullViewportWidth := m.width - 8
+ 		if fullViewportWidth < 1 {
+ 			fullViewportWidth = 1
+@@ -2920,12 +2942,22 @@ func (m detailModel) View() string {
+ 
+ 	projPadded := fmt.Sprintf("%-30s", projectStr)
+ 
+-	row1 := fmt.Sprintf("%s  %-30s  Priority: %-12s  Type: %-12s",
++	row1 := fmt.Sprintf("%s  %-30s  Priority: %s",
+ 		lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(issue.IDReadable),
+ 		issue.Summary,
+-		StyleNormal.Foreground(lipgloss.Color(ColorYellow)).Render(issue.Priority()),
+-		StyleNormal.Foreground(lipgloss.Color(ColorViolet)).Render(issue.Type()),
+-	)
++		StyleNormal.Foreground(lipgloss.Color(ColorYellow)).Render(issue.Priority()))
++	category := issue.ExtractStringField("Type")
++	label := "Type"
++	if category == "" {
++		category = issue.ExtractStringField("Issue Type")
++	}
++	if category == "" {
++		category = issue.ExtractStringField("Kind")
++		label = "Kind"
++	}
++	if category != "" {
++		row1 += fmt.Sprintf("  %s: %s", label, StyleNormal.Foreground(lipgloss.Color(ColorViolet)).Render(category))
++	}
+ 	repoVal := issue.ExtractStringField("Repo")
+ 	if repoVal == "" {
+ 		repoVal = "No repo"
+@@ -2974,7 +3006,16 @@ func (m detailModel) View() string {
+ 		StyleSubtext.Render(issue.UpdatedTime()),
+ 	)
+ 
+-	metaView := metaStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row1, row2, row3))
++	var metaView string
++	if m.compactLayout() {
++		heading := truncateString(issue.IDReadable+"  "+issue.Summary, max(12, m.width-8))
++		detail := truncateString(issue.State()+" · "+issue.Priority()+" · "+issue.Assignee(), max(12, m.width-8))
++		metaView = lipgloss.NewStyle().Padding(0, 1).Render(lipgloss.JoinVertical(lipgloss.Left,
++			lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(heading),
++			StyleSubtext.Render(detail)))
++	} else {
++		metaView = metaStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row1, row2, row3))
++	}
+ 
+ 	// 2. Bottom viewports
+ 	descBorder := StyleNormalBorder
+@@ -3022,7 +3063,7 @@ func (m detailModel) View() string {
+ 	)
+ 
+ 	var splitView string
+-	if m.fullView {
++	if m.fullView || m.compactLayout() {
+ 		switch m.activeViewport {
+ 		case 0:
+ 			splitView = descView
+@@ -3043,10 +3084,18 @@ func (m detailModel) View() string {
+ 	var actionView string
+ 	switch m.mode {
+ 	case modeCommentInput:
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Add Comment (Press Enter to submit, Alt+Enter for newline, @ to mention, Esc to cancel) ")
++		titleText := "Add comment"
++		if !m.compactLayout() {
++			titleText = "Add Comment (Enter submit, Alt+Enter newline, @ mention, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = m.renderCommentActionView(title)
+ 	case modeCommentEdit:
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Edit Comment (Press Enter to submit, Alt+Enter for newline, @ to mention, Esc to cancel) ")
++		titleText := "Edit comment"
++		if !m.compactLayout() {
++			titleText = "Edit Comment (Enter submit, Alt+Enter newline, @ mention, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = m.renderCommentActionView(title)
+ 	case modeAssignInput:
+ 		var titleStr string
+@@ -3098,7 +3147,11 @@ func (m detailModel) View() string {
+ 				optsStr.WriteString(" " + opt + " ")
+ 			}
+ 		}
+-		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(" Select State (Left/Right to choose, Enter to save, Esc to cancel) ")
++		titleText := "Change status"
++		if !m.compactLayout() {
++			titleText = "Select State (Left/Right choose, Enter save, Esc cancel)"
++		}
++		title := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorCyan)).Bold(true).Render(titleText)
+ 		actionView = lipgloss.NewStyle().
+ 			Border(lipgloss.RoundedBorder()).
+ 			BorderForeground(lipgloss.Color(ColorCyan)).
+diff --git a/internal/ui/issue_detail_test.go b/internal/ui/issue_detail_test.go
+index 91e814b..6ca06fc 100644
+--- a/internal/ui/issue_detail_test.go
++++ b/internal/ui/issue_detail_test.go
+@@ -8,6 +8,7 @@ import (
+ 
+ 	"github.com/atotto/clipboard"
+ 	"github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
+ )
+ 
+ func TestDetailModel_ViewportScrolling(t *testing.T) {
+@@ -888,3 +889,50 @@ func TestDetailModel_OpenURLOptions(t *testing.T) {
+ 		t.Errorf("expected mode to return to modeNormal, got %v", m.mode)
+ 	}
+ }
++
++func TestDetailModelCompactLayoutKeepsContentVisible(t *testing.T) {
++	m := newDetailModel(nil, &config.Config{})
++	m.width = 82
++	m.height = 21
++	issue := &ytcli.Issue{IDReadable: "DEMO-12", Summary: "Compact layouts expose content", Description: "Read this description without switching to a larger terminal"}
++	m, _ = m.Update(detailDataMsg{issue: issue})
++	if m.descViewport.Height < 8 {
++		t.Fatalf("compact description has only %d visible rows", m.descViewport.Height)
++	}
++	view := m.View()
++	if got := lipgloss.Height(view); got > m.height {
++		t.Fatalf("compact view overflows height: %d > %d", got, m.height)
++	}
++	if !strings.Contains(stripAnsi(view), "Read this description") {
++		t.Fatal("description not visible in compact layout")
++	}
++	if strings.Contains(stripAnsi(view), "╭── Attachments") {
++		t.Fatal("inactive pane steals space in compact layout")
++	}
++	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
++	view = m.View()
++	if !strings.Contains(stripAnsi(view), "╭── Comments") {
++		t.Fatal("Tab did not expose the comments pane")
++	}
++	if got := lipgloss.Height(view); got > m.height {
++		t.Fatalf("comments view overflows height: %d > %d", got, m.height)
++	}
++}
++
++func TestDetailMetadataDoesNotInventIssueType(t *testing.T) {
++	m := newDetailModel(nil, &config.Config{})
++	m.width = 120
++	m.height = 35
++	issue := &ytcli.Issue{IDReadable: "INFRA-12", Summary: "Check custom categories", CustomFields: []ytcli.CustomField{
++		{Name: "Status", Value: map[string]interface{}{"name": "Review"}},
++		{Name: "Kind", Value: []interface{}{map[string]interface{}{"name": "Research"}, map[string]interface{}{"name": "Feature"}}},
++	}}
++	m, _ = m.Update(detailDataMsg{issue: issue})
++	view := stripAnsi(m.View())
++	if !strings.Contains(view, "Kind: Research, Feature") {
++		t.Fatalf("real project category missing from issue metadata")
++	}
++	if strings.Contains(view, "Type: Task") {
++		t.Fatal("fabricated default issue type displayed")
++	}
 +}
 diff --git a/internal/ui/issue_form.go b/internal/ui/issue_form.go
 index 99c514d..e147f3f 100644
@@ -1389,10 +1675,86 @@ index 99c514d..e147f3f 100644
  		view = overlayFilepickerPopups(view, m.renderFilePickerPopup(), m.zoxide.render(m.width, m.height), m.width, m.height)
  	}
 diff --git a/internal/ui/issues.go b/internal/ui/issues.go
-index 673e381..53b5a95 100644
+index 673e381..d3642d8 100644
 --- a/internal/ui/issues.go
 +++ b/internal/ui/issues.go
-@@ -742,6 +742,10 @@ func (m *issuesModel) initContext(projectCode string, query string, isBack bool)
+@@ -54,6 +54,7 @@ type issuesModel struct {
+ 	loadedAll           bool
+ 	cache               map[string]projectCache
+ 	fields              []issueField
++	visibleFields       []issueField
+ 	visibleIssueIDs     []string
+ 	lastSelectedIssueID string
+ 	sortMode            bool
+@@ -561,8 +562,42 @@ func (m *issuesModel) sortIssues() {
+ }
+ 
+ func (m *issuesModel) updateTableColumns() {
++	budget := m.width - 8
++	if budget < 24 {
++		budget = 24
++	}
++	m.visibleFields = nil
++	used := 0
++	for _, field := range m.fields {
++		width := field.width
++		if strings.EqualFold(field.title, "Summary") {
++			width = 36
++		}
++		if strings.EqualFold(field.title, "Assignee") {
++			width = 16
++		}
++		if width+used+2 > budget {
++			if len(m.visibleFields) == 0 {
++				width = max(8, budget-2)
++			} else {
++				continue
++			}
++		}
++		field.width = width
++		used += width + 2
++		m.visibleFields = append(m.visibleFields, field)
++	}
++	remaining := budget - used
++	for i := range m.visibleFields {
++		field := &m.visibleFields[i]
++		if strings.EqualFold(field.title, "Summary") && remaining > 0 {
++			extra := min(remaining, max(0, 55-field.width))
++			field.width += extra
++			remaining -= extra
++		}
++	}
+ 	var columns []table.Column
+-	for _, f := range m.fields {
++	for _, f := range m.visibleFields {
+ 		title := f.title
+ 		if m.cfg != nil && strings.EqualFold(f.title, m.cfg.SortColumn) {
+ 			if strings.EqualFold(m.cfg.SortDirection, "desc") {
+@@ -571,12 +606,10 @@ func (m *issuesModel) updateTableColumns() {
+ 				title += " ▲"
+ 			}
+ 		}
+-		columns = append(columns, table.Column{
+-			Title: title,
+-			Width: f.width,
+-		})
++		columns = append(columns, table.Column{Title: title, Width: f.width})
+ 	}
+ 	m.table.SetColumns(columns)
++	m.table.SetWidth(budget)
+ }
+ 
+ func (m *issuesModel) updateTableRows() {
+@@ -592,7 +625,7 @@ func (m *issuesModel) updateTableRows() {
+ 				strings.Contains(strings.ToLower(issue.IDReadable), filterPhrase) {
+ 
+ 				row := table.Row{}
+-				for _, f := range m.fields {
++				for _, f := range m.visibleFields {
+ 					row = append(row, f.value(issue))
+ 				}
+ 				rows = append(rows, row)
+@@ -742,6 +775,10 @@ func (m *issuesModel) initContext(projectCode string, query string, isBack bool)
  				m.table.SetCursor(0)
  			}
  		}
@@ -1403,6 +1765,28 @@ index 673e381..53b5a95 100644
  		if !m.loadedAll {
  			if m.maxIssues > 0 && len(m.issues) >= m.maxIssues {
  				m.loadedAll = true
+@@ -1476,7 +1513,7 @@ func (m issuesModel) View() string {
+ 	if isFavorite {
+ 		starStr = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorYellow)).Bold(true).Render("★ ")
+ 	}
+-	titleTextStyled := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render(titleText)
++	titleTextStyled := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true).Render(truncateString(titleText, m.width-8))
+ 	title := lipgloss.NewStyle().MarginBottom(1).Render(starStr + titleTextStyled)
+ 
+ 	m.updateTableHeight()
+@@ -1491,7 +1528,11 @@ func (m issuesModel) View() string {
+ 	}
+ 
+ 	tableStr := m.table.View()
+-	help := StyleHelp.Render(" [Esc] Back  [↑↓] Navigate  [Space] Action  [Enter] Detail  [/] Search  [F] Filter  [f] Favorite  [s] Sort  [n] New  [r] Refresh  [?] Help  [q] Quit ")
++	helpText := " Esc Back · ↑↓ Navigate · Enter Detail · / Filter · V Saved · n New · ? Help "
++	if m.width >= 110 {
++		helpText = " Esc Back · ↑↓ Navigate · Enter Detail · Space Action · / Search · V Saved · F Filter · f Favourite · s Sort · n New · r Refresh · ? Help "
++	}
++	help := StyleHelp.Render(truncateString(helpText, m.width-8))
+ 
+ 	view := lipgloss.JoinVertical(lipgloss.Left, title, tableStr, searchBar, "", help)
+ 
 diff --git a/internal/ui/saved_searches.go b/internal/ui/saved_searches.go
 new file mode 100644
 index 0000000..e67f3e4
