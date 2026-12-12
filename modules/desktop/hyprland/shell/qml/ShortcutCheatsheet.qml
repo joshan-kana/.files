@@ -1011,18 +1011,6 @@ Item {
                     onContentYChanged: if (!window.restoringCamera && window.open && window.zoomPercent > 100)
                         cameraSaveDelay.restart()
 
-                    WheelHandler {
-                        target: null
-                        acceptedModifiers: Qt.ControlModifier
-                        onWheel: event => {
-                            const delta = event.angleDelta.y || event.pixelDelta.y;
-                            if (!delta)
-                                return;
-                            window.setZoom(window.zoomPercent + (delta > 0 ? 25 : -25), event.x, event.y);
-                            event.accepted = true;
-                        }
-                    }
-
                     DragHandler {
                         id: middlePan
                         target: null
@@ -1088,6 +1076,21 @@ Item {
                     }
                 }
 
+                MouseArea {
+                    anchors.fill: mapViewport
+                    acceptedButtons: Qt.NoButton
+                    onWheel: event => {
+                        if (event.modifiers & Qt.ControlModifier) {
+                            const delta = event.angleDelta.y || event.pixelDelta.y;
+                            if (delta)
+                                window.setZoom(window.zoomPercent + (delta > 0 ? 25 : -25), event.x, event.y);
+                            event.accepted = true;
+                        } else {
+                            event.accepted = false;
+                        }
+                    }
+                }
+
                 Column {
                     anchors {
                         top: mapViewport.bottom
@@ -1123,13 +1126,13 @@ Item {
                         color: window.theme.textMuted
                     }
 
-                    Row {
+                    Flow {
                         id: statusRow
                         width: parent.width
                         spacing: window.theme.spacing2
                         Text {
                             id: statusLabel
-                            width: Math.max(1, statusRow.width - zoomControls.implicitWidth - statusRow.spacing)
+                            width: statusRow.width >= zoomControls.implicitWidth + window.theme.minActionTarget * 3 + statusRow.spacing ? statusRow.width - zoomControls.implicitWidth - statusRow.spacing : statusRow.width
                             wrapMode: Text.WordWrap
                             text: {
                                 if (!window.keyboardProfile.layers.length)
