@@ -1,14 +1,14 @@
 _: {
   nixpkgs.overlays = [
     (final: _prev: {
-      youtrack-mcp-tui = final.buildNpmPackage {
+      youtrack-mcp-tui = final.buildNpmPackage rec {
         pname = "youtrack-mcp-tui";
         version = "0.3.1";
 
         src = final.fetchFromGitHub {
           owner = "srsatt";
           repo = "youtrack-tui";
-          rev = "b37da4463bcf036675ae0573a05ea8062f58fea1";
+          rev = "v${version}";
           hash = "sha256-9wEDIpvsIBhSppsSH7kZhfihNmQg0Upzl53rc+2i/SI=";
         };
         npmDepsHash = "sha256-rkTiQJwCuaXojB4kLC/H5d7Osol4snM8xcatMp56F6Q=";
@@ -33,7 +33,10 @@ _: {
           install -Dm755 dist/youtrack "$out/bin/youtrack-mcp"
           runHook postInstall
         '';
-        passthru.autoUpdate = false;
+        passthru = {
+          autoUpdate = false;
+          updateGithubReleases = true;
+        };
         meta = {
           description = "Schema-aware terminal client for YouTrack";
           homepage = "https://github.com/srsatt/youtrack-tui";

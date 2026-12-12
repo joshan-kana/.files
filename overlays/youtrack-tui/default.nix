@@ -8,7 +8,7 @@ _: {
         src = final.fetchFromGitHub {
           owner = "nospor";
           repo = "yt-tui";
-          rev = "36060855e27bff65577eec066f240352be920699";
+          rev = "v${version}";
           hash = "sha256-5cqlXFtA5+rITmEQ8Uyvr1KdZRm+mScOAF4dcnoos3I=";
         };
         vendorHash = "sha256-5/BqDP8b9XNqwbh/0d9Vsyi0lg8JmjcDk6CYkLdAXvM=";
@@ -24,7 +24,10 @@ _: {
         postInstall = ''
           mv "$out/bin/yt-tui" "$out/bin/yt"
         '';
-        passthru.autoUpdate = false;
+        passthru = {
+          autoUpdate = false;
+          updateGithubReleases = true;
+        };
         meta = {
           description = "Terminal interface for YouTrack";
           homepage = "https://github.com/nospor/yt-tui";
