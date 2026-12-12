@@ -50,6 +50,7 @@ def environment(session=None):
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory.chmod(0o700)
     env["BITWARDENCLI_APPDATA_DIR"] = str(directory)
+    env["LC_ALL"] = "C.UTF-8"
     env.pop("BW_SESSION", None)
     if session:
         env["BW_SESSION"] = session
@@ -490,6 +491,7 @@ class Worker:
         self.output_lock = threading.Lock()
         self.cli_lock = threading.Lock()
         self.credential_lock = threading.Lock()
+        self.clipboard_lock = threading.Lock()
         self.last_status_checked = 0.0
         self.cached_status = "unavailable"
         self.keyring_saved = bool(self.session)
@@ -525,7 +527,7 @@ class Worker:
 
     def revoke(self):
         """Immediately revoke this worker's session before external cleanup."""
-        with self.cache_lock:
+        with self.clipboard_lock, self.cache_lock:
             session = self.session
             self.session = None
             self.restore_pending = False
@@ -869,10 +871,13 @@ class Worker:
                 or self.refresh_generation != generation
             ):
                 return False
-            if self.private_copy(str(secret)) and self.refresh_generation == generation and self.session == session:
+            with self.clipboard_lock:
+                if self.refresh_generation != generation or self.session != session or self.cached_status != "unlocked":
+                    return False
+                copied = self.private_copy(str(secret))
+            if copied:
                 self.touch()
-                return True
-            return False
+            return copied
         except (
             IndexError,
             KeyError,
@@ -955,7 +960,11 @@ class Worker:
             value = bw(*args).strip()
             if self.refresh_generation != generation or self.cached_status != "unlocked":
                 return False
-            if self.private_copy(value) and self.refresh_generation == generation:
+            with self.clipboard_lock:
+                if self.refresh_generation != generation or self.cached_status != "unlocked":
+                    return False
+                copied = self.private_copy(value)
+            if copied:
                 self.touch()
                 return True
         except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):

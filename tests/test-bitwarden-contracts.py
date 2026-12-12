@@ -39,6 +39,7 @@ class BitwardenContracts(unittest.TestCase):
         worker.pending_prompt = None
         worker.cli_lock = threading.Lock()
         worker.credential_lock = threading.Lock()
+        worker.clipboard_lock = threading.Lock()
         worker.authenticating = False
         worker.keyring_saved = True
         worker.items = [entry] if entry else []
@@ -211,6 +212,108 @@ class BitwardenContracts(unittest.TestCase):
             self.assertFalse(worker.refresh_busy)
             self.assertEqual(worker.items, [])
             self.assertFalse(any(reply.get("id") == 1 and reply.get("ok") for reply in replies))
+
+    def test_lock_waits_for_active_clipboard_publication(self):
+        """No secret from an in-flight copy may appear after Lock completes."""
+        entry = self.adapter.metadata(
+            {
+                "id": IDENT,
+                "name": "Synthetic",
+                "type": 1,
+                "login": {"password": SECRET},
+            }
+        )
+        worker = self.new_worker(entry)
+        entered = threading.Event()
+        release = threading.Event()
+        locked = threading.Event()
+        events = []
+
+        class ObservedLock:
+            def __init__(self):
+                self.lock = threading.Lock()
+                self.held = False
+                self.waiting = threading.Event()
+
+            def __enter__(self):
+                if self.held:
+                    self.waiting.set()
+                self.lock.acquire()
+                self.held = True
+
+            def __exit__(self, *_):
+                self.held = False
+                self.lock.release()
+
+        worker.clipboard_lock = ObservedLock()
+
+        def publish(value):
+            entered.set()
+            if not release.wait(3):
+                raise RuntimeError("Synthetic clipboard never completed")
+            events.append(("publish", value))
+            return True
+
+        worker.private_copy = publish
+        with (
+            patch.object(self.adapter, "bw", side_effect=lambda *args, **kwargs: SECRET if args[:2] == ("get", "password") else ""),
+            patch.object(self.adapter, "secret_storage", return_value=True),
+        ):
+            copy_thread = threading.Thread(target=worker.copy, args=(IDENT, "password"))
+            copy_thread.start()
+            self.assertTrue(entered.wait(1))
+
+            def finish_lock():
+                worker.lock()
+                events.append(("locked", None))
+                locked.set()
+
+            lock_thread = threading.Thread(target=finish_lock)
+            lock_thread.start()
+            self.assertTrue(worker.clipboard_lock.waiting.wait(1))
+            self.assertFalse(locked.is_set())
+            release.set()
+            copy_thread.join(2)
+            lock_thread.join(2)
+        self.assertFalse(copy_thread.is_alive())
+        self.assertFalse(lock_thread.is_alive())
+        self.assertEqual(events, [("publish", SECRET), ("locked", None)])
+        self.assertIsNone(worker.session)
+
+    def test_lock_cancels_copy_waiting_for_cli(self):
+        """A pending fetch must not enter the clipboard critical section after Lock."""
+        entry = self.adapter.metadata(
+            {
+                "id": IDENT,
+                "name": "Synthetic",
+                "type": 1,
+                "login": {"password": SECRET},
+            }
+        )
+        worker = self.new_worker(entry)
+        fetching = threading.Event()
+        release = threading.Event()
+        copied = []
+
+        def lookup(*args, **kwargs):
+            if args[:2] == ("get", "password"):
+                fetching.set()
+                if not release.wait(3):
+                    raise RuntimeError("Synthetic fetch never completed")
+                return SECRET
+            return ""
+
+        worker.private_copy = lambda value: copied.append(value) or True
+        with patch.object(self.adapter, "bw", side_effect=lookup), patch.object(self.adapter, "secret_storage", return_value=True):
+            worker_thread = threading.Thread(target=worker.copy, args=(IDENT, "password"))
+            worker_thread.start()
+            self.assertTrue(fetching.wait(1))
+            worker.lock()
+            release.set()
+            worker_thread.join(2)
+        self.assertFalse(worker_thread.is_alive())
+        self.assertEqual(copied, [])
+        self.assertIsNone(worker.session)
 
     def test_lock_revokes_before_external_cleanup(self):
         """Slow Secret Service cleanup must not keep the local vault usable."""
