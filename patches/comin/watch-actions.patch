@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index 6676df4..b9bd14a 100644
+index 6676df4..7130800 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -2,7 +2,6 @@ package cmd
@@ -42,26 +42,59 @@ index 6676df4..b9bd14a 100644
  	Suspend: key.NewBinding(
  		key.WithKeys("s"),
  		key.WithHelp("s", "suspend"),
-@@ -81,7 +83,12 @@ type Model struct {
- 	width            int
- 	height           int
- 	history          []*protobuf.Deployment
-+	historyDetails   bool
-+	lastState        *protobuf.State
-+	confirmBuild     string
-+	confirmDeploy    string
- 	pendingAction    string
-+	trackedAction    string
+@@ -67,21 +69,27 @@ var keys = keyMap{
+ }
+ 
+ type Model struct {
+-	manager          tui.ManagerModel
+-	stream           chan client.Streamer
+-	client           *client.Client
+-	help             help.Model
+-	keys             keyMap
+-	panel            string
+-	logs             []logEntry
+-	logOffset        int
+-	historyOffset    int
+-	recentLogsLoaded bool
+-	notice           string
+-	width            int
+-	height           int
+-	history          []*protobuf.Deployment
+-	pendingAction    string
++	manager             tui.ManagerModel
++	stream              chan client.Streamer
++	client              *client.Client
++	help                help.Model
++	keys                keyMap
++	panel               string
++	logs                []logEntry
++	logOffset           int
++	historyOffset       int
++	recentLogsLoaded    bool
++	notice              string
++	width               int
++	height              int
++	history             []*protobuf.Deployment
++	historyDetails      bool
++	lastState           *protobuf.State
++	confirmBuild        string
++	confirmDeploy       string
++	pendingAction       string
++	trackedAction       string
++	trackedDeploymentID string
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -114,43 +121,97 @@ func (m Model) startAction(name string, action func() error) (tea.Model, tea.Cmd
+@@ -114,43 +122,107 @@ func (m Model) startAction(name string, action func() error) (tea.Model, tea.Cmd
  		return m, nil
  	}
  	m.pendingAction = name
 -	m.notice = name + " requested…"
 +	if name == "fetch" || name == "rebuild" || name == "redeploy" {
 +		m.trackedAction = name
++		if name == "redeploy" && m.manager.Deployer.Deployment != nil {
++			m.trackedDeploymentID = m.manager.Deployer.Deployment.Uuid
++		}
 +	}
 +	m.notice = name + " · submitting…"
  	return m, runAction(name, action)
@@ -155,33 +188,40 @@ index 6676df4..b9bd14a 100644
 +			}
 +		}
 +	case "redeploy":
-+		switch {
-+		case event.GetDeploymentStartedType() != nil:
-+			m.notice = "Redeploy · activating configuration…"
-+		case event.GetDeploymentFinishedType() != nil:
-+			if d := event.GetDeploymentFinishedType().Deployment; d != nil {
-+				if d.Status == "failed" {
-+					m.notice = "Deployment failed · " + d.ErrorMsg
-+				} else if d.Status == "done" {
-+					m.notice = "Deployment succeeded · " + d.Operation
-+				}
++		var deployment *protobuf.Deployment
++		if started := event.GetDeploymentStartedType(); started != nil {
++			deployment = started.Deployment
++			if deployment != nil && deployment.Uuid != m.trackedDeploymentID {
++				m.notice = "Redeploy · activating configuration…"
++			}
++		} else if finished := event.GetDeploymentFinishedType(); finished != nil {
++			deployment = finished.Deployment
++		} else if snapshot := event.GetManagerState(); snapshot != nil {
++			deployment = snapshot.State.GetDeployer().GetDeployment()
+ 		}
++		if deployment != nil && m.trackedDeploymentID != "" && deployment.Uuid != m.trackedDeploymentID {
++			if deployment.Status == "failed" {
++				m.notice = "Deployment failed · " + deployment.ErrorMsg
++				m.trackedAction = ""
++			} else if deployment.Status == "done" {
++				m.notice = "Deployment succeeded · " + deployment.Operation
 +				m.trackedAction = ""
 +			}
- 		}
- 	}
--	return errors.New("no pending confirmation")
++		}
++	}
 +	return m
 +}
 +
 +func shortCommit(commit string) string {
 +	if len(commit) > 8 {
 +		return commit[:8]
-+	}
+ 	}
+-	return errors.New("no pending confirmation")
 +	return commit
  }
  
  func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-@@ -159,6 +220,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -159,6 +231,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		if msg.Event != nil {
  			m.manager.ConnectionMsg = ""
  			tui.UpdateManager(&m.manager, msg.Event)
@@ -192,7 +232,7 @@ index 6676df4..b9bd14a 100644
  			if state := msg.Event.GetManagerState(); state != nil && state.State != nil && state.State.Store != nil {
  				m.history = state.State.Store.Deployments
  			}
-@@ -175,11 +240,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -175,11 +251,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  	case actionDone:
  		m.pendingAction = ""
  		if msg.err != nil {
@@ -230,7 +270,7 @@ index 6676df4..b9bd14a 100644
  	case loadedLogs:
  		m.recentLogsLoaded = true
  		if msg.err == nil {
-@@ -197,49 +285,83 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -197,49 +296,83 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		m.manager.Builder.SpinnerFrame = (m.manager.Builder.SpinnerFrame + 1) % len(tui.SpinnerFrames)
  		return m, spinnerTick()
  	case tea.KeyMsg:
@@ -341,7 +381,7 @@ index 6676df4..b9bd14a 100644
  		case key.Matches(msg, m.keys.Fetch):
  			if m.client == nil {
  				m.notice = "Not connected"
-@@ -256,6 +378,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -256,6 +389,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			}
  			return m.startAction("suspend", m.client.Suspend)
  		}
@@ -349,7 +389,7 @@ index 6676df4..b9bd14a 100644
  	}
  	return m, nil
  }
-@@ -275,15 +398,55 @@ func (m Model) View() string {
+@@ -275,15 +409,55 @@ func (m Model) View() string {
  	case "logs":
  		b.WriteString(m.logsView())
  	case "history":
@@ -540,7 +580,7 @@ index 92d3515..888a8f1 100644
  	return b.String()
  }
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
-index e7e6e5d..d03d525 100644
+index e7e6e5d..fcae04f 100644
 --- a/cmd/watch_panels_test.go
 +++ b/cmd/watch_panels_test.go
 @@ -59,9 +59,25 @@ func TestWatchPanelKeys(t *testing.T) {
@@ -584,7 +624,7 @@ index e7e6e5d..d03d525 100644
  }
  
  func TestWatcherActionDebounce(t *testing.T) {
-@@ -123,11 +147,55 @@ func TestWatcherPersistedHistoryDedup(t *testing.T) {
+@@ -123,11 +147,72 @@ func TestWatcherPersistedHistoryDedup(t *testing.T) {
  func TestWatchControlsHaveTwoShortRows(t *testing.T) {
  	m := Model{keys: keys, help: help.New()}
  	first := ansi.Strip(m.helpRow(keys.Fetch, keys.Build, keys.Deploy, keys.Confirm))
@@ -641,6 +681,23 @@ index e7e6e5d..d03d525 100644
 +	model = updated.(Model)
 +	if model.historyDetails || model.panel != "history" {
 +		t.Fatal("escape must return to history before leaving")
++	}
++}
++
++func TestRedeployResultAfterReconnect(t *testing.T) {
++	model := Model{trackedAction: "redeploy", trackedDeploymentID: "old", notice: "Redeploy · activating configuration…"}
++	snapshot := func(uuid, status string) *protobuf.Event {
++		return &protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{
++			State: &protobuf.State{Deployer: &protobuf.Deployer{Deployment: &protobuf.Deployment{Uuid: uuid, Status: status, Operation: "switch"}}},
++		}}}
++	}
++	model = model.trackEvent(snapshot("old", "done"))
++	if model.trackedAction != "redeploy" {
++		t.Fatal("unchanged deployment is not new evidence")
++	}
++	model = model.trackEvent(snapshot("new", "done"))
++	if model.trackedAction != "" || model.notice != "Deployment succeeded · switch" {
++		t.Fatalf("reconnect must report persisted completion: %s", model.notice)
 +	}
 +}
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
