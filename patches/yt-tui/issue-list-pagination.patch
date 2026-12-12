@@ -1,0 +1,399 @@
+diff --git a/internal/ui/issue_filter_picker.go b/internal/ui/issue_filter_picker.go
+index 822070c..050ed21 100644
+--- a/internal/ui/issue_filter_picker.go
++++ b/internal/ui/issue_filter_picker.go
+@@ -186,6 +186,9 @@ func (m *issuesModel) updateSchemaFilter(key tea.KeyMsg) tea.Cmd {
+ }
+ 
+ func (m *issuesModel) reloadWithFilters() tea.Cmd {
++	m.generation++
++	m.loadingPage = false
++	m.pageErr = nil
+ 	m.query = m.fullIssueQuery()
+ 	m.searchInput.SetValue("")
+ 	m.lastSelectedIssueID = ""
+diff --git a/internal/ui/issue_pagination_test.go b/internal/ui/issue_pagination_test.go
+new file mode 100644
+index 0000000..c2ee9d4
+--- /dev/null
++++ b/internal/ui/issue_pagination_test.go
+@@ -0,0 +1,42 @@
++package ui
++
++import (
++	"fmt"
++	"testing"
++
++	tea "github.com/charmbracelet/bubbletea"
++	"yt-tui/internal/config"
++	"yt-tui/internal/ytcli"
++)
++
++func TestIssuePagesRemainInteractiveAndRejectOldGenerations(t *testing.T) {
++	m := newIssuesModel(nil, &config.Config{PageSize: 20, MaxIssues: 100})
++	m.width = 110
++	m.height = 32
++	m.projectCode = "DEMO"
++	m.loading = true
++	m.generation = 2
++	var page []ytcli.Issue
++	for i := 0; i < 20; i++ {
++		page = append(page, ytcli.Issue{IDReadable: fmt.Sprintf("DEMO-%d", i+1), Summary: "Example"})
++	}
++	next, cmd := m.Update(issuesDataMsg{projectCode: "DEMO", generation: 2, issues: page})
++	m = next
++	if cmd != nil || m.loading || m.loadedAll || len(m.visibleIssueIDs) != 20 {
++		t.Fatalf("first page incorrectly blocks navigation: %+v", m)
++	}
++	m.table.SetCursor(18)
++	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyDown})
++	m = next
++	if cmd == nil || !m.loadingPage {
++		t.Fatal("moving to final loaded rows must request next page")
++	}
++	if len(m.issues) != 20 {
++		t.Fatal("loading another page discarded existing rows")
++	}
++	m.generation = 3
++	m, cmd = m.Update(issuesDataMsg{projectCode: "DEMO", generation: 2, skip: 20, issues: page})
++	if cmd != nil || len(m.issues) != 20 {
++		t.Fatal("stale page response changed newer view")
++	}
++}
+diff --git a/internal/ui/issues.go b/internal/ui/issues.go
+index 56c4321..f4dc515 100644
+--- a/internal/ui/issues.go
++++ b/internal/ui/issues.go
+@@ -44,6 +44,9 @@ type issuesModel struct {
+ 	tempPriorities      map[string]bool
+ 	filterCursor        int
+ 	loading             bool
++	loadingPage         bool
++	pageErr             error
++	generation          uint64
+ 	err                 error
+ 	spinner             spinner.Model
+ 	width               int
+@@ -161,6 +164,7 @@ type issuesDataMsg struct {
+ 	projectCode string
+ 	query       string
+ 	skip        int
++	generation  uint64
+ 	issues      []ytcli.Issue
+ 	err         error
+ }
+@@ -183,11 +187,13 @@ func (m issuesModel) loadIssuesCmd() tea.Cmd {
+ 		agileID := m.agileID
+ 		sprintID := m.sprintID
+ 		query := m.query
++		generation := m.generation
+ 		return func() tea.Msg {
+ 			issues, err := m.client.ListSprintIssues(agileID, sprintID)
+ 			return issuesDataMsg{
+ 				projectCode: "",
+ 				query:       query,
++				generation:  generation,
+ 				skip:        0,
+ 				issues:      issues,
+ 				err:         err,
+@@ -199,13 +205,15 @@ func (m issuesModel) loadIssuesCmd() tea.Cmd {
+ 	query := m.query
+ 	skip := m.skip
+ 	pageSize := m.pageSize
++	generation := m.generation
+ 
+ 	return func() tea.Msg {
+-		issues, err := m.client.ListIssues(projectCode, query, pageSize, skip)
++		issues, err := m.client.ListIssueSummaries(projectCode, query, pageSize, skip)
+ 		return issuesDataMsg{
+ 			projectCode: projectCode,
+ 			query:       query,
+ 			skip:        skip,
++			generation:  generation,
+ 			issues:      issues,
+ 			err:         err,
+ 		}
+@@ -612,8 +620,8 @@ func (m *issuesModel) updateTableHeight() {
+ 	if m.searchMode {
+ 		tableHeight = m.height - 10
+ 	}
+-	if tableHeight < 0 {
+-		tableHeight = 0
++	if tableHeight < 1 {
++		tableHeight = 1
+ 	}
+ 	m.table.SetHeight(tableHeight)
+ }
+@@ -707,6 +715,9 @@ func (m *issuesModel) initProject(projectCode string, isBack bool) tea.Cmd {
+ }
+ 
+ func (m *issuesModel) initContext(projectCode string, query string, isBack bool) tea.Cmd {
++	m.generation++
++	m.loadingPage = false
++	m.pageErr = nil
+ 	if m.projectCode != "" || m.baseQuery != "" {
+ 		m.rememberViewState()
+ 	}
+@@ -755,24 +766,15 @@ func (m *issuesModel) initContext(projectCode string, query string, isBack bool)
+ 				m.table.SetCursor(0)
+ 			}
+ 		}
+-		// A cached back-navigation never needs another page request before it is usable.
+-		if isBack {
+-			return nil
+-		}
+-		if !m.loadedAll {
+-			if m.maxIssues > 0 && len(m.issues) >= m.maxIssues {
+-				m.loadedAll = true
+-				return nil
+-			}
+-			m.skip = cache.skip + m.pageSize
+-			return m.loadIssuesCmd()
+-		}
++		// Cached rows are immediately interactive; load more near the bottom.
+ 		return nil
+ 	}
+ 
+ 	m.issues = nil
+ 	m.skip = 0
+ 	m.loadedAll = false
++	m.loadingPage = false
++	m.pageErr = nil
+ 	m.loading = true
+ 	m.err = nil
+ 	return m.loadIssuesCmd()
+@@ -791,46 +793,33 @@ func (m issuesModel) Update(msg tea.Msg) (issuesModel, tea.Cmd) {
+ 		return m, cmd
+ 
+ 	case issuesDataMsg:
+-		// Discard stale message from previous project.
+-		if msg.projectCode != m.projectCode || msg.query != m.query {
++		if msg.generation != m.generation || msg.projectCode != m.projectCode || msg.query != m.query {
+ 			return m, nil
+ 		}
+-
++		m.loading = false
++		m.loadingPage = false
+ 		if msg.err != nil {
+-			m.loading = false
+-			m.err = msg.err
++			if len(m.issues) > 0 {
++				m.pageErr = msg.err
++			} else {
++				m.err = msg.err
++			}
+ 			return m, nil
+ 		}
+-
+-		m.loading = false
+-
++		m.err = nil
++		m.pageErr = nil
+ 		if msg.skip == 0 {
+ 			m.issues = msg.issues
+ 		} else {
+ 			m.issues = append(m.issues, msg.issues...)
+ 		}
+-
+-		limitReached := m.maxIssues > 0 && len(m.issues) >= m.maxIssues
+-
+-		// Update cache for this context
+-		m.cache[m.cacheKey()] = projectCache{
+-			issues:    m.issues,
+-			skip:      msg.skip,
+-			loadedAll: len(msg.issues) < m.pageSize || limitReached,
+-		}
+-
++		m.skip = msg.skip + len(msg.issues)
++		m.loadedAll = len(msg.issues) < m.pageSize || (m.maxIssues > 0 && len(m.issues) >= m.maxIssues)
++		m.cache[m.cacheKey()] = projectCache{issues: m.issues, skip: m.skip, loadedAll: m.loadedAll}
+ 		m.updateTableRows()
+ 		if msg.skip == 0 {
+ 			m.restoreCursor()
+ 		}
+-
+-		if len(msg.issues) == m.pageSize && !limitReached {
+-			m.skip = msg.skip + m.pageSize
+-			m.loadedAll = false
+-			return m, m.loadIssuesCmd()
+-		} else {
+-			m.loadedAll = true
+-		}
+ 		return m, nil
+ 
+ 	case issueFilterFieldsMsg:
+@@ -856,6 +845,9 @@ func (m issuesModel) Update(msg tea.Msg) (issuesModel, tea.Cmd) {
+ 		// Refresh issues list
+ 		m.loading = true
+ 		m.err = nil
++		m.generation++
++		m.loadingPage = false
++		m.pageErr = nil
+ 		m.skip = 0
+ 		m.loadedAll = false
+ 		m.issues = nil
+@@ -1295,28 +1287,42 @@ func (m issuesModel) Update(msg tea.Msg) (issuesModel, tea.Cmd) {
+ 				return pushStateMsg{state: stateForm, data: m.effectiveProjectCode()}
+ 			}
+ 		case "r":
++			m.generation++
+ 			m.loading = true
++			m.loadingPage = false
+ 			m.err = nil
++			m.pageErr = nil
+ 			m.skip = 0
+ 			m.loadedAll = false
+-			m.issues = nil
+ 			delete(m.cache, m.cacheKey())
+ 			return m, m.loadIssuesCmd()
++		case "R":
++			if m.pageErr != nil && !m.loadedAll && !m.loadingPage {
++				m.pageErr = nil
++				m.loadingPage = true
++				return m, m.loadIssuesCmd()
++			}
++			return m, nil
+ 		}
+ 
+-		// Let the table handle navigation keys
+ 		m.table, cmd = m.table.Update(msg)
++		if !m.loadedAll && !m.loadingPage && !m.loading && m.pageErr == nil &&
++			len(m.issues) > 0 && m.sprintID == "" &&
++			m.table.Cursor() >= max(0, len(m.table.Rows())-min(6, m.pageSize/2)) {
++			m.loadingPage = true
++			return m, tea.Batch(cmd, m.loadIssuesCmd())
++		}
+ 		return m, cmd
+ 	}
+ 	return m, nil
+ }
+ 
+ func (m issuesModel) View() string {
+-	if m.err != nil {
+-		return StyleErrorMessage.Render(fmt.Sprintf("Error: %v", m.err))
++	if m.err != nil && len(m.issues) == 0 {
++		return StyleErrorMessage.Render(fmt.Sprintf("Error: %v · r Retry", m.err))
+ 	}
+ 
+-	if m.loading {
++	if m.loading && len(m.issues) == 0 {
+ 		loadingMsg := " Loading issues..."
+ 		if m.loadingText != "" {
+ 			loadingMsg = " " + m.loadingText
+@@ -1470,19 +1476,28 @@ func (m issuesModel) View() string {
+ 		}
+ 		if visibleCount != len(m.issues) {
+ 			if !m.loadedAll {
+-				statusSuffix = fmt.Sprintf(" (Showing %d of %d loaded, loading more...)", visibleCount, len(m.issues))
++				statusSuffix = fmt.Sprintf(" (Showing %d of %d loaded, more available...)", visibleCount, len(m.issues))
+ 			} else {
+ 				statusSuffix = fmt.Sprintf(" (Showing %d of %d loaded)", visibleCount, len(m.issues))
+ 			}
+ 		} else {
+ 			if !m.loadedAll {
+-				statusSuffix = fmt.Sprintf(" (Loaded %d, loading more...)", len(m.issues))
++				statusSuffix = fmt.Sprintf(" (Loaded %d, more available...)", len(m.issues))
+ 			} else {
+ 				statusSuffix = fmt.Sprintf(" (Loaded %d)", len(m.issues))
+ 			}
+ 		}
+ 	}
+ 
++	if m.loadingPage {
++		statusSuffix += " · Loading next page"
++	}
++	if m.pageErr != nil {
++		statusSuffix += " · Load failed (R retry)"
++	}
++	if m.loading && len(m.issues) > 0 {
++		statusSuffix += " · Refreshing"
++	}
+ 	var titleText string
+ 	if m.projectCode != "" {
+ 		titleText = fmt.Sprintf(" Issues in Project: %s%s ", m.projectCode, statusSuffix)
+diff --git a/internal/ui/issues_test.go b/internal/ui/issues_test.go
+index 29d893d..db97f68 100644
+--- a/internal/ui/issues_test.go
++++ b/internal/ui/issues_test.go
+@@ -16,6 +16,8 @@ func TestIssuesModel_MaxIssuesLimit(t *testing.T) {
+ 	// Initialize with pageSize = 2 and maxIssues = 4
+ 	m := newIssuesModel(nil, cfg)
+ 	m.projectCode = "TEST"
++	m.width = 100
++	m.height = 30
+ 	m.loading = true
+ 
+ 	// 1. First page: 2 issues loaded
+@@ -37,8 +39,12 @@ func TestIssuesModel_MaxIssuesLimit(t *testing.T) {
+ 	if m.loadedAll {
+ 		t.Error("expected loadedAll to be false after first page")
+ 	}
+-	if cmd == nil {
+-		t.Error("expected a command to load next page")
++	if cmd != nil {
++		t.Error("first page should be usable before fetching more")
++	}
++	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyDown})
++	if cmd == nil || !m.loadingPage {
++		t.Fatal("moving near the end did not request another page")
+ 	}
+ 
+ 	// 2. Second page: 2 issues loaded (bringing total to 4, which is the limit)
+diff --git a/internal/ui/link_picker.go b/internal/ui/link_picker.go
+index 18c1a23..15617cb 100644
+--- a/internal/ui/link_picker.go
++++ b/internal/ui/link_picker.go
+@@ -3,6 +3,7 @@ package ui
+ import (
+ 	"github.com/charmbracelet/bubbles/textinput"
+ 	tea "github.com/charmbracelet/bubbletea"
++	"sort"
+ 	"strings"
+ 	"time"
+ 	"yt-tui/internal/ytcli"
+@@ -108,8 +109,8 @@ func (m *detailModel) updateLinkTargetSearch(key tea.KeyMsg) tea.Cmd {
+ 		m.linkTargetCursor = 0
+ 		m.linkSearchError = ""
+ 		query := strings.TrimSpace(next.Value())
+-		m.linkSearching = len(query) >= 2
+-		if len(query) >= 2 {
++		m.linkSearching = query != ""
++		if query != "" {
+ 			return tea.Batch(cmd, m.linkSearchDebounce(query))
+ 		}
+ 	}
+@@ -124,3 +125,34 @@ func (m detailModel) searchLinkTargetsCmd(query string) tea.Cmd {
+ 		return linkResultMsg{issueKey: issueKey, query: query, targets: targets, err: err}
+ 	}
+ }
++
++func rankLinkTargets(issues []ytcli.Issue, query string) {
++	needle := strings.ToLower(strings.TrimSpace(query))
++	rank := func(issue ytcli.Issue) int {
++		id := strings.ToLower(issue.IDReadable)
++		summary := strings.ToLower(issue.Summary)
++		if id == needle {
++			return 0
++		}
++		if strings.HasPrefix(id, needle) {
++			return 1
++		}
++		if strings.Contains(id, needle) {
++			return 2
++		}
++		if strings.HasPrefix(summary, needle) {
++			return 3
++		}
++		if strings.Contains(summary, needle) {
++			return 4
++		}
++		return 5
++	}
++	sort.SliceStable(issues, func(i, j int) bool {
++		left, right := rank(issues[i]), rank(issues[j])
++		if left != right {
++			return left < right
++		}
++		return strings.ToLower(issues[i].IDReadable) < strings.ToLower(issues[j].IDReadable)
++	})
++}

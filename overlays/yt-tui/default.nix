@@ -25,6 +25,11 @@ _: {
           ../../patches/yt-tui/experience.patch
           ../../patches/yt-tui/runtime-correctness.patch
           ../../patches/yt-tui/interaction-workflows.patch
+          ../../patches/yt-tui/api-safety.patch
+          ../../patches/yt-tui/navigation-resilience.patch
+          ../../patches/yt-tui/issue-list-pagination.patch
+          ../../patches/yt-tui/issue-editor-recovery.patch
+          ../../patches/yt-tui/issue-workspace.patch
         ];
         passthru = {
           autoUpdate = false;

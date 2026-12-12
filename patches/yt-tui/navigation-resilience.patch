@@ -1,0 +1,928 @@
+diff --git a/internal/ui/app.go b/internal/ui/app.go
+index 06ad2cc..68a5a3d 100644
+--- a/internal/ui/app.go
++++ b/internal/ui/app.go
+@@ -54,9 +54,14 @@ type detailSnapshot struct {
+ }
+ 
+ type globalSearchResultMsg struct {
+-	issues []ytcli.Issue
+-	err    error
+-	query  string
++	issues     []ytcli.Issue
++	err        error
++	query      string
++	generation uint64
++}
++type globalSearchQueryMsg struct {
++	query      string
++	generation uint64
+ }
+ 
+ // AppModel is the root Bubble Tea model.
+@@ -89,6 +94,7 @@ type AppModel struct {
+ 	searchLoading     bool
+ 	searchErr         error
+ 	searchCursor      int
++	searchGeneration  uint64
+ 
+ 	savedShow     bool
+ 	savedLoading  bool
+@@ -218,14 +224,48 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 	var cmd tea.Cmd
+ 	var cmds []tea.Cmd
+ 
+-	// 1. Handle global/window messages
++	// 1. Handle global/window messages. Draft ticks remain valid after
++	// navigation away, but never after their form is saved or discarded.
+ 	switch msg := msg.(type) {
++	case commentDraftTick:
++		if msg.Target == m.detail.commentDraftTarget &&
++			msg.Revision == m.detail.commentDraftRevision &&
++			m.detail.hasCommentDraft() {
++			m.detail.showCommentDraftError(m.detail.persistCommentDraft())
++		}
++		return m, nil
++	case issueDraftTick:
++		if msg.Target == m.form.draftTarget &&
++			msg.Revision == m.form.draftRevision &&
++			!m.form.draftDiscarded && m.form.draftPending == nil &&
++			m.form.hasUnsavedChanges() {
++			if err := m.form.persistDraft(); err != nil {
++				m.form.draftWarning = fmt.Sprintf("Could not save unfinished draft: %v", err)
++			} else {
++				m.form.draftWarning = ""
++			}
++		}
++		return m, nil
+ 	case tea.KeyMsg:
+ 		msg = m.navigationKey(msg)
+ 		m.status = ""
+ 		m.isStatusErr = false
+ 
+ 		if msg.String() == "ctrl+c" {
++			if m.state == stateDetail && m.detail.hasCommentDraft() {
++				if err := m.detail.persistCommentDraft(); err != nil {
++					m.detail.showCommentDraftError(err)
++					return m, nil
++				}
++			}
++			if m.state == stateForm && !m.form.draftDiscarded && m.form.hasUnsavedChanges() {
++				if err := m.form.persistDraft(); err != nil {
++					m.form.draftWarning = fmt.Sprintf("Cannot save draft before quitting: %v", err)
++					m.form.err = err
++					m.form.errPopupShow = true
++					return m, nil
++				}
++			}
+ 			return m, tea.Quit
+ 		}
+ 
+@@ -254,60 +294,34 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		}
+ 
+ 		if m.searchShow {
+-			if m.searchInInputMode {
+-				switch msg.String() {
+-				case "esc":
+-					m.searchShow = false
+-					return m, nil
+-				case "enter":
+-					val := m.searchInput.Value()
+-					if val != "" {
+-						val = extractIssueIDFromURL(val)
+-						m.searchInput.SetValue(val)
+-						m.searchLoading = true
+-						m.searchErr = nil
+-						m.searchCursor = 0
+-						m.searchInInputMode = false
+-						m.searchInput.Blur()
+-						return m, m.globalSearchCmd(val)
+-					}
+-					return m, nil
+-				}
+-				var cmd tea.Cmd
+-				m.searchInput, cmd = m.searchInput.Update(msg)
+-				return m, cmd
+-			} else {
+-				switch msg.String() {
+-				case "esc":
++			switch msg.String() {
++			case "esc":
++				m.searchShow = false
++				m.searchInput.Blur()
++				return m, nil
++			case "up", "ctrl+p":
++				m.searchCursor = max(0, m.searchCursor-1)
++				return m, nil
++			case "down", "ctrl+n", "tab":
++				m.searchCursor = min(max(0, len(m.searchResults)-1), m.searchCursor+1)
++				return m, nil
++			case "enter":
++				if !m.searchLoading && m.searchCursor >= 0 && m.searchCursor < len(m.searchResults) {
++					selected := m.searchResults[m.searchCursor]
++					m.history = append(m.history, navEntry{state: m.state, data: m.stateData})
++					cmd := m.switchState(stateDetail, selected.IDReadable, false)
+ 					m.searchShow = false
+-					return m, nil
+-				case "up", "ctrl+p", "k":
+-					if m.searchCursor > 0 {
+-						m.searchCursor--
+-					}
+-					return m, nil
+-				case "down", "ctrl+n", "j":
+-					if m.searchCursor < len(m.searchResults)-1 {
+-						m.searchCursor++
+-					}
+-					return m, nil
+-				case "enter":
+-					if len(m.searchResults) > 0 && m.searchCursor >= 0 && m.searchCursor < len(m.searchResults) {
+-						selected := m.searchResults[m.searchCursor]
+-						m.history = append(m.history, navEntry{state: m.state, data: m.stateData})
+-						cmd := m.switchState(stateDetail, selected.IDReadable, false)
+-						m.searchShow = false
+-						return m, cmd
+-					}
+-					return m, nil
+-				case "S", "s":
+-					m.searchInInputMode = true
+-					m.searchInput.Focus()
+-					m.searchResults = nil
+-					return m, nil
++					return m, cmd
+ 				}
+ 				return m, nil
+ 			}
++			before := m.searchInput.Value()
++			next, inputCmd := m.searchInput.Update(msg)
++			m.searchInput = next
++			if before != next.Value() {
++				return m, tea.Batch(inputCmd, m.scheduleGlobalSearch(next.Value()))
++			}
++			return m, inputCmd
+ 		}
+ 
+ 		// Child editors and overlays exclusively own their keyboard events.
+@@ -347,6 +361,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 				m.searchLoading = false
+ 				m.searchErr = nil
+ 				m.searchCursor = 0
++				m.searchGeneration++
+ 				return m, nil
+ 			}
+ 		}
+@@ -425,6 +440,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 
+ 		m.form.width = childWidth
+ 		m.form.height = childHeight
++		m.form.applyInputSizes()
++
++		m.articles.width = childWidth
++		m.articles.height = childHeight
++		m.articles.search.Width = max(10, childWidth-12)
++		if m.articles.article != nil {
++			m.articles.updateViewport()
++		}
++		if m.articles.editing {
++			m.articles.draftTitle.Width = max(10, childWidth-12)
++			m.articles.draftContent.SetWidth(max(10, childWidth-12))
++			m.articles.draftContent.SetHeight(max(3, childHeight-15))
++		}
+ 
+ 		// We need to reload viewport sizes since height/width changed
+ 		if m.state == stateDetail {
+@@ -511,8 +539,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 			clear(m.detailCache)
+ 		}
+ 
++	case globalSearchQueryMsg:
++		if m.searchShow && msg.query == m.searchInput.Value() && msg.generation == m.searchGeneration {
++			return m, m.globalSearchCmd(msg.query, msg.generation)
++		}
++		return m, nil
+ 	case globalSearchResultMsg:
+-		if m.searchShow && msg.query == m.searchInput.Value() {
++		if m.searchShow && msg.query == m.searchInput.Value() && msg.generation == m.searchGeneration {
+ 			m.searchLoading = false
+ 			m.searchResults = msg.issues
+ 			m.searchErr = msg.err
+@@ -625,10 +658,35 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 	case stateDetail:
+ 		m.detail, cmd = m.detail.Update(msg)
+ 		cmds = append(cmds, cmd)
++		_, typed := msg.(tea.KeyMsg)
++		_, returned := msg.(editorFinishedMsg)
++		if (typed || returned) && m.detail.commentDraftTarget != "" &&
++			!m.detail.commentDraftUnavailable && !m.detail.loading &&
++			(m.detail.mode == modeCommentInput || m.detail.mode == modeCommentEdit) {
++			m.detail.commentDraftRevision++
++			revision := m.detail.commentDraftRevision
++			target := m.detail.commentDraftTarget
++			cmds = append(cmds, tea.Tick(350*time.Millisecond, func(time.Time) tea.Msg {
++				return commentDraftTick{Target: target, Revision: revision}
++			}))
++		}
+ 
+ 	case stateForm:
+ 		m.form, cmd = m.form.Update(msg)
+ 		cmds = append(cmds, cmd)
++		_, typed := msg.(tea.KeyMsg)
++		_, returned := msg.(editorFinishedMsg)
++		if (typed || returned) && m.form.draftTarget != "" &&
++			!m.form.draftUnavailable && m.form.draftPending == nil &&
++			!m.form.draftDiscarded && !m.form.loading &&
++			m.form.hasUnsavedChanges() {
++			m.form.draftRevision++
++			revision := m.form.draftRevision
++			target := m.form.draftTarget
++			cmds = append(cmds, tea.Tick(350*time.Millisecond, func(time.Time) tea.Msg {
++				return issueDraftTick{Target: target, Revision: revision}
++			}))
++		}
+ 	case stateArticles, stateArticleDetail:
+ 		m.articles, cmd = m.articles.Update(msg, m.state == stateArticleDetail)
+ 		cmds = append(cmds, cmd)
+@@ -638,6 +696,24 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ }
+ 
+ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
++	if m.state == stateDetail && (state != stateDetail || data != m.detail.issueKey) &&
++		m.detail.hasCommentDraft() {
++		if err := m.detail.persistCommentDraft(); err != nil {
++			m.detail.showCommentDraftError(err)
++			return nil
++		}
++		m.detail.commentDraftTarget = ""
++		m.detail.commentDraftRevision++
++	}
++	if m.state == stateForm && state != stateForm &&
++		!m.form.draftDiscarded && m.form.draftTarget != "" &&
++		m.form.draftPending == nil && m.form.hasUnsavedChanges() {
++		if err := m.form.persistDraft(); err != nil {
++			m.status = fmt.Sprintf("Could not preserve draft: %v", err)
++			m.isStatusErr = true
++			return nil
++		}
++	}
+ 	m.state = state
+ 	m.stateData = data
+ 	m.persistLocation()
+@@ -753,15 +829,56 @@ func (m AppModel) View() string {
+ 		Align(lipgloss.Center).
+ 		Render(headerText)
+ 
+-	// Render breadcrumbs / state status bar
++	// Routes identify the work item rather than exposing internal screen names.
+ 	crumbs := []string{"Home"}
++	routeName := func(state State, data string) string {
++		switch state {
++		case stateDashboard:
++			return ""
++		case stateIssues:
++			if data == "ME" {
++				return "My work"
++			}
++			if data != "" && !strings.HasPrefix(data, "query:") {
++				return data
++			}
++			return "Issues"
++		case stateDetail:
++			if data != "" {
++				return data
++			}
++			return "Issue"
++		case stateArticles:
++			return "Articles"
++		case stateArticleDetail:
++			if data != "" {
++				return data
++			}
++			return "Article"
++		case stateProjects:
++			return "Projects"
++		case stateBoards:
++			return "Agile boards"
++		case stateForm:
++			return "Edit issue"
++		default:
++			return ""
++		}
++	}
+ 	for _, entry := range m.history {
+-		if entry.state == stateDashboard {
++		// A recently visited issue is navigation history, not the parent of
++		// the issue opened from the jump picker.
++		if (entry.state == stateDetail && m.state == stateDetail) ||
++			(entry.state == stateArticleDetail && m.state == stateArticleDetail) {
+ 			continue
+ 		}
+-		crumbs = append(crumbs, string(entry.state))
++		if label := routeName(entry.state, entry.data); label != "" {
++			crumbs = append(crumbs, label)
++		}
++	}
++	if label := routeName(m.state, m.stateData); label != "" {
++		crumbs = append(crumbs, label)
+ 	}
+-	crumbs = append(crumbs, string(m.state))
+ 	breadcrumbStr := strings.Join(crumbs, " ❯ ")
+ 
+ 	var statusPart string
+@@ -890,11 +1007,24 @@ func extractIssueIDFromURL(val string) string {
+ 	return val
+ }
+ 
+-func (m AppModel) globalSearchCmd(query string) tea.Cmd {
++func (m *AppModel) scheduleGlobalSearch(query string) tea.Cmd {
++	m.searchGeneration++
++	m.searchResults = nil
++	m.searchErr = nil
++	m.searchCursor = 0
++	m.searchLoading = strings.TrimSpace(query) != ""
++	if !m.searchLoading {
++		return nil
++	}
++	generation := m.searchGeneration
++	return tea.Tick(220*time.Millisecond, func(time.Time) tea.Msg { return globalSearchQueryMsg{query: query, generation: generation} })
++}
++
++func (m AppModel) globalSearchCmd(query string, generation uint64) tea.Cmd {
+ 	return func() tea.Msg {
+ 		clean := strings.TrimSpace(strings.ReplaceAll(query, "\"", ""))
+ 		if clean == "" {
+-			return globalSearchResultMsg{issues: nil, err: nil, query: query}
++			return globalSearchResultMsg{issues: nil, err: nil, query: query, generation: generation}
+ 		}
+ 
+ 		var ytQuery string
+@@ -918,104 +1048,43 @@ func (m AppModel) globalSearchCmd(query string) tea.Cmd {
+ 			issues, err = m.client.ListIssues("", ytQuery, 50, 0)
+ 		}
+ 
+-		return globalSearchResultMsg{issues: issues, err: err, query: query}
++		return globalSearchResultMsg{issues: issues, err: err, query: query, generation: generation}
+ 	}
+ }
+ 
+ func (m AppModel) renderSearchPopup() string {
+-	var listLines []string
+-	if m.searchLoading {
+-		listLines = append(listLines, lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Render("  Searching..."))
+-	} else if m.searchErr != nil {
+-		listLines = append(listLines, lipgloss.NewStyle().Foreground(lipgloss.Color(ColorRed)).Bold(true).Render("  Error: "+m.searchErr.Error()))
+-	} else if len(m.searchResults) == 0 {
+-		if m.searchInInputMode {
+-			listLines = append(listLines,
+-				lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Render("  Search YouTrack for full words or phrases."),
+-				"",
+-				lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Render("  Press Enter to search..."),
+-			)
+-		} else {
+-			listLines = append(listLines, lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Render("  No issues found matching phrase."))
+-		}
+-	} else {
+-		// Show results with scroll window
+-		const maxResults = 8
+-		startIdx := 0
+-		if m.searchCursor >= maxResults {
+-			startIdx = m.searchCursor - maxResults + 1
+-		}
+-		endIdx := startIdx + maxResults
+-		if endIdx > len(m.searchResults) {
+-			endIdx = len(m.searchResults)
+-			startIdx = endIdx - maxResults
+-			if startIdx < 0 {
+-				startIdx = 0
+-			}
++	width := min(72, max(20, m.width-10))
++	availableRows := max(1, min(8, m.height-12))
++	lines := []string{StyleTitle.Render("Find issues"), m.searchInput.View(), ""}
++	switch {
++	case m.searchLoading:
++		lines = append(lines, StyleSubtext.Render("Searching YouTrack..."))
++	case m.searchErr != nil:
++		lines = append(lines, StyleErrorMessage.Render(truncateString(m.searchErr.Error(), width-5)))
++	case strings.TrimSpace(m.searchInput.Value()) == "":
++		lines = append(lines, StyleSubtext.Render("Search by issue ID or title."))
++	case len(m.searchResults) == 0:
++		lines = append(lines, StyleSubtext.Render("No matching issues."))
++	default:
++		first := max(0, m.searchCursor-availableRows+1)
++		if first == 0 {
++			first = 0
+ 		}
+-
+-		for i := startIdx; i < endIdx; i++ {
++		for i := first; i < len(m.searchResults) && i < first+availableRows; i++ {
+ 			issue := m.searchResults[i]
+-
+-			// Build id text and summary text
+-			idStr := issue.IDReadable
+-			summaryStr := truncateString(issue.Summary, 48)
+-
+-			displayStr := fmt.Sprintf("%-12s  %s", idStr, summaryStr)
+-
+-			if i == m.searchCursor && !m.searchInInputMode {
+-				listLines = append(listLines, lipgloss.NewStyle().
+-					Foreground(lipgloss.Color(ColorBg)).
+-					Background(lipgloss.Color(ColorCyan)).
+-					Bold(true).
+-					Render("> "+displayStr))
++			label := truncateString(issue.IDReadable+"  "+issue.Summary, width-7)
++			if i == m.searchCursor {
++				lines = append(lines, StyleSelected.Render("▸ "+label))
+ 			} else {
+-				listLines = append(listLines, lipgloss.NewStyle().
+-					Foreground(lipgloss.Color(ColorText)).
+-					Render("  "+displayStr))
++				lines = append(lines, "  "+label)
+ 			}
+ 		}
+-
+-		// Fill remaining space up to maxResults with blank lines so popup height doesn't jump
+-		for len(listLines) < maxResults {
+-			listLines = append(listLines, "")
+-		}
+-	}
+-
+-	titleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorViolet)).Bold(true)
+-	title := titleStyle.Render("🔍 Search Issues")
+-
+-	// Divider line
+-	divider := lipgloss.NewStyle().Foreground(lipgloss.Color(ColorOverlay)).Render(strings.Repeat("─", 66))
+-
+-	var footer string
+-	if m.searchInInputMode {
+-		footer = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Italic(true).Render("  [Enter] Search  [Esc] Close")
+-	} else {
+-		footer = lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSubtext)).Italic(true).Render("  [up/down or j/k] Navigate  [Enter] View Detail  [s] Edit Query  [Esc] Close")
+ 	}
+-
+-	popupContent := lipgloss.JoinVertical(lipgloss.Left,
+-		title,
+-		"",
+-		"  "+m.searchInput.View(),
+-		"",
+-		divider,
+-		"",
+-		lipgloss.JoinVertical(lipgloss.Left, listLines...),
+-		"",
+-		divider,
+-		"",
+-		footer,
+-	)
+-
+-	return lipgloss.NewStyle().
+-		Border(lipgloss.RoundedBorder()).
++	lines = append(lines, "", StyleHelp.Render("Type to search · ↑↓ Select · Enter Open · Esc Close"))
++	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
+ 		BorderForeground(lipgloss.Color(ColorViolet)).
+-		Background(lipgloss.Color(ColorSurface)).
+-		Padding(1, 2).
+-		Width(70).
+-		Render(popupContent)
++		Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Width(width).
++		Render(strings.Join(lines, "\n"))
+ }
+ 
+ func (m AppModel) childOwnsKeyboard() bool {
+diff --git a/internal/ui/overlay.go b/internal/ui/overlay.go
+index 906ad3e..ccaf568 100644
+--- a/internal/ui/overlay.go
++++ b/internal/ui/overlay.go
+@@ -1,6 +1,8 @@
+ package ui
+ 
+ import (
++	"github.com/charmbracelet/lipgloss"
++	"github.com/charmbracelet/x/ansi"
+ 	"regexp"
+ 	"strings"
+ )
+@@ -11,97 +13,52 @@ func stripAnsi(s string) string {
+ 	return ansiRegexp.ReplaceAllString(s, "")
+ }
+ 
+-type cell struct {
+-	char  rune
+-	style string
+-}
+-
+-func parseANSILine(line string) []cell {
+-	var cells []cell
+-	var currentStyle strings.Builder
+-	runes := []rune(line)
+-	inEscape := false
+-
+-	for i := 0; i < len(runes); i++ {
+-		r := runes[i]
+-		if r == '\x1b' {
+-			inEscape = true
+-			currentStyle.WriteRune(r)
+-			continue
+-		}
+-		if inEscape {
+-			currentStyle.WriteRune(r)
+-			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+-				inEscape = false
+-			}
+-			continue
++// Overlay by terminal display cells, not Unicode runes. Terminal glyphs can
++// occupy multiple cells, and ANSI colors must not leak into uncovered text.
++func overlayLines(base, overlay string, x, y int) string {
++	lines := strings.Split(base, "\n")
++	overlayRows := strings.Split(overlay, "\n")
++	maxWidth := 0
++	for _, line := range lines {
++		if width := ansi.StringWidth(line); width > maxWidth {
++			maxWidth = width
+ 		}
+-		cells = append(cells, cell{
+-			char:  r,
+-			style: currentStyle.String(),
+-		})
+ 	}
+-	return cells
+-}
+-
+-func cellsToString(cells []cell) string {
+-	var sb strings.Builder
+-	var lastStyle string
+-	for _, c := range cells {
+-		if c.style != lastStyle {
+-			if lastStyle != "" {
+-				sb.WriteString("\x1b[0m")
+-			}
+-			sb.WriteString(c.style)
+-			lastStyle = c.style
+-		}
+-		sb.WriteRune(c.char)
++	if maxWidth == 0 {
++		return base
+ 	}
+-	sb.WriteString("\x1b[0m")
+-	return sb.String()
+-}
+-
+-func overlayLines(base, overlay string, x, y int) string {
+-	baseLines := strings.Split(base, "\n")
+-	overlayLines := strings.Split(overlay, "\n")
+-
+-	for i, oLine := range overlayLines {
+-		targetY := y + i
+-		if targetY < 0 || targetY >= len(baseLines) {
++	for row, content := range overlayRows {
++		target := y + row
++		if target < 0 || target >= len(lines) || x >= maxWidth {
+ 			continue
+ 		}
+-
+-		bLine := baseLines[targetY]
+-		bCells := parseANSILine(bLine)
+-		oCells := parseANSILine(oLine)
+-
+-		if len(bCells) < x {
+-			padding := make([]cell, x-len(bCells))
+-			for p := range padding {
+-				padding[p] = cell{char: ' '}
+-			}
+-			bCells = append(bCells, padding...)
+-		}
+-
+-		for j, oCell := range oCells {
+-			pos := x + j
+-			bgSeq := BgSeq
+-			if oCell.style == "" {
+-				oCell.style = bgSeq
+-			} else {
+-				oCell.style = strings.ReplaceAll(oCell.style, "\x1b[0m", "\x1b[0m"+bgSeq)
+-				oCell.style = bgSeq + oCell.style
+-			}
+-
+-			if pos >= len(bCells) {
+-				bCells = append(bCells, oCell)
+-			} else {
+-				bCells[pos] = oCell
+-			}
++		left := max(0, x)
++		original := lines[target]
++		prefix := ansi.Cut(original, 0, left)
++		if missing := left - ansi.StringWidth(prefix); missing > 0 {
++			prefix += strings.Repeat(" ", missing)
+ 		}
++		clipped := ansi.Cut(content, 0, maxWidth-left)
++		after := left + ansi.StringWidth(clipped)
++		suffix := ansi.Cut(original, after, maxWidth)
++		lines[target] = prefix + "\x1b[0m" + BgSeq + clipped + "\x1b[0m" + suffix
++	}
++	return strings.Join(lines, "\n")
++}
+ 
+-		baseLines[targetY] = cellsToString(bCells)
++// Center a bounded popup over a complete terminal region, including unused
++// rows beneath short content. Overlays must not depend on the text height of
++// the underlying issue or list.
++func centeredOverlay(base, popup string, width, height int) string {
++	if width <= 0 || height <= 0 {
++		return base
+ 	}
++	background := lipgloss.NewStyle().Width(width).Height(height).MaxWidth(width).MaxHeight(height).Render(base)
++	return overlayLines(background, popup,
++		max(0, (width-lipgloss.Width(popup))/2),
++		max(0, (height-lipgloss.Height(popup))/2))
++}
+ 
+-	return strings.Join(baseLines, "\n")
++func truncateCells(text string, width int) string {
++	return ansi.Truncate(text, width, "…")
+ }
+diff --git a/internal/ui/overlay_test.go b/internal/ui/overlay_test.go
+index 778758a..6e79494 100644
+--- a/internal/ui/overlay_test.go
++++ b/internal/ui/overlay_test.go
+@@ -1,6 +1,7 @@
+ package ui
+ 
+ import (
++	"github.com/charmbracelet/lipgloss"
+ 	"strings"
+ 	"testing"
+ )
+@@ -22,3 +23,14 @@ func TestOverlayLines_StyleLeak(t *testing.T) {
+ 		t.Errorf("expected result to contain %q, but got %q", expectedSuffix, result)
+ 	}
+ }
++
++func TestOverlayRespectsTerminalCellWidths(t *testing.T) {
++	base := "01234567890123456789"
++	got := overlayLines(base, "界", 5, 0)
++	if width := lipgloss.Width(got); width != 20 {
++		t.Fatalf("wide glyph changed line from 20 to %d display cells: %q", width, got)
++	}
++	if !strings.Contains(stripAnsi(got), "01234界789") {
++		t.Fatalf("the overlay replaced incorrect terminal cells: %q", stripAnsi(got))
++	}
++}
+diff --git a/internal/ui/palette.go b/internal/ui/palette.go
+index 99649e4..442c167 100644
+--- a/internal/ui/palette.go
++++ b/internal/ui/palette.go
+@@ -179,6 +179,16 @@ func (m *AppModel) updatePalette(msg tea.KeyMsg) tea.Cmd {
+ 			return m.openPalette(paletteJump)
+ 		case "v":
+ 			return m.openSavedSearches()
++		case "switch-server":
++			// The account chooser is an explicit navigation destination.
++			m.welcome = newWelcomeModel(m.client, m.cfg, nil, "")
++			m.welcome.checking = false
++			m.welcome.loggedIn = false
++			m.welcome.selectingServer = true
++			m.welcome.err = nil
++			m.welcome.pendingServer = nil
++			m.history = nil
++			return m.switchState(stateWelcome, "", false)
+ 		default:
+ 			// Dispatch through the normal root handler so existing contextual
+ 			// operations keep their own focus, validation, and error handling.
+diff --git a/internal/ui/session.go b/internal/ui/session.go
+index 33238dc..ae6b23c 100644
+--- a/internal/ui/session.go
++++ b/internal/ui/session.go
+@@ -1,8 +1,10 @@
+ package ui
+ 
+ import (
++	"crypto/sha256"
+ 	"encoding/json"
+ 	"errors"
++	"fmt"
+ 	"os"
+ 	"path/filepath"
+ )
+@@ -27,6 +29,16 @@ func sessionPath() (string, error) {
+ 	return filepath.Join(base, "yt-tui", "session.json"), nil
+ }
+ 
++// Sessions are isolated by server; no server URL or token is stored in the filename.
++func serverSessionPath(server string) (string, error) {
++	legacy, err := sessionPath()
++	if err != nil {
++		return "", err
++	}
++	digest := sha256.Sum256([]byte(normalizeURL(server)))
++	return filepath.Join(filepath.Dir(legacy), fmt.Sprintf("session-%x.json", digest)), nil
++}
++
+ func resumableScreen(screen State) bool {
+ 	switch screen {
+ 	case stateDashboard, stateProjects, stateBoards, stateIssues, stateDetail, stateArticles, stateArticleDetail:
+@@ -36,22 +48,30 @@ func resumableScreen(screen State) bool {
+ }
+ 
+ func readSession(server string) *sessionLocation {
+-	path, err := sessionPath()
++	path, err := serverSessionPath(server)
+ 	if err != nil {
+ 		return nil
+ 	}
++	// A previous installation may have stored one session.json. Read it only
++	// when no server-specific session exists and its server identity matches.
+ 	data, err := os.ReadFile(path)
++	if os.IsNotExist(err) {
++		legacy, legacyErr := sessionPath()
++		if legacyErr != nil {
++			return nil
++		}
++		data, err = os.ReadFile(legacy)
++	}
+ 	if err != nil {
+ 		return nil
+ 	}
+ 	var session sessionLocation
+-	if json.Unmarshal(data, &session) != nil || session.Version != 1 || !resumableScreen(session.Screen) || normalizeURL(session.Server) != normalizeURL(server) {
++	if json.Unmarshal(data, &session) != nil || session.Version != 1 ||
++		!resumableScreen(session.Screen) || normalizeURL(session.Server) != normalizeURL(server) {
+ 		return nil
+ 	}
+-	if (session.Screen == stateDetail || session.Screen == stateArticleDetail || session.Screen == stateIssues) && session.Data == "" {
+-		if session.Screen == stateDetail || session.Screen == stateArticleDetail {
+-			return nil
+-		}
++	if (session.Screen == stateDetail || session.Screen == stateArticleDetail) && session.Data == "" {
++		return nil
+ 	}
+ 	return &session
+ }
+@@ -60,7 +80,7 @@ func writeSession(session sessionLocation) error {
+ 	if session.Server == "" || !resumableScreen(session.Screen) {
+ 		return errors.New("invalid session destination")
+ 	}
+-	path, err := sessionPath()
++	path, err := serverSessionPath(session.Server)
+ 	if err != nil {
+ 		return err
+ 	}
+diff --git a/internal/ui/session_test.go b/internal/ui/session_test.go
+index 1e150cb..69a9880 100644
+--- a/internal/ui/session_test.go
++++ b/internal/ui/session_test.go
+@@ -19,7 +19,7 @@ func TestSessionRestoresOnlySupportedRouteForMatchingServer(t *testing.T) {
+ 	if wrong := readSession("https://other.example.test"); wrong != nil {
+ 		t.Fatal("restored route from unrelated server")
+ 	}
+-	path, err := sessionPath()
++	path, err := serverSessionPath("https://one.example.test")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -38,3 +38,18 @@ func TestSessionRestoresOnlySupportedRouteForMatchingServer(t *testing.T) {
+ 		t.Fatalf("state dir has permissions %o", directory.Mode().Perm())
+ 	}
+ }
++
++func TestSessionsRemainIndependentBetweenServers(t *testing.T) {
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	a := sessionLocation{Version: 1, Server: "https://example-a.test", Screen: stateDetail, Data: "DEMO-2"}
++	b := sessionLocation{Version: 1, Server: "https://example-b.test", Screen: stateIssues, Data: "DEMO"}
++	for _, session := range []sessionLocation{a, b} {
++		if err := writeSession(session); err != nil {
++			t.Fatal(err)
++		}
++	}
++	first, second := readSession(a.Server), readSession(b.Server)
++	if first == nil || first.Data != a.Data || second == nil || second.Data != b.Data {
++		t.Fatalf("server sessions overwritten: %v %v", first, second)
++	}
++}
+diff --git a/internal/ui/terminal_geometry_test.go b/internal/ui/terminal_geometry_test.go
+new file mode 100644
+index 0000000..7bf35bf
+--- /dev/null
++++ b/internal/ui/terminal_geometry_test.go
+@@ -0,0 +1,83 @@
++package ui
++
++import (
++	"strings"
++	"testing"
++
++	tea "github.com/charmbracelet/bubbletea"
++	"github.com/charmbracelet/lipgloss"
++	"yt-tui/internal/ytcli"
++)
++
++func TestIssueFrameFitsTerminalAtRealisticSizes(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	for _, size := range [][2]int{{42, 13}, {55, 18}, {80, 24}, {100, 30}, {125, 36}, {180, 50}} {
++		m := NewAppModel("")
++		m.state = stateDetail
++		m.stateData = "EX-1"
++		m.detail.issueKey = "EX-1"
++		m.detail.issue = &ytcli.Issue{
++			IDReadable:  "EX-1",
++			Summary:     "A long issue title to check responsiveness at many terminal widths",
++			Description: strings.Repeat("A description paragraph with Markdown content and enough words to require wrapping.\n", 8),
++			CustomFields: []ytcli.CustomField{
++				{Name: "Workflow", Type: "StateIssueCustomField", Value: map[string]any{"name": "Review"}},
++				{Name: "LongCustomFieldName", Type: "SingleEnumIssueCustomField", Value: map[string]any{"name": "A long custom field value"}},
++			},
++		}
++		m.detail.loading = false
++		next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
++		m = next.(AppModel)
++		actual := m.View()
++		width, height := lipgloss.Width(actual), lipgloss.Height(actual)
++		if width > size[0] || height > size[1] {
++			t.Errorf("%dx%d terminal: rendered %dx%d", size[0], size[1], width, height)
++		}
++	}
++}
++
++func TestJumpedIssueDoesNotClaimPreviousIssueAsParent(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	m := NewAppModel("")
++	m.state = stateDetail
++	m.stateData = "EX-17"
++	m.detail.issue = &ytcli.Issue{IDReadable: "EX-17", Summary: "New issue"}
++	m.detail.issueKey = "EX-17"
++	m.detail.loading = false
++	m.history = []navEntry{{state: stateDashboard}, {state: stateDetail, data: "EX-12"}}
++	m.width = 100
++	m.height = 30
++	m.detail.width = 95
++	m.detail.height = 25
++	m.detail.updateViewportSizes()
++	m.detail.updateViewportContents()
++	view := m.View()
++	last := view[strings.LastIndex(view, "\n")+1:]
++	if !strings.Contains(last, "EX-17") || strings.Contains(last, "EX-12") {
++		t.Fatalf("breadcrumb treated navigation history as an issue hierarchy: %q", last)
++	}
++}
++
++func TestFormInputWidthsUpdateOnTerminalResize(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	m := NewAppModel("")
++	m.state = stateForm
++	m.form.setupForm("EX")
++	large, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 42})
++	m = large.(AppModel)
++	wideDesc := m.form.descTextArea.Width()
++	wideSummary := m.form.summaryInput.Width
++	small, _ := m.Update(tea.WindowSizeMsg{Width: 54, Height: 18})
++	m = small.(AppModel)
++	if m.form.descTextArea.Width() >= wideDesc || m.form.summaryInput.Width >= wideSummary {
++		t.Fatal("resizing left form inputs with stale model widths")
++	}
++	expected := m.form
++	expected.applyInputSizes()
++	if m.form.descTextArea.Width() != expected.descTextArea.Width() ||
++		m.form.summaryInput.Width != expected.summaryInput.Width ||
++		m.form.assigneeInput.Width != expected.assigneeInput.Width {
++		t.Fatal("stored editor width was not synchronized with the rendered layout")
++	}
++}
+diff --git a/internal/ui/welcome.go b/internal/ui/welcome.go
+index e6caf76..09fc9d7 100644
+--- a/internal/ui/welcome.go
++++ b/internal/ui/welcome.go
+@@ -231,33 +231,12 @@ func (m welcomeModel) Update(msg tea.Msg) (welcomeModel, tea.Cmd) {
+ 
+ 				m.checking = true
+ 				m.err = nil
++				selected := config.ServerConfig{URL: baseURL, Token: token}
++				m.pendingServer = &selected
+ 				return m, func() tea.Msg {
+-					err := m.client.SaveCredentials(baseURL, token)
+-					if err != nil {
+-						return authCheckMsg{authenticated: false, err: err}
+-					}
+-					auth, err := m.client.CheckAuth()
+-					if err == nil && auth {
+-						// Save to Servers list in config if not already present
+-						cfg, err := config.LoadConfig()
+-						if err == nil {
+-							exists := false
+-							for _, s := range cfg.Servers {
+-								if s.URL == baseURL {
+-									exists = true
+-									break
+-								}
+-							}
+-							if !exists {
+-								cfg.Servers = append(cfg.Servers, config.ServerConfig{
+-									URL:   baseURL,
+-									Token: token,
+-								})
+-								_ = config.SaveConfig(cfg)
+-							}
+-						}
+-					}
+-					return authCheckMsg{authenticated: auth, err: err}
++					m.client.SetCredentials(baseURL, token)
++					authenticated, err := m.client.CheckAuth()
++					return authCheckMsg{authenticated: authenticated, err: err}
+ 				}
+ 
+ 			case "ctrl+c":

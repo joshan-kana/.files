@@ -1,0 +1,867 @@
+diff --git a/go.mod b/go.mod
+index 5608358..19d7388 100644
+--- a/go.mod
++++ b/go.mod
+@@ -8,7 +8,9 @@ require (
+ 	github.com/charmbracelet/bubbletea v1.3.10
+ 	github.com/charmbracelet/glamour v1.0.0
+ 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
++	github.com/charmbracelet/x/ansi v0.11.6
+ 	github.com/dustin/go-humanize v1.0.1
++	golang.org/x/text v0.30.0
+ )
+ 
+ require (
+@@ -16,7 +18,6 @@ require (
+ 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
+ 	github.com/aymerick/douceur v0.2.0 // indirect
+ 	github.com/charmbracelet/colorprofile v0.4.1 // indirect
+-	github.com/charmbracelet/x/ansi v0.11.6 // indirect
+ 	github.com/charmbracelet/x/cellbuf v0.0.15 // indirect
+ 	github.com/charmbracelet/x/exp/slice v0.0.0-20250327172914-2fdc97757edf // indirect
+ 	github.com/charmbracelet/x/term v0.2.2 // indirect
+@@ -42,5 +43,4 @@ require (
+ 	golang.org/x/net v0.38.0 // indirect
+ 	golang.org/x/sys v0.38.0 // indirect
+ 	golang.org/x/term v0.36.0 // indirect
+-	golang.org/x/text v0.30.0 // indirect
+ )
+diff --git a/internal/ytcli/activities.go b/internal/ytcli/activities.go
+new file mode 100644
+index 0000000..2fdf5f7
+--- /dev/null
++++ b/internal/ytcli/activities.go
+@@ -0,0 +1,65 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/url"
++	"strings"
++)
++
++type ActivityPage struct {
++	Activities   []ActivityItem `json:"activities"`
++	BeforeCursor string         `json:"beforeCursor"`
++	AfterCursor  string         `json:"afterCursor"`
++	HasBefore    bool           `json:"hasBefore"`
++	HasAfter     bool           `json:"hasAfter"`
++}
++
++func (p ActivityPage) NextCursor(reverse bool) (string, bool) {
++	if reverse {
++		return p.BeforeCursor, p.HasBefore && p.BeforeCursor != ""
++	}
++	return p.AfterCursor, p.HasAfter && p.AfterCursor != ""
++}
++
++// ListActivityPage follows YouTrack's cursor protocol, not offset pagination.
++// The server chooses stable cursor positions even while activity is added.
++func (c *Client) ListActivityPage(issueID string, categories []string, cursor string, reverse bool) (ActivityPage, error) {
++	if c.baseURL == "" || c.token == "" {
++		return ActivityPage{}, errors.New("missing YouTrack connection URL or token")
++	}
++	if len(categories) == 0 {
++		return ActivityPage{}, nil
++	}
++	params := url.Values{}
++	params.Set("fields", "afterCursor,beforeCursor,hasAfter,hasBefore,reverse,activities(id,$type,timestamp,author(login,fullName,email),added(id,text,duration(presentation),vcsRevision,name,displayName,url),removed(id,text,name,displayName),field(name))")
++	params.Set("categories", strings.Join(categories, ","))
++	params.Set("$top", "30")
++	if reverse {
++		params.Set("reverse", "true")
++	} else {
++		params.Set("reverse", "false")
++	}
++	if cursor != "" {
++		params.Set("cursor", cursor)
++	}
++	endpoint := strings.TrimRight(c.baseURL, "/") + "/api/issues/" + url.PathEscape(issueID) + "/activitiesPage?" + params.Encode()
++	request, err := c.newRequest(http.MethodGet, endpoint, nil)
++	if err != nil {
++		return ActivityPage{}, err
++	}
++	body, status, err := c.doRequest(request)
++	if err != nil {
++		return ActivityPage{}, err
++	}
++	if status != http.StatusOK {
++		return ActivityPage{}, parseAPIError(status, body)
++	}
++	var page ActivityPage
++	if err := json.Unmarshal(body, &page); err != nil {
++		return ActivityPage{}, fmt.Errorf("decode activity page: %w", err)
++	}
++	return page, nil
++}
+diff --git a/internal/ytcli/activities_test.go b/internal/ytcli/activities_test.go
+new file mode 100644
+index 0000000..c6b452b
+--- /dev/null
++++ b/internal/ytcli/activities_test.go
+@@ -0,0 +1,72 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestActivityCursorPaginationUsesStableServerTokens(t *testing.T) {
++	requests := 0
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		requests++
++		if r.URL.Path != "/api/issues/EX-4/activitiesPage" {
++			t.Errorf("unexpected endpoint: %s", r.URL.Path)
++		}
++		query := r.URL.Query()
++		if query.Get("categories") != "CommentsCategory,CustomFieldCategory" ||
++			query.Get("$top") != "30" || query.Get("reverse") != "true" {
++			t.Errorf("activity query is incomplete: %v", query)
++		}
++		if requests == 1 {
++			if query.Get("cursor") != "" {
++				t.Error("first request supplied cursor")
++			}
++			_ = json.NewEncoder(w).Encode(ActivityPage{
++				Activities:   []ActivityItem{{ID: "a1", Type: "CommentActivityItem"}, {ID: "a2", Type: "CustomFieldActivityItem"}},
++				BeforeCursor: "opaque@server:cursor", HasBefore: true,
++			})
++		} else {
++			if query.Get("cursor") != "opaque@server:cursor" {
++				t.Errorf("cursor was modified: %v", query)
++			}
++			_ = json.NewEncoder(w).Encode(ActivityPage{
++				Activities: []ActivityItem{{ID: "a3", Type: "CommentActivityItem"}},
++				HasBefore:  false,
++			})
++		}
++	}))
++	defer srv.Close()
++	c := NewClient()
++	c.SetCredentials(srv.URL, "fixture")
++	categories := []string{"CommentsCategory", "CustomFieldCategory"}
++	first, err := c.ListActivityPage("EX-4", categories, "", true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	token, more := first.NextCursor(true)
++	if !more || token != "opaque@server:cursor" {
++		t.Fatalf("lost continuation token: %+v", first)
++	}
++	second, err := c.ListActivityPage("EX-4", categories, token, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(second.Activities) != 1 || requests != 2 {
++		t.Fatalf("pagination stopped early or overfetched: %+v", second)
++	}
++	if _, more := second.NextCursor(true); more {
++		t.Fatal("page incorrectly advertised more history")
++	}
++}
++
++func TestActivityPaginationHonorsAscendingSort(t *testing.T) {
++	page := ActivityPage{HasAfter: true, AfterCursor: "next-ascending"}
++	if token, more := page.NextCursor(false); !more || token != "next-ascending" {
++		t.Fatalf("ascending pagination used wrong direction: %q %t", token, more)
++	}
++	if _, more := page.NextCursor(true); more {
++		t.Fatal("descending pagination used ascending cursor")
++	}
++}
+diff --git a/internal/ytcli/choice_fields.go b/internal/ytcli/choice_fields.go
+index 7b28773..ef6d646 100644
+--- a/internal/ytcli/choice_fields.go
++++ b/internal/ytcli/choice_fields.go
+@@ -21,6 +21,39 @@ type ChoiceField struct {
+ 	DefaultValues []string
+ 	Options       []string
+ 	OptionLabels  map[string]string
++	Condition     *FieldCondition
++	Unsupported   bool
++}
++
++// FieldCondition references the actual project field that controls visibility.
++type FieldCondition struct {
++	Controller    string
++	AllowedValues []string
++	ShowForNull   bool
++}
++
++// VisibleFor reports whether the conditions configured on YouTrack match
++// current selections. An unknown controller fails closed rather than exposing
++// a field that might be hidden by the server.
++func (f ChoiceField) VisibleFor(values map[string][]string) bool {
++	if f.Condition == nil {
++		return true
++	}
++	if f.Condition.Controller == "" {
++		return false
++	}
++	selected := values[f.Condition.Controller]
++	if len(selected) == 0 {
++		return f.Condition.ShowForNull
++	}
++	for _, current := range selected {
++		for _, allowed := range f.Condition.AllowedValues {
++			if current == allowed {
++				return true
++			}
++		}
++	}
++	return false
+ }
+ 
+ // SelectedField carries a value from its matching project-defined editor.
+@@ -83,6 +116,17 @@ func (c *Client) GetProjectChoiceFields(shortName string) ([]ChoiceField, error)
+ 				ID string `json:"id"`
+ 			} `json:"fieldType"`
+ 		} `json:"field"`
++		Condition *struct {
++			Field *struct {
++				Field *struct {
++					Name string `json:"name"`
++				} `json:"field"`
++			} `json:"field"`
++			Values []struct {
++				Name string `json:"name"`
++			} `json:"values"`
++			ShowForNullValue bool `json:"showForNullValue"`
++		} `json:"condition"`
+ 		Bundle *struct {
+ 			Values []struct {
+ 				Name     string `json:"name"`
+@@ -98,7 +142,7 @@ func (c *Client) GetProjectChoiceFields(shortName string) ([]ChoiceField, error)
+ 	var out []ChoiceField
+ 	for offset := 0; ; offset += pageSize {
+ 		params := url.Values{}
+-		params.Set("fields", "id,canBeEmpty,defaultValues(id,name,login),field(name,fieldType(id)),bundle(values(name,archived),aggregatedUsers(login,fullName))")
++		params.Set("fields", "id,canBeEmpty,defaultValues(id,name,login),field(name,fieldType(id)),condition(field(field(name)),values(name),showForNullValue),bundle(values(name,archived),aggregatedUsers(login,fullName))")
+ 		params.Set("$top", strconv.Itoa(pageSize))
+ 		params.Set("$skip", strconv.Itoa(offset))
+ 		req, err := c.newRequest(http.MethodGet, base+"?"+params.Encode(), nil)
+@@ -125,12 +169,24 @@ func (c *Client) GetProjectChoiceFields(shortName string) ([]ChoiceField, error)
+ 				return nil, fmt.Errorf("project field pagination repeated %q", fieldID)
+ 			}
+ 			seen[fieldID] = true
+-			kind, ok := issueCustomFieldTypes[d.Field.Type.ID]
+-			if !ok {
+-				continue
+-			}
++			kind, known := issueCustomFieldTypes[d.Field.Type.ID]
+ 			valueType := d.Field.Type.ID
+-			field := ChoiceField{Name: d.Field.Name, IssueType: kind, ValueType: valueType, Multi: strings.HasSuffix(valueType, "[*]"), Required: !d.CanBeEmpty, Date: valueType == "date" || valueType == "date and time", OptionLabels: map[string]string{}}
++			field := ChoiceField{Name: d.Field.Name, IssueType: kind, ValueType: valueType,
++				Multi: strings.HasSuffix(valueType, "[*]"), Required: !d.CanBeEmpty,
++				Date:         valueType == "date" || valueType == "date and time",
++				OptionLabels: map[string]string{}, Unsupported: !known}
++			if d.Condition != nil {
++				condition := &FieldCondition{ShowForNull: d.Condition.ShowForNullValue}
++				if d.Condition.Field != nil && d.Condition.Field.Field != nil {
++					condition.Controller = d.Condition.Field.Field.Name
++				}
++				for _, value := range d.Condition.Values {
++					if value.Name != "" {
++						condition.AllowedValues = append(condition.AllowedValues, value.Name)
++					}
++				}
++				field.Condition = condition
++			}
+ 			for _, value := range d.DefaultValues {
+ 				name := value.Name
+ 				if strings.HasPrefix(field.ValueType, "user[") {
+@@ -156,9 +212,9 @@ func (c *Client) GetProjectChoiceFields(shortName string) ([]ChoiceField, error)
+ 				}
+ 			}
+ 			// Value types without an enumerated choice set use their own typed editor.
+-			if field.Date || IsScalarField(field.ValueType) || len(field.Options) > 0 {
+-				out = append(out, field)
+-			}
++			// Include unsupported definitions explicitly so editors can
++			// surface them rather than silently losing required fields.
++			out = append(out, field)
+ 		}
+ 		if len(page) < pageSize {
+ 			break
+diff --git a/internal/ytcli/choice_fields_test.go b/internal/ytcli/choice_fields_test.go
+index c01749a..306464c 100644
+--- a/internal/ytcli/choice_fields_test.go
++++ b/internal/ytcli/choice_fields_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
++	"strings"
+ 	"testing"
+ )
+ 
+@@ -19,8 +20,11 @@ func TestProjectChoiceFieldsPreserveTypesAndUseOneCachedSchema(t *testing.T) {
+ 		case "/api/admin/projects":
+ 			_, _ = w.Write([]byte(`[{"id":"0-4","shortName":"demo","name":"Example project"}]`))
+ 		case "/api/admin/projects/0-4/customFields":
+-			if r.URL.Query().Get("fields") != "id,canBeEmpty,defaultValues(id,name,login),field(name,fieldType(id)),bundle(values(name,archived),aggregatedUsers(login,fullName))" {
+-				t.Errorf("incorrect schema projection")
++			fields := r.URL.Query().Get("fields")
++			for _, required := range []string{"field(name,fieldType(id))", "defaultValues(id,name,login)", "condition(field(field(name)),values(name),showForNullValue)"} {
++				if !strings.Contains(fields, required) {
++					t.Errorf("schema projection omitted %q", required)
++				}
+ 			}
+ 			_, _ = w.Write([]byte(`[
+     {"canBeEmpty":false,"defaultValues":[{"name":"Approved"}],"field":{"name":"Workflow","fieldType":{"id":"state[1]"}},"bundle":{"values":[{"name":"Approved"},{"name":"Shipped"}]}},
+@@ -71,3 +75,48 @@ func TestSelectedFieldPayload(t *testing.T) {
+ 		t.Errorf("date not cleared: %v", got)
+ 	}
+ }
++
++func TestConditionalFieldRulesAndUnsupportedTypes(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		switch r.URL.Path {
++		case "/api/admin/projects":
++			_, _ = w.Write([]byte(`[{"id":"0-7","shortName":"EX","name":"Example"}]`))
++		case "/api/admin/projects/0-7/customFields":
++			_, _ = w.Write([]byte(`[
++             {"canBeEmpty":false,"field":{"name":"Category","fieldType":{"id":"enum[1]"}},"bundle":{"values":[{"name":"Bug"},{"name":"Feature"}]}},
++             {"canBeEmpty":false,"field":{"name":"Severity","fieldType":{"id":"enum[1]"}},"condition":{"field":{"field":{"name":"Category"}},"values":[{"name":"Bug"}],"showForNullValue":false},"bundle":{"values":[{"name":"Critical"}]}},
++             {"canBeEmpty":true,"field":{"name":"External","fieldType":{"id":"vendor-specific"}}}
++            ]`))
++		default:
++			t.Errorf("unexpected route %s", r.URL.Path)
++			w.WriteHeader(http.StatusNotFound)
++		}
++	}))
++	defer srv.Close()
++	client := NewClient()
++	client.SetCredentials(srv.URL, "fixture")
++	fields, err := client.GetProjectChoiceFields("EX")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fields) != 3 {
++		t.Fatalf("schema fields unexpectedly disappeared: %+v", fields)
++	}
++	severity := fields[1]
++	if severity.Condition == nil || severity.Condition.Controller != "Category" || !severity.Required {
++		t.Fatalf("missing conditional field information: %+v", severity)
++	}
++	if severity.VisibleFor(map[string][]string{"Category": {"Feature"}}) {
++		t.Fatal("conditional field visible for wrong value")
++	}
++	if !severity.VisibleFor(map[string][]string{"Category": {"Bug"}}) {
++		t.Fatal("conditional field hidden for matching value")
++	}
++	if severity.VisibleFor(nil) {
++		t.Fatal("unmatched conditional field should be hidden")
++	}
++	if !fields[2].Unsupported {
++		t.Fatal("unknown YouTrack field type was silently skipped")
++	}
++}
+diff --git a/internal/ytcli/client.go b/internal/ytcli/client.go
+index 570bd47..1a7e0d9 100644
+--- a/internal/ytcli/client.go
++++ b/internal/ytcli/client.go
+@@ -12,6 +12,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -522,7 +523,7 @@ func (c *Client) ListSprintIssues(agileID string, sprintID string) ([]Issue, err
+ 		baseURL += "/"
+ 	}
+ 
+-	fields := "issues(id,idReadable,summary,description,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),created,updated,updater(login,fullName,email))"
++	fields := "issues(id,idReadable,summary,description,resolved,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),created,updated,updater(login,fullName,email))"
+ 	apiURL := baseURL + fmt.Sprintf("api/agiles/%s/sprints/%s?fields=%s", agileID, sprintID, fields)
+ 
+ 	req, err := c.newRequest("GET", apiURL, nil)
+@@ -569,7 +570,7 @@ func (c *Client) ListIssues(projectID string, query string, limit int, skip int)
+ 	fullQuery := strings.Join(parts, " ")
+ 
+ 	params := url.Values{}
+-	params.Set("fields", "id,idReadable,summary,description,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),created,updated,updater(login,fullName,email)")
++	params.Set("fields", "id,idReadable,summary,description,resolved,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),created,updated,updater(login,fullName,email)")
+ 	if fullQuery != "" {
+ 		params.Set("query", fullQuery)
+ 	}
+@@ -603,6 +604,49 @@ func (c *Client) ListIssues(projectID string, query string, limit int, skip int)
+ 	return issues, nil
+ }
+ 
++// ListIssueSummaries fetches the fields required for tables without downloading
++// descriptions or comments for every row. Detail views fetch those on demand.
++func (c *Client) ListIssueSummaries(projectID, query string, limit, skip int) ([]Issue, error) {
++	if c.baseURL == "" || c.token == "" {
++		return nil, errors.New("missing YouTrack connection URL or token")
++	}
++	parts := []string{}
++	if projectID != "" {
++		parts = append(parts, "project: "+projectID)
++	}
++	if query != "" {
++		parts = append(parts, query)
++	}
++	params := url.Values{}
++	params.Set("fields", "id,idReadable,summary,resolved,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),reporter(login,fullName,email),created,updated")
++	if len(parts) > 0 {
++		params.Set("query", strings.Join(parts, " "))
++	}
++	if limit > 0 {
++		params.Set("$top", strconv.Itoa(limit))
++	}
++	if skip > 0 {
++		params.Set("$skip", strconv.Itoa(skip))
++	}
++	endpoint := strings.TrimRight(c.baseURL, "/") + "/api/issues?" + params.Encode()
++	req, err := c.newRequest(http.MethodGet, endpoint, nil)
++	if err != nil {
++		return nil, err
++	}
++	body, status, err := c.doRequest(req)
++	if err != nil {
++		return nil, err
++	}
++	if status != http.StatusOK {
++		return nil, parseAPIError(status, body)
++	}
++	var result []Issue
++	if err = json.Unmarshal(body, &result); err != nil {
++		return nil, err
++	}
++	return result, nil
++}
++
+ // SearchIssues performs a generic search.
+ func (c *Client) SearchIssues(query string) ([]Issue, error) {
+ 	if query == "" {
+@@ -623,7 +667,7 @@ func (c *Client) GetIssue(id string) (*Issue, error) {
+ 	}
+ 
+ 	params := url.Values{}
+-	params.Set("fields", "id,idReadable,summary,description,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),links(id,direction,linkType(name,localizedName,sourceToTarget,localizedSourceToTarget,targetToSource,localizedTargetToSource),issues(id,idReadable,summary,customFields(name,value(name)))),attachments(id,name,url,size),created,updated,updater(login,fullName,email)")
++	params.Set("fields", "id,idReadable,summary,description,resolved,project(id,name,shortName),customFields(id,name,value(id,name,fullName,login,presentation,text),$type),comments(id,text,created,author(login,fullName,email)),reporter(login,fullName,email),links(id,direction,linkType(name,localizedName,sourceToTarget,localizedSourceToTarget,targetToSource,localizedTargetToSource),issues(id,idReadable,summary,resolved,customFields(name,value(name),$type))),parent(id,issues(id,idReadable,summary,resolved)),subtasks(id,issues(id,idReadable,summary,resolved)),attachments(id,name,url,size),created,updated,updater(login,fullName,email)")
+ 	apiURL := fmt.Sprintf("%sapi/issues/%s?%s", baseURL, id, params.Encode())
+ 
+ 	req, err := c.newRequest("GET", apiURL, nil)
+@@ -1502,8 +1546,42 @@ func (c *Client) CreateIssue(projectID, summary, description, priority, issueTyp
+ 	return created.ID, nil
+ }
+ 
++// IssueChanges represents fields explicitly modified in an issue editor.
++// A nil pointer leaves a field untouched; a pointer to an empty string clears it.
++type IssueChanges struct {
++	ExpectedUpdated int64
++	Summary         *string
++	Description     *string
++	Assignee        string
++	Fields          []SelectedField
++}
++
++// UpdateIssueChanges sends only edited values after checking for an intervening
++// YouTrack update. It does not replay fields from an old detail snapshot.
++func (c *Client) UpdateIssueChanges(id string, changes IssueChanges) error {
++	current, err := c.GetIssue(id)
++	if err != nil {
++		return err
++	}
++	if changes.ExpectedUpdated != 0 && current.Updated != changes.ExpectedUpdated {
++		return fmt.Errorf("issue %s changed elsewhere while editing; preserve your draft and refresh before saving", id)
++	}
++	payload := map[string]interface{}{}
++	if changes.Summary != nil {
++		payload["summary"] = *changes.Summary
++	}
++	if changes.Description != nil {
++		payload["description"] = *changes.Description
++	}
++	return c.updateIssuePayload(id, payload, "", "", changes.Assignee, changes.Fields...)
++}
++
+ // UpdateIssue updates an existing issue's details.
+ func (c *Client) UpdateIssue(id, summary, description, priority, issueType, assignee string, fields ...SelectedField) error {
++	return c.updateIssuePayload(id, map[string]interface{}{"summary": summary, "description": description}, priority, issueType, assignee, fields...)
++}
++
++func (c *Client) updateIssuePayload(id string, payload map[string]interface{}, priority, issueType, assignee string, fields ...SelectedField) error {
+ 	if c.baseURL == "" || c.token == "" {
+ 		return errors.New("missing YouTrack connection URL or token")
+ 	}
+@@ -1552,19 +1630,18 @@ func (c *Client) UpdateIssue(id, summary, description, priority, issueType, assi
+ 		customFields = append(customFields, selectedFieldPayload(field))
+ 	}
+ 
+-	payload := map[string]interface{}{
+-		"summary":     summary,
+-		"description": description,
+-	}
+ 	if len(customFields) > 0 {
+ 		payload["customFields"] = customFields
+ 	}
+ 
++	if len(payload) == 0 {
++		return nil
++	}
+ 	baseURL := c.baseURL
+ 	if !strings.HasSuffix(baseURL, "/") {
+ 		baseURL += "/"
+ 	}
+-	apiURL := baseURL + "api/issues/" + id
++	apiURL := baseURL + "api/issues/" + url.PathEscape(id)
+ 
+ 	payloadBytes, err := json.Marshal(payload)
+ 	if err != nil {
+@@ -1622,45 +1699,6 @@ func (c *Client) ListComments(id string) ([]Comment, error) {
+ }
+ 
+ // ListActivities lists activities for a specific issue.
+-func (c *Client) ListActivities(id string, categories []string) ([]ActivityItem, error) {
+-	if c.baseURL == "" || c.token == "" {
+-		return nil, errors.New("missing YouTrack connection URL or token")
+-	}
+-
+-	baseURL := c.baseURL
+-	if !strings.HasSuffix(baseURL, "/") {
+-		baseURL += "/"
+-	}
+-
+-	apiURL := baseURL + "api/issues/" + id + "/activities"
+-	if len(categories) > 0 {
+-		apiURL += "?categories=" + strings.Join(categories, ",")
+-		apiURL += "&fields=id,$type,timestamp,author(login,fullName,email),added(id,text,duration(presentation),vcsRevision,name,displayName,url),removed(id,text,name,displayName),field(name)"
+-	} else {
+-		return nil, nil
+-	}
+-
+-	req, err := c.newRequest("GET", apiURL, nil)
+-	if err != nil {
+-		return nil, err
+-	}
+-
+-	body, statusCode, err := c.doRequest(req)
+-	if err != nil {
+-		return nil, err
+-	}
+-
+-	if statusCode != http.StatusOK {
+-		return nil, parseAPIError(statusCode, body)
+-	}
+-
+-	var activities []ActivityItem
+-	if err := json.Unmarshal(body, &activities); err != nil {
+-		return nil, err
+-	}
+-	return activities, nil
+-}
+-
+ // AddWorkItem adds a work item (time tracking entry) to an issue.
+ func (c *Client) AddWorkItem(issueID string, dateMs int64, durationMinutes int, workTypeID string, comment string) error {
+ 	if c.baseURL == "" || c.token == "" {
+@@ -1866,6 +1904,17 @@ func (c *Client) SaveCredentials(baseURL, token string) error {
+ 	}
+ 	cfg.URL = baseURL
+ 	cfg.Token = token
++	found := false
++	for i := range cfg.Servers {
++		if strings.EqualFold(strings.TrimRight(cfg.Servers[i].URL, "/"), strings.TrimRight(baseURL, "/")) {
++			cfg.Servers[i].Token = token
++			found = true
++			break
++		}
++	}
++	if !found {
++		cfg.Servers = append(cfg.Servers, config.ServerConfig{URL: baseURL, Token: token})
++	}
+ 	return config.SaveConfig(cfg)
+ }
+ 
+diff --git a/internal/ytcli/issue_changes_test.go b/internal/ytcli/issue_changes_test.go
+new file mode 100644
+index 0000000..ad27085
+--- /dev/null
++++ b/internal/ytcli/issue_changes_test.go
+@@ -0,0 +1,48 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestIssueChangesOnlySendsEditedFields(t *testing.T) {
++	writes := 0
++	var body map[string]any
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.Method {
++		case http.MethodGet:
++			_, _ = w.Write([]byte(`{"id":"2-1","idReadable":"DEMO-1","summary":"Current","description":"Untouched","updated":1765000000}`))
++		case http.MethodPost:
++			writes++
++			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
++				t.Error(err)
++			}
++			_, _ = w.Write([]byte("{}"))
++		}
++	}))
++	defer srv.Close()
++	client := NewClient()
++	client.SetCredentials(srv.URL, "test-token")
++	edited := "Replacement"
++	if err := client.UpdateIssueChanges("DEMO-1", IssueChanges{ExpectedUpdated: 1765000000, Description: &edited}); err != nil {
++		t.Fatal(err)
++	}
++	if writes != 1 || len(body) != 1 || body["description"] != edited {
++		t.Fatalf("unexpected fields sent during description edit: %+v, writes=%d", body, writes)
++	}
++	empty := ""
++	if err := client.UpdateIssueChanges("DEMO-1", IssueChanges{ExpectedUpdated: 1765000000, Description: &empty}); err != nil {
++		t.Fatal(err)
++	}
++	if body["description"] != "" {
++		t.Fatal("clearing an optional description was lost")
++	}
++	if err := client.UpdateIssueChanges("DEMO-1", IssueChanges{ExpectedUpdated: 1765000001, Description: &edited}); err == nil {
++		t.Fatal("stale form save was accepted")
++	}
++	if writes != 2 {
++		t.Fatal("conflicting update reached YouTrack")
++	}
++}
+diff --git a/internal/ytcli/issue_metadata_test.go b/internal/ytcli/issue_metadata_test.go
+new file mode 100644
+index 0000000..5237dd4
+--- /dev/null
++++ b/internal/ytcli/issue_metadata_test.go
+@@ -0,0 +1,41 @@
++package ytcli
++
++import "testing"
++
++func TestIssueStateAndResolutionFollowServerSemantics(t *testing.T) {
++	resolvedAt := int64(1765900000000)
++	issue := Issue{
++		IDReadable: "EX-12",
++		Resolved:   &resolvedAt,
++		CustomFields: []CustomField{
++			{Name: "Workflow", Type: "StateIssueCustomField", Value: map[string]any{"name": "Awaiting review"}},
++		},
++	}
++	if state := issue.State(); state != "Awaiting review" {
++		t.Fatalf("state label inferred rather than using the actual state-type field: %q", state)
++	}
++	if !issue.IsResolved() {
++		t.Fatal("resolved timestamp ignored")
++	}
++	issue.Resolved = nil
++	if issue.IsResolved() {
++		t.Fatal("null resolved timestamp must mean unresolved")
++	}
++	noState := Issue{IDReadable: "EX-13"}
++	if noState.State() != "" || noState.Priority() != "" || noState.Type() != "" {
++		t.Fatalf("missing issue metadata was synthesized: state=%q priority=%q type=%q", noState.State(), noState.Priority(), noState.Type())
++	}
++}
++
++func TestParentAndSubtasksUseNativeYouTrackRelationships(t *testing.T) {
++	issue := Issue{
++		Parent:   &IssueLink{Issues: []Issue{{IDReadable: "EX-1"}}},
++		Subtasks: &IssueLink{Issues: []Issue{{IDReadable: "EX-3"}, {IDReadable: "EX-4"}}},
++		Links:    []IssueLink{{LinkType: &IssueLinkType{Name: "Localized arbitrary relationship"}, Issues: []Issue{{IDReadable: "EX-99"}}}},
++	}
++	parents := issue.Parents()
++	children := issue.Children()
++	if len(parents) != 1 || parents[0].IDReadable != "EX-1" || len(children) != 2 || children[0].IDReadable != "EX-3" {
++		t.Fatalf("issue hierarchy depended on label names: parents=%+v children=%+v", parents, children)
++	}
++}
+diff --git a/internal/ytcli/issue_summaries_test.go b/internal/ytcli/issue_summaries_test.go
+new file mode 100644
+index 0000000..de516b6
+--- /dev/null
++++ b/internal/ytcli/issue_summaries_test.go
+@@ -0,0 +1,40 @@
++package ytcli
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++)
++
++func TestIssueListOnlyRequestsRowFields(t *testing.T) {
++	calls := 0
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls++
++		if r.Method != http.MethodGet || r.URL.Path != "/api/issues" {
++			t.Errorf("unexpected endpoint %s %s", r.Method, r.URL.Path)
++		}
++		fields := r.URL.Query().Get("fields")
++		if strings.Contains(fields, "description") || strings.Contains(fields, "comments(") {
++			t.Errorf("issue list requested heavy issue content: %q", fields)
++		}
++		if !strings.Contains(fields, "customFields(") || !strings.Contains(fields, "summary") {
++			t.Errorf("list omitted fields needed for project-defined columns: %q", fields)
++		}
++		if r.URL.Query().Get("$skip") != "20" || r.URL.Query().Get("$top") != "20" {
++			t.Errorf("pagination arguments lost: %v", r.URL.Query())
++		}
++		if got := r.URL.Query().Get("query"); got != "project: DEMO #Unresolved" {
++			t.Errorf("query semantics changed: %q", got)
++		}
++		_ = json.NewEncoder(w).Encode([]Issue{{IDReadable: "DEMO-22", Summary: "Example"}})
++	}))
++	defer srv.Close()
++	c := NewClient()
++	c.SetCredentials(srv.URL, "fixture")
++	issues, err := c.ListIssueSummaries("DEMO", "#Unresolved", 20, 20)
++	if err != nil || len(issues) != 1 || calls != 1 {
++		t.Fatalf("unexpected result: %+v, err=%v,calls=%d", issues, err, calls)
++	}
++}
+diff --git a/internal/ytcli/models.go b/internal/ytcli/models.go
+index 482b87b..15fbcfe 100644
+--- a/internal/ytcli/models.go
++++ b/internal/ytcli/models.go
+@@ -136,6 +136,9 @@ type Issue struct {
+ 	CustomFields []CustomField `json:"customFields,omitempty"`
+ 	Comments     []Comment     `json:"comments,omitempty"`
+ 	Links        []IssueLink   `json:"links,omitempty"`
++	Parent       *IssueLink    `json:"parent,omitempty"`
++	Subtasks     *IssueLink    `json:"subtasks,omitempty"`
++	Resolved     *int64        `json:"resolved,omitempty"`
+ 	Reporter     *User         `json:"reporter,omitempty"`
+ 	Attachments  []Attachment  `json:"attachments,omitempty"`
+ 	Created      int64         `json:"created,omitempty"`
+@@ -145,44 +148,47 @@ type Issue struct {
+ 
+ // Parents returns the parent issues linked to this issue.
+ func (i Issue) Parents() []Issue {
+-	var parents []Issue
+-	for _, link := range i.Links {
+-		if link.LinkType == nil {
+-			continue
+-		}
+-		isSubtask := strings.EqualFold(link.LinkType.Name, "Subtask") ||
+-			strings.EqualFold(link.LinkType.LocalizedName, "Subtask") ||
+-			strings.EqualFold(link.LinkType.SourceToTarget, "parent for") ||
+-			strings.EqualFold(link.LinkType.LocalizedSourceToTarget, "parent for") ||
+-			strings.EqualFold(link.LinkType.TargetToSource, "subtask of") ||
+-			strings.EqualFold(link.LinkType.LocalizedTargetToSource, "subtask of")
+-
+-		if isSubtask && link.Direction == "INWARD" {
+-			parents = append(parents, link.Issues...)
+-		}
++	if i.Parent == nil {
++		return nil
+ 	}
+-	return parents
++	return i.Parent.Issues
+ }
+ 
+-// Children returns the subtask/child issues linked to this issue.
++// Children returns the YouTrack-defined subtasks without interpreting
++// localized relationship names.
+ func (i Issue) Children() []Issue {
+-	var children []Issue
+-	for _, link := range i.Links {
+-		if link.LinkType == nil {
+-			continue
++	if i.Subtasks == nil {
++		return nil
++	}
++	return i.Subtasks.Issues
++}
++
++// IsResolved uses the server's resolution timestamp, not a label heuristic.
++func (i Issue) IsResolved() bool { return i.Resolved != nil }
++
++// State chooses the field based on YouTrack's type before considering legacy
++// field labels.
++func (i Issue) State() string {
++	for _, field := range i.CustomFields {
++		if field.Type == "StateIssueCustomField" {
++			return i.ExtractStringField(field.Name)
+ 		}
+-		isSubtask := strings.EqualFold(link.LinkType.Name, "Subtask") ||
+-			strings.EqualFold(link.LinkType.LocalizedName, "Subtask") ||
+-			strings.EqualFold(link.LinkType.SourceToTarget, "parent for") ||
+-			strings.EqualFold(link.LinkType.LocalizedSourceToTarget, "parent for") ||
+-			strings.EqualFold(link.LinkType.TargetToSource, "subtask of") ||
+-			strings.EqualFold(link.LinkType.LocalizedTargetToSource, "subtask of")
+-
+-		if isSubtask && link.Direction == "OUTWARD" {
+-			children = append(children, link.Issues...)
++	}
++	for _, name := range []string{"State", "Status", "Stage", "Workflow State"} {
++		if value := i.ExtractStringField(name); value != "" {
++			return value
+ 		}
+ 	}
+-	return children
++	return ""
++}
++
++func (i Issue) Priority() string { return i.ExtractStringField("Priority") }
++
++func (i Issue) Type() string {
++	if value := i.ExtractStringField("Type"); value != "" {
++		return value
++	}
++	return i.ExtractStringField("Issue Type")
+ }
+ 
+ // ExtractStringField extracts the string value of a named custom field.
+@@ -250,40 +256,6 @@ func isBoardsLikeFieldName(name string) bool {
+ 	return strings.Contains(lower, "board") || strings.Contains(lower, "sprint")
+ }
+ 
+-// State returns the state of the issue.
+-func (i Issue) State() string {
+-	stateFields := []string{"State", "Status", "Stage", "Workflow State"}
+-	for _, f := range stateFields {
+-		val := i.ExtractStringField(f)
+-		if val != "" {
+-			return val
+-		}
+-	}
+-	return "Open"
+-}
+-
+-// Priority returns the priority of the issue.
+-func (i Issue) Priority() string {
+-	val := i.ExtractStringField("Priority")
+-	if val != "" {
+-		return val
+-	}
+-	return "Normal"
+-}
+-
+-// Type returns the type/category of the issue (Bug, Feature, etc.).
+-func (i Issue) Type() string {
+-	val := i.ExtractStringField("Type")
+-	if val != "" {
+-		return val
+-	}
+-	val = i.ExtractStringField("Issue Type")
+-	if val != "" {
+-		return val
+-	}
+-	return "Task"
+-}
+-
+ // Assignee returns the assignee's display name.
+ func (i Issue) Assignee() string {
+ 	for _, cf := range i.CustomFields {
