@@ -526,6 +526,10 @@ in
         pkgs.yt-tui
         pkgs.youtrack-tui
       ];
+      home.shellAliases = {
+        yt = "yt-tui";
+        ytm = "youtrack";
+      };
     };
   };
 
