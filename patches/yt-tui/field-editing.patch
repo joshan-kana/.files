@@ -270,7 +270,7 @@ index 0000000..443cc93
 +	server := httptest.NewServer(handler)
 +	defer server.Close()
 +	client := &Client{baseURL: server.URL, token: "fake-test-token", httpClient: server.Client()}
-+	if err := client.UpdateIssueState("INFRA-2", "Planned"); err != nil {
++	if err := client.UpdateIssueState("DEMO-2", "Planned"); err != nil {
 +		t.Fatal(err)
 +	}
 +	fields, ok := posted["customFields"].([]interface{})

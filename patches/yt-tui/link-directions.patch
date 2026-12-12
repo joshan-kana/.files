@@ -1,0 +1,76 @@
+diff --git a/internal/ui/issue_detail.go b/internal/ui/issue_detail.go
+index f5d016c..bc31023 100644
+--- a/internal/ui/issue_detail.go
++++ b/internal/ui/issue_detail.go
+@@ -172,6 +172,32 @@ type detailModel struct {
+ 	zoxide              zoxideOverlay
+ }
+ 
++func expandLinkDirections(types []ytcli.IssueLinkType) []ytcli.IssueLinkType {
++	var choices []ytcli.IssueLinkType
++	for _, kind := range types {
++		if !kind.Directed {
++			choices = append(choices, kind)
++			continue
++		}
++		for _, direction := range []struct {
++			suffix string
++			label  string
++		}{
++			{"s", kind.SourceToTarget},
++			{"t", kind.TargetToSource},
++		} {
++			if direction.label == "" {
++				continue
++			}
++			choice := kind
++			choice.ID += direction.suffix
++			choice.SourceToTarget = direction.label
++			choices = append(choices, choice)
++		}
++	}
++	return choices
++}
++
+ func newDetailModel(client *ytcli.Client, cfg *config.Config) detailModel {
+ 	s := spinner.New()
+ 	s.Spinner = spinner.Dot
+@@ -684,8 +710,8 @@ func (m detailModel) Update(msg tea.Msg) (res detailModel, cmd tea.Cmd) {
+ 			m.errPopupShow = true
+ 			return m, nil
+ 		}
+-		m.linkTypes = msg.types
+-		if len(msg.types) == 0 {
++		m.linkTypes = expandLinkDirections(msg.types)
++		if len(m.linkTypes) == 0 {
+ 			m.statusMessage = "No issue relationship types are configured"
+ 			return m, nil
+ 		}
+diff --git a/internal/ui/issue_detail_test.go b/internal/ui/issue_detail_test.go
+index 6329c4b..0fbb7dd 100644
+--- a/internal/ui/issue_detail_test.go
++++ b/internal/ui/issue_detail_test.go
+@@ -936,3 +936,23 @@ func TestDetailMetadataDoesNotInventIssueType(t *testing.T) {
+ 		t.Fatal("fabricated default issue type displayed")
+ 	}
+ }
++
++func TestLinkPickerRetainsBothDirections(t *testing.T) {
++	choices := expandLinkDirections([]ytcli.IssueLinkType{
++		{ID: "80-12", Name: "Dependency", Directed: true, SourceToTarget: "requires", TargetToSource: "required by"},
++		{ID: "80-13", Name: "Related", SourceToTarget: "relates to"},
++	})
++	want := []struct{ id, label string }{
++		{"80-12s", "requires"},
++		{"80-12t", "required by"},
++		{"80-13", "relates to"},
++	}
++	if len(choices) != len(want) {
++		t.Fatalf("got %d link options, want %d", len(choices), len(want))
++	}
++	for i, expected := range want {
++		if choices[i].ID != expected.id || choices[i].SourceToTarget != expected.label {
++			t.Errorf("option %d = (%q, %q), want (%q, %q)", i, choices[i].ID, choices[i].SourceToTarget, expected.id, expected.label)
++		}
++	}
++}

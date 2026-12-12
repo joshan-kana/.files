@@ -1,0 +1,84 @@
+diff --git a/internal/config/config.go b/internal/config/config.go
+index ee7e99f..b9898b6 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -633,16 +633,47 @@ type preferences struct {
+ 	Keys map[string][]string `json:"keys"`
+ }
+ 
++func validNavigationBinding(binding string) bool {
++	switch binding {
++	case "up", "down", "left", "right", "pgup", "pgdown", "home", "end", "enter", "esc":
++		return true
++	}
++	letter := func(value byte) bool {
++		return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z')
++	}
++	if len(binding) == 1 {
++		return letter(binding[0])
++	}
++	if len(binding) == 6 && strings.HasPrefix(binding, "ctrl+") {
++		return letter(binding[5])
++	}
++	if len(binding) == 5 && strings.HasPrefix(binding, "alt+") {
++		return letter(binding[4])
++	}
++	return false
++}
++
+ func validateNavigationKeys(keys map[string][]string) error {
+-	known := map[string]bool{"up": true, "down": true, "left": true, "right": true, "pageUp": true, "pageDown": true, "first": true, "last": true, "open": true, "back": true}
++	defaults := map[string][]string{
++		"up": {"up", "k"}, "down": {"down", "j"},
++		"left": {"left", "h"}, "right": {"right", "l"},
++		"pageUp": {"pgup", "ctrl+u"}, "pageDown": {"pgdown", "ctrl+d"},
++		"first": {"home"}, "last": {"end", "G"},
++		"open": {"enter"}, "back": {"esc", "b"},
++	}
+ 	seen := make(map[string]string)
++	for action, bindings := range defaults {
++		for _, binding := range bindings {
++			seen[binding] = action
++		}
++	}
+ 	for action, bindings := range keys {
+-		if !known[action] {
++		if _, ok := defaults[action]; !ok {
+ 			return fmt.Errorf("unknown navigation action %q", action)
+ 		}
+ 		for _, binding := range bindings {
+-			if binding == "" || strings.TrimSpace(binding) == "" {
+-				return fmt.Errorf("empty key binding for %s", action)
++			if !validNavigationBinding(binding) {
++				return fmt.Errorf("invalid key binding %q for %s", binding, action)
+ 			}
+ 			if existing, ok := seen[binding]; ok && existing != action {
+ 				return fmt.Errorf("key %q is assigned to %s and %s", binding, existing, action)
+diff --git a/internal/config/declarative_state_test.go b/internal/config/declarative_state_test.go
+index 6ab17a7..68b126c 100644
+--- a/internal/config/declarative_state_test.go
++++ b/internal/config/declarative_state_test.go
+@@ -65,3 +65,23 @@ func TestNavigationBindingsRejectOverlappingActions(t *testing.T) {
+ 		t.Fatal("unknown action was accepted")
+ 	}
+ }
++
++func TestNavigationBindingsRejectDefaultConflictsAndUnsupportedKeys(t *testing.T) {
++	for _, tc := range []struct {
++		name string
++		keys map[string][]string
++	}{
++		{"default collision", map[string][]string{"up": {"j"}}},
++		{"unsupported syntax", map[string][]string{"down": {"Shift+Ctrl+J"}}},
++		{"unsupported named key", map[string][]string{"down": {"PageDown"}}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			if err := validateNavigationKeys(tc.keys); err == nil {
++				t.Fatal("expected invalid navigation bindings to fail")
++			}
++		})
++	}
++	if err := validateNavigationKeys(map[string][]string{"up": {"J"}, "down": {"K"}}); err != nil {
++		t.Fatalf("distinct bindings should be accepted: %v", err)
++	}
++}

@@ -30,6 +30,7 @@ _: {
           ../../patches/youtrack-tui/schema.patch
           ../../patches/youtrack-tui/ux.patch
           ../../patches/youtrack-tui/npm-lock.patch
+          ../../patches/youtrack-tui/link-directions.patch
         ];
         installPhase = ''
           runHook preInstall
