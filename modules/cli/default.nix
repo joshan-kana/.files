@@ -856,6 +856,9 @@ in
     _:
     lib.optionalAttrs isLinux {
       environment.systemPackages = [ pkgs.systemd-manager-tui ];
+      home = _: {
+        home.shellAliases.smt = "systemd-manager-tui";
+      };
     };
 
   systemctl =
