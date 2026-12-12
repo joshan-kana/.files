@@ -2324,3 +2324,49 @@ index 0000000..8cee4dc
 +		t.Fatalf("got %+v, %v", searches, err)
 +	}
 +}
+diff --git a/main.go b/main.go
+index 714cda8..9add1ed 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"fmt"
+ 	"os"
++	"path/filepath"
+ 	"strings"
+ 	"yt-tui/internal/ui"
+ 
+@@ -12,18 +13,19 @@ import (
+ var version = "dev"
+ 
+ func main() {
++	command := filepath.Base(os.Args[0])
+ 	// 0. Handle help flag
+ 	for _, arg := range os.Args[1:] {
+ 		if arg == "-h" || arg == "--help" || arg == "help" {
+-			fmt.Println("YouTrack TUI (yt-tui) - Sleek, keyboard-driven terminal dashboard for JetBrains YouTrack.")
++			fmt.Printf("%s - Terminal interface for JetBrains YouTrack.\n", command)
+ 			fmt.Println()
+ 			fmt.Println("Usage:")
+-			fmt.Println("  yt-tui [flags]")
+-			fmt.Println("  yt-tui <youtrack-issue-url>")
++			fmt.Printf("  %s [flags]\n", command)
++			fmt.Printf("  %s <youtrack-issue-url>\n", command)
+ 			fmt.Println()
+ 			fmt.Println("Examples:")
+-			fmt.Println("  yt-tui                                                Open dashboard/welcome screen")
+-			fmt.Println("  yt-tui https://youtrack.example.com/issue/PROJ-123    Open specific task details directly")
++			fmt.Printf("  %-56s Open the dashboard\n", command)
++			fmt.Printf("  %-56s Open an issue\n", command+" https://youtrack.example.com/issue/PROJ-123")
+ 			fmt.Println()
+ 			fmt.Println("Flags:")
+ 			fmt.Println("  -h, --help     Show this help message and exit")
+@@ -35,7 +37,7 @@ func main() {
+ 	// Handle version flag
+ 	for _, arg := range os.Args[1:] {
+ 		if arg == "-v" || arg == "--version" || arg == "version" {
+-			fmt.Printf("yt-tui version %s\n", version)
++			fmt.Printf("%s version %s\n", command, version)
+ 			os.Exit(0)
+ 		}
+ 	}

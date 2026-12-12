@@ -1,7 +1,7 @@
 _: {
   nixpkgs.overlays = [
     (final: _prev: {
-      youtrack-tui = final.buildGoModule {
+      youtrack-tui = final.buildGoModule rec {
         pname = "youtrack-tui";
         version = "0.8.7";
 
@@ -12,6 +12,11 @@ _: {
           hash = "sha256-5cqlXFtA5+rITmEQ8Uyvr1KdZRm+mScOAF4dcnoos3I=";
         };
         vendorHash = "sha256-5/BqDP8b9XNqwbh/0d9Vsyi0lg8JmjcDk6CYkLdAXvM=";
+        ldflags = [
+          "-s"
+          "-w"
+          "-X main.version=${version}"
+        ];
         patches = [
           ../../patches/youtrack-tui/field-editing.patch
           ../../patches/youtrack-tui/navigation.patch
