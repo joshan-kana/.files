@@ -14,6 +14,8 @@ BASE = "https://infrastructure.youtrack.cloud"
 ISSUE_URL = BASE + "/issue/"
 LINK = re.compile(r"https://infrastructure\.youtrack\.cloud/issue/(infra-[1-9][0-9]*)\b", re.IGNORECASE)
 TITLE = re.compile(r"\b(infra-[1-9][0-9]*)\b", re.IGNORECASE)
+REVIEW_LINK = re.compile(r"(?m)^- \[PR #(\d+)\]\(https://github\.com/joshan-kana/\.files/pull/\1\)$")
+REVIEW_STATUS_TAG = "Sync PR review status"
 
 
 def github(*args):
@@ -50,27 +52,64 @@ def youtrack(path, method="GET", data=None):
         return json.load(response)
 
 
+def review_status_tag():
+    """Find the tag that permits PR review readiness to update work-item status."""
+    query = urllib.parse.urlencode({"query": REVIEW_STATUS_TAG, "fields": "id,name"})
+    tags = youtrack("/api/tags?" + query)
+    matches = [tag["id"] for tag in tags if tag["name"] == REVIEW_STATUS_TAG]
+    if len(matches) != 1:
+        raise ValueError("Expected one YouTrack review-status tag")
+    return matches[0]
+
+
+def review_section(description):
+    """Locate the PR backlinks within the Code reviews section."""
+    heading = re.search(r"(?m)^## Code reviews$", description)
+    if not heading:
+        return None
+    following = re.search(r"(?m)^#{1,6} ", description[heading.end() :])
+    return heading.end(), heading.end() + following.start() if following else len(description)
+
+
+def managed_review(issue, number):
+    """Check whether this issue delegates review readiness to its first PR."""
+    description = issue.get("description") or ""
+    section = review_section(description)
+    if not section:
+        return False
+    links = REVIEW_LINK.findall(description, *section)
+    return links[:1] == [str(number)] and any(tag["name"] == REVIEW_STATUS_TAG for tag in issue.get("tags") or [])
+
+
 def existing_issue(number, source):
-    """Find the work item by its canonical code-review backlink."""
+    """Recover the primary work item without mistaking a contextual backlink for ownership."""
     backlink = f"- [PR #{number}]({source})"
     offset = 0
     matches = []
+    owners = []
     while True:
         query = urllib.parse.urlencode(
             {
                 "query": f"project: infra description: {{{source}}}",
-                "fields": "idReadable,description",
+                "fields": "idReadable,description,tags(name)",
                 "$top": 100,
                 "$skip": offset,
             }
         )
         issues = youtrack("/api/issues?" + query)
-        matches.extend(issue["idReadable"] for issue in issues if backlink in (issue.get("description") or "").splitlines())
+        for issue in issues:
+            if backlink not in (issue.get("description") or "").splitlines():
+                continue
+            matches.append(issue["idReadable"])
+            if managed_review(issue, number):
+                owners.append(issue["idReadable"])
         if len(issues) < 100:
             break
         offset += len(issues)
-    if len(matches) > 1:
-        raise ValueError("Multiple work items link to the same pull request")
+    if len(owners) == 1:
+        return owners[0]
+    if len(owners) > 1 or len(matches) > 1:
+        raise ValueError("Multiple YouTrack issues link this PR; restore its canonical issue URL in the PR body")
     return matches[0] if matches else None
 
 
@@ -92,9 +131,16 @@ def link_review(issue_id, number, source, generated_description=None):
     original = issue.get("description") or ""
     description = original
     backlink = f"- [PR #{number}]({source})"
-    if backlink not in description:
-        section = "" if "Code reviews\n" in description else "Code reviews\n\n"
-        description = description.rstrip() + "\n\n" + section + backlink
+    if backlink not in description.splitlines():
+        section = review_section(description)
+        if not section:
+            prefix = description.rstrip()
+            description = (prefix + "\n\n" if prefix else "") + "## Code reviews\n\n" + backlink
+        else:
+            start, end = section
+            reviews = list(REVIEW_LINK.finditer(description, start, end))
+            position = reviews[-1].end() if reviews else start
+            description = description[:position] + ("\n" if reviews else "\n\n") + backlink + description[position:]
 
     if generated_description is not None:
         start = f"<!-- generated-pr-description:{number} -->"
@@ -113,8 +159,8 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, number, source, event):
-    """Update the issue state only when its sole linked PR changes readiness."""
+def sync_review_status(issue_id, number, event):
+    """Update review readiness only for the delegated originating PR."""
     transitions = {
         "ready_for_review": ("In Progress", "Review"),
         "converted_to_draft": ("Review", "In Progress"),
@@ -122,11 +168,8 @@ def sync_review_status(issue_id, number, source, event):
     if event not in transitions:
         return
 
-    issue = youtrack(f"/api/issues/{issue_id}?fields=description,customFields(name,value(name))")
-    description = issue.get("description") or ""
-    backlink = f"- [PR #{number}]({source})"
-    reviews = re.findall(r"(?m)^- \[PR #\d+\]\(https://github\.com/joshan-kana/\.files/pull/\d+\)$", description)
-    if reviews != [backlink]:
+    issue = youtrack(f"/api/issues/{issue_id}?fields=description,tags(name),customFields(name,value(name))")
+    if not managed_review(issue, number):
         return
 
     current, target = transitions[event]
@@ -171,6 +214,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
                 "project": {"id": "0-8"},
                 "summary": suggested_summary or pr["title"],
                 "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
+                "tags": [{"id": review_status_tag()}],
                 "customFields": [
                     {
                         "name": "Status",
@@ -189,7 +233,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    sync_review_status(issue_id, number, source, review_event)
+    sync_review_status(issue_id, number, review_event)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")
