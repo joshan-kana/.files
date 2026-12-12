@@ -82,7 +82,6 @@ FocusScope {
                     compact: true
                     title: "Back"
                     icon: "󰁍"
-                    actionId: "CommandPalette.back"
                     onActivated: details.backRequested()
                 }
                 Column {
@@ -104,15 +103,6 @@ FocusScope {
                         color: details.theme.textMuted
                     }
                 }
-            }
-
-            Text {
-                width: parent.width
-                text: details.runtime.shellHint("BitwardenDetails.select") + " Select · " + details.runtime.shellHint("BitwardenDetails.copy") + " Copy · " + details.runtime.shellHint("BitwardenDetails.reveal") + " Reveal · " + details.runtime.shellHint("BitwardenDetails.page") + " Scroll · " + details.runtime.shellHint("CommandPalette.back") + " Back"
-                color: details.theme.textMuted
-                font.family: details.runtime.fontMono
-                font.pixelSize: details.theme.fontSize(11)
-                wrapMode: Text.WordWrap
             }
 
             Repeater {

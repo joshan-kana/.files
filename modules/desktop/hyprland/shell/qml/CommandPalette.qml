@@ -2424,12 +2424,8 @@ Item {
                             label: "Field"
                         },
                         {
-                            shortcut: palette.runtime.shellHint("BitwardenDetails.copy"),
-                            label: "Copy"
-                        },
-                        {
-                            shortcut: palette.runtime.shellHint("BitwardenDetails.reveal"),
-                            label: "Reveal"
+                            shortcut: palette.runtime.shellHint("BitwardenDetails.page"),
+                            label: "Page"
                         },
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.back"),
