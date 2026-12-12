@@ -167,7 +167,7 @@ jobs:
 
       - name: Link update task
         if: steps.update-report.outputs.pr_number != ''
-        uses: joshan-kana/github-youtrack@b77bddf6617b0197f2346c12b8d9c3e867664af1
+        uses: joshan-kana/github-youtrack@edcd15b110098dd3d580156451759e88e0999d47
         with:
           mode: link
           project: infra
