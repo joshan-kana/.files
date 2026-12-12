@@ -54,6 +54,18 @@ Item {
         return (viewRegistrations || []).find(item => item.id === id) || null;
     }
 
+    function activateToolbarHint(key: int, modifiers: int): bool {
+        if (!nestedToolbar.visible || !activeView)
+            return false;
+        for (const action of activeView.toolbarActions) {
+            if (action.actionId && runtime.shellMatchesHint(action.actionId, key, modifiers)) {
+                activeView.toolbarAction(action.action);
+                return true;
+            }
+        }
+        return false;
+    }
+
     function reconcileViewActions(): void {
         if (!nested || !actionMode || !activeView)
             return;
@@ -861,7 +873,7 @@ Item {
             if (values.length === 0) {
                 results.currentIndex = -1;
                 results.positionViewAtBeginning();
-                if (results.activeFocus)
+                if (results.activeFocus && !nestedToolbar.visible)
                     search.forceActiveFocus();
                 return;
             }
@@ -1941,7 +1953,7 @@ Item {
                             palette.toggleActions();
                             event.accepted = true;
                         } else if (event.key === palette.runtime.shellKeyCode("palette", "Tab")) {
-                            if (displayedModel.values.length > 0)
+                            if (displayedModel.values.length > 0 || nestedToolbar.visible)
                                 results.forceActiveFocus();
                             event.accepted = true;
                         } else if (event.key === palette.runtime.shellKeyCode("palette", "Escape")) {
@@ -1988,6 +2000,7 @@ Item {
                         horizontalCompact: true
                         title: modelData.title
                         icon: modelData.icon || ""
+                        actionId: modelData.actionId || ""
                         active: !!modelData.active
                         onActivated: {
                             if (palette.activeView)
@@ -2043,6 +2056,9 @@ Item {
                     }
                     if ((event.key === palette.runtime.shellKeyCode("palette", "Return") || event.key === palette.runtime.shellKeyCode("palette", "Enter")) && (palette.runtime.shellModifier("palette", "Alt", event.modifiers))) {
                         palette.toggleActions();
+                    } else if (!event.isAutoRepeat && palette.activateToolbarHint(event.key, event.modifiers)) {
+                        event.accepted = true;
+                        return;
                     } else if (event.key === palette.runtime.shellKeyCode("palette", "Tab") || event.key === palette.runtime.shellKeyCode("palette", "I") || event.key === palette.runtime.shellKeyCode("palette", "Slash")) {
                         search.forceActiveFocus();
                     } else if (event.key === palette.runtime.shellKeyCode("palette", "Escape")) {

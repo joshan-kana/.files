@@ -17,24 +17,28 @@ PaletteView {
     toolbarActions: [
         {
             action: "all",
+            actionId: "ClipboardPaletteView.all",
             title: "All",
             icon: "󰅌",
             active: panel.kindFilter === "all"
         },
         {
             action: "TEXT",
+            actionId: "ClipboardPaletteView.text",
             title: "Text",
             icon: "󰉿",
             active: panel.kindFilter === "TEXT"
         },
         {
             action: "IMAGE",
+            actionId: "ClipboardPaletteView.images",
             title: "Images",
             icon: "󰈙",
             active: panel.kindFilter === "IMAGE"
         },
         {
             action: "pinned",
+            actionId: "ClipboardPaletteView.pinned",
             title: "Pinned",
             icon: "󰆓",
             active: panel.kindFilter === "pinned"
