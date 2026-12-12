@@ -30,6 +30,161 @@ index e23ab4f..1898394 100644
  		} else {
  			fmt.Printf("No confirmation is required\n")
  		}
+diff --git a/internal/deployer/deployer.go b/internal/deployer/deployer.go
+index 99c1638..fd05a56 100644
+--- a/internal/deployer/deployer.go
++++ b/internal/deployer/deployer.go
+@@ -41,6 +41,10 @@ type Deployer struct {
+ 	Operation string
+ 	// Reason is the reason of the next deployment
+ 	Reason                string
++	manualPending         bool
++	deferredGeneration    *protobuf.Generation
++	deferredOperation     string
++	deferredReason        string
+ 	generationAvailableCh chan struct{}
+ 	postDeploymentCommand string
+ 
+@@ -199,6 +203,14 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+ 	defer d.mu.Unlock()
+ 
+ 	if force || !d.IsAlreadyDeployed(generation, operation) {
++		if d.manualPending {
++			// Preserve the accepted replay; the latest automatic submission
++			// will run after it instead of silently replacing it.
++			d.deferredGeneration = generation
++			d.deferredOperation = operation
++			d.deferredReason = reason
++			return
++		}
+ 		d.GenerationToDeploy = generation
+ 		d.Operation = operation
+ 		d.Reason = reason
+@@ -209,6 +221,26 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+ 	}
+ }
+ 
++// SubmitIfIdle atomically reserves the sole deployment slot for a manual
++// replay. A second client must not receive a successful acknowledgement for
++// the same pending slot.
++func (d *Deployer) SubmitIfIdle(generation *protobuf.Generation, operation, reason string) error {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	if d.isSuspended.Load() || d.isDeploying.Load() || d.GenerationToDeploy != nil {
++		return fmt.Errorf("deployment is suspended, queued or running")
++	}
++	d.GenerationToDeploy = generation
++	d.Operation = operation
++	d.Reason = reason
++	d.manualPending = true
++	select {
++	case d.generationAvailableCh <- struct{}{}:
++	default:
++	}
++	return nil
++}
++
+ func (d *Deployer) Run(ctx context.Context) {
+ 	go func() {
+ 		for {
+@@ -226,11 +258,29 @@ func (d *Deployer) Run(ctx context.Context) {
+ 			d.mu.Lock()
+ 			g := d.GenerationToDeploy
+ 			operationSubmitted := d.Operation
++			reason := d.Reason
+ 			d.GenerationToDeploy = nil
++			d.manualPending = false
++			if g != nil {
++				d.isDeploying.Store(true)
++			}
++			if d.deferredGeneration != nil {
++				d.GenerationToDeploy = d.deferredGeneration
++				d.Operation = d.deferredOperation
++				d.Reason = d.deferredReason
++				d.deferredGeneration = nil
++				select {
++				case d.generationAvailableCh <- struct{}{}:
++				default:
++				}
++			}
+ 			d.mu.Unlock()
++			if g == nil {
++				continue
++			}
+ 			logrus.Infof("deployer: deploying generation %s with the submitted operation %s", g.Uuid, operationSubmitted)
+ 			booted, current := utils.GetBootedAndCurrentStorepaths()
+-			dpl := d.store.NewDeployment(g, operationSubmitted, d.Reason, booted, current)
++			dpl := d.store.NewDeployment(g, operationSubmitted, reason, booted, current)
+ 			operationComputed := dpl.Operation
+ 			d.mu.Lock()
+ 			d.previousDeployment.Swap(d.Deployment())
+@@ -239,6 +289,7 @@ func (d *Deployer) Run(ctx context.Context) {
+ 			d.mu.Unlock()
+ 			if err := d.store.DeploymentStarted(dpl.Uuid, booted, current); err != nil {
+ 				logrus.Errorf("deployer: could not update the deployment %s in the store", dpl.Uuid)
++				d.isDeploying.Store(false)
+ 				continue
+ 			}
+ 			if operationComputed != types.OperationNull {
+diff --git a/internal/deployer/deployer_test.go b/internal/deployer/deployer_test.go
+index 15141e7..752c489 100644
+--- a/internal/deployer/deployer_test.go
++++ b/internal/deployer/deployer_test.go
+@@ -7,8 +7,8 @@ import (
+ 	"time"
+ 
+ 	"github.com/nlewo/comin/internal/broker"
+-	"github.com/nlewo/comin/pkg/protobuf"
+ 	"github.com/nlewo/comin/internal/store"
++	"github.com/nlewo/comin/pkg/protobuf"
+ 	"github.com/stretchr/testify/assert"
+ )
+ 
+@@ -163,3 +163,44 @@ func TestDeployerSuspend(t *testing.T) {
+ 		assert.True(t, d.IsDeploying())
+ 	}, 3*time.Second, 100*time.Millisecond)
+ }
++
++func TestAcceptedManualDeploymentPreservesLaterAutomaticSubmission(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	st, err := store.New(bk, t.TempDir()+"/state.json", t.TempDir()+"/gcroots", 3, 3, 3)
++	assert.NoError(t, err)
++	started := make(chan string, 2)
++	release := make(chan struct{}, 2)
++	d := New(st, func(_ context.Context, outPath, _ string, _ []string, _ io.WriteCloser, _ io.WriteCloser) (bool, string, error) {
++		started <- outPath
++		<-release
++		return false, "", nil
++	}, nil, "", bk)
++	manual := &protobuf.Generation{Uuid: "manual", OutPath: "/nix/store/manual", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "manual-replay"}}}}
++	automatic := &protobuf.Generation{Uuid: "automatic", OutPath: "/nix/store/automatic", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "newer-automatic"}}}}
++	assert.NoError(t, d.SubmitIfIdle(manual, "test", "manual replay"))
++	d.Submit(automatic, "test", false, "builder")
++	if got := d.State().GenerationToDeploy.GetUuid(); got != "manual" {
++		t.Fatalf("accepted manual replay overwritten before dequeue by %q", got)
++	}
++	d.Run(t.Context())
++	for _, expected := range []string{"/nix/store/manual", "/nix/store/automatic"} {
++		select {
++		case got := <-started:
++			if got != expected {
++				t.Fatalf("expected next deployment %s but got %s", expected, got)
++			}
++		case <-time.After(5 * time.Second):
++			t.Fatalf("deployment %s never started", expected)
++		}
++		release <- struct{}{}
++		select {
++		case done := <-d.DeploymentDoneCh:
++			if done.Generation.OutPath != expected {
++				t.Fatalf("completed %s instead of %s", done.Generation.OutPath, expected)
++			}
++		case <-time.After(5 * time.Second):
++			t.Fatalf("deployment %s never completed", expected)
++		}
++	}
++}
 diff --git a/internal/fetcher/git.go b/internal/fetcher/git.go
 index 4ae42aa..827263a 100644
 --- a/internal/fetcher/git.go
@@ -66,7 +221,7 @@ index 4ae42aa..827263a 100644
  				// Check if the commit is verified (signed when it should be)
  				verified := !rs.SelectedCommitShouldBeSigned.GetValue() || rs.SelectedCommitSigned.GetValue()
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index b37c200..823bf6c 100644
+index b37c200..a8d690e 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -95,7 +250,7 @@ index b37c200..823bf6c 100644
  	lastFetchedBranchIsTesting *wrapperspb.BoolValue
  
  	broker       *broker.Broker
-@@ -122,21 +125,86 @@ func (m *Manager) toState() *protobuf.State {
+@@ -122,21 +125,84 @@ func (m *Manager) toState() *protobuf.State {
  }
  
  func (m *Manager) DeploymentLatestSubmit(operation string) error {
@@ -112,10 +267,6 @@ index b37c200..823bf6c 100644
 +	}
 +	if m.isSuspended || m.deployer.IsSuspended() {
 +		return "", fmt.Errorf("comin is suspended")
-+	}
-+	deployState := m.deployer.State()
-+	if deployState.IsDeploying.GetValue() || deployState.GenerationToDeploy != nil {
-+		return "", fmt.Errorf("deployment is in progress or queued")
  	}
 -	// If no operation is provided, use default based on branch type
  	if operation == "" {
@@ -134,8 +285,11 @@ index b37c200..823bf6c 100644
 +		return "", fmt.Errorf("unsupported deployment operation %q", operation)
 +	}
  	reason := fmt.Sprintf("The latest deployment %s has been resubmitted", latest.Uuid)
- 	m.deployer.Submit(latest.Generation, operation, true, reason)
+-	m.deployer.Submit(latest.Generation, operation, true, reason)
 -	return nil
++	if err := m.deployer.SubmitIfIdle(latest.Generation, operation, reason); err != nil {
++		return "", err
++	}
 +	return latest.Uuid, nil
 +}
 +
@@ -190,7 +344,7 @@ index b37c200..823bf6c 100644
  }
  
  func (m *Manager) Suspend() error {
-@@ -175,10 +243,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+@@ -175,10 +241,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
  			case e := <-m.brokerEvents:
  				if fetched := e.GetFetched(); fetched != nil {
  					rs := fetched.GetGitRepositoryStatus()
@@ -205,7 +359,7 @@ index b37c200..823bf6c 100644
  					if !updated {
  						continue
  					}
-@@ -266,6 +337,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
+@@ -266,6 +335,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
  }
  
  func (m *Manager) Run(ctx context.Context) {
@@ -217,15 +371,17 @@ index b37c200..823bf6c 100644
  	if lastDpl != nil {
 diff --git a/internal/manager/manual_actions_test.go b/internal/manager/manual_actions_test.go
 new file mode 100644
-index 0000000..2790fa7
+index 0000000..8f5bd6c
 --- /dev/null
 +++ b/internal/manager/manual_actions_test.go
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,168 @@
 +package manager
 +
 +import (
 +	"context"
 +	"io"
++	"sync"
++	"sync/atomic"
 +	"testing"
 +	"time"
 +
@@ -357,6 +513,35 @@ index 0000000..2790fa7
 +	m := &Manager{storage: st, deployer: dep}
 +	require.NoError(t, m.DeploymentLatestSubmit(""))
 +	require.Equal(t, "switch", dep.State().Operation)
++}
++
++func TestConcurrentManualRedeployReservations(t *testing.T) {
++	bkr := broker.New()
++	state, err := store.New(bkr, t.TempDir()+"/state.json", t.TempDir()+"/gcroots", 3, 3, 3)
++	require.NoError(t, err)
++	gen := state.NewGeneration("test-machine", "", "", &protobuf.GitRepositoryStatus{SelectedCommitId: "revision"}, 1)
++	previous := state.NewDeployment(&gen, "switch", "initial", "", "")
++	deploy := deployer.New(state, func(context.Context, string, string, []string, io.WriteCloser, io.WriteCloser) (bool, string, error) {
++		return false, "", nil
++	}, previous, "", bkr)
++	manager := &Manager{storage: state, deployer: deploy}
++	ready := make(chan struct{})
++	var successes atomic.Int32
++	var workers sync.WaitGroup
++	for i := 0; i < 24; i++ {
++		workers.Add(1)
++		go func() {
++			defer workers.Done()
++			<-ready
++			_, err := manager.DeploymentLatestSubmitOrigin("")
++			if err == nil {
++				successes.Add(1)
++			}
++		}()
++	}
++	close(ready)
++	workers.Wait()
++	require.EqualValues(t, 1, successes.Load(), "only one request can reserve the unconsumed deployment slot")
 +}
 diff --git a/internal/server/confirm_test.go b/internal/server/confirm_test.go
 new file mode 100644
