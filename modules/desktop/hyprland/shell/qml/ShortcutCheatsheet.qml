@@ -34,6 +34,7 @@ Item {
     readonly property string view: preferences.value("view")
     onViewChanged: {
         previewHoveredKey = "";
+        verticalColumnX = NaN;
         if (view === "keyboard")
             Qt.callLater(window.restoreCamera);
     }
@@ -72,6 +73,7 @@ Item {
     property point blockedHoverPosition: Qt.point(-1, -1)
     property bool hoverBlocked: false
     property bool restoringCamera: false
+    property real verticalColumnX: NaN
     readonly property real maximumZoom: 1600
     onZoomPercentChanged: {
         if (zoomPercent > 100)
@@ -79,10 +81,16 @@ Item {
         if (!restoringCamera && open && view === "keyboard")
             cameraSaveDelay.restart();
     }
-    onSelectedKeyChanged: if (!restoringCamera && open && view === "keyboard")
-        cameraSaveDelay.restart()
-    onLayerIndexChanged: if (!restoringCamera && open && view === "keyboard")
-        cameraSaveDelay.restart()
+    onSelectedKeyChanged: {
+        verticalColumnX = NaN;
+        if (!restoringCamera && open && view === "keyboard")
+            cameraSaveDelay.restart();
+    }
+    onLayerIndexChanged: {
+        verticalColumnX = NaN;
+        if (!restoringCamera && open && view === "keyboard")
+            cameraSaveDelay.restart();
+    }
     readonly property bool listOverflow: view === "list" && flick.contentHeight > flick.height + 1
     readonly property bool resultOverflow: view === "keyboard" && search.activeFocus && searchList.contentHeight > searchList.height + 1
     readonly property bool detailsOverflow: view === "keyboard" && !query.trim().length && detailsViewport.contentHeight > detailsViewport.height + 1
@@ -95,6 +103,7 @@ Item {
         searchIndex = 0;
         selectedEncoder = "";
         previewHoveredKey = "";
+        verticalColumnX = NaN;
     }
     property string modifierFilter: "all"
     onModifierFilterChanged: searchIndex = 0
@@ -391,16 +400,25 @@ Item {
         }
         const sx = selected.x + selected.w / 2;
         const sy = selected.y + selected.h / 2;
+        const vertical = direction === "up" || direction === "down";
+        const column = vertical && Number.isFinite(verticalColumnX) ? verticalColumnX : sx;
+        if (!vertical)
+            verticalColumnX = NaN;
         let next = null;
         let best = Infinity;
         for (const key of keys) {
-            const dx = key.x + key.w / 2 - sx;
+            const cx = key.x + key.w / 2;
+            const dx = cx - sx;
             const dy = key.y + key.h / 2 - sy;
             const along = (direction === "right" ? dx : direction === "left" ? -dx : direction === "down" ? dy : -dy);
             if (along <= 0.05)
                 continue;
-            const across = direction === "right" || direction === "left" ? dy : dx;
-            const distance = along * along + across * across * 2;
+            const angle = (key.angle || 0) * Math.PI / 180;
+            const halfWidth = (Math.abs(Math.cos(angle)) * key.w + Math.abs(Math.sin(angle)) * key.h) / 2;
+            const across = vertical ? Math.max(0, Math.abs(cx - column) - halfWidth) : dy;
+            if (vertical && along < Math.min(selected.h, key.h) / 2 && across > 0)
+                continue;
+            const distance = along * along + across * across * (vertical ? 4 : 2) + (vertical ? (cx - column) * (cx - column) * 0.01 : 0);
             if (distance < best) {
                 best = distance;
                 next = key;
@@ -408,6 +426,7 @@ Item {
         }
         if (next) {
             selectedKey = next.id;
+            verticalColumnX = vertical ? column : NaN;
             mapViewport.revealSelection();
             mapViewport.activeMap?.triggerKey(next.id);
         }
