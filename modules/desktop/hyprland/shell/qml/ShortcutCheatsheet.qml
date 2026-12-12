@@ -37,7 +37,7 @@ Item {
         if (view === "keyboard")
             Qt.callLater(window.restoreCamera);
     }
-    readonly property string boardId: preferences.value("keyboard")
+    readonly property string requestedBoardId: preferences.value("keyboard")
     readonly property var builtInProfile: parseProfile(builtInBoard.text())
     readonly property var installedBoards: {
         const profiles = parseBoardIndex(boardIndex.text());
@@ -49,10 +49,16 @@ Item {
             });
         return profiles.sort((a, b) => a.name.localeCompare(b.name));
     }
-    readonly property var keyboardProfile: {
-        const personal = parseProfile(boardFile.text());
-        return personal.keys.length ? personal : boardId === "us-ansi" ? builtInProfile : personal;
-    }
+    readonly property var loadedBoardProfile: parseProfile(boardFile.text())
+    property var keyboardProfile: ({
+            keys: [],
+            layers: []
+        })
+    readonly property string boardId: keyboardProfile.id || requestedBoardId
+    readonly property bool boardLoading: keyboardProfile.id !== requestedBoardId
+    onRequestedBoardIdChanged: activateLoadedBoard()
+    onLoadedBoardProfileChanged: activateLoadedBoard()
+    onBuiltInProfileChanged: activateLoadedBoard()
     readonly property var keyboardMatches: open && view === "keyboard" ? ShortcutMap.matches(keyboardProfile, filteredBindings, modifierFilter, layerIndex) : ({})
     readonly property var searchResults: open && view === "keyboard" && query.trim().length > 0 ? ShortcutMap.search(preparedIndex, query, modifierFilter) : []
     property int searchIndex: 0
@@ -88,8 +94,6 @@ Item {
         searchIndex = 0;
         selectedEncoder = "";
         previewHoveredKey = "";
-        if (keyboardProfile.keys.length)
-            Qt.callLater(window.restoreCamera);
     }
     property string modifierFilter: "all"
     onModifierFilterChanged: searchIndex = 0
@@ -127,10 +131,19 @@ Item {
 
     FileView {
         id: boardFile
-        path: window.configHome + "/desktop-shell/keyboards/" + window.boardId + ".json"
+        path: window.configHome + "/desktop-shell/keyboards/" + window.requestedBoardId + ".json"
         watchChanges: true
         onFileChanged: reload()
         printErrors: false
+    }
+
+    function activateLoadedBoard(): void {
+        const profile = requestedBoardId === "us-ansi" && loadedBoardProfile.id !== "us-ansi" ? builtInProfile : loadedBoardProfile;
+        if (!profile.keys.length || profile.id !== requestedBoardId || profile === keyboardProfile)
+            return;
+        cameraSaveDelay.stop();
+        keyboardProfile = profile;
+        restoreCamera(profile.id);
     }
 
     function flattenBindings(groups: var): var {
@@ -255,18 +268,22 @@ Item {
         preferences.set("cameraStates", states);
     }
 
-    function restoreCamera(): void {
-        if (!keyboardProfile.keys.length)
+    function restoreCamera(profileId = ""): void {
+        const id = profileId || boardId;
+        if (!keyboardProfile.keys.length || keyboardProfile.id !== id)
             return;
         restoringCamera = true;
-        const state = preferences.value("cameraStates")[boardId];
+        const profile = keyboardProfile;
+        const state = preferences.value("cameraStates")[id];
         zoomPercent = state?.zoom ?? 100;
         lastMagnification = state?.previousZoom ?? (zoomPercent > 100 ? zoomPercent : 200);
         layerIndex = Math.min(state?.layer ?? 0, Math.max(0, keyboardProfile.layers.length - 1));
         selectedKey = keyboardProfile.keys.some(key => key.id === state?.key) ? state.key : "";
         hoveredKey = "";
         Qt.callLater(() => {
-            if (state && window.boardId === keyboardProfile.id) {
+            if (window.keyboardProfile !== profile)
+                return;
+            if (state) {
                 mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, state.x * mapViewport.contentWidth - mapViewport.width / 2));
                 mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, state.y * mapViewport.contentHeight - mapViewport.height / 2));
             }
@@ -344,8 +361,9 @@ Item {
     function nextBoard(): void {
         if (!installedBoards.length)
             return;
+        cameraSaveDelay.stop();
         saveCamera();
-        const current = installedBoards.findIndex(board => board.id === boardId);
+        const current = installedBoards.findIndex(board => board.id === requestedBoardId);
         preferences.set("keyboard", installedBoards[(current + 1) % installedBoards.length].id);
         hoveredKey = "";
     }
@@ -1103,7 +1121,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     visible: window.keyboardProfile.keys.length === 0
-                    text: "No keyboard geometry available. The List view is always available."
+                    text: window.boardLoading ? "Loading keyboard layout…" : "No keyboard geometry available. The List view is always available."
                     color: window.theme.textMuted
                     font.family: window.runtime.fontSans
                     font.pixelSize: window.theme.fontSize(14)
