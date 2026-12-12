@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import "../../qml"
+
 FocusScope {
     id: details
     required property var panel
@@ -97,7 +99,7 @@ FocusScope {
                         color: details.theme.textStrong
                     }
                     Text {
-                        text: details.record ? details.record.kind : ""
+                        text: details.record ? (details.record.favorite ? "★ " : "") + details.record.kind + (details.record.folder ? " · " + details.record.folder : "") : ""
                         font.family: details.runtime.fontMono
                         font.pixelSize: details.theme.fontSize(12)
                         color: details.theme.textMuted
@@ -135,7 +137,7 @@ FocusScope {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: fieldCard.modelData.name
-                                width: Math.max(1, parent.width - copyAction.width - revealAction.width - parent.spacing * 2)
+                                width: Math.max(1, parent.width - copyAction.width - revealAction.width - openAction.width - parent.spacing * 3)
                                 color: details.theme.textMuted
                                 font.family: details.runtime.fontSans
                                 font.pixelSize: details.theme.fontSize(13)
@@ -154,6 +156,19 @@ FocusScope {
                                 icon: fieldCard.revealed ? "󰈈" : "󰈉"
                                 actionId: fieldCard.index === details.selectedIndex ? "BitwardenDetails.reveal" : ""
                                 onActivated: details.revealedIndex = fieldCard.revealed ? -1 : fieldCard.index
+                            }
+                            ShellAction {
+                                id: openAction
+                                visible: !!fieldCard.modelData.openable
+                                width: visible ? 114 : 0
+                                height: 44
+                                compact: true
+                                runtime: details.runtime
+                                theme: details.theme
+                                motion: details.motion
+                                title: "Open"
+                                icon: "󰖟"
+                                onActivated: details.panel.openWebsite(details.panel.detailEntry, true, Number(fieldCard.modelData.key.slice(4)))
                             }
                             ShellAction {
                                 id: copyAction
@@ -181,6 +196,32 @@ FocusScope {
                             font.family: details.runtime.fontMono
                             font.pixelSize: details.theme.fontSize(13)
                         }
+                    }
+                }
+            }
+
+            Column {
+                width: parent.width
+                spacing: details.theme.spacing2
+                visible: !!details.record && details.record.attachments && details.record.attachments.length > 0
+
+                Text {
+                    width: parent.width
+                    text: "Attachments · Open in Bitwarden to download"
+                    font.family: details.runtime.fontSans
+                    font.pixelSize: details.theme.fontSize(13)
+                    color: details.theme.textMuted
+                }
+                Repeater {
+                    model: details.record && details.record.attachments ? details.record.attachments : []
+                    delegate: Text {
+                        required property var modelData
+                        width: body.width
+                        text: modelData.name
+                        elide: Text.ElideMiddle
+                        font.family: details.runtime.fontMono
+                        font.pixelSize: details.theme.fontSize(13)
+                        color: details.theme.textStrong
                     }
                 }
             }

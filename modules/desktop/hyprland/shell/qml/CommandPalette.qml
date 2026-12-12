@@ -191,7 +191,6 @@ Item {
                 item.theme = palette.theme;
                 item.motion = palette.motion;
                 item.backend = modelData.backend || "";
-                item.detailsView = modelData.detailsView || "";
                 if (palette.activeViewId === providerId) {
                     item.query = search.text;
                     item.entered();
@@ -2300,12 +2299,13 @@ Item {
 
             Loader {
                 id: nestedDetails
-                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.detailsOpen && (!!palette.activeView.detailsComponent || palette.activeView.detailsView.length > 0)
+                readonly property string requestedSource: palette.activeView ? palette.activeView.detailSource : ""
+                active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.detailsOpen && (!!palette.activeView.detailsComponent || requestedSource.length > 0)
                 visible: active
-                sourceComponent: active && !palette.activeView.detailsView ? palette.activeView.detailsComponent : null
+                sourceComponent: active && !requestedSource ? palette.activeView.detailsComponent : null
                 function loadDetails(): void {
-                    if (active && palette.activeView && palette.activeView.detailsView)
-                        setSource(Qt.resolvedUrl(palette.activeView.detailsView), {
+                    if (active && requestedSource)
+                        setSource(Qt.resolvedUrl(requestedSource), {
                             panel: palette.activeView,
                             runtime: palette.runtime,
                             theme: palette.theme,
@@ -2313,6 +2313,8 @@ Item {
                         });
                 }
                 onActiveChanged: if (active)
+                    Qt.callLater(loadDetails)
+                onRequestedSourceChanged: if (active)
                     Qt.callLater(loadDetails)
                 Keys.priority: Keys.AfterItem
                 Keys.onPressed: event => {

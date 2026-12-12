@@ -22,6 +22,73 @@ VALID_ID = re.compile(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", re.IGNOR
 MAX_OUTPUT = 8 * 1024 * 1024
 TIMEOUTS = {0, 300, 900, 3600, 14400}
 
+GENERATOR_DEFAULTS = {
+    "kind": "password",
+    "length": 24,
+    "uppercase": True,
+    "lowercase": True,
+    "number": True,
+    "special": True,
+    "minNumber": 1,
+    "minSpecial": 1,
+    "ambiguous": True,
+    "words": 5,
+    "separator": "-",
+    "capitalize": False,
+    "includeNumber": False,
+}
+GENERATOR_SEPARATORS = {"-", "_", ".", "space", "empty"}
+
+
+def generator_options(value):
+    """Validate the entire generator configuration against the supported CLI."""
+    if not isinstance(value, dict) or set(value) != set(GENERATOR_DEFAULTS):
+        return None
+    for key, default in GENERATOR_DEFAULTS.items():
+        if type(value[key]) is not type(default):
+            return None
+    if value["kind"] not in ("password", "passphrase"):
+        return None
+    if not 5 <= value["length"] <= 128 or not 3 <= value["words"] <= 20:
+        return None
+    if value["separator"] not in GENERATOR_SEPARATORS:
+        return None
+    if not 0 <= value["minNumber"] <= value["length"] or not 0 <= value["minSpecial"] <= value["length"]:
+        return None
+    if value["minNumber"] + value["minSpecial"] > value["length"]:
+        return None
+    if not (value["uppercase"] or value["lowercase"] or value["number"] or value["special"]):
+        return None
+    if (not value["number"] and value["minNumber"]) or (not value["special"] and value["minSpecial"]):
+        return None
+    return value.copy()
+
+
+def generator_args(options):
+    """Build a fixed-allowlist invocation of Bitwarden's official generator."""
+    if options["kind"] == "passphrase":
+        result = ["generate", "--passphrase", "--words", str(options["words"]), "--separator", options["separator"]]
+        if options["capitalize"]:
+            result.append("--capitalize")
+        if options["includeNumber"]:
+            result.append("--includeNumber")
+        return result
+    result = ["generate", "--length", str(options["length"])]
+    for flag, key in (
+        ("--uppercase", "uppercase"),
+        ("--lowercase", "lowercase"),
+        ("--number", "number"),
+        ("--special", "special"),
+        ("--ambiguous", "ambiguous"),
+    ):
+        if options[key]:
+            result.append(flag)
+    if options["number"]:
+        result.extend(("--minNumber", str(options["minNumber"])))
+    if options["special"]:
+        result.extend(("--minSpecial", str(options["minSpecial"])))
+    return result
+
 
 class AuthenticationCancelledError(Exception):
     """The credential dialog was dismissed."""
@@ -144,10 +211,13 @@ def metadata(item, folders=None):
     uris = login.get("uris") if isinstance(login.get("uris"), list) else []
     url = next((safe for entry in uris if isinstance(entry, dict) if (safe := safe_uri(entry.get("uri")))), "")
     fields = []
+    for index, uri in enumerate(uris[:16]):
+        if isinstance(uri, dict) and safe_uri(uri.get("uri")):
+            fields.append({"key": f"uri:{index}", "name": "Website" if len(uris) == 1 else f"Website {index + 1}"})
     if item.get("type") == 1:
         fields.extend(
             {"key": field, "name": label}
-            for field, label in (("password", "Password"), ("username", "Username"), ("totp", "TOTP Code"))
+            for field, label in (("username", "Username"), ("password", "Password"), ("totp", "Verification Code"))
             if login.get(field)
         )
     if item.get("notes"):
@@ -174,6 +244,7 @@ def metadata(item, folders=None):
         "genericName": (("★ " if item.get("favorite") is True else "") + detail + (" · " + folder if folder else ""))[:180],
         "kind": kind,
         "favorite": item.get("favorite") is True,
+        "folder": folder,
         "icon": {1: "dialog-password", 2: "text-x-generic", 3: "x-office-address-book", 4: "contact-new", 5: "application-x-pem-key"}.get(
             item.get("type")
         ),
@@ -493,6 +564,9 @@ class Worker:
         self.cli_lock = threading.Lock()
         self.credential_lock = threading.Lock()
         self.clipboard_lock = threading.Lock()
+        self.generated = ""
+        self.generator_epoch = 0
+        self.generator_settings = self.load_generator_settings()
         self.last_status_checked = 0.0
         self.cached_status = "unavailable"
         self.keyring_saved = bool(self.session)
@@ -526,6 +600,39 @@ class Worker:
         self.last_activity = time.monotonic()
         return True
 
+    @staticmethod
+    def generator_file():
+        """Keep generator preferences separate from ephemeral generated values."""
+        return Path(environment()["BITWARDENCLI_APPDATA_DIR"]) / "generator-options.json"
+
+    def load_generator_settings(self):
+        """Restore only validated generator controls."""
+        try:
+            loaded = json.loads(self.generator_file().read_text())
+            return generator_options(loaded) or GENERATOR_DEFAULTS.copy()
+        except (OSError, ValueError, TypeError):
+            return GENERATOR_DEFAULTS.copy()
+
+    def store_generator_settings(self, settings):
+        """Persist preferences atomically without writing a generated value."""
+        target = self.generator_file()
+        temporary = target.with_suffix(".writing")
+        try:
+            temporary.write_text(json.dumps(settings))
+            temporary.chmod(0o600)
+            os.replace(temporary, target)
+            return True
+        except OSError:
+            return False
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def clear_generated(self):
+        """Erase the transient generated value and invalidate pending generations."""
+        with self.clipboard_lock, self.cache_lock:
+            self.generator_epoch += 1
+            self.generated = ""
+
     def revoke(self):
         """Immediately revoke this worker's session before external cleanup."""
         with self.clipboard_lock, self.cache_lock:
@@ -533,6 +640,8 @@ class Worker:
             self.session = None
             self.restore_pending = False
             self.keyring_saved = False
+            self.generator_epoch += 1
+            self.generated = ""
             self.refresh_generation += 1
             self.auth_generation += 1
             self.items = []
@@ -734,11 +843,13 @@ class Worker:
                 if not isinstance(item, dict) or not VALID_ID.fullmatch(str(item.get("id", ""))):
                     continue
                 login = item.get("login") if isinstance(item.get("login"), dict) else {}
-                for entry in login.get("uris") if isinstance(login.get("uris"), list) else []:
-                    uri = safe_uri(entry.get("uri"), include_path=True) if isinstance(entry, dict) else ""
-                    if uri:
-                        urls[str(item["id"])] = uri
-                        break
+                uris = login.get("uris") if isinstance(login.get("uris"), list) else []
+                urls[str(item["id"])] = [
+                    safe_uri(entry.get("uri"), include_path=True) if isinstance(entry, dict) else "" for entry in uris[:16]
+                ]
+                names = search_terms[str(item["id"])]
+                names += " " + " ".join(urlsplit(uri).hostname or "" for uri in urls[str(item["id"])] if uri)
+                search_terms[str(item["id"])] = names
             with self.cache_lock:
                 if self.refresh_generation != generation or self.session != session or self.cached_status != "unlocked":
                     return False
@@ -852,6 +963,14 @@ class Worker:
                     item = json.loads(bw("get", "item", ident, session=session))
                     if field == "notes":
                         secret = item.get("notes")
+                    elif field.startswith("uri:"):
+                        index = int(field.split(":", 1)[1])
+                        uris = (item.get("login") or {}).get("uris") or []
+                        secret = (
+                            safe_uri(uris[index].get("uri"), include_path=True)
+                            if index < len(uris) and isinstance(uris[index], dict)
+                            else None
+                        )
                     elif field.startswith("custom:"):
                         index = int(field.split(":", 1)[1])
                         selected = (item.get("fields") or [])[index]
@@ -908,7 +1027,16 @@ class Worker:
             for field in entry["fields"]:
                 key = field["key"]
                 if key == "totp":
-                    continue  # Generate time-dependent codes only through Copy.
+                    fields.append({"key": key, "name": field["name"], "value": "Copy current code", "concealed": False, "actionOnly": True})
+                    continue
+                if key.startswith("uri:"):
+                    index = int(key.split(":", 1)[1])
+                    uris = (item.get("login") or {}).get("uris") or []
+                    if index < len(uris) and isinstance(uris[index], dict):
+                        uri = safe_uri(uris[index].get("uri"), include_path=True)
+                        if uri:
+                            fields.append({"key": key, "name": field["name"], "value": uri, "concealed": False, "openable": True})
+                    continue
                 if key in ("username", "password"):
                     value = (item.get("login") or {}).get(key)
                 elif key == "notes":
@@ -944,38 +1072,61 @@ class Worker:
             if self.refresh_generation != generation or self.session != session:
                 return None
             self.touch()
-            return {"id": ident, "name": entry["name"], "kind": entry["kind"], "fields": fields, "url": entry.get("url") or ""}
+            return {
+                "id": ident,
+                "name": entry["name"],
+                "kind": entry["kind"],
+                "folder": entry["folder"],
+                "favorite": entry["favorite"],
+                "fields": fields,
+                "attachments": [
+                    {"name": str(attachment.get("fileName") or "Attachment")[:200], "id": str(attachment["id"])}
+                    for attachment in (item.get("attachments") or [])
+                    if isinstance(attachment, dict) and isinstance(attachment.get("id"), str)
+                ][:16],
+            }
         except (IndexError, KeyError, OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
             return None
 
-    def generate(self, kind):
-        """Use the Bitwarden CLI's generator, not a second random implementation."""
-        generation = self.refresh_generation
-        if self.status() != "unlocked" or generation != self.refresh_generation or kind not in ("password", "passphrase"):
-            return False
+    def generate(self, requested):
+        """Use Bitwarden's generator without requiring an unlocked vault."""
+        settings = generator_options(requested)
+        if settings is None:
+            return None
+        with self.cache_lock:
+            self.generator_epoch += 1
+            epoch = self.generator_epoch
+        self.store_generator_settings(settings)
+        self.generator_settings = settings
         try:
-            args = (
-                ("generate", "-u", "-l", "-n", "-s", "--length", "24")
-                if kind == "password"
-                else ("generate", "--passphrase", "--words", "5", "--separator", "-")
-            )
-            value = bw(*args).strip()
-            if self.refresh_generation != generation or self.cached_status != "unlocked":
-                return False
-            with self.clipboard_lock:
-                if self.refresh_generation != generation or self.cached_status != "unlocked":
-                    return False
-                copied = self.private_copy(value)
-            if copied:
-                self.touch()
-                return True
-        except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            pass
-        return False
+            value = bw(*generator_args(settings)).strip()
+            if not 0 < len(value.encode("utf-8")) <= 4096:
+                return None
+            with self.clipboard_lock, self.cache_lock:
+                if epoch != self.generator_epoch:
+                    return None
+                self.generated = value
+            self.touch()
+            return value
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            return None
 
-    def open_url(self, ident):
-        """Open the saved website path without disclosing it to QML."""
-        if self.status() != "unlocked" or not (url := self.urls.get(ident)):
+    def copy_generated(self):
+        """Copy the last generation without round-tripping plaintext through QML."""
+        try:
+            with self.clipboard_lock:
+                if not self.generated:
+                    return False
+                return self.private_copy(self.generated)
+        except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return False
+
+    def open_url(self, ident, index=0):
+        """Open a selected validated login URI without exporting it to QML."""
+        if type(index) is not int or index < 0 or index >= 16 or self.status() != "unlocked":
+            return False
+        values = self.urls.get(ident) or []
+        if index >= len(values) or not (url := values[index]):
             return False
         try:
             requested = asyncio.run(open_browser_url(url))
@@ -1070,6 +1221,16 @@ class Worker:
             reply["state"] = state
             reply["indexReady"] = self.last_refresh > 0
             reply["stale"] = state == "unlocked" and (not self.last_refresh or time.monotonic() - self.last_refresh >= 300)
+        elif op == "generator_settings":
+            reply["options"] = self.generator_settings
+        elif op == "set_generator_settings":
+            settings = generator_options(request.get("options"))
+            reply["ok"] = settings is not None and self.store_generator_settings(settings)
+            if reply["ok"]:
+                self.generator_settings = settings
+        elif op == "clear_generated":
+            self.clear_generated()
+            reply["ok"] = True
         elif op == "set_timeout":
             reply["ok"] = self.set_timeout(request.get("seconds"))
             reply["timeout"] = self.timeout_seconds
@@ -1082,7 +1243,7 @@ class Worker:
         elif op == "refresh" or op == "sync":
             self.refresh_async(request)
             return
-        elif op in ("copy", "details", "generate", "open"):
+        elif op in ("copy", "details", "generate", "copy_generated", "open"):
             generation = self.refresh_generation
 
             def run():
@@ -1093,11 +1254,15 @@ class Worker:
                     result["details"] = self.details(str(request.get("item", "")))
                     result["ok"] = result["details"] is not None
                 elif op == "generate":
-                    result["ok"] = self.generate(request.get("kind"))
+                    result["value"] = self.generate(request.get("options"))
+                    result["ok"] = result["value"] is not None
+                elif op == "copy_generated":
+                    result["ok"] = self.copy_generated()
                 else:
-                    result["ok"] = self.open_url(str(request.get("item", "")))
-                if generation == self.refresh_generation:
-                    result["state"] = self.cached_status
+                    result["ok"] = self.open_url(str(request.get("item", "")), request.get("uriIndex", 0))
+                if op in ("generate", "copy_generated") or generation == self.refresh_generation:
+                    if op not in ("generate", "copy_generated"):
+                        result["state"] = self.cached_status
                     self.send(result)
 
             threading.Thread(target=run, daemon=True).start()

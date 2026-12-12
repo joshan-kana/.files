@@ -856,6 +856,10 @@
           "BitwardenView.logout" = "E";
           "BitwardenView.timeout" = "R";
           "BitwardenView.generate" = "T";
+          "BitwardenGenerator.generate" = "G";
+          "BitwardenGenerator.copy" = "C";
+          "BitwardenGenerator.reveal" = "V";
+          "BitwardenGenerator.mode" = "T";
           "ClipboardPaletteView.all" = "Q";
           "ClipboardPaletteView.text" = "W";
           "ClipboardPaletteView.images" = "E";

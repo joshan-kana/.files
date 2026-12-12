@@ -628,7 +628,6 @@ ShellRoot {
                     keywords: entry.keywords,
                     backend: entry.backend,
                     keepAlive: entry.keepAlive === true,
-                    detailsView: entry.detailsView || "",
                     view: Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") ? "file://" + Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") + "/" + entry.source : entry.view
                 })))
         parent: modalHost.contentItem

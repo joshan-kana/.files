@@ -35,7 +35,16 @@ PaletteView {
         }
     ]
 
-    detailsFooterHints: vault.runtime ? [
+    detailsFooterHints: vault.runtime ? detailMode === "generator" ? [
+        {
+            shortcut: vault.runtime.shellHint("BitwardenGenerator.generate"),
+            label: "Generate"
+        },
+        {
+            shortcut: vault.runtime.shellHint("BitwardenGenerator.copy"),
+            label: "Copy"
+        }
+    ] : [
         {
             shortcut: vault.runtime.shellHint("BitwardenDetails.select"),
             label: "Field"
@@ -45,7 +54,24 @@ PaletteView {
             label: "Page"
         }
     ] : []
-    detailsHelpBindings: vault.runtime ? [
+    detailsHelpBindings: vault.runtime ? detailMode === "generator" ? [
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.generate"),
+            action: "Generate new value"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.copy"),
+            action: "Copy generated value"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.reveal"),
+            action: "Show or conceal generated value"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenGenerator.mode"),
+            action: "Switch password and passphrase"
+        }
+    ] : [
         {
             key: vault.runtime.shellHint("BitwardenDetails.select"),
             action: "Select record field"
@@ -70,6 +96,14 @@ PaletteView {
     property bool refreshing: false
     property bool hasIndex: false
     property var detailEntry: null
+    property string detailMode: "record"
+    property var generatorOptions: ({})
+    readonly property bool generatorReady: Object.keys(generatorOptions).length > 0
+    property string generatorValue: ""
+    property string generatorMessage: ""
+    property bool generatorBusy: false
+    property int generatorRequest: 0
+    property int generatorCopyRequest: 0
     property int currentDetail: 0
     property string vaultState: "loading"
     property string statusMessage: ""
@@ -231,6 +265,8 @@ PaletteView {
     }
 
     function entered(): void {
+        if (!generatorReady)
+            send("generator_settings");
         suspendedDetailEntry = null;
         workerEnabled = true;
         visibleNow = true;
@@ -262,16 +298,66 @@ PaletteView {
     }
 
     function closeDetails(): void {
+        if (detailMode === "generator") {
+            send("clear_generated");
+            generatorRequest = 0;
+            generatorCopyRequest = 0;
+            generatorBusy = false;
+            generatorValue = "";
+            generatorMessage = "";
+        }
         detailsOpen = false;
         detailData = null;
         detailEntry = null;
         currentDetail = 0;
+        detailMode = "record";
+        detailSource = "";
+    }
+
+    function setGeneratorOption(key: string, value: var): void {
+        if (!generatorReady || generatorBusy)
+            return;
+        generatorValue = "";
+        generatorMessage = "";
+        send("clear_generated");
+        generatorOptions = Object.assign({}, generatorOptions, {
+            [key]: value
+        });
+        send("set_generator_settings", {
+            options: generatorOptions
+        });
+    }
+
+    function generateValue(): void {
+        if (!generatorReady || generatorBusy)
+            return;
+        const request = send("generate", {
+            options: generatorOptions
+        });
+        if (request < 0) {
+            generatorMessage = "GENERATOR UNAVAILABLE";
+            return;
+        }
+        generatorRequest = request;
+        generatorBusy = true;
+        generatorValue = "";
+        generatorMessage = "GENERATING";
+    }
+
+    function copyGenerated(): void {
+        if (!generatorValue.length || generatorBusy)
+            return;
+        const request = send("copy_generated");
+        generatorCopyRequest = request > 0 ? request : 0;
+        generatorMessage = request > 0 ? "COPYING" : "COPY UNAVAILABLE";
     }
 
     function openDetails(entry: var): void {
         if (!ready || !entry || !entry.id)
             return;
         closeDetails();
+        detailMode = "record";
+        detailSource = Qt.resolvedUrl("BitwardenDetails.qml").toString();
         const id = send("details", {
             item: entry.id
         });
@@ -315,20 +401,6 @@ PaletteView {
         if (promptId === -11) {
             if (!cancelled && value === "yes")
                 send("logout");
-            return;
-        }
-        if (promptId === -13) {
-            if (!cancelled && ["password", "passphrase"].includes(value)) {
-                const id = send("generate", {
-                    kind: value
-                });
-                if (id > 0) {
-                    pendingOperations[id] = {
-                        type: "generate"
-                    };
-                    statusMessage = "GENERATING";
-                }
-            }
             return;
         }
         const result = send("prompt_reply", {
@@ -400,21 +472,12 @@ PaletteView {
     }
 
     function chooseGenerator(): void {
-        promptRequested({
-            id: -13,
-            kind: "choice",
-            title: "Generate and copy",
-            choices: [
-                {
-                    value: "password",
-                    label: "24-character password"
-                },
-                {
-                    value: "passphrase",
-                    label: "Five-word passphrase"
-                }
-            ]
-        });
+        closeDetails();
+        detailMode = "generator";
+        detailSource = Qt.resolvedUrl("BitwardenGenerator.qml").toString();
+        detailsOpen = true;
+        if (!generatorReady)
+            send("generator_settings");
     }
 
     function confirmSignOut(): void {
@@ -435,11 +498,12 @@ PaletteView {
         });
     }
 
-    function openWebsite(entry: var, keepOpen: bool): void {
-        if (!entry || !entry.url || !ready)
+    function openWebsite(entry: var, keepOpen: bool, uriIndex = 0): void {
+        if (!entry || !entry.id || !ready)
             return;
         const id = send("open", {
-            item: entry.id
+            item: entry.id,
+            uriIndex: uriIndex
         });
         if (id >= 0)
             pendingOperations[id] = {
@@ -521,39 +585,40 @@ PaletteView {
         }
     }
 
-    toolbarActions: vault.ready ? [
-        {
-            title: "Sync",
-            icon: "󰑐",
-            action: "sync",
-            actionId: "BitwardenView.sync"
-        },
-        {
-            title: "Lock",
-            icon: "󰌾",
-            action: "lock",
-            actionId: "BitwardenView.lock"
-        },
-        {
-            title: "Sign out",
-            icon: "󰍃",
-            action: "logout",
-            actionId: "BitwardenView.logout"
-        },
-        {
-            title: vault.timeoutLabel,
-            icon: "󰔟",
-            action: "timeout",
-            actionId: "BitwardenView.timeout"
-        },
+    toolbarActions: (vault.ready ? [
+            {
+                title: "Sync",
+                icon: "󰑐",
+                action: "sync",
+                actionId: "BitwardenView.sync"
+            },
+            {
+                title: "Lock",
+                icon: "󰌾",
+                action: "lock",
+                actionId: "BitwardenView.lock"
+            },
+            {
+                title: "Sign out",
+                icon: "󰍃",
+                action: "logout",
+                actionId: "BitwardenView.logout"
+            },
+            {
+                title: vault.timeoutLabel,
+                icon: "󰔟",
+                action: "timeout",
+                actionId: "BitwardenView.timeout"
+            }
+        ] : []).concat([
         {
             title: "Generate",
             icon: "󰌆",
             action: "generate",
             actionId: "BitwardenView.generate"
         }
-    ] : []
-    toolbarHeight: vault.ready ? 44 : 0
+    ])
+    toolbarHeight: 44
     onToolbarAction: action => {
         if (action === "sync")
             refreshVault(true);
@@ -580,6 +645,22 @@ PaletteView {
         if (message.event === "prompt") {
             if (authenticationRequest > 0 && message.prompt)
                 promptRequested(message.prompt);
+            return;
+        }
+        if (message.options && typeof message.options === "object") {
+            generatorOptions = message.options;
+            return;
+        }
+        if (message.id === generatorRequest && generatorRequest > 0) {
+            generatorRequest = 0;
+            generatorBusy = false;
+            generatorValue = message.ok === true && typeof message.value === "string" ? message.value : "";
+            generatorMessage = message.ok === true ? "GENERATED" : "GENERATION FAILED";
+            return;
+        }
+        if (message.id === generatorCopyRequest && generatorCopyRequest > 0) {
+            generatorCopyRequest = 0;
+            generatorMessage = message.ok === true ? "COPIED SECURELY" : "COPY FAILED";
             return;
         }
         if (message.timeout !== undefined)
@@ -665,8 +746,6 @@ PaletteView {
                     vault.closeRequested();
             } else if (pending.type === "lock") {
                 statusMessage = message.ok ? "VAULT LOCKED" : "LOCK FAILED · CHECK BITWARDEN";
-            } else if (pending.type === "generate") {
-                statusMessage = message.ok ? "GENERATED · COPIED SECURELY" : "GENERATION FAILED";
             } else if (pending.type === "open") {
                 if (message.ok) {
                     if (!pending.keepOpen)

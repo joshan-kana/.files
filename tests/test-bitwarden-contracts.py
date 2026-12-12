@@ -62,6 +62,9 @@ class BitwardenContracts(unittest.TestCase):
         worker.cli_lock = threading.Lock()
         worker.credential_lock = threading.Lock()
         worker.clipboard_lock = threading.Lock()
+        worker.generator_epoch = 0
+        worker.generated = ""
+        worker.generator_settings = self.adapter.GENERATOR_DEFAULTS.copy()
         worker.authenticating = False
         worker.keyring_saved = True
         worker.items = [entry] if entry else []
@@ -79,6 +82,102 @@ class BitwardenContracts(unittest.TestCase):
         worker.touch = lambda: None
         worker.status = lambda: "unlocked"
         return worker
+
+    def test_generator_options_reject_invalid_input(self):
+        """A caller cannot bypass CLI feature constraints or inject arguments."""
+        defaults = self.adapter.GENERATOR_DEFAULTS.copy()
+        self.assertEqual(self.adapter.generator_options(defaults), defaults)
+        for changes in (
+            {"length": 4},
+            {"length": 129},
+            {"words": 2},
+            {"words": 21},
+            {"special": False},
+            {"uppercase": False, "lowercase": False, "number": False, "special": False},
+            {"minNumber": -1},
+            {"minNumber": 25},
+            {"minNumber": 20, "minSpecial": 20},
+            {"separator": "--nointeraction"},
+            {"separator": "line\nbreak"},
+            {"length": True},
+            {"kind": "username"},
+        ):
+            with self.subTest(changes=changes):
+                self.assertIsNone(self.adapter.generator_options({**defaults, **changes}))
+        self.assertIsNone(self.adapter.generator_options({**defaults, "unexpected": 1}))
+
+    def test_generator_uses_cli_controls_without_vault_session(self):
+        """Generation calls only the native CLI and never persists generated values."""
+        worker = self.new_worker()
+        worker.session = None
+        settings = {
+            **self.adapter.GENERATOR_DEFAULTS,
+            "kind": "password",
+            "length": 32,
+            "uppercase": False,
+            "minNumber": 2,
+            "minSpecial": 3,
+        }
+        worker.store_generator_settings = lambda options: True
+        with patch.object(self.adapter, "bw", return_value=SECRET) as cli:
+            self.assertEqual(worker.generate(settings), SECRET)
+        self.assertEqual(worker.generated, SECRET)
+        cli.assert_called_once_with(
+            "generate",
+            "--length",
+            "32",
+            "--lowercase",
+            "--number",
+            "--special",
+            "--ambiguous",
+            "--minNumber",
+            "2",
+            "--minSpecial",
+            "3",
+        )
+        with patch.object(worker, "private_copy", return_value=True) as copied:
+            self.assertTrue(worker.copy_generated())
+            copied.assert_called_once_with(SECRET)
+        worker.clear_generated()
+        self.assertFalse(worker.copy_generated())
+
+    def test_passphrase_generation_supports_independent_settings(self):
+        """Passphrase-specific flags are not mixed with password flags."""
+        worker = self.new_worker()
+        worker.session = None
+        worker.store_generator_settings = lambda options: True
+        settings = {
+            **self.adapter.GENERATOR_DEFAULTS,
+            "kind": "passphrase",
+            "words": 7,
+            "separator": "space",
+            "capitalize": True,
+            "includeNumber": True,
+        }
+        with patch.object(self.adapter, "bw", return_value=SECRET) as cli:
+            self.assertEqual(worker.generate(settings), SECRET)
+        cli.assert_called_once_with("generate", "--passphrase", "--words", "7", "--separator", "space", "--capitalize", "--includeNumber")
+
+    def test_login_field_order_and_all_websites(self):
+        """Expose actionable URIs without leaking credentials into the index."""
+        entry = self.adapter.metadata(
+            {
+                "id": IDENT,
+                "name": "Example",
+                "type": 1,
+                "login": {
+                    "username": "alice",
+                    "password": SECRET,
+                    "totp": "secret",
+                    "uris": [{"uri": "https://example.com/sign-in"}, {"uri": "https://second.example.org"}, {"uri": "javascript:alert(1)"}],
+                },
+            }
+        )
+        keys = [field["key"] for field in entry["fields"]]
+        self.assertEqual(keys[:5], ["uri:0", "uri:1", "username", "password", "totp"])
+        self.assertNotIn(SECRET, json.dumps(entry))
+        self.assertNotIn("sign-in", json.dumps(entry))
+        self.assertNotIn("uri:2", keys)
 
     def test_all_vault_types_expose_only_field_labels(self):
         """Metadata must never send decrypted notes, card numbers or keys to QML."""
@@ -577,17 +676,22 @@ class BitwardenContracts(unittest.TestCase):
         self.assertEqual(worker.cached_status, "locked")
         self.assertEqual(worker.items, [])
 
-    def test_generator_uses_native_cli_and_private_clipboard(self):
-        """Do not implement a second random source or disclose generated text."""
+    def test_generator_keeps_copy_explicit_and_uses_cli(self):
+        """The official generator supplies values; clipboard writes require Copy."""
         worker = self.new_worker()
+        worker.session = None
+        worker.store_generator_settings = lambda options: True
+        settings = {**self.adapter.GENERATOR_DEFAULTS, "kind": "passphrase"}
         with (
             patch.object(self.adapter, "bw", return_value=SECRET + "\n") as cli,
             patch.object(worker, "private_copy", return_value=True) as copied,
         ):
-            self.assertTrue(worker.generate("passphrase"))
+            self.assertEqual(worker.generate(settings), SECRET)
             self.assertIn("--passphrase", cli.call_args.args)
+            copied.assert_not_called()
+            self.assertTrue(worker.copy_generated())
             copied.assert_called_once_with(SECRET)
-            self.assertFalse(worker.generate("unknown"))
+            self.assertIsNone(worker.generate({"kind": "invalid"}))
 
 
 if __name__ == "__main__":

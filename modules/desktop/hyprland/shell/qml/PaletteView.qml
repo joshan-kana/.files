@@ -20,12 +20,13 @@ Item {
     property bool detailsOpen: false
     property var detailData: null
     property Component detailsComponent: null
-    property string detailsView: ""
+    property string detailSource: ""
     property var detailsHelpBindings: []
     property var detailsFooterHints: []
     function closeDetails(): void {
         detailsOpen = false;
         detailData = null;
+        detailSource = "";
     }
     property Component previewComponent: null
     property bool previewVisible: false
