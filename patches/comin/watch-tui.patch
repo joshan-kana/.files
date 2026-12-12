@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..6decdd7 100644
+index db47699..fa5b072 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,25 @@ import (
@@ -239,13 +239,13 @@ index db47699..6decdd7 100644
 +	}
 +	switch {
 +	case g.EvalStatus == store.EvalCanceled.String():
-+		m.notice = "Evaluation canceled · superseded by newer revision"
++		m.notice = "Evaluation canceled"
 +		m.trackedAction = ""
 +	case g.EvalStatus == store.EvalFailed.String():
 +		m.notice = "Evaluation failed · " + g.EvalErr
 +		m.trackedAction = ""
 +	case g.BuildStatus == store.BuildCanceled.String():
-+		m.notice = "Build canceled · superseded by newer revision"
++		m.notice = "Build canceled"
 +		m.trackedAction = ""
 +	case g.BuildStatus == store.BuildFailed.String():
 +		m.notice = "Build failed · " + g.BuildErr
@@ -1192,7 +1192,7 @@ index 0000000..d6fddf8
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..2fc12e2
+index 0000000..bde6416
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
 @@ -0,0 +1,840 @@
@@ -2018,8 +2018,8 @@ index 0000000..2fc12e2
 +		generation *protobuf.Generation
 +		expected   string
 +	}{
-+		{name: "evaluation canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "canceled", EvalErr: "context canceled"}, expected: "Evaluation canceled · superseded by newer revision"},
-+		{name: "build canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluated", BuildStatus: "canceled", BuildErr: "context canceled"}, expected: "Build canceled · superseded by newer revision"},
++		{name: "evaluation canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "canceled", EvalErr: "context canceled"}, expected: "Evaluation canceled"},
++		{name: "build canceled", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluated", BuildStatus: "canceled", BuildErr: "context canceled"}, expected: "Build canceled"},
 +		{name: "evaluation genuinely failed", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "failed", EvalErr: "evaluation error"}, expected: "Evaluation failed · evaluation error"},
 +		{name: "build genuinely failed", generation: &protobuf.Generation{Uuid: "requested", EvalStatus: "evaluated", BuildStatus: "failed", BuildErr: "build error"}, expected: "Build failed · build error"},
 +	}
@@ -2035,6 +2035,43 @@ index 0000000..2fc12e2
 +			}
 +		})
 +	}
++}
+diff --git a/internal/builder/builder_test.go b/internal/builder/builder_test.go
+index ac6cdf9..15164aa 100644
+--- a/internal/builder/builder_test.go
++++ b/internal/builder/builder_test.go
+@@ -607,3 +607,32 @@ func TestManualBuildRetry(t *testing.T) {
+ 	assert.Nil(t, pendingRetry)
+ 	assert.ErrorContains(t, builder.RetryBuild(context.Background()), "no failed build")
+ }
++
++func TestSuspendingBuildDoesNotRequireNewRevision(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	dir := t.TempDir()
++	st, err := store.New(bk, dir+"/state.json", dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	executor := NewExecutorMock(false)
++	builder := New(st, executor, bk, "", "", "", "host", false, 4*time.Second, 4*time.Second, 0, 30*time.Second, "")
++	generation := st.NewGeneration("host", "", "", &protobuf.GitRepositoryStatus{SelectedCommitId: "current"}, 1)
++	if err := builder.Eval(t.Context(), &generation); err != nil {
++		t.Fatal(err)
++	}
++	executor.evalDone <- struct{}{}
++	<-builder.EvaluationDone
++	builder.SubmitBuild(t.Context(), generation.Uuid)
++	if err := builder.Suspend(); err != nil {
++		t.Fatal(err)
++	}
++	updated, err := st.GenerationGet(generation.Uuid)
++	if err != nil {
++		t.Fatal(err)
++	}
++	assert.Equal(t, store.BuildCanceled.String(), updated.BuildStatus)
++	assert.Equal(t, "current", updated.Source.GetGit().SelectedCommitId)
 +}
 diff --git a/internal/manager/confirmer.go b/internal/manager/confirmer.go
 index fb0ad62..5952406 100644
