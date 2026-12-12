@@ -133,16 +133,18 @@ FocusScope {
             return;
         if (value === false && ["uppercase", "lowercase", "number", "special"].includes(key) && !["uppercase", "lowercase", "number", "special"].some(other => other !== key && generator.options[other]))
             return;
+        const next = Object.assign({}, generator.options, {
+            [key]: value
+        });
         if (key === "length") {
-            const minNum = Math.min(generator.options.minNumber, Math.max(0, value - generator.options.minSpecial));
-            generator.panel.setGeneratorOption("minNumber", minNum);
-            generator.panel.setGeneratorOption("minSpecial", Math.min(generator.options.minSpecial, value - minNum));
+            next.minNumber = Math.min(next.minNumber, Math.max(0, value - next.minSpecial));
+            next.minSpecial = Math.min(next.minSpecial, value - next.minNumber);
         }
         if (key === "number" && value === false)
-            generator.panel.setGeneratorOption("minNumber", 0);
+            next.minNumber = 0;
         if (key === "special" && value === false)
-            generator.panel.setGeneratorOption("minSpecial", 0);
-        generator.panel.setGeneratorOption(key, value);
+            next.minSpecial = 0;
+        generator.panel.setGeneratorOptions(next);
     }
 
     function adjust(index: int, direction: int): void {

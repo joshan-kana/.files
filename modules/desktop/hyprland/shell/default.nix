@@ -1644,10 +1644,11 @@ in
         cp -r ${./qml}/. "$out/qml/"
         ${lib.concatMapStringsSep "\n" (entry: ''
           mkdir -p "$out/${builtins.dirOf entry.source}"
+          test ! -e "$out/${entry.source}"
           cp ${entry.view} "$out/${entry.source}"
           ${lib.concatMapStringsSep "\n" (file: ''
-            # Provider details share the root QML type registry at runtime.
-            sed '/^import "\.\.\/\.\.\/qml"$/d' ${file} > "$out/qml/${builtins.baseNameOf file}"
+            test ! -e "$out/${builtins.dirOf entry.source}/${builtins.baseNameOf file}"
+            cp ${file} "$out/${builtins.dirOf entry.source}/${builtins.baseNameOf file}"
           '') (entry.extraQml or [ ])}
         '') paletteIntegrations}
       '';

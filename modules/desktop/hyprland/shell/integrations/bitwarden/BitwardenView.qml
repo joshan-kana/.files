@@ -114,6 +114,8 @@ PaletteView {
     property bool generatorBusy: false
     property int generatorRequest: 0
     property int generatorCopyRequest: 0
+    property int generatorSettingsRequest: 0
+    property int generatorSettingsRefresh: 0
     property int currentDetail: 0
     property string vaultState: "loading"
     property string statusMessage: ""
@@ -146,6 +148,9 @@ PaletteView {
                 vault.workerEnabled = false;
                 vault.authenticationRequest = 0;
                 vault.pendingOperations = ({});
+                vault.generatorSettingsRequest = 0;
+                vault.generatorSettingsRefresh = 0;
+                vault.generatorOptions = ({});
                 vault.refreshing = false;
                 vault.currentRefresh = 0;
                 vault.currentSearch = 0;
@@ -269,14 +274,14 @@ PaletteView {
     function resume(): void {
         visibleNow = true;
         authenticateOnEntry = false;
+        generatorSettingsRefresh = send("generator_settings");
         resumeStatusRequest = send("status");
         if (resumeStatusRequest < 0)
             statusMessage = "BITWARDEN UNAVAILABLE";
     }
 
     function entered(): void {
-        if (!generatorReady)
-            send("generator_settings");
+        generatorSettingsRefresh = send("generator_settings");
         suspendedDetailEntry = null;
         workerEnabled = true;
         visibleNow = true;
@@ -304,6 +309,8 @@ PaletteView {
         resumeStatusRequest = 0;
         suspendedDetailEntry = null;
         authenticationRequest = 0;
+        generatorSettingsRequest = 0;
+        generatorSettingsRefresh = 0;
         pendingOperations = ({});
     }
 
@@ -324,18 +331,21 @@ PaletteView {
         detailSource = "";
     }
 
-    function setGeneratorOption(key: string, value: var): void {
+    function setGeneratorOptions(options: var): void {
         if (!generatorReady || generatorBusy)
             return;
+        const request = send("set_generator_settings", {
+            options: options
+        });
+        if (request < 0) {
+            generatorMessage = "SETTINGS NOT SAVED";
+            return;
+        }
+        generatorSettingsRequest = request;
         generatorValue = "";
         generatorMessage = "";
         send("clear_generated");
-        generatorOptions = Object.assign({}, generatorOptions, {
-            [key]: value
-        });
-        send("set_generator_settings", {
-            options: generatorOptions
-        });
+        generatorOptions = options;
     }
 
     function generateValue(): void {
@@ -367,7 +377,7 @@ PaletteView {
             return;
         closeDetails();
         detailMode = "record";
-        detailSource = "BitwardenDetails.qml";
+        detailSource = Qt.resolvedUrl("BitwardenDetails.qml").toString();
         const id = send("details", {
             item: entry.id
         });
@@ -492,10 +502,10 @@ PaletteView {
     function chooseGenerator(): void {
         closeDetails();
         detailMode = "generator";
-        detailSource = "BitwardenGenerator.qml";
+        detailSource = Qt.resolvedUrl("BitwardenGenerator.qml").toString();
         detailsOpen = true;
         if (!generatorReady)
-            send("generator_settings");
+            generatorSettingsRefresh = send("generator_settings");
     }
 
     function confirmSignOut(): void {
@@ -665,8 +675,19 @@ PaletteView {
                 promptRequested(message.prompt);
             return;
         }
+        if (message.id === generatorSettingsRequest && generatorSettingsRequest > 0) {
+            generatorSettingsRequest = 0;
+            if (message.ok !== true) {
+                generatorMessage = "SETTINGS NOT SAVED";
+                generatorSettingsRefresh = send("generator_settings");
+            }
+            return;
+        }
         if (message.options && typeof message.options === "object") {
-            generatorOptions = message.options;
+            if (message.id === generatorSettingsRefresh && generatorSettingsRequest === 0) {
+                generatorOptions = message.options;
+                generatorSettingsRefresh = 0;
+            }
             return;
         }
         if (message.id === generatorRequest && generatorRequest > 0) {
@@ -686,6 +707,8 @@ PaletteView {
         if (message.remembered === true)
             saveFailed = false;
         if (message.event === "ready" || message.event === "authentication") {
+            if (message.event === "ready" && !generatorReady)
+                generatorSettingsRefresh = send("generator_settings");
             if (message.event === "authentication" && message.result === "success")
                 saveFailed = message.remembered === false;
             if (message.event === "authentication") {
@@ -700,7 +723,8 @@ PaletteView {
                     refreshVault();
             } else {
                 refreshFailed = false;
-                closeDetails();
+                if (detailMode !== "generator")
+                    closeDetails();
                 hasIndex = false;
                 matches = [];
             }
@@ -726,7 +750,8 @@ PaletteView {
             refreshing = false;
             currentRefresh = 0;
             currentSearch = 0;
-            closeDetails();
+            if (detailMode !== "generator")
+                closeDetails();
             hasIndex = false;
             matches = [];
             matchesQuery = "";

@@ -2341,7 +2341,7 @@ Item {
                 sourceComponent: active && !requestedSource ? palette.activeView.detailsComponent : null
                 function loadDetails(): void {
                     if (active && requestedSource)
-                        setSource(Qt.resolvedUrl(requestedSource), {
+                        setSource(requestedSource, {
                             panel: palette.activeView,
                             runtime: palette.runtime,
                             theme: palette.theme,

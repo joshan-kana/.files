@@ -1,5 +1,3 @@
 _:
 
-{
-  bitwarden = import ./bitwarden;
-}
+builtins.mapAttrs (_: entry: entry.scope) (import ./registry.nix)

@@ -845,23 +845,7 @@
           "OverviewPanel.layoutDefault" = "SHIFT+R";
           "OverviewPanel.workspace" = "1–0";
         };
-        palette = {
-          "BitwardenDetails.copy" = "ENTER";
-          "BitwardenDetails.copyAlternate" = "C";
-          "BitwardenDetails.reveal" = "R";
-          "BitwardenDetails.select" = "NAV_VERTICAL";
-          "BitwardenDetails.page" = "U/D · PGUP/PGDN";
-          "BitwardenView.sync" = "Q";
-          "BitwardenView.lock" = "W";
-          "BitwardenView.logout" = "E";
-          "BitwardenView.timeout" = "R";
-          "BitwardenView.generate" = "T";
-          "BitwardenGenerator.select" = "NAV_VERTICAL";
-          "BitwardenGenerator.adjust" = "NAV_HORIZONTAL";
-          "BitwardenGenerator.generate" = "G";
-          "BitwardenGenerator.copy" = "C";
-          "BitwardenGenerator.reveal" = "V";
-          "BitwardenGenerator.mode" = "T";
+        palette = (import ./integrations/keybindings.nix) // {
           "ClipboardPaletteView.all" = "Q";
           "ClipboardPaletteView.text" = "W";
           "ClipboardPaletteView.images" = "E";
