@@ -132,17 +132,17 @@ in
       h = "uwsm start hyprland.desktop";
     };
 
-    # The PAM-started secret daemon needs the compositor socket before it
-    # can initialize Qt; UWSM signals readiness through waitenv.
+    # Initialize the PAM wallet once per login after Wayland is ready,
+    # independently of later graphical-session restarts.
     systemd.user.services.kwallet-pam-init = {
       Unit = {
         Description = "Initialize KWallet from PAM login";
         ConditionEnvironment = "PAM_KWALLET5_LOGIN";
         After = [ "wayland-session-waitenv.service" ];
-        PartOf = [ "graphical-session.target" ];
       };
       Service = {
         Type = "oneshot";
+        RemainAfterExit = true;
         ExecStart = "${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init";
       };
       Install.WantedBy = [ "graphical-session.target" ];
