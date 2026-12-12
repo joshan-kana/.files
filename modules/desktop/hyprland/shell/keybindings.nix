@@ -846,6 +846,14 @@
           "OverviewPanel.workspace" = "1–0";
         };
         palette = {
+          "BitwardenView.sync" = "Q";
+          "BitwardenView.lock" = "W";
+          "BitwardenView.logout" = "E";
+          "BitwardenView.timeout" = "R";
+          "ClipboardPaletteView.all" = "Q";
+          "ClipboardPaletteView.text" = "W";
+          "ClipboardPaletteView.images" = "E";
+          "ClipboardPaletteView.pinned" = "R";
           "CommandPalette.actionMenu" = "ALT+ENTER";
           "CommandPalette.actions" = "ALT+3";
           "CommandPalette.apps" = "ALT+2";

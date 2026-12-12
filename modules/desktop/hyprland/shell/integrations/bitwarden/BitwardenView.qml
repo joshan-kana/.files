@@ -12,7 +12,7 @@ PaletteView {
     minimumHeight: 320
     maximumHeight: 710
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : refreshing ? "REFRESHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
-    feedback: statusMessage || (ready && !keyringRemembered ? "RESTART UNLOCK REQUIRES SYSTEM WALLET" : "")
+    feedback: ready && !keyringRemembered && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK KDE WALLET" : statusMessage
     query: ""
     selectedEntry: null
     entries: ready ? refreshFailed ? [
@@ -411,22 +411,26 @@ PaletteView {
         {
             title: "Sync",
             icon: "󰑐",
-            action: "sync"
+            action: "sync",
+            actionId: "BitwardenView.sync"
         },
         {
             title: "Lock",
             icon: "󰌾",
-            action: "lock"
+            action: "lock",
+            actionId: "BitwardenView.lock"
         },
         {
             title: "Sign out",
             icon: "󰍃",
-            action: "logout"
+            action: "logout",
+            actionId: "BitwardenView.logout"
         },
         {
             title: vault.timeoutLabel,
             icon: "󰔟",
-            action: "timeout"
+            action: "timeout",
+            actionId: "BitwardenView.timeout"
         }
     ] : []
     toolbarHeight: vault.ready ? 44 : 0
