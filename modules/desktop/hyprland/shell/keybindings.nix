@@ -850,6 +850,7 @@
           "BitwardenView.lock" = "W";
           "BitwardenView.logout" = "E";
           "BitwardenView.timeout" = "R";
+          "BitwardenView.generate" = "T";
           "ClipboardPaletteView.all" = "Q";
           "ClipboardPaletteView.text" = "W";
           "ClipboardPaletteView.images" = "E";

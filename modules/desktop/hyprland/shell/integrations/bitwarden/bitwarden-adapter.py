@@ -93,27 +93,90 @@ def safe_uri(value, include_path=False):
         return ""
 
 
-def metadata(item):
-    """Provide only the fields the palette needs to display and filter rows."""
-    ident = str(item.get("id", "")) if isinstance(item, dict) else ""
-    if not VALID_ID.fullmatch(ident):
+# Copy actions describe field paths, never the fields' decrypted values.
+ITEM_TYPES = {1: "Login", 2: "Secure Note", 3: "Card", 4: "Identity", 5: "SSH Key"}
+ITEM_FIELDS = {
+    3: (
+        ("card.number", "Card Number"),
+        ("card.cardholderName", "Cardholder"),
+        ("card.brand", "Card Brand"),
+        ("card.expMonth", "Expiry Month"),
+        ("card.expYear", "Expiry Year"),
+        ("card.code", "Security Code"),
+    ),
+    4: tuple(
+        ("identity." + name, label)
+        for name, label in (
+            ("title", "Title"),
+            ("firstName", "First Name"),
+            ("middleName", "Middle Name"),
+            ("lastName", "Last Name"),
+            ("username", "Username"),
+            ("company", "Company"),
+            ("ssn", "Social Security Number"),
+            ("passportNumber", "Passport Number"),
+            ("licenseNumber", "Licence Number"),
+            ("email", "Email"),
+            ("phone", "Phone"),
+            ("address1", "Address Line 1"),
+            ("address2", "Address Line 2"),
+            ("address3", "Address Line 3"),
+            ("city", "City"),
+            ("state", "State"),
+            ("postalCode", "Postal Code"),
+            ("country", "Country"),
+        )
+    ),
+    5: (("sshKey.publicKey", "Public Key"), ("sshKey.keyFingerprint", "Fingerprint"), ("sshKey.privateKey", "Private Key")),
+}
+
+
+def metadata(item, folders=None):
+    """Expose item types and available actions, never decrypted field values."""
+    if not isinstance(item, dict) or not VALID_ID.fullmatch(str(item.get("id", ""))):
+        return None
+    kind = ITEM_TYPES.get(item.get("type"))
+    if not kind:
         return None
     login = item.get("login") if isinstance(item.get("login"), dict) else {}
     uris = login.get("uris") if isinstance(login.get("uris"), list) else []
-    url = next(
-        (safe for entry in uris if isinstance(entry, dict) if (safe := safe_uri(entry.get("uri")))),
-        "",
-    )
-    if item.get("type") != 1:
-        return None
-    kind = "Login"
+    url = next((safe for entry in uris if isinstance(entry, dict) if (safe := safe_uri(entry.get("uri")))), "")
+    fields = []
+    if item.get("type") == 1:
+        fields.extend(
+            {"key": field, "name": label}
+            for field, label in (("password", "Password"), ("username", "Username"), ("totp", "TOTP Code"))
+            if login.get(field)
+        )
+    if item.get("notes"):
+        fields.append({"key": "notes", "name": "Secure Note" if item.get("type") == 2 else "Notes"})
+    source = item.get({3: "card", 4: "identity", 5: "sshKey"}.get(item.get("type"), ""))
+    if isinstance(source, dict):
+        fields.extend(
+            {"key": field, "name": label} for field, label in ITEM_FIELDS.get(item.get("type"), ()) if source.get(field.split(".", 1)[1])
+        )
+    for index, field in enumerate(item.get("fields") or []):
+        if (
+            isinstance(field, dict)
+            and field.get("type") in (0, 1, 2)
+            and field.get("name")
+            and field.get("value") is not None
+            and len(fields) < 32
+        ):
+            fields.append({"key": "custom:" + str(index), "name": str(field["name"])[:80]})
+    folder = (folders or {}).get(item.get("folderId"), "")
+    detail = urlsplit(url).hostname if url else kind
     return {
-        "id": ident,
+        "id": str(item["id"]),
         "name": str(item.get("name") or "Unnamed item").replace("\n", " ")[:200],
-        "genericName": (urlsplit(url).hostname or kind)[:180] if url else kind,
+        "genericName": (("★ " if item.get("favorite") is True else "") + detail + (" · " + folder if folder else ""))[:180],
         "kind": kind,
-        "icon": "dialog-password" if kind == "Login" else "document-properties",
+        "favorite": item.get("favorite") is True,
+        "icon": {1: "dialog-password", 2: "text-x-generic", 3: "x-office-address-book", 4: "contact-new", 5: "application-x-pem-key"}.get(
+            item.get("type")
+        ),
         "key": "",
+        "fields": fields,
         "hasUsername": bool(login.get("username")),
         "hasPassword": bool(login.get("password")),
         "hasTotp": bool(login.get("totp")),
@@ -413,6 +476,7 @@ class Worker:
         self.last_activity = time.monotonic()
         self.items = []
         self.urls = {}
+        self.search_terms = {}
         self.authenticating = False
         self.auth_generation = 0
         self.prompt_lock = threading.Lock()
@@ -430,7 +494,7 @@ class Worker:
         return Path(environment()["BITWARDENCLI_APPDATA_DIR"]) / "vault-timeout.json"
 
     def load_timeout(self):
-        """Load the user-selected idle timeout, defaulting to screen-lock only."""
+        """Load the user-selected idle timeout; zero disables automatic locking."""
         try:
             value = json.loads(self.timeout_file().read_text()).get("seconds")
             return value if type(value) is int and value in TIMEOUTS else 0
@@ -457,7 +521,7 @@ class Worker:
         """Lock the CLI vault, including any authentication still in progress."""
         global _active_cli
         self.restore_pending = False
-        secret_storage("remove")
+        forgotten = secret_storage("remove") is True
         self.auth_generation += 1
         with self.prompt_lock:
             if self.pending_prompt and not self.pending_prompt["event"].is_set():
@@ -468,15 +532,18 @@ class Worker:
         try:
             with self.cli_lock:
                 bw("lock", session=self.session)
+            cli_locked = True
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
-            pass
+            cli_locked = False
+        # Stop exposing this session even if an external store/CLI failed.
         self.session = None
         self.keyring_saved = False
         self.items = []
         self.urls = {}
-        self.cached_status = "locked"
-        self.last_status_checked = 0
-        return self.status()
+        self.search_terms = {}
+        self.cached_status = "locked" if forgotten and cli_locked else "unavailable"
+        self.last_status_checked = time.monotonic()
+        return forgotten and cli_locked
 
     def logout(self):
         """Sign out of the CLI account only when explicitly requested."""
@@ -488,6 +555,7 @@ class Worker:
             self.session = None
             self.items = []
             self.urls = {}
+            self.search_terms = {}
             self.last_status_checked = 0
             return self.status() == "unauthenticated"
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
@@ -566,7 +634,8 @@ class Worker:
                 self.restore_pending = False
                 self.keyring_saved = True
         if self.session and self.timeout_seconds and time.monotonic() - self.last_activity >= self.timeout_seconds:
-            return self.lock()
+            self.lock()
+            return self.cached_status
         try:
             with self.cli_lock:
                 state = json.loads(bw("status", session=self.session)).get("status")
@@ -585,6 +654,7 @@ class Worker:
                 self.keyring_saved = False
             self.items = []
             self.urls = {}
+            self.search_terms = {}
         return state
 
     def current_state(self):
@@ -603,7 +673,25 @@ class Worker:
                 payload = json.loads(bw("list", "items", session=session))
             if not isinstance(payload, list):
                 raise ValueError("Invalid vault response")
-            items = [entry for item in payload if (entry := metadata(item)) is not None]
+            try:
+                with self.cli_lock:
+                    folder_list = json.loads(bw("list", "folders", session=session))
+                folders = {
+                    folder["id"]: str(folder["name"])[:80]
+                    for folder in folder_list
+                    if isinstance(folder, dict) and isinstance(folder.get("id"), str) and isinstance(folder.get("name"), str)
+                }
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+                folders = {}
+            items = [entry for item in payload if (entry := metadata(item, folders)) is not None]
+            search_terms = {}
+            for item in payload:
+                if not isinstance(item, dict) or not VALID_ID.fullmatch(str(item.get("id", ""))):
+                    continue
+                login = item.get("login") if isinstance(item.get("login"), dict) else {}
+                names = [str(login.get("username") or ""), folders.get(item.get("folderId"), ""), ITEM_TYPES.get(item.get("type"), "")]
+                names.extend(str(field.get("name") or "") for field in item.get("fields") or [] if isinstance(field, dict))
+                search_terms[str(item["id"])] = " ".join(names).lower()
             urls = {}
             for item in payload:
                 if not isinstance(item, dict) or not VALID_ID.fullmatch(str(item.get("id", ""))):
@@ -618,56 +706,119 @@ class Worker:
                 return False
             self.items = items
             self.urls = urls
+            self.search_terms = search_terms
             self.touch()
             return True
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
             self.items = []
             self.urls = {}
+            self.search_terms = {}
             return False
 
     def search(self, query):
-        """Filter cached login metadata without fetching secrets."""
+        """Search names, usernames, folder names and field labels in memory."""
         words = str(query or "").lower().split()[:8]
-        return [item for item in self.items if all(word in (item["name"] + " " + item["genericName"]).lower() for word in words)][:100]
+        favorites = words and words[0] in ("favorite", "favorites", "favourite", "favourites")
+        if favorites:
+            words = words[1:]
+        return sorted(
+            (
+                item
+                for item in self.items
+                if (not favorites or item["favorite"])
+                and all(
+                    word in (item["name"] + " " + item["genericName"] + " " + self.search_terms.get(item["id"], "")).lower()
+                    for word in words
+                )
+            ),
+            key=lambda item: (not item["favorite"], item["name"].lower()),
+        )[:100]
+
+    @staticmethod
+    def private_copy(value):
+        """Write one secret with native clipboard history suppression and expiry."""
+        data = value.encode("utf-8")
+        if not 0 < len(data) <= 8 * 1024 * 1024:
+            return False
+        subprocess.run(
+            ["desktop-shell-clipboard-private", "schedule", "text/plain;charset=utf-8"],
+            input=data,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=8,
+            check=True,
+        )
+        subprocess.run(
+            ["wl-copy", "--type", "text/plain;charset=utf-8", "--sensitive"],
+            input=data,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=8,
+            check=True,
+        )
+        return True
 
     def copy(self, ident, field):
-        """Copy exactly one requested field through a sensitive clipboard owner."""
+        """Retrieve only the selected value, without exporting it into QML."""
         entry = next((item for item in self.items if item["id"] == ident), None)
-        if (
-            not entry
-            or field not in ("username", "password", "totp")
-            or not entry.get("has" + field.title())
-            or self.status() != "unlocked"
+        if not entry or field not in (action["key"] for action in entry["fields"]) or self.status() != "unlocked":
+            return False
+        session = self.session
+        try:
+            with self.cli_lock:
+                if field in ("username", "password", "totp"):
+                    secret = bw("get", field, ident, session=session).strip()
+                else:
+                    item = json.loads(bw("get", "item", ident, session=session))
+                    if field == "notes":
+                        secret = item.get("notes")
+                    elif field.startswith("custom:"):
+                        index = int(field.split(":", 1)[1])
+                        selected = (item.get("fields") or [])[index]
+                        label = next(action["name"] for action in entry["fields"] if action["key"] == field)
+                        secret = (
+                            selected.get("value")
+                            if isinstance(selected, dict) and str(selected.get("name"))[:80] == label and selected.get("type") in (0, 1, 2)
+                            else None
+                        )
+                    else:
+                        group, name = field.split(".", 1)
+                        secret = (item.get(group) or {}).get(name)
+            if not isinstance(secret, (str, int, float, bool)) or self.status() != "unlocked" or self.session != session:
+                return False
+            if self.private_copy(str(secret)):
+                self.touch()
+                return True
+            return False
+        except (
+            IndexError,
+            KeyError,
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
+            subprocess.CalledProcessError,
+            subprocess.TimeoutExpired,
         ):
             return False
-        try:
-            session = self.session
-            with self.cli_lock:
-                secret = bw("get", field, ident, session=session)
-            # An external lock can arrive while the CLI decrypts the field.
-            if self.status() != "unlocked" or self.session != session:
-                return False
-            subprocess.run(
-                ["desktop-shell-clipboard-private", "schedule", "text/plain;charset=utf-8"],
-                input=secret.encode(),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=8,
-                check=True,
-            )
-            subprocess.run(
-                ["wl-copy", "--type", "text/plain;charset=utf-8", "--sensitive"],
-                input=secret.encode(),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=8,
-                check=True,
-            )
-            self.touch()
-            return True
-        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            self.status()
+
+    def generate(self, kind):
+        """Use the Bitwarden CLI's generator, not a second random implementation."""
+        if self.status() != "unlocked" or kind not in ("password", "passphrase"):
             return False
+        try:
+            args = (
+                ("generate", "-u", "-l", "-n", "-s", "--length", "24")
+                if kind == "password"
+                else ("generate", "--passphrase", "--words", "5", "--separator", "-")
+            )
+            value = bw(*args).strip()
+            if self.private_copy(value):
+                self.touch()
+                return True
+        except (OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        return False
 
     def open_url(self, ident):
         """Open the saved website path without disclosing it to QML."""
@@ -763,8 +914,8 @@ class Worker:
             reply["ok"] = self.set_timeout(request.get("seconds"))
             reply["timeout"] = self.timeout_seconds
         elif op == "lock":
-            reply["state"] = self.lock()
-            reply["ok"] = reply["state"] == "locked"
+            reply["ok"] = self.lock()
+            reply["state"] = self.cached_status
         elif op == "logout":
             reply["ok"] = self.logout()
             reply["state"] = self.cached_status
@@ -774,6 +925,9 @@ class Worker:
             reply["state"] = self.cached_status
         elif op == "copy":
             reply["ok"] = self.copy(str(request.get("item", "")), request.get("field"))
+            reply["state"] = self.cached_status
+        elif op == "generate":
+            reply["ok"] = self.generate(request.get("kind"))
             reply["state"] = self.cached_status
         elif op == "open":
             reply["ok"] = self.open_url(str(request.get("item", "")))
