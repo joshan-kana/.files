@@ -41,10 +41,18 @@ index 2162c3a..879f612 100644
 +
 +Issue details use four adjacent sections on wider terminals. In compact terminals the focused section fills the available space; Tab and Shift+Tab switch between Description, Comments, Links, and Attachments without losing the issue context. The metadata header and context-sensitive shortcuts adapt to the available width, and custom category labels reflect the actual project fields.
 diff --git a/internal/config/config.go b/internal/config/config.go
-index a5f005a..ff2c8ae 100644
+index a5f005a..1314aa4 100644
 --- a/internal/config/config.go
 +++ b/internal/config/config.go
-@@ -413,7 +413,7 @@ var (
+@@ -184,6 +184,7 @@ type Config struct {
+ 	BrowserCommand      string                `json:"browser_command,omitempty"`
+ 	GitLabCommand       string                `json:"gitlab_command,omitempty"`
+ 	Theme               string                `json:"theme"`
++	NavigationKeys      map[string][]string   `json:"-"`
+ 	UsernameSeparator   string                `json:"username_separator,omitempty"`
+ }
+ 
+@@ -413,7 +414,7 @@ var (
  	DefaultWorkTypes  = []string{"Development", "Documentation", "Implementation", "Investigation", "Testing"}
  )
  
@@ -53,7 +61,7 @@ index a5f005a..ff2c8ae 100644
  // If the file or parent directory doesn't exist, it creates them with default values.
  func LoadConfig() (*Config, error) {
  	home, err := os.UserHomeDir()
-@@ -435,11 +435,11 @@ func LoadConfig() (*Config, error) {
+@@ -435,11 +436,11 @@ func LoadConfig() (*Config, error) {
  		}, err
  	}
  
@@ -67,7 +75,7 @@ index a5f005a..ff2c8ae 100644
  		return &Config{
  			PageSize:           DefaultPageSize,
  			MaxIssues:          DefaultMaxIssues,
-@@ -472,6 +472,16 @@ func LoadConfig() (*Config, error) {
+@@ -472,6 +473,16 @@ func LoadConfig() (*Config, error) {
  		Theme:              "catppuccin",
  	}
  
@@ -84,7 +92,7 @@ index a5f005a..ff2c8ae 100644
  	// Check if file exists
  	if _, err := os.Stat(configPath); os.IsNotExist(err) {
  		// File does not exist, save the default config
-@@ -479,12 +489,17 @@ func LoadConfig() (*Config, error) {
+@@ -479,10 +490,15 @@ func LoadConfig() (*Config, error) {
  		if err != nil {
  			return cfg, err
  		}
@@ -92,18 +100,17 @@ index a5f005a..ff2c8ae 100644
 +		if err := os.WriteFile(configPath, data, 0600); err != nil {
  			return cfg, err
  		}
- 		return cfg, nil
- 	}
- 
+-		return cfg, nil
++		return cfg, applyPreferences(cfg)
++	}
++
 +	// The file may predate permission-safe credential storage.
 +	if err := os.Chmod(configPath, 0600); err != nil {
 +		return cfg, err
-+	}
-+
+ 	}
+ 
  	// File exists, read and parse it
- 	data, err := os.ReadFile(configPath)
- 	if err != nil {
-@@ -585,27 +600,32 @@ func LoadConfig() (*Config, error) {
+@@ -585,27 +601,84 @@ func LoadConfig() (*Config, error) {
  	if needsWrite {
  		// Save the corrected config back
  		if data, err := json.MarshalIndent(fileCfg, "", "  "); err == nil {
@@ -112,10 +119,63 @@ index a5f005a..ff2c8ae 100644
  		}
  	}
  
- 	return &fileCfg, nil
+-	return &fileCfg, nil
++	return &fileCfg, applyPreferences(&fileCfg)
++}
++
++type preferences struct {
++	Settings struct {
++		PageSize      *int     `json:"page_size"`
++		MaxIssues     *int     `json:"max_issues"`
++		Fields        []string `json:"fields"`
++		SortColumn    *string  `json:"sort_column"`
++		SortDirection *string  `json:"sort_direction"`
++	} `json:"settings"`
++	Keys map[string][]string `json:"keys"`
  }
  
 -// SaveConfig saves the configuration to ~/.config/yt-tui/config.json.
++func applyPreferences(cfg *Config) error {
++	home, err := os.UserHomeDir()
++	if err != nil {
++		return err
++	}
++	data, err := os.ReadFile(filepath.Join(home, ".config", "yt-tui", "preferences.json"))
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	var prefs preferences
++	if err := json.Unmarshal(data, &prefs); err != nil {
++		return fmt.Errorf("invalid yt-tui preferences: %w", err)
++	}
++	if prefs.Settings.PageSize != nil {
++		if *prefs.Settings.PageSize < 1 {
++			return fmt.Errorf("page_size must be positive")
++		}
++		cfg.PageSize = *prefs.Settings.PageSize
++	}
++	if prefs.Settings.MaxIssues != nil {
++		if *prefs.Settings.MaxIssues < 1 {
++			return fmt.Errorf("max_issues must be positive")
++		}
++		cfg.MaxIssues = *prefs.Settings.MaxIssues
++	}
++	if len(prefs.Settings.Fields) > 0 {
++		cfg.Fields = prefs.Settings.Fields
++	}
++	if prefs.Settings.SortColumn != nil {
++		cfg.SortColumn = *prefs.Settings.SortColumn
++	}
++	if prefs.Settings.SortDirection != nil {
++		cfg.SortDirection = *prefs.Settings.SortDirection
++	}
++	cfg.NavigationKeys = prefs.Keys
++	return nil
++}
++
 +// SaveConfig saves the configuration to ~/.config/youtrack/config.json.
  func SaveConfig(cfg *Config) error {
  	home, err := os.UserHomeDir()
@@ -183,8 +243,77 @@ index 0000000..42adb65
 +		t.Fatalf("saved credentials exposed: %v, %v", info, err)
 +	}
 +}
+diff --git a/internal/config/preferences_test.go b/internal/config/preferences_test.go
+new file mode 100644
+index 0000000..c7d3b59
+--- /dev/null
++++ b/internal/config/preferences_test.go
+@@ -0,0 +1,63 @@
++package config
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDeclarativePreferencesOverrideMutableDefaults(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	preferences := filepath.Join(home, ".config", "yt-tui", "preferences.json")
++	if err := os.MkdirAll(filepath.Dir(preferences), 0700); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(preferences, []byte(`{"settings":{"page_size":17,"max_issues":43,"fields":["ID","Custom Label"],"sort_direction":"desc"},"keys":{"down":["J"]}}`), 0600); err != nil {
++		t.Fatal(err)
++	}
++	cfg, err := LoadConfig()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cfg.PageSize != 17 || cfg.MaxIssues != 43 || cfg.SortDirection != "desc" {
++		t.Fatalf("settings ignored: %+v", cfg)
++	}
++	if len(cfg.Fields) != 2 || cfg.Fields[1] != "Custom Label" {
++		t.Fatalf("columns not applied: %v", cfg.Fields)
++	}
++	if len(cfg.NavigationKeys["down"]) != 1 || cfg.NavigationKeys["down"][0] != "J" {
++		t.Fatal("navigation binding not applied")
++	}
++	if _, err := os.Stat(filepath.Join(home, ".config", "youtrack", "config.json")); err != nil {
++		t.Fatal("writable credential store wasn't initialized", err)
++	}
++	data, err := os.ReadFile(filepath.Join(home, ".config", "youtrack", "config.json"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(data) == "" {
++		t.Fatal("unexpected empty mutable state")
++	}
++	if err := SaveConfig(cfg); err != nil {
++		t.Fatal(err)
++	}
++	cfg2, err := LoadConfig()
++	if err != nil || cfg2.PageSize != 17 {
++		t.Fatalf("preferences lost after writable state save: %v %+v", err, cfg2)
++	}
++}
++
++func TestNoDeclarativePreferencesPreserveApplicationDefaults(t *testing.T) {
++	t.Setenv("HOME", t.TempDir())
++	cfg, err := LoadConfig()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cfg.PageSize != DefaultPageSize || cfg.MaxIssues != DefaultMaxIssues {
++		t.Fatalf("defaults changed: %+v", cfg)
++	}
++	if cfg.NavigationKeys != nil {
++		t.Fatal("missing preferences should not add overrides")
++	}
++}
 diff --git a/internal/ui/app.go b/internal/ui/app.go
-index 95ed7e9..dcaccc9 100644
+index 95ed7e9..65b2029 100644
 --- a/internal/ui/app.go
 +++ b/internal/ui/app.go
 @@ -4,6 +4,7 @@ import (
@@ -256,7 +385,15 @@ index 95ed7e9..dcaccc9 100644
  	}
  }
  
-@@ -198,6 +215,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -182,6 +199,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 	// 1. Handle global/window messages
+ 	switch msg := msg.(type) {
+ 	case tea.KeyMsg:
++		msg = m.navigationKey(msg)
+ 		m.status = ""
+ 		m.isStatusErr = false
+ 
+@@ -198,6 +216,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			return m, nil
  		}
  
@@ -267,7 +404,7 @@ index 95ed7e9..dcaccc9 100644
  		if m.searchShow {
  			if m.searchInInputMode {
  				switch msg.String() {
-@@ -255,6 +276,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -255,6 +277,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			}
  		}
  
@@ -283,7 +420,7 @@ index 95ed7e9..dcaccc9 100644
  		if msg.String() == "S" {
  			if m.state != stateWelcome && !m.isAnyInputFocused() {
  				m.searchShow = true
-@@ -334,6 +364,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -334,6 +365,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  
  		m.issues.width = childWidth
  		m.issues.height = childHeight
@@ -296,7 +433,7 @@ index 95ed7e9..dcaccc9 100644
  
  		m.detail.width = childWidth
  		m.detail.height = childHeight
-@@ -346,6 +382,40 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -346,6 +383,40 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			m.detail.updateViewportSizes()
  		}
  
@@ -337,7 +474,7 @@ index 95ed7e9..dcaccc9 100644
  	case globalSearchResultMsg:
  		if m.searchShow && msg.query == m.searchInput.Value() {
  			m.searchLoading = false
-@@ -437,6 +507,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+@@ -437,6 +508,9 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
  	case stateWelcome:
  		return m.welcome.checkAuthCmd()
  	case stateDashboard:
@@ -347,7 +484,7 @@ index 95ed7e9..dcaccc9 100644
  		return m.dashboard.loadDataCmd()
  	case stateProjects:
  		return m.projects.loadProjectsCmd()
-@@ -455,6 +528,18 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
+@@ -455,6 +529,18 @@ func (m *AppModel) switchState(state State, data string, isBack bool) tea.Cmd {
  		}
  		return m.issues.initProject(data, isBack)
  	case stateDetail:
@@ -366,7 +503,7 @@ index 95ed7e9..dcaccc9 100644
  		m.detail.issueKey = data
  		m.detail.loading = true
  		m.detail.err = nil
-@@ -546,6 +631,22 @@ func (m AppModel) View() string {
+@@ -546,6 +632,22 @@ func (m AppModel) View() string {
  		statusBar,
  	)
  
@@ -389,7 +526,7 @@ index 95ed7e9..dcaccc9 100644
  	if m.searchShow {
  		popup := m.renderSearchPopup()
  		popupWidth := lipgloss.Width(popup)
-@@ -790,6 +891,7 @@ func (m AppModel) renderHelpPopup() string {
+@@ -790,6 +892,7 @@ func (m AppModel) renderHelpPopup() string {
  	col1Content := lipgloss.JoinVertical(lipgloss.Left,
  		formatSection("Global & Search", [][2]string{
  			{"S", "Global search"},
@@ -1990,6 +2127,90 @@ index 673e381..d3642d8 100644
  
  	view := lipgloss.JoinVertical(lipgloss.Left, title, tableStr, searchBar, "", help)
  
+diff --git a/internal/ui/navigation_keys.go b/internal/ui/navigation_keys.go
+new file mode 100644
+index 0000000..d0eebdd
+--- /dev/null
++++ b/internal/ui/navigation_keys.go
+@@ -0,0 +1,37 @@
++package ui
++
++import "github.com/charmbracelet/bubbletea"
++
++func (m AppModel) navigationKey(key tea.KeyMsg) tea.KeyMsg {
++	if m.cfg == nil || m.state == stateWelcome || m.state == stateForm || m.isAnyInputFocused() || m.helpShow || m.searchShow {
++		return key
++	}
++	if m.state == stateDetail && m.detail.mode != modeNormal {
++		return key
++	}
++	if m.state == stateIssues && m.issues.searchMode {
++		return key
++	}
++	names := map[string]tea.KeyType{
++		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
++		"pageUp": tea.KeyPgUp, "pageDown": tea.KeyPgDown,
++		"first": tea.KeyHome, "last": tea.KeyEnd,
++		"open": tea.KeyEnter, "back": tea.KeyEsc,
++	}
++	for action, bindings := range m.cfg.NavigationKeys {
++		for _, binding := range bindings {
++			if key.String() == binding {
++				if mapped, ok := names[action]; ok {
++					return tea.KeyMsg{Type: mapped}
++				}
++			}
++		}
++	}
++	switch key.String() {
++	case "ctrl+d":
++		return tea.KeyMsg{Type: tea.KeyPgDown}
++	case "ctrl+u":
++		return tea.KeyMsg{Type: tea.KeyPgUp}
++	}
++	return key
++}
+diff --git a/internal/ui/navigation_keys_test.go b/internal/ui/navigation_keys_test.go
+new file mode 100644
+index 0000000..d316b08
+--- /dev/null
++++ b/internal/ui/navigation_keys_test.go
+@@ -0,0 +1,35 @@
++package ui
++
++import (
++	tea "github.com/charmbracelet/bubbletea"
++	"testing"
++	"yt-tui/internal/config"
++)
++
++func TestNavigationOverridesRespectInputMode(t *testing.T) {
++	m := AppModel{cfg: &config.Config{NavigationKeys: map[string][]string{"down": {"J"}}}, state: stateDashboard}
++	pressed := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("J")}
++	if got := m.navigationKey(pressed); got.Type != tea.KeyDown {
++		t.Fatalf("configured key not mapped, got %q", got.String())
++	}
++	m.state = stateForm
++	if got := m.navigationKey(pressed); got.String() != pressed.String() {
++		t.Fatal("typing key stolen by navigation")
++	}
++}
++
++func TestHalfPageNavigationNeverSubmits(t *testing.T) {
++	m := AppModel{cfg: &config.Config{}, state: stateDashboard}
++	for _, tc := range []struct {
++		input    string
++		expected tea.KeyType
++	}{{"ctrl+d", tea.KeyPgDown}, {"ctrl+u", tea.KeyPgUp}} {
++		key := tea.KeyMsg{Type: tea.KeyCtrlD}
++		if tc.input == "ctrl+u" {
++			key.Type = tea.KeyCtrlU
++		}
++		if got := m.navigationKey(key); got.Type != tc.expected {
++			t.Errorf("%s mapped to %v instead of page movement", tc.input, got.Type)
++		}
++	}
++}
 diff --git a/internal/ui/saved_searches.go b/internal/ui/saved_searches.go
 new file mode 100644
 index 0000000..8437d19
@@ -2134,6 +2355,76 @@ index 0000000..8437d19
 +	}
 +	lines = append(lines, "", StyleHelp.Render(truncateString(help, width-1)))
 +	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(ColorViolet)).Background(lipgloss.Color(ColorSurface)).Padding(1, 2).Render(strings.Join(lines, "\n"))
++}
+diff --git a/internal/ui/styles.go b/internal/ui/styles.go
+index a90ea3c..e099d4f 100644
+--- a/internal/ui/styles.go
++++ b/internal/ui/styles.go
+@@ -1,7 +1,10 @@
+ package ui
+ 
+ import (
++	"encoding/json"
+ 	"fmt"
++	"os"
++	"path/filepath"
+ 	"strings"
+ 
+ 	"github.com/charmbracelet/lipgloss"
+@@ -149,6 +152,16 @@ func SetTheme(themeName string) {
+ 		CurrentThemeName = "catppuccin"
+ 	}
+ 
++	if home, err := os.UserHomeDir(); err == nil {
++		if content, err := os.ReadFile(filepath.Join(home, ".config", "yt-tui", "theme.json")); err == nil {
++			var palette Theme
++			if json.Unmarshal(content, &palette) == nil && palette.Bg != "" && palette.Text != "" && palette.Cyan != "" {
++				t = palette
++				CurrentThemeName = "stylix"
++			}
++		}
++	}
++
+ 	ColorBg = t.Bg
+ 	ColorText = t.Text
+ 	ColorSubtext = t.Subtext
+diff --git a/internal/ui/theme_palette_test.go b/internal/ui/theme_palette_test.go
+new file mode 100644
+index 0000000..ae28961
+--- /dev/null
++++ b/internal/ui/theme_palette_test.go
+@@ -0,0 +1,32 @@
++package ui
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDeclarativeThemeOverridesBuiltinPalette(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	path := filepath.Join(home, ".config", "yt-tui", "theme.json")
++	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
++		t.Fatal(err)
++	}
++	data := `{"bg":"#ffffff","text":"#101010","subtext":"#343434","violet":"#123abc","cyan":"#273fed","green":"#116622","yellow":"#f0a000","red":"#aa1133","surface":"#eeeeee","overlay":"#dddddd"}`
++	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { SetTheme("catppuccin") })
++	SetTheme("teams")
++	if ColorBg != "#ffffff" || ColorViolet != "#123abc" || CurrentThemeName != "stylix" {
++		t.Fatalf("custom palette ignored: %s %s %s", ColorBg, ColorViolet, CurrentThemeName)
++	}
++	if err := os.Remove(path); err != nil {
++		t.Fatal(err)
++	}
++	SetTheme("catppuccin")
++	if ColorBg != ThemeCatppuccin.Bg || CurrentThemeName != "catppuccin" {
++		t.Fatal("fallback palette did not restore")
++	}
 +}
 diff --git a/internal/ytcli/choice_fields.go b/internal/ytcli/choice_fields.go
 new file mode 100644

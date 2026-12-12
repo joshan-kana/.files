@@ -17,7 +17,7 @@ _: {
         npmBuildScript = "build";
         nativeBuildInputs = [ final.bun ];
         preBuild = ''
-          patch -d node_modules/mcp-app-generator -p1 < ${../../patches/youtrack-tui/generator-form.patch}
+          patch -d node_modules/mcp-app-generator -p1 < ${../../patches/youtrack-tui/generator-ui.patch}
         '';
         doCheck = true;
         checkPhase = ''

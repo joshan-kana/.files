@@ -520,18 +520,7 @@ in
     };
   };
 
-  youtrack = _: {
-    home = _: {
-      home.packages = [
-        pkgs.yt-tui
-        pkgs.youtrack-tui
-      ];
-      home.shellAliases = {
-        yt = "yt-tui";
-        ytm = "youtrack";
-      };
-    };
-  };
+  inherit (import ./youtrack.nix { inherit pkgs; }) ytTui youtrackTui;
 
   gh = _: {
     home = { config, ... }: {
