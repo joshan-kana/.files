@@ -1,5 +1,5 @@
 diff --git a/app.json b/app.json
-index f275bd3..32162fe 100644
+index f275bd3..3d3317b 100644
 --- a/app.json
 +++ b/app.json
 @@ -101,12 +101,6 @@
@@ -39,8 +39,17 @@ index f275bd3..32162fe 100644
          },
          {
            "field": "customFields.Priority",
+@@ -352,7 +346,7 @@
+         {
+           "id": "link",
+           "title": "Link",
+-          "shortcut": "l",
++          "shortcut": "L",
+           "operation": "issue.link",
+           "input": {
+             "targetIssueId": {
 diff --git a/generation.lock.json b/generation.lock.json
-index 5744c15..0984a86 100644
+index 5744c15..c287968 100644
 --- a/generation.lock.json
 +++ b/generation.lock.json
 @@ -4,16 +4,16 @@
@@ -53,15 +62,15 @@ index 5744c15..0984a86 100644
      "app": {
 -      "hash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
 -      "approvedAt": "2026-08-13T10:56:13.627Z"
-+      "hash": "02e0e3efb3a68a3e371a2bc83c29102a05dc3f366cddc35845d444af6398d6f5",
-+      "approvedAt": "2026-12-12T13:53:50.476Z"
++      "hash": "310f7eb489554abb02e0bc90cd9203cd3df537047396d6b51c850c976d4b759d",
++      "approvedAt": "2026-12-12T14:42:29.158Z"
      }
    },
 -  "sourceHash": "5139d7466b64f50134d906506033857404eefa3c2367e8c6b4cc5d186a16de7e",
 +  "sourceHash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d",
    "domainHash": "2b0545136f15beda77429b1bc5794106f03e14b9dd23660cd6308c3bb5452ee7",
 -  "appHash": "f5627da40550296a53fe34fa585c29576e86240fe6d8b46a3b7eb9e4fa302125",
-+  "appHash": "02e0e3efb3a68a3e371a2bc83c29102a05dc3f366cddc35845d444af6398d6f5",
++  "appHash": "310f7eb489554abb02e0bc90cd9203cd3df537047396d6b51c850c976d4b759d",
    "coverage": {
      "mapped": [
        {
@@ -1296,7 +1305,7 @@ index 040144a..73844f5 100644
 +  "hash": "8feef1cc08918905f514e26dcee272b2d83fe846b46e5fab9db867704e847d5d"
  }
 diff --git a/src/generated/app.ts b/src/generated/app.ts
-index 21156e4..5344388 100644
+index 21156e4..fe94c52 100644
 --- a/src/generated/app.ts
 +++ b/src/generated/app.ts
 @@ -104,12 +104,6 @@ export const app = {
@@ -1336,8 +1345,17 @@ index 21156e4..5344388 100644
          },
          {
            "field": "customFields.Priority",
+@@ -355,7 +349,7 @@ export const app = {
+         {
+           "id": "link",
+           "title": "Link",
+-          "shortcut": "l",
++          "shortcut": "L",
+           "operation": "issue.link",
+           "input": {
+             "targetIssueId": {
 diff --git a/src/generated/manifest.json b/src/generated/manifest.json
-index d7e8c23..738f18b 100644
+index d7e8c23..21f4a38 100644
 --- a/src/generated/manifest.json
 +++ b/src/generated/manifest.json
 @@ -2,7 +2,7 @@
@@ -1345,7 +1363,7 @@ index d7e8c23..738f18b 100644
    "files": {
      "domain.ts": "db3df9dc7c5a4786ba936938348177e10d7b1ca1d6b66307f7ccb6e49b9d78c2",
 -    "app.ts": "0600da9b09d35ee5aaeec71fcc2a954d19add480848b6979ce41388e288532c8",
-+    "app.ts": "de38ec198fa9f7b16d89adddbfee15241d6ea1f7ee8393632807d5b8e9933aba",
++    "app.ts": "5641df2323b06c25d317b79191de01b8b3a29eaae4a4ecce404ba80af0411cc0",
      "operations.ts": "47a82b12cdf640edb9be4bbb5c917b81db4eeb1ac5e36870df129f416902d251"
    }
  }
