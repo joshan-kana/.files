@@ -53,6 +53,7 @@ _: {
     ./seerr
     ./vial
     ./determinate-nix
+    ./domovushka
     ./steam
     ./vlc
     ./dropbox
