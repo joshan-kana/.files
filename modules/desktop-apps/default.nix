@@ -49,6 +49,15 @@ in
       };
     };
 
+  herdr = _: {
+    home = _: {
+      home.packages = [
+        pkgs.herdr-core
+        pkgs.herdr-desktop
+      ];
+    };
+  };
+
   neodisk = _: {
     home = _: {
       home.packages = [ pkgs.neodisk ];
