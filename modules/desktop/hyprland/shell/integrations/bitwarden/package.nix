@@ -9,6 +9,7 @@ pkgs.writeShellApplication {
       python.dbus-next
     ]))
     bitwarden-cli
+    libsecret
     wl-clipboard
   ];
   text = ''

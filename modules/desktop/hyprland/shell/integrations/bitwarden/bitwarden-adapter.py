@@ -334,19 +334,19 @@ async def open_browser_url(url):
         bus.disconnect()
 
 
-async def wallet_operation(action, session=None):
-    """Use an already-unlocked KDE Wallet; never spawn a wallet password dialog."""
+async def secret_service_ready():
+    """Use only the already-unlocked default Secret Service collection."""
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
 
-        async def request(method, signature, body):
+        async def request(path, interface, member, signature, body):
             reply = await asyncio.wait_for(
                 bus.call(
                     Message(
-                        destination="org.kde.kwalletd6",
-                        path="/modules/kwalletd6",
-                        interface="org.kde.KWallet",
-                        member=method,
+                        destination="org.freedesktop.secrets",
+                        path=path,
+                        interface=interface,
+                        member=member,
                         signature=signature,
                         body=body,
                     )
@@ -354,38 +354,51 @@ async def wallet_operation(action, session=None):
                 timeout=3,
             )
             if reply.message_type == MessageType.ERROR:
-                raise RuntimeError("System wallet unavailable")
+                return None
             return reply.body[0] if reply.body else None
 
-        wallet = await request("networkWallet", "", [])
-        if not isinstance(wallet, str) or not wallet or not await request("isOpen", "s", [wallet]):
-            return None
-        owner = "desktop-shell"
-        handle = await request("open", "sxs", [wallet, 0, owner])
-        if not isinstance(handle, int) or handle < 0:
-            return None
-        folder, key = "desktop-shell", "bitwarden-cli-unlock"
-        if action == "read":
-            result = await request("readPassword", "isss", [handle, folder, key, owner])
-            return result if isinstance(result, str) and re.fullmatch(r"[A-Za-z0-9+/=]{32,4096}", result) else None
-        if action == "write" and session:
-            if not await request("hasFolder", "iss", [handle, folder, owner]) and not await request(
-                "createFolder", "iss", [handle, folder, owner]
-            ):
-                return None
-            return await request("writePassword", "issss", [handle, folder, key, session, owner]) == 0
-        if action == "remove":
-            return await request("removeEntry", "isss", [handle, folder, key, owner]) == 0
-        return None
+        collection = await request("/org/freedesktop/secrets", "org.freedesktop.Secret.Service", "ReadAlias", "s", ["default"])
+        if not isinstance(collection, str) or not collection.startswith("/org/freedesktop/secrets/collection/"):
+            return False
+        locked = await request(collection, "org.freedesktop.DBus.Properties", "Get", "ss", ["org.freedesktop.Secret.Collection", "Locked"])
+        return locked is not None and locked.value is False
     finally:
         bus.disconnect()
 
 
-def system_wallet(action, session=None):
-    """Fail closed if the existing wallet is locked or inaccessible."""
+def secret_storage(action, session=None):
+    """Store the session in Secret Service without requesting a wallet unlock."""
     try:
-        return asyncio.run(wallet_operation(action, session))
-    except (OSError, RuntimeError, TimeoutError, ValueError):
+        if not asyncio.run(secret_service_ready()):
+            return None
+        attributes = ["application", "desktop-shell", "credential", "bitwarden-cli-unlock"]
+        if action == "read":
+            command = ["secret-tool", "lookup", *attributes]
+        elif action == "write" and isinstance(session, str) and re.fullmatch(r"[A-Za-z0-9+/=]{32,4096}", session):
+            command = ["secret-tool", "store", "--collection=default", "--label=Desktop Shell Bitwarden", *attributes]
+        elif action == "remove":
+            command = ["secret-tool", "clear", *attributes]
+        else:
+            return None
+        env = os.environ.copy()
+        env.pop("BW_SESSION", None)
+        result = subprocess.run(
+            command,
+            input=session.encode("ascii") if action == "write" else None,
+            stdin=subprocess.DEVNULL if action != "write" else None,
+            capture_output=True,
+            timeout=5,
+            env=env,
+        )
+        if result.returncode:
+            return None
+        if action == "read":
+            if len(result.stdout) > 4097:
+                return None
+            value = result.stdout.decode("ascii").rstrip("\n")
+            return value if re.fullmatch(r"[A-Za-z0-9+/=]{32,4096}", value) else None
+        return True
+    except (OSError, RuntimeError, TimeoutError, ValueError, UnicodeError, subprocess.TimeoutExpired):
         return None
 
 
@@ -394,7 +407,7 @@ class Worker:
 
     def __init__(self):
         """Start with no session or cached vault metadata."""
-        self.session = system_wallet("read")
+        self.session = secret_storage("read")
         self.restore_pending = self.session is None
         self.timeout_seconds = self.load_timeout()
         self.last_activity = time.monotonic()
@@ -444,7 +457,7 @@ class Worker:
         """Lock the CLI vault, including any authentication still in progress."""
         global _active_cli
         self.restore_pending = False
-        system_wallet("remove")
+        secret_storage("remove")
         self.auth_generation += 1
         with self.prompt_lock:
             if self.pending_prompt and not self.pending_prompt["event"].is_set():
@@ -468,7 +481,7 @@ class Worker:
     def logout(self):
         """Sign out of the CLI account only when explicitly requested."""
         self.restore_pending = False
-        system_wallet("remove")
+        secret_storage("remove")
         try:
             with self.cli_lock:
                 bw("logout")
@@ -548,7 +561,7 @@ class Worker:
     def status(self):
         """Detect locks and clear cached metadata when the session expires."""
         if self.restore_pending and not self.session and not self.authenticating:
-            self.session = system_wallet("read")
+            self.session = secret_storage("read")
             if self.session:
                 self.restore_pending = False
                 self.keyring_saved = True
@@ -567,7 +580,7 @@ class Worker:
         self.cached_status = state
         if state != "unlocked":
             if state in ("locked", "unauthenticated") and self.session:
-                system_wallet("remove")
+                secret_storage("remove")
                 self.session = None
                 self.keyring_saved = False
             self.items = []
@@ -700,7 +713,7 @@ class Worker:
             state = self.status()
             if outcome == "unlocked" and state == "unlocked":
                 result = "success"
-                self.keyring_saved = bool(system_wallet("write", self.session))
+                self.keyring_saved = bool(secret_storage("write", self.session))
             elif outcome == "signed_in" and state == "locked":
                 result = "signed_in"
             elif outcome == "server" and state == "unauthenticated":
@@ -719,7 +732,7 @@ class Worker:
             if generation != self.auth_generation:
                 result = "cancelled"
                 if self.keyring_saved:
-                    system_wallet("remove")
+                    secret_storage("remove")
                 self.keyring_saved = False
                 self.session = None
             state = self.status()
