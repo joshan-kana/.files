@@ -11,12 +11,21 @@ _: {
           rev = "b37da4463bcf036675ae0573a05ea8062f58fea1";
           hash = "sha256-9wEDIpvsIBhSppsSH7kZhfihNmQg0Upzl53rc+2i/SI=";
         };
-        npmDepsHash = "sha256-zpfF06UArrZFaXKA0nxOulg4cZLAC2rXoqbdEME6eLA=";
+        npmDepsHash = "sha256-rkTiQJwCuaXojB4kLC/H5d7Osol4snM8xcatMp56F6Q=";
         forceGitDeps = true;
         makeCacheWritable = true;
         npmBuildScript = "build";
         nativeBuildInputs = [ final.bun ];
-        patches = [ ../../patches/youtrack-mcp-tui/schema.patch ];
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          bun run check
+          runHook postCheck
+        '';
+        patches = [
+          ../../patches/youtrack-mcp-tui/schema.patch
+          ../../patches/youtrack-mcp-tui/ux.patch
+        ];
         postPatch = ''
           cp ${./package-lock.json} package-lock.json
         '';
