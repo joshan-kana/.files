@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -670,7 +671,8 @@ class Worker:
                 state = "unavailable"
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
             state = "unavailable"
-        with self.cache_lock:
+        # External lock detection cannot overtake a pending sensitive write.
+        with self.clipboard_lock if state in ("locked", "unauthenticated") else nullcontext(), self.cache_lock:
             if generation != self.refresh_generation or self.session != session:
                 return self.cached_status
             self.last_status_checked = time.monotonic()

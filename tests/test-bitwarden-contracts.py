@@ -21,6 +21,28 @@ def load_adapter():
     return module
 
 
+class ObservedLock:
+    """Expose contention at the clipboard publication boundary."""
+
+    def __init__(self):
+        """Create a real lock with a contention signal."""
+        self.lock = threading.Lock()
+        self.held = False
+        self.waiting = threading.Event()
+
+    def __enter__(self):
+        """Expose attempts to enter while a publication holds the lock."""
+        if self.held:
+            self.waiting.set()
+        self.lock.acquire()
+        self.held = True
+
+    def __exit__(self, *_):
+        """Release the lock after the observed critical section."""
+        self.held = False
+        self.lock.release()
+
+
 class BitwardenContracts(unittest.TestCase):
     """Check the dangerous edges with simulated CLI responses only."""
 
@@ -229,22 +251,6 @@ class BitwardenContracts(unittest.TestCase):
         locked = threading.Event()
         events = []
 
-        class ObservedLock:
-            def __init__(self):
-                self.lock = threading.Lock()
-                self.held = False
-                self.waiting = threading.Event()
-
-            def __enter__(self):
-                if self.held:
-                    self.waiting.set()
-                self.lock.acquire()
-                self.held = True
-
-            def __exit__(self, *_):
-                self.held = False
-                self.lock.release()
-
         worker.clipboard_lock = ObservedLock()
 
         def publish(value):
@@ -278,6 +284,63 @@ class BitwardenContracts(unittest.TestCase):
         self.assertFalse(copy_thread.is_alive())
         self.assertFalse(lock_thread.is_alive())
         self.assertEqual(events, [("publish", SECRET), ("locked", None)])
+        self.assertIsNone(worker.session)
+
+    def test_external_lock_detection_waits_for_sensitive_copy(self):
+        """An observed external lock cannot finish before a pending secret write."""
+        entry = self.adapter.metadata(
+            {
+                "id": IDENT,
+                "name": "Synthetic",
+                "type": 1,
+                "login": {"password": SECRET},
+            }
+        )
+        worker = self.new_worker(entry)
+        worker.status = self.adapter.Worker.status.__get__(worker)
+        worker.clipboard_lock = ObservedLock()
+        entered = threading.Event()
+        release = threading.Event()
+        observed = threading.Event()
+        events = []
+
+        def publish(value):
+            entered.set()
+            if not release.wait(3):
+                raise RuntimeError("Synthetic clipboard never completed")
+            events.append(("published", value))
+            return True
+
+        def cli(*args, **_kwargs):
+            if args[:2] == ("get", "password"):
+                return SECRET
+            if args[0] == "status":
+                state = "locked" if threading.current_thread().name == "external-status" else "unlocked"
+                return json.dumps({"status": state})
+            return ""
+
+        worker.private_copy = publish
+        with patch.object(self.adapter, "bw", side_effect=cli), patch.object(self.adapter, "secret_storage", return_value=True):
+            copy_thread = threading.Thread(target=worker.copy, args=(IDENT, "password"))
+            copy_thread.start()
+            self.assertTrue(entered.wait(1))
+
+            def observe_lock():
+                events.append(("observed", worker.status()))
+                observed.set()
+
+            status_thread = threading.Thread(target=observe_lock, name="external-status")
+            status_thread.start()
+            try:
+                self.assertTrue(worker.clipboard_lock.waiting.wait(1))
+                self.assertFalse(observed.is_set())
+            finally:
+                release.set()
+                copy_thread.join(2)
+                status_thread.join(2)
+        self.assertFalse(copy_thread.is_alive())
+        self.assertFalse(status_thread.is_alive())
+        self.assertEqual(events, [("published", SECRET), ("observed", "locked")])
         self.assertIsNone(worker.session)
 
     def test_lock_cancels_copy_waiting_for_cli(self):
