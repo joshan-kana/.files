@@ -582,22 +582,6 @@ in
           };
         };
       };
-      youtrackTui = {
-        home = { config, ... }: {
-          programs.youtrackTui.theme = with config.lib.stylix.colors.withHashtag; {
-            background = base00;
-            surface = base01;
-            selected = base02;
-            border = base03;
-            muted = base04;
-            text = base05;
-            accent = base0D;
-            success = base0B;
-            warning = base0A;
-            error = base08;
-          };
-        };
-      };
       bat = {
         home =
           {
