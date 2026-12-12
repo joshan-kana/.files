@@ -530,6 +530,7 @@ in
         gps = "gh pr list";
         gpc = "gh pr checkout";
         gpw = "gh pr view --web";
+        ghr = "gh run watch --interval 1";
       };
       home.packages = [ pkgs.gh-dash ];
       programs.gh.extensions = [
