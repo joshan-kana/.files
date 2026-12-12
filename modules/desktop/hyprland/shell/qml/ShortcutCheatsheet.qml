@@ -50,15 +50,16 @@ Item {
         return profiles.sort((a, b) => a.name.localeCompare(b.name));
     }
     readonly property var loadedBoardProfile: parseProfile(boardFile.text())
+    property bool builtInFallback: false
     property var keyboardProfile: ({
             keys: [],
             layers: []
         })
     readonly property string boardId: keyboardProfile.id || requestedBoardId
     readonly property bool boardLoading: keyboardProfile.id !== requestedBoardId
-    onRequestedBoardIdChanged: activateLoadedBoard()
-    onLoadedBoardProfileChanged: activateLoadedBoard()
-    onBuiltInProfileChanged: activateLoadedBoard()
+    onRequestedBoardIdChanged: builtInFallback = false
+    onBuiltInProfileChanged: if (builtInFallback)
+        activateLoadedBoard()
     readonly property var keyboardMatches: open && view === "keyboard" ? ShortcutMap.matches(keyboardProfile, filteredBindings, modifierFilter, layerIndex) : ({})
     readonly property var searchResults: open && view === "keyboard" && query.trim().length > 0 ? ShortcutMap.search(preparedIndex, query, modifierFilter) : []
     property int searchIndex: 0
@@ -134,11 +135,19 @@ Item {
         path: window.configHome + "/desktop-shell/keyboards/" + window.requestedBoardId + ".json"
         watchChanges: true
         onFileChanged: reload()
+        onLoaded: {
+            window.builtInFallback = window.requestedBoardId === "us-ansi" && (!window.loadedBoardProfile.keys.length || window.loadedBoardProfile.id !== "us-ansi");
+            window.activateLoadedBoard();
+        }
+        onLoadFailed: {
+            window.builtInFallback = window.requestedBoardId === "us-ansi";
+            window.activateLoadedBoard();
+        }
         printErrors: false
     }
 
     function activateLoadedBoard(): void {
-        const profile = requestedBoardId === "us-ansi" && loadedBoardProfile.id !== "us-ansi" ? builtInProfile : loadedBoardProfile;
+        const profile = builtInFallback ? builtInProfile : loadedBoardProfile;
         if (!profile.keys.length || profile.id !== requestedBoardId || profile === keyboardProfile)
             return;
         cameraSaveDelay.stop();
