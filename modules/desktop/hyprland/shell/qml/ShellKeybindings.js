@@ -208,11 +208,31 @@ function hint(registry, action) {
   if (!entry) return "";
   const scope = entry.scope;
   if (entry.literal === true) return entry.template;
-  if (Array.isArray(entry.actions))
-    return entry.actions
+  if (Array.isArray(entry.actions)) {
+    const shortcuts = entry.actions
       .map((name) => hint(registry, name))
-      .filter(Boolean)
-      .join(entry.separator ?? " / ");
+      .filter(Boolean);
+    const separator = entry.separator ?? " / ";
+    if (entry.compactModifiers && shortcuts.length > 1) {
+      const prefix =
+        shortcuts[0].match(/^(?:(?:SHIFT|CTRL|ALT|SUPER)\+)+/)?.[0] ?? "";
+      if (
+        prefix &&
+        shortcuts.every(
+          (shortcut) =>
+            shortcut.startsWith(prefix) &&
+            !shortcut.slice(prefix.length).includes("+"),
+        )
+      )
+        return (
+          prefix +
+          shortcuts
+            .map((shortcut) => shortcut.slice(prefix.length))
+            .join(separator)
+        );
+    }
+    return shortcuts.join(separator);
+  }
   const resolved = resolvedActionChord(registry, action);
   if (resolved) {
     if (entry.template.startsWith("NAV_KEY_"))

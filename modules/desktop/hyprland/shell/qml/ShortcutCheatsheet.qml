@@ -189,6 +189,7 @@ Item {
             return;
         searchIndex = index;
         layerIndex = result.layer;
+        hoveredKey = "";
         selectedKey = result.physicalId;
         selectedEncoder = result.kind === "encoder" ? result.description + ": " + result.key : "";
         if (result.physicalId) {
@@ -311,6 +312,7 @@ Item {
     }
 
     function panCamera(dx: real, dy: real): void {
+        hoveredKey = "";
         mapViewport.contentX = Math.max(0, Math.min(mapViewport.contentWidth - mapViewport.width, mapViewport.contentX + dx));
         mapViewport.contentY = Math.max(0, Math.min(mapViewport.contentHeight - mapViewport.height, mapViewport.contentY + dy));
         selectNearestVisibleKey();
@@ -330,6 +332,7 @@ Item {
         const keys = keyboardProfile.keys;
         if (!keys.length)
             return;
+        hoveredKey = "";
         const selected = keys.find(key => key.id === selectedKey);
         if (!selected) {
             selectedKey = keys[0].id;

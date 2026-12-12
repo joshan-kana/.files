@@ -143,7 +143,17 @@ Item {
 
             HoverHandler {
                 id: keyHover
-                onHoveredChanged: board.keyHovered(keycap.modelData.id, hovered)
+                property point lastPosition: Qt.point(-1, -1)
+                onHoveredChanged: {
+                    lastPosition = point.scenePosition;
+                    board.keyHovered(keycap.modelData.id, hovered);
+                }
+                onPointChanged: {
+                    if (!hovered || point.scenePosition.x === lastPosition.x && point.scenePosition.y === lastPosition.y)
+                        return;
+                    lastPosition = point.scenePosition;
+                    board.keyHovered(keycap.modelData.id, true);
+                }
             }
 
             MouseArea {
