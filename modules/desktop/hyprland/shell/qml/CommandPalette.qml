@@ -2389,7 +2389,7 @@ Item {
                 }
                 anchors {
                     top: nestedToolbar.visible ? nestedToolbar.bottom : searchBox.bottom
-                    bottom: footer.top
+                    bottom: detailOverflow.visible ? detailOverflow.top : footer.top
                     left: parent.left
                     right: parent.right
                     topMargin: theme.spacing3
@@ -2420,6 +2420,22 @@ Item {
                     bottomMargin: theme.spacing3
                 }
                 width: active ? Math.max(theme.fontSize(230), parent.width * 0.38) : 0
+            }
+
+            KeyHintStrip {
+                id: detailOverflow
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: footer.top
+                    bottomMargin: theme.spacing1
+                }
+                runtime: palette.runtime
+                theme: palette.theme
+                hints: []
+                ownerRoot: nestedDetails.item
+                includeDisplacedActions: true
+                visible: !palette.promptActive && !!palette.activeView && palette.activeView.detailsOpen && presentedHints.length > 0
             }
 
             Row {

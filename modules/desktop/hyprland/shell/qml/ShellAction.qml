@@ -39,6 +39,18 @@ Item {
     readonly property real namedReveal: motion.labelMorphInProgress && title.length > 0 && !essentialLabel ? motion.labelNamedReveal : (effectiveIconOnly ? 0 : 1)
     property bool animateLayout: false
     property bool iconHint: shortcut.length > 0
+    // Resolve fit after the layout pass: a keycap must not feed its own width
+    // back into the same binding graph that decides whether to paint it.
+    property bool hintFits: true
+    function reconcileHintFit(): void {
+        const fits = shortcut.length === 0 || width + 0.5 >= implicitWidth;
+        if (hintFits !== fits)
+            hintFits = fits;
+    }
+    onWidthChanged: Qt.callLater(reconcileHintFit)
+    onImplicitWidthChanged: Qt.callLater(reconcileHintFit)
+    onShortcutChanged: Qt.callLater(reconcileHintFit)
+    Component.onCompleted: Qt.callLater(reconcileHintFit)
     property bool switchControl: false
     property bool quietAction: false
     readonly property bool inlineSymbol: inlineIconHint || switchControl
@@ -62,10 +74,23 @@ Item {
         font.pixelSize: root.theme.fontSupporting
     }
     readonly property real inlineGlyphWidth: switchControl ? symbolWidth : iconName.length > 0 ? theme.fontSize(17) : icon.length > 0 ? inlineIcon.implicitWidth : 0
-    readonly property real inlineHintWidth: shortcut.length > 0 ? inlineHint.implicitWidth : 0
+    readonly property real inlineHintWidth: shortcut.length > 0 ? measuredHint.implicitWidth : 0
     readonly property real namedLabelWidth: Math.ceil(Math.max(actionLabelMetrics.advanceWidth, actionLabelMetrics.boundingRect.width))
     readonly property real inlineHintReserve: inlineHintWidth > 0 ? inlineHintWidth + theme.spacing2 : 0
     readonly property real cornerHintWidth: iconHint && !horizontalCompact ? inlineHintWidth + theme.spacing2 * 2 : 0
+    Item {
+        width: 0
+        height: 0
+        opacity: 0
+        enabled: false
+        KeyHint {
+            id: measuredHint
+            runtime: root.runtime
+            theme: root.theme
+            shortcut: root.shortcut
+            compact: true
+        }
+    }
     readonly property real symbolWidth: switchControl ? Math.max(46, theme.fontSize(42)) : theme.iconRegular
     readonly property real symbolHeight: switchControl ? Math.max(26, theme.fontSize(24)) : inlineSymbol ? theme.iconRegular : theme.fontSize(17)
     // Measure the destination before painting it. Computing a preferred
@@ -75,12 +100,12 @@ Item {
         const minHeight = theme.minActionTarget;
         const iconOnlyForLayout = namedMode === undefined ? effectiveIconOnly : title.length === 0 ? iconOnly : !essentialLabel && !namedMode && (icon.length > 0 || iconName.length > 0 || switchControl);
         if (iconOnlyForLayout)
-            return Math.max(minHeight, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1, 40);
+            return Math.max(minHeight, inlineSymbol ? Math.max(symbolHeight, measuredHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1, 40);
         const labelLine = Math.ceil((compact ? theme.fontCompactAction : theme.fontAction) * 1.35);
         if (horizontalCompact) {
             const available = Math.max(1, proposedWidth - horizontalPadding * 2 - inlineHintReserve - inlineGlyphWidth - (inlineGlyphWidth > 0 ? theme.spacing2 : 0));
             const lines = Math.max(1, Math.ceil(namedLabelWidth / available));
-            return Math.max(minHeight, 40, lines * labelLine + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2);
+            return Math.max(minHeight, 40, lines * labelLine + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing2 * 2, measuredHint.implicitHeight + theme.spacing2 * 2);
         }
         const available = Math.max(1, proposedWidth - horizontalPadding * 2);
         const lines = Math.max(1, Math.ceil(namedLabelWidth / available));
@@ -90,7 +115,7 @@ Item {
     }
     readonly property real preferredLayoutHeight: layoutHeightForWidth(implicitWidth)
     implicitWidth: Math.max(cornerHintWidth + (iconHint && !horizontalCompact ? symbolWidth + theme.spacing2 : 0), effectiveIconOnly ? Math.max(theme.minActionTarget, readback.length > 0 ? readbackMetrics.advanceWidth + theme.spacing2 * 2 : 0, inlineSymbol ? symbolWidth + inlineHintWidth + (iconHint ? theme.spacing1 : 0) + theme.spacing2 * 2 : Math.max(symbolWidth, readbackMetrics.advanceWidth) + (horizontalCompact ? inlineHintReserve : 0) + theme.spacing2 * 2) : Math.max(96, horizontalPadding * 2 + (horizontalCompact ? Math.max(namedLabelWidth + inlineGlyphWidth + (inlineGlyphWidth > 0 ? theme.spacing2 : 0), readbackMetrics.advanceWidth) + inlineHintReserve : Math.max(namedLabelWidth, subtitleMetrics.advanceWidth))))
-    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, inlineHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, inlineHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
+    implicitHeight: effectiveIconOnly ? Math.max(40, inlineSymbol ? Math.max(symbolHeight, measuredHint.implicitHeight) + theme.spacing2 : symbolHeight + (readback.length > 0 ? theme.fontSupporting + theme.spacing1 : 0) + theme.spacing1) : horizontalCompact ? Math.max(40, inlineCenter.implicitHeight + theme.spacing2 * 2, measuredHint.implicitHeight + theme.spacing2 * 2) : Math.max(compact ? 40 : 58, content.implicitHeight + theme.spacing2 * 2)
 
     TextMetrics {
         id: actionLabelMetrics
@@ -504,9 +529,10 @@ Item {
             }
 
             KeyHint {
-                visible: root.iconHint && root.shortcut.length > 0
+                visible: root.iconHint && root.shortcut.length > 0 && root.hintFits
                 anchors.verticalCenter: parent.verticalCenter
                 shortcut: root.shortcut
+                actionId: root.actionId
                 compact: true
                 runtime: root.runtime
                 theme: root.theme
@@ -519,13 +545,14 @@ Item {
         // Keep the same keycap and anchor when action names are hidden.
         KeyHint {
             id: inlineHint
-            visible: root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0
+            visible: root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0 && root.hintFits
             anchors {
                 verticalCenter: parent.verticalCenter
                 right: parent.right
                 rightMargin: root.horizontalPadding
             }
             shortcut: root.shortcut
+            actionId: root.actionId
             compact: true
             runtime: root.runtime
             theme: root.theme
@@ -534,13 +561,14 @@ Item {
         }
 
         KeyHint {
-            visible: !root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0 && root.iconHint
+            visible: !root.horizontalCompact && (!root.inlineSymbol || !root.effectiveIconOnly) && root.shortcut.length > 0 && root.iconHint && root.hintFits
             anchors {
                 top: parent.top
                 right: parent.right
                 margins: root.theme.spacing2
             }
             shortcut: root.shortcut
+            actionId: root.actionId
             compact: true
             runtime: root.runtime
             theme: root.theme

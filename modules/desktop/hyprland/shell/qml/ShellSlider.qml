@@ -71,11 +71,7 @@ Item {
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            if (parent)
-                parent.forceActiveFocus();
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+        if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
             requestAdjustment(event.key === Qt.Key_Right ? 1 : -1);
             event.accepted = true;
         }
@@ -197,6 +193,17 @@ Item {
                 type: Anim.FastSpatial
             }
         }
+    }
+
+    Rectangle {
+        z: 1
+        anchors.fill: parent
+        anchors.margins: -root.theme.borderFocus
+        visible: root.activeFocus
+        color: "transparent"
+        radius: root.theme.radiusSmall
+        border.width: root.theme.borderFocus
+        border.color: root.theme.focusColor
     }
 
     MouseArea {

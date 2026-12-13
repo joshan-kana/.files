@@ -8,6 +8,71 @@ Item {
     required property RuntimeConfig runtime
     required property Theme theme
     property var hints: []
+    // The containing view owns the contextual strip; controls register through
+    // their actual rendered QML identity rather than a second action list.
+    property Item ownerRoot: parent && parent.parent ? parent.parent : parent
+    property bool reconcileActions: true
+    property bool includeDisplacedActions: false
+    readonly property bool isKeyHintStrip: true
+    readonly property var presentedHints: {
+        // Navigation-only strips need no tree traversal. Action strips use
+        // canonical IDs; the host's overflow strip additionally finds
+        // displaced controls without a per-widget registration list.
+        if (!reconcileActions || !ownerRoot || (!includeDisplacedActions && !hints.some(hint => hint && hint.actionId && hint.shortcut && hint.visible !== false)))
+            return hints;
+        const ownedActions = new Set();
+        const visibleChords = new Set();
+        const displaced = [];
+        const displacedIds = new Set();
+        function visit(item) {
+            if (!item || item.isKeyHintStrip || item.visible === false || (item !== ownerRoot && item.opacity <= 0.01))
+                return;
+            if (item.shortcut && typeof item.shortcut === "string") {
+                const id = item.actionId || "";
+                if (id.length > 0)
+                    ownedActions.add(id);
+                if (item.hintFits === false && includeDisplacedActions) {
+                    const identity = id || item.shortcut + "\u0000" + (item.title || "");
+                    if (!displacedIds.has(identity)) {
+                        displacedIds.add(identity);
+                        displaced.push({
+                            actionId: id,
+                            shortcut: item.shortcut,
+                            label: item.title || id,
+                            available: item.enabled !== false
+                        });
+                    }
+                } else if (item.hintFits !== false && item.label) {
+                    visibleChords.add(item.shortcut + "\u0000" + item.label);
+                }
+            }
+            if (item !== ownerRoot && item.enabled === false && item.hintFits === undefined)
+                return;
+            for (const child of item.children || [])
+                visit(child);
+        }
+        visit(ownerRoot);
+        const emitted = new Set();
+        const output = [];
+        for (const hint of hints) {
+            if (!hint || hint.visible === false || !hint.shortcut)
+                continue;
+            const id = hint.actionId || "";
+            const identity = id.length > 0 ? "id:" + id : "chord:" + hint.shortcut + "\u0000" + (hint.label || "");
+            if (emitted.has(identity) || id.length > 0 && ownedActions.has(id) || visibleChords.has(hint.shortcut + "\u0000" + (hint.label || "")))
+                continue;
+            emitted.add(identity);
+            output.push(hint);
+        }
+        for (const hint of displaced) {
+            const identity = hint.actionId ? "id:" + hint.actionId : "chord:" + hint.shortcut + "\u0000" + hint.label;
+            if (emitted.has(identity))
+                continue;
+            emitted.add(identity);
+            output.push(hint);
+        }
+        return output;
+    }
     property bool compact: true
     property bool trailing: false
     property int groupSpacing: theme.spacing2
@@ -39,7 +104,7 @@ Item {
         height: 0
         Repeater {
             id: measuredHints
-            model: strip.hints
+            model: strip.presentedHints
             onItemAdded: (index, item) => {
                 const next = strip.measuredItems.slice();
                 next.splice(index, 0, item);
@@ -51,6 +116,7 @@ Item {
                 runtime: strip.runtime
                 theme: strip.theme
                 shortcut: modelData.shortcut
+                actionId: modelData.actionId || ""
                 label: modelData.label
                 compact: strip.compact
                 available: modelData.available !== false
@@ -99,6 +165,7 @@ Item {
                         runtime: strip.runtime
                         theme: strip.theme
                         shortcut: modelData.shortcut
+                        actionId: modelData.actionId || ""
                         label: modelData.label
                         compact: strip.compact
                         emphasized: modelData.emphasized === true

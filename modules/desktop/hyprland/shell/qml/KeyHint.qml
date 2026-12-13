@@ -7,6 +7,7 @@ Item {
     required property var runtime
     required property var theme
     required property string shortcut
+    property string actionId: ""
     property string label: ""
     readonly property bool hasShortcut: shortcut.trim().length > 0
     property bool showLabel: label.trim().length > 0

@@ -199,7 +199,7 @@ PanelWindow {
     // viewport: otherwise scroll hints change the footer height, which changes
     // the viewport and repeatedly switches those same hints on/off.
     readonly property real maximumVisibleHeight: frameVisible && screen ? Math.max(1, Math.min(viewportHeight, FrameGeometry.hubBottomLimit(screen.width, screen.height, theme.frameThickness, theme.frameRounding) - topOffset)) : viewportHeight
-    readonly property real footerBaseHeight: footerHints.implicitHeight + (widgetOverflow.visible && widgetOverflow.implicitHeight > 0 ? widgetOverflow.implicitHeight + hubFooter.spacing : 0)
+    readonly property real footerBaseHeight: footerHints.implicitHeight + (widgetOverflow.visible && widgetOverflow.implicitHeight > 0 ? widgetOverflow.implicitHeight + hubFooter.spacing : 0) + (contextOverflow.visible && contextOverflow.implicitHeight > 0 ? contextOverflow.implicitHeight + hubFooter.spacing : 0)
     readonly property real availablePageHeight: Math.max(1, maximumVisibleHeight - tabs.implicitHeight - tabs.anchors.topMargin - contentViewport.anchors.topMargin - contentViewport.anchors.bottomMargin - footerBottomClearance - footerBaseHeight)
     readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && !!loadedContent && (loadedContent.layoutDestinationHeight !== undefined ? loadedContent.layoutDestinationHeight : loadedContent.implicitHeight) > availablePageHeight + 1 && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
@@ -1188,7 +1188,7 @@ PanelWindow {
                 opacity: shellSurface.contentReveal
                 x: hubFooter.x + (hubFooter.width - width) / 2
                 y: hubFooter.y - host.theme.spacing2
-                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0, widgetOverflow.visible ? widgetOverflow.width : 0) + host.theme.spacing4 * 2))
+                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0, widgetOverflow.visible ? widgetOverflow.width : 0, contextOverflow.visible ? contextOverflow.width : 0) + host.theme.spacing4 * 2))
                 height: hubFooter.height + host.theme.spacing2 * 2
                 radius: host.theme.radiusMedium
                 color: host.theme.expressiveSurface
@@ -1231,6 +1231,20 @@ PanelWindow {
                     runtime: host.runtime
                     theme: host.theme
                     hints: host.systemContent?.dashboardOverflowHints || []
+                }
+
+                // This contextual region is separate from the navigation footer.
+                // A new control contributes automatically when its own complete
+                // keycap no longer fits the actual painted action.
+                KeyHintStrip {
+                    id: contextOverflow
+                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
+                    runtime: host.runtime
+                    theme: host.theme
+                    hints: []
+                    ownerRoot: host.loadedContent
+                    includeDisplacedActions: true
+                    visible: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && presentedHints.length > 0
                 }
 
                 Row {
