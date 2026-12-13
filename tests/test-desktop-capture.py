@@ -138,6 +138,29 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(self.snapshot.exists())
         self.assertFalse(self.shots.exists())
 
+    def test_nondefault_save_encoding(self):
+        """Non-default output format and JPEG quality remain configurable."""
+        source = self.snapshot.read_bytes()
+        result = self.capture(
+            "save",
+            DESKTOP_CAPTURE_DEFAULTS='{"imageFormat":"png","jpegQuality":75}',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = list(self.shots.glob("Screenshot-*.png"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(self.image_pixels(saved[0]), ("PNG 2 2", CROPPED_PIXELS))
+
+        self.snapshot.write_bytes(source)
+        result = self.capture(
+            "save",
+            DESKTOP_CAPTURE_DEFAULTS='{"imageFormat":"jpg","jpegQuality":75}',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        encoded = list(self.shots.glob("Screenshot-*.jpg"))
+        self.assertEqual(len(encoded), 1)
+        quality = subprocess.check_output(["magick", str(encoded[0]), "-format", "%Q", "info:"], text=True)
+        self.assertEqual(quality, "75")
+
     def test_save_and_markup_persist_correct_image_formats(self):
         """Save uses configured JPEG while markup retains lossless pixels."""
         source = self.snapshot.read_bytes()
