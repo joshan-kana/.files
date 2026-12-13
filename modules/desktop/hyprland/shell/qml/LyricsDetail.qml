@@ -47,6 +47,7 @@ Column {
         appearance.setLyricsChoice(key, choices[(current + 1) % choices.length]);
     }
 
+    readonly property string nestedBackLabel: colorEditorOpen ? "Close color editor" : sources.expanded ? "Close lyrics source picker" : ""
     function cancelNested(): bool {
         if (colorEditorOpen) {
             closeColorEditor();

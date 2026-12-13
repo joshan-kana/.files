@@ -159,6 +159,7 @@ Item {
         keyboardRequested();
     }
 
+    readonly property string nestedBackLabel: forgetAddress.length > 0 ? "Cancel forgetting device" : renaming ? "Cancel rename" : deviceDetail ? "Back to devices" : ""
     function cancelNested(): bool {
         if (forgetAddress.length > 0)
             cancelForget();

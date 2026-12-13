@@ -44,6 +44,7 @@ Column {
         error = "";
     }
 
+    readonly property string nestedBackLabel: deletePending.length > 0 ? "Cancel scene deletion" : naming ? "Cancel scene name" : ""
     function cancelNested(): bool {
         if (deletePending.length > 0) {
             deleteConfirmation.cancel();

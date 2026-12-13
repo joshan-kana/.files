@@ -125,6 +125,7 @@ Column {
         if (devices.length > 1)
             selectDevice((deviceIndex + delta + devices.length) % devices.length);
     }
+    readonly property string nestedBackLabel: openSelector ? "Close hardware selection" : ""
     function cancelNested(): bool {
         return openSelector ? openSelector.cancel() : false;
     }

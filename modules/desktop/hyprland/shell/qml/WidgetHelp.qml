@@ -14,6 +14,10 @@ Item {
     property real backdropRadius: theme.radiusLarge
     property Item contentArea: null
     property bool keyboardScroll: false
+    // An open help surface is a modal keyboard owner. Existing custom
+    // key scopes may opt out and retain their own handlers.
+    property bool ownsKeyboard: true
+    property Item returnFocusItem: null
 
     function scrollHints(rows: int): void {
         if (!open)
@@ -41,15 +45,59 @@ Item {
     }
 
     onOpenChanged: {
-        if (open)
+        if (open) {
             hintsViewport.contentY = 0;
+            if (ownsKeyboard) {
+                returnFocusItem = help.Window.window?.activeFocusItem || null;
+                helpKeySink.forceActiveFocus();
+            }
+        } else if (ownsKeyboard) {
+            const previous = returnFocusItem;
+            returnFocusItem = null;
+            helpKeySink.focus = false;
+            Qt.callLater(() => {
+                if (!help.open && previous && previous !== helpKeySink && previous.visible && previous.enabled && previous.Window.window === help.Window.window)
+                    previous.forceActiveFocus();
+            });
+        }
     }
 
     signal dismissed
 
     z: 200
-    visible: opacity > 0.01
+    visible: open || opacity > 0.01
     opacity: open ? 1 : 0
+
+    FocusScope {
+        id: helpKeySink
+        anchors.fill: parent
+        enabled: help.open && help.ownsKeyboard
+
+        Keys.onShortcutOverride: event => {
+            if (help.open)
+                event.accepted = true;
+        }
+
+        Keys.onPressed: event => {
+            if (!help.open)
+                return;
+            const matches = action => help.runtime.shellMatchesHint(action, event.key, event.modifiers);
+            if (matches("HubTabs.help") || matches("ShellExpansionHost.back") || event.key === help.runtime.shellKeyCode("controls", "Backspace")) {
+                if (!event.isAutoRepeat)
+                    help.dismissed();
+            } else if (help.keyboardScroll) {
+                if (help.runtime.shellNavigates("controls", "up", event.key, "all", event.modifiers) || matches("ShellExpansionHost.helpArrowUp"))
+                    help.scrollHints(-1);
+                else if (help.runtime.shellNavigates("controls", "down", event.key, "all", event.modifiers) || matches("ShellExpansionHost.helpArrowDown"))
+                    help.scrollHints(1);
+                else if (matches("ShellExpansionHost.helpPageUp") || matches("ShellExpansionHost.helpPgUp"))
+                    help.scrollHints(-4);
+                else if (matches("ShellExpansionHost.helpPageDown") || matches("ShellExpansionHost.helpPgDown"))
+                    help.scrollHints(4);
+            }
+            event.accepted = true;
+        }
+    }
 
     Behavior on opacity {
         NumberAnimation {

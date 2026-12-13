@@ -249,6 +249,7 @@ Column {
         const top = control.mapToItem(panel, 0, 0).y;
         revealSelection(top, top + control.height);
     }
+    readonly property string nestedBackLabel: editing ? "Exit input field" : ""
     function cancelNested(): bool {
         if (zoomControl.cancel())
             return true;

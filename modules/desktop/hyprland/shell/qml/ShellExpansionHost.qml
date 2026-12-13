@@ -191,7 +191,7 @@ PanelWindow {
     readonly property bool textEditorFocused: keyboardOwner.textEditorFocused
     readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && !(systemContent && systemContent.audioChooserOpen)
     readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.networkHotspotPending || systemContent.statusRevokePending)) || (!!activityContent && activityContent.clearConfirmPending)
-    readonly property string escapeHintLabel: confirmationPending ? "Cancel" : ((systemContent && systemContent.detailSearchFocused) || (weatherContent && weatherContent.locationEditing)) ? "Exit search" : systemContent && systemContent.dashboardFocusActive ? "Exit focus" : helpVisible || detailVisible || (systemContent && systemContent.audioChooserOpen) || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
+    readonly property string escapeHintLabel: helpVisible ? "Close Help" : systemContent ? systemContent.backActionLabel : confirmationPending ? "Cancel" : weatherContent && weatherContent.locationEditing ? "Exit search" : detailVisible || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
@@ -341,13 +341,15 @@ PanelWindow {
     function navigateBack(): void {
         if (!expansionState.hasCurrent)
             return;
+        if (helpVisible) {
+            toggleHelp();
+            return;
+        }
         // Delegate to each visible page before consulting the hub's history.
         // This keeps confirmation, picker, reply and submenu cancellation in
         // the service/view that already owns those interactions.
         if (systemContent) {
             systemContent.navigateBack();
-        } else if (helpVisible) {
-            toggleHelp();
         } else if (mediaContent) {
             mediaContent.navigateBack();
         } else if (activityContent) {
@@ -744,50 +746,6 @@ PanelWindow {
         context: Qt.ApplicationShortcut
         enabled: host.expansionState.hasCurrent && !host.systemContent && !host.mediaContent && !host.helpVisible && !host.confirmationPending && !host.textEditorFocused
         onActivated: host.appearance.toggleLabels()
-    }
-
-    // Home, Weather and Activity use the shared Help viewer rather than
-    // their own key sink. Match the Controls and Now Playing scroll keys.
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpArrowUp")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(-1)
-    }
-
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpArrowDown")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(1)
-    }
-
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpPageUp")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(-4)
-    }
-
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpPageDown")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(4)
-    }
-
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpPgUp")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(-4)
-    }
-
-    Shortcut {
-        sequence: host.runtime.shellSequence("ShellExpansionHost.helpPgDown")
-        context: Qt.ApplicationShortcut
-        enabled: host.otherHelpOpen
-        onActivated: scopedHelp.scrollHints(4)
     }
 
     // Native Tab focus can move from Controls' key sink to sibling buttons.

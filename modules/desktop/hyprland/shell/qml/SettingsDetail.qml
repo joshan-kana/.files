@@ -1055,6 +1055,7 @@ Item {
         }
     }
 
+    readonly property string nestedBackLabel: resetMode ? "Return to settings" : (parameterCard(selectedIndex) as ParameterCard)?.editing || customSilenceMinutes.editing || customStayMinutes.editing || customPauseMinutes.editing ? "Exit parameter entry" : kind === "displays" ? displayDetails.nestedBackLabel : kind === "input" ? inputDetails.nestedBackLabel : kind === "scenes" ? sceneDetails.nestedBackLabel : kind === "lyrics" ? lyricsDetails.nestedBackLabel : ""
     function cancelNested(): bool {
         if (resetMode) {
             resetMode = false;

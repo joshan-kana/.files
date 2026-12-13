@@ -1721,6 +1721,7 @@ Item {
 
         WidgetHelp {
             id: scopedHelp
+            ownsKeyboard: false
             anchors.fill: parent
             runtime: window.runtime
             theme: window.theme

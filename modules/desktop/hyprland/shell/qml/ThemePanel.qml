@@ -427,6 +427,7 @@ Item {
         statusError = false;
     }
 
+    readonly property string nestedBackLabel: searching ? "Exit theme search" : ""
     function cancelNested(): bool {
         if (!searching)
             return false;

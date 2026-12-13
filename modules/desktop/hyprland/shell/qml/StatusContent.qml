@@ -127,6 +127,7 @@ Item {
             action: "Copy system status"
         }
     ].filter(entry => entry.visible !== false)
+    readonly property string nestedBackLabel: pendingRevoke.length > 0 ? "Cancel revocation" : permissionsOpen ? "Back to system status" : ""
     function cancelNested(): bool {
         if (pendingRevoke.length > 0) {
             cancelRevoke();

@@ -360,6 +360,25 @@ FocusScope {
             outputDevice.triggerChooser();
     }
 
+    readonly property string nestedBackLabel: hardwareOpen ? hardwareView.nestedBackLabel || "Back to mixer" : presetOpen ? "Close effect presets" : routeOpen ? "Close stream routing" : outputDevice.chooserOpen || inputDevice.chooserOpen ? "Close device picker" : ""
+
+    function cancelNested(): bool {
+        if (hardwareOpen) {
+            if (!hardwareView.cancelNested())
+                hardwareView.open = false;
+        } else if (presetOpen)
+            presetOpen = false;
+        else if (routeOpen)
+            routeOpen = false;
+        else if (outputDevice.chooserOpen)
+            outputDevice.chooserOpen = false;
+        else if (inputDevice.chooserOpen)
+            inputDevice.chooserOpen = false;
+        else
+            return false;
+        return true;
+    }
+
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         if (!active)
             return false;

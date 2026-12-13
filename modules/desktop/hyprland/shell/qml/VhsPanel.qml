@@ -256,6 +256,7 @@ Item {
         keyboardRequested();
     }
 
+    readonly property string nestedBackLabel: resetMode ? "Return to VHS tuning" : ""
     function cancelNested(): bool {
         if (!resetMode)
             return false;

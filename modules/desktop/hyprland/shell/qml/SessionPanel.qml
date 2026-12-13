@@ -190,6 +190,7 @@ Item {
         }
     }
 
+    readonly property string nestedBackLabel: armedAction.length > 0 ? "Cancel confirmation" : ""
     function cancelNested(): bool {
         if (armedAction.length === 0)
             return false;

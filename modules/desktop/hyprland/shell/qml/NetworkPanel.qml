@@ -783,6 +783,7 @@ Item {
         keyboardRequested();
     }
 
+    readonly property string nestedBackLabel: profileTextEditing ? "Cancel profile field" : profileEditing ? "Back to saved connections" : passwordPrompt ? "Cancel network password" : hotspotConfirmation.length > 0 ? "Cancel hotspot" : detailView || savedView ? "Back to networks" : ""
     function cancelNested(): bool {
         if (profileTextEditing)
             finishProfileText(false);

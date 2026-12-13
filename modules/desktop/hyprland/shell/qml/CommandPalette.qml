@@ -2576,6 +2576,7 @@ Item {
 
         WidgetHelp {
             id: paletteHelp
+            ownsKeyboard: false
             anchors.fill: parent
             keyboardScroll: true
             runtime: palette.runtime

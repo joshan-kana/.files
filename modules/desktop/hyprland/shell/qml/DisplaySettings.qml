@@ -353,6 +353,7 @@ Column {
     }
     readonly property var exactFields: [positionXInput, positionYInput]
     readonly property bool textEditing: resolutionSelector.editing || refreshSelector.editing || scaleStepper.editing || externalBrightnessInput.editing || exactFields.some(field => field.editing)
+    readonly property string nestedBackLabel: textEditing ? "Exit display field" : deletePending.length > 0 ? "Cancel display deletion" : openSelector ? "Close display selection" : previewActive ? "Roll back display preview" : changed ? "Discard display changes" : ""
     function cancelNested(): bool {
         if (resolutionSelector.editing)
             return resolutionSelector.cancel();

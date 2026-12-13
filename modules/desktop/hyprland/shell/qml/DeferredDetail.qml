@@ -35,6 +35,7 @@ Loader {
     property bool pendingOpen: false
     property var pendingMenuItem: null
     readonly property bool open: panel && panel.open !== undefined ? !!panel.open : pendingOpen
+    readonly property string nestedBackLabel: panel?.nestedBackLabel || ""
     readonly property bool operationRunning: !!(panel && panel.operationRunning)
     // Busy panels participate automatically. A panel whose busy state also
     // covers passive reads exposes foregroundBusy to narrow the scope.
@@ -92,7 +93,7 @@ Loader {
     }
 
     function cancelNested(): bool {
-        return !!(open && panel && typeof panel.cancelNested === "function" && panel.cancelNested());
+        return !!((open || requested) && panel && typeof panel.cancelNested === "function" && panel.cancelNested());
     }
 
     function invoke(method: string, ...args) {

@@ -210,6 +210,7 @@ Item {
             break;
         }
     }
+    readonly property string nestedBackLabel: pendingProcessAction ? "Cancel process confirmation" : processPriority.editing || diskSelector.editing || intervalSelector.editing || historySelector.editing ? "Exit resource field" : diskSelector.expanded || intervalSelector.expanded || historySelector.expanded ? "Close resource selection" : ""
     function cancelNested(): bool {
         if (pendingProcessAction) {
             cancelProcessAction();

@@ -228,120 +228,68 @@ FocusScope {
         return entries;
     }
     readonly property string helpTitle: settingsPanel.open ? "Settings" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
-    readonly property var helpBindings: settingsPanel.open ? [...(settingsPanel.panel?.helpBindings || []), ...(settingsPanel.panel?.resetMode ? [] : [
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.back"),
-                    action: "Back to Controls"
-                }
-            ])] : vhsPanel.open ? [...(vhsPanel.panel?.helpBindings || []), ...(vhsPanel.panel?.resetMode ? [] : [
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.back"),
-                    action: root.returnToControls ? "Back to Controls" : "Close"
-                }
-            ])] : statusOpen ? [...statusContent.helpBindings, ...(statusContent.pendingRevoke.length > 0 ? [] : [
-                {
-                    key: root.runtime.shellHint("StatusContent.close"),
-                    action: statusContent.permissionsOpen ? "Back to system status" : root.returnToControls ? "Back to Controls" : "Close"
-                }
-            ])] : recordingsPanel.open ? [...(recordingsPanel.panel?.helpBindings || [])] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: wallpaperPanel.panel?.resetMode ? "Return to atmosphere" : wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : mixerOpen ? [...(mixerView.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: mixerView.panel?.hardwareOpen ? "Back to mixer" : root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : resourcesPanel.open ? [...(resourcesPanel.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : bluetoothPanel.open ? [...(bluetoothPanel.panel?.helpBindings || []),
-        {
-            key: root.runtime.shellHint("SystemContent.legend.esc"),
-            action: root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : (networkPanel.open ? [...(networkPanel.panel?.helpBindings || []),
+    readonly property var helpBindings: {
+        const actions = settingsPanel.open ? settingsPanel.panel?.helpBindings || [] : vhsPanel.open ? vhsPanel.panel?.helpBindings || [] : statusOpen ? statusContent.helpBindings : recordingsPanel.open ? recordingsPanel.panel?.helpBindings || [] : wallpaperPanel.open ? wallpaperPanel.panel?.helpBindings || [] : mixerOpen ? mixerView.panel?.helpBindings || [] : resourcesPanel.open ? resourcesPanel.panel?.helpBindings || [] : bluetoothPanel.open ? bluetoothPanel.panel?.helpBindings || [] : networkPanel.open ? networkPanel.panel?.helpBindings || [] : themePanel.open ? themePanel.panel?.helpBindings || [] : sessionPanel.open ? sessionPanel.panel?.helpBindings || [] : trayMenu.open ? [
             {
-                key: root.runtime.shellHint("SystemContent.legend.esc"),
-                action: root.returnToControls ? "Back to Controls" : "Close"
+                key: root.runtime.shellHint("SystemContent.legend.select_item"),
+                action: "Select item"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.activate_open_submenu"),
+                action: "Activate / open submenu"
             }
-        ] : (themePanel.open ? [...(themePanel.panel?.helpBindings || []),
-                {
-                    key: root.runtime.shellHint("SystemContent.legend.esc"),
-                    action: root.returnToControls ? "Back to Controls" : "Close"
-                }
-            ] : (sessionPanel.open ? [...(sessionPanel.panel?.helpBindings || []),
-                    {
-                        key: root.runtime.shellHint("SystemContent.legend.esc"),
-                        action: sessionPanel.armedAction.length > 0 ? "Cancel confirmation" : root.returnToControls ? "Back to Controls" : "Close"
-                    }
-                ] : (trayMenu.open ? [
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.select_item"),
-                            action: "Select item"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.activate_open_submenu"),
-                            action: "Activate / open submenu"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.back"),
-                            action: "Back"
-                        }
-                    ] : [
-                        {
-                            key: root.runtime.shellHint("SystemContent.tabSelect"),
-                            action: root.selectedSlider.length > 0 ? "Cycle the selected adjustment" : "Focus controls (Shift+Tab reverses)"
-                        },
-                        {
-                            key: root.selectedSlider.length > 0 ? root.runtime.shellHint("SystemContent.legend.slider_selection") : root.runtime.shellHint("SystemContent.legend.audio_selection"),
-                            action: root.selectedSlider.length > 0 ? "Select the next available adjustment" : "Select output or microphone"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.h_l"),
-                            action: root.selectedSlider.length > 0 ? "Adjust selected slider" : "Adjust selected device level"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.activate_selected_setting_exit_parameter_focus"),
-                            action: "Activate selected setting / exit parameter focus"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.scroll_controls"),
-                            action: "Scroll Controls"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.mute_stream_mute_mic_choose_device"),
-                            action: "Mute stream / mute mic / choose device"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.open_corresponding_system_control"),
-                            action: "Open corresponding system control"
-                        },
-                        {
-                            key: [root.runtime.shellHint("ControlsMediaCard.open"), root.runtime.shellHint("AudioMixerContent.open")].filter(Boolean).join(" / "),
-                            action: "Now Playing / application mixer"
-                        },
-                        {
-                            key: [root.runtime.shellHint("MediaTransport.playCompact"), root.runtime.shellHint("MediaTransport.previousCompact"), root.runtime.shellHint("MediaTransport.nextCompact")].join(" / "),
-                            action: "Play / pause · previous / next track"
-                        },
-                        ...root.dashboardHelpBindings,
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.hardware_display_brightness_and_volume_style_osd"),
-                            action: "Hardware display brightness and volume-style OSD"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.select_activate_tray_app"),
-                            action: "Select / activate tray app"
-                        },
-                        {
-                            key: root.runtime.shellHint("SystemContent.legend.close"),
-                            action: "Close"
-                        }
-                    ]))))
+        ] : [
+            {
+                key: root.runtime.shellHint("SystemContent.tabSelect"),
+                action: root.selectedSlider.length > 0 ? "Cycle the selected adjustment" : "Focus controls (Shift+Tab reverses)"
+            },
+            {
+                key: root.selectedSlider.length > 0 ? root.runtime.shellHint("SystemContent.legend.slider_selection") : root.runtime.shellHint("SystemContent.legend.audio_selection"),
+                action: root.selectedSlider.length > 0 ? "Select the next available adjustment" : "Select output or microphone"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.h_l"),
+                action: root.selectedSlider.length > 0 ? "Adjust selected slider" : "Adjust selected device level"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.activate_selected_setting_exit_parameter_focus"),
+                action: "Activate selected setting / exit parameter focus"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.scroll_controls"),
+                action: "Scroll Controls"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.mute_stream_mute_mic_choose_device"),
+                action: "Mute stream / mute mic / choose device"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.open_corresponding_system_control"),
+                action: "Open corresponding system control"
+            },
+            {
+                key: [root.runtime.shellHint("ControlsMediaCard.open"), root.runtime.shellHint("AudioMixerContent.open")].filter(Boolean).join(" / "),
+                action: "Now Playing / application mixer"
+            },
+            {
+                key: [root.runtime.shellHint("MediaTransport.playCompact"), root.runtime.shellHint("MediaTransport.previousCompact"), root.runtime.shellHint("MediaTransport.nextCompact")].join(" / "),
+                action: "Play / pause · previous / next track"
+            },
+            ...root.dashboardHelpBindings,
+            {
+                key: root.runtime.shellHint("SystemContent.legend.hardware_display_brightness_and_volume_style_osd"),
+                action: "Hardware display brightness and volume-style OSD"
+            },
+            {
+                key: root.runtime.shellHint("SystemContent.legend.select_activate_tray_app"),
+                action: "Select / activate tray app"
+            },
+        ];
+        // Back is owned by the enclosing Help viewer while it is visible.
+        // Its footer and header both describe the action that Escape performs.
+        const backKeys = new Set([root.runtime.shellHint("ShellExpansionHost.back"), root.runtime.shellHint("SystemContent.legend.back"), root.runtime.shellHint("SystemContent.legend.esc"), root.runtime.shellHint("ResetList.close"), root.runtime.shellHint("StatusContent.close")]);
+        return actions.filter(entry => entry && entry.visible !== false && entry.key && !backKeys.has(entry.key));
+    }
 
     signal helpScrollRequested(int steps)
     signal closeRequested
@@ -355,6 +303,8 @@ FocusScope {
     // The exposed detail owns its measured destination. Keep each outgoing
     // loader at its own width while the expansion host clips the crossfade.
     readonly property Item currentDetail: settingsPanel.open ? settingsPanel : vhsPanel.open ? vhsPanel : statusOpen ? statusPanel : recordingsPanel.open ? recordingsPanel : wallpaperPanel.open ? wallpaperPanel : mixerOpen ? mixerView : sessionPanel.open ? sessionPanel : resourcesPanel.open ? resourcesPanel : networkPanel.open ? networkPanel : bluetoothPanel.open ? bluetoothPanel : themePanel.open ? themePanel : null
+    readonly property string nestedBackLabel: (statusOpen ? statusContent.nestedBackLabel : (currentDetail as DeferredDetail)?.nestedBackLabel) || (audioChooserOpen ? "Close audio device picker" : "")
+    readonly property string backActionLabel: helpOpen ? "Close Help" : nestedBackLabel || (modalConfirmationPending || resetConfirmPending ? "Cancel confirmation" : dashboardFocusActive ? "Exit focus" : detailsVisible && returnToControls ? "Back to Controls" : "Close")
     implicitWidth: currentDetail ? currentDetail.width : detailsVisible ? theme.controlsDetailWidth : dashboardWidthBudget
     implicitHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight
     readonly property real animatedContentHeight: (currentDetail as DeferredDetail)?.animatesContentHeight ? currentDetail.implicitHeight : 0
@@ -388,10 +338,10 @@ FocusScope {
     }
 
     function cancelActiveNested(): bool {
-        // Details own their innermost interaction, whether deferred or not.
+        // The presented detail owns Back, not a hidden outgoing panel.
         for (const item of viewStack.children) {
-            if (item.open && typeof item.cancelNested === "function" && item.cancelNested())
-                return true;
+            if (item === currentDetail && typeof item.cancelNested === "function")
+                return item.cancelNested();
         }
         return false;
     }
@@ -402,15 +352,11 @@ FocusScope {
         if (resetConfirmPending) {
             resetConfirmation.cancel();
         } else if (helpOpen) {
-            if (sessionPanel.open && sessionPanel.armedAction.length > 0)
-                sessionPanel.invoke("cancelConfirmation");
             helpOpen = false;
         } else if (cancelActiveNested()) {
             return;
         } else if (mixerOpen) {
-            mixerView.finishLoading();
-            if (!mixerView.panel || !mixerView.panel.handleKey(Qt.Key_Escape, Qt.NoModifier))
-                backFromDetail();
+            backFromDetail();
         } else if (audioChooserOpen) {
             audioDeck.handleKey(Qt.Key_Escape, Qt.NoModifier);
         } else if (trayMenu.open) {
@@ -1719,6 +1665,7 @@ FocusScope {
             }
             implicitWidth: statusContent.implicitWidth
             implicitHeight: statusContent.implicitHeight
+            readonly property string nestedBackLabel: statusContent.nestedBackLabel
             function openView(): void {
                 open = true;
                 root.refreshStatus();

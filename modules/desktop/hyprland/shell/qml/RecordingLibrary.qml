@@ -406,6 +406,7 @@ Item {
         statusText = "EXPORTING PRIVATE LOCAL CAPTURE…";
         exportProcess.exec([runtime.recordingLibrary, "export", exportEntryName, exportFormat, exportCodec, String(exportFps), String(exportBitrate), String(exportQuality), exportAudio && exportFormat !== "gif" ? "yes" : "no"]);
     }
+    readonly property string nestedBackLabel: exportOptionsOpen ? (exportFpsEditor.editing || exportBitrateEditor.editing || exportQualityEditor.editing ? "Exit export field" : "Back to captures") : ocrVisible ? "Back to captures" : deletePending.length > 0 ? "Cancel deletion" : ""
     function cancelNested(): bool {
         if (exportOptionsOpen) {
             if (!cancelExportNested())

@@ -854,6 +854,7 @@ Item {
     function enterSearch(): void {
         searchField.forceActiveFocus();
     }
+    readonly property string nestedBackLabel: searching ? "Exit wallpaper search" : resetMode ? "Return to atmosphere" : view === "atmosphere" && atmosphereLayout.audioDetailsOpen ? "Back to atmosphere" : view !== "gallery" ? "Back to wallpaper gallery" : ""
     function cancelNested(): bool {
         if (searching) {
             leaveSearch();
