@@ -86,3 +86,26 @@ test("restored notifications cannot retain sender actions or images", () => {
   assert.equal(retained[0].appIcon, "");
   assert.equal(retained[0].historical, true);
 });
+
+test("expired notifications do not survive serialization or restoration", () => {
+  const age = 14 * 24 * 60 * 60 * 1000;
+  const entries = [
+    journal.snapshot({ summary: "Expired" }, "expired", now - age - 1),
+    journal.snapshot({ summary: "Boundary" }, "boundary", now - age),
+    journal.snapshot({ summary: "Recent" }, "recent", now - 1000),
+  ];
+  const serialized = journal.serialize(entries, now);
+  assert.deepEqual(
+    JSON.parse(serialized).records.map((entry) => entry.recordId),
+    ["boundary", "recent"],
+  );
+  const stored = JSON.parse(serialized);
+  stored.records = entries;
+  assert.deepEqual(
+    Array.from(
+      journal.restore(JSON.stringify(stored), now),
+      (entry) => entry.recordId,
+    ),
+    ["boundary", "recent"],
+  );
+});
