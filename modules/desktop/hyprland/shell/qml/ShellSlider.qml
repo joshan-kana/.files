@@ -54,10 +54,7 @@ Item {
 
     Accessible.role: Accessible.Slider
     Accessible.name: accessibleName
-    Accessible.value: String(value)
-    Accessible.minimumValue: from
-    Accessible.maximumValue: to
-    Accessible.stepSize: adjustmentStep
+    Accessible.description: "Value " + Number(value.toFixed(2)) + ", range " + from + " to " + to + ", step " + Number(adjustmentStep.toFixed(2))
     Accessible.onIncreaseAction: requestAdjustment(1)
     Accessible.onDecreaseAction: requestAdjustment(-1)
     activeFocusOnTab: enabled && interactive
