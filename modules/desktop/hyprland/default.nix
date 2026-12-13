@@ -8,6 +8,21 @@
 let
   xwaylandEnabled = true;
   terminal = config.my.defaults.terminal;
+  kwalletPamInit = pkgs.writeShellApplication {
+    name = "desktop-shell-kwallet-pam-init";
+    runtimeInputs = [
+      pkgs.gnugrep
+      pkgs.iproute2
+      pkgs.systemd
+    ];
+    text = ''
+      trap 'systemctl --user unset-environment PAM_KWALLET5_LOGIN || true' EXIT
+      if [ -n "''${PAM_KWALLET5_LOGIN:-}" ] && ss -xlnH | grep -Fq -- "$PAM_KWALLET5_LOGIN"; then
+        ${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init
+      fi
+    '';
+  };
+
   localScratchpad = pkgs.writeShellApplication {
     name = "desktop-shell-local-scratchpad";
     runtimeInputs = [
@@ -132,8 +147,8 @@ in
       h = "uwsm start hyprland.desktop";
     };
 
-    # The PAM socket is single-use. Clear its manager flag after the handoff
-    # so a later Home Manager activation cannot try the same socket again.
+    # The PAM socket is single-use. A reactivation cannot reuse its consumed
+    # listener, even when login variables are imported into the manager again.
     systemd.user.services.kwallet-pam-init = {
       Unit = {
         Description = "Initialize KWallet from PAM login";
@@ -143,8 +158,7 @@ in
       Service = {
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init";
-        ExecStartPost = "${pkgs.systemd}/bin/systemctl --user unset-environment PAM_KWALLET5_LOGIN";
+        ExecStart = lib.getExe kwalletPamInit;
       };
       Install.WantedBy = [ "graphical-session.target" ];
     };
