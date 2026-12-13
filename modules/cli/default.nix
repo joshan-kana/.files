@@ -520,7 +520,7 @@ in
     };
   };
 
-  ytTui = _: {
+  vela = _: {
     home = { pkgs, ... }: {
       home.packages = [ pkgs.vela-tui ];
     };
