@@ -27,7 +27,7 @@ SHADERS = {name: SHELL / "shaders" / (name + ".frag") for name in effects.ORDER}
 class ShaderContracts(unittest.TestCase):
     """Check generated effect combinations using a GLSL compiler."""
 
-    def test_supported_combinations_compile_and_include_enabled_stages(self):
+    def test_supported_combinations_compile(self):
         """Every supported combination produces valid and distinct GLSL."""
         compiler = sys.argv[1] if len(sys.argv) > 1 else "glslangValidator"
         with tempfile.TemporaryDirectory() as folder:
