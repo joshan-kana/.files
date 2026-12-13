@@ -1,6 +1,6 @@
 # Canonical assigned keys for shell-local interaction. The symbolic slot
 # identifies an interaction position, not the physical key assigned to it.
-{
+rec {
   base = {
     "0" = "0";
     "1" = "1";
@@ -915,6 +915,12 @@
         };
       };
     in
+    assert
+      byScope.palette."CommandPalette.promptConfirm" == "ENTER"
+      && byScope.palette."CommandPalette.promptCancel" == "ESC"
+      && !(builtins.hasAttr "CommandPalette.promptConfirm" actions)
+      && !(builtins.hasAttr "CommandPalette.promptCancel" actions)
+      || builtins.throw "Credential prompts reserve Enter to confirm and Escape to cancel; printable action bindings cannot override text entry.";
     builtins.listToAttrs (
       builtins.concatMap (
         scope:
