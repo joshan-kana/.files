@@ -83,6 +83,7 @@ Item {
         height: 0
         opacity: 0
         enabled: false
+        property bool ignoreHintOwnership: true
         KeyHint {
             id: measuredHint
             runtime: root.runtime

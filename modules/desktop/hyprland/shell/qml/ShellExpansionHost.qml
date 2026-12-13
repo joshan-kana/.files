@@ -199,7 +199,7 @@ PanelWindow {
     // viewport: otherwise scroll hints change the footer height, which changes
     // the viewport and repeatedly switches those same hints on/off.
     readonly property real maximumVisibleHeight: frameVisible && screen ? Math.max(1, Math.min(viewportHeight, FrameGeometry.hubBottomLimit(screen.width, screen.height, theme.frameThickness, theme.frameRounding) - topOffset)) : viewportHeight
-    readonly property real footerBaseHeight: footerHints.implicitHeight + (widgetOverflow.visible && widgetOverflow.implicitHeight > 0 ? widgetOverflow.implicitHeight + hubFooter.spacing : 0) + (contextOverflow.visible && contextOverflow.implicitHeight > 0 ? contextOverflow.implicitHeight + hubFooter.spacing : 0)
+    readonly property real footerBaseHeight: footerHints.implicitHeight + (contextualHints.visible ? contextualHints.implicitHeight + theme.spacing2 : 0)
     readonly property real availablePageHeight: Math.max(1, maximumVisibleHeight - tabs.implicitHeight - tabs.anchors.topMargin - contentViewport.anchors.topMargin - contentViewport.anchors.bottomMargin - footerBottomClearance - footerBaseHeight)
     readonly property bool hostPageKeysAvailable: hostPageShortcutsEnabled && !!loadedContent && (loadedContent.layoutDestinationHeight !== undefined ? loadedContent.layoutDestinationHeight : loadedContent.implicitHeight) > availablePageHeight + 1 && (!systemContent || !systemContent.mixerOpen)
     readonly property bool hostScrollLettersAvailable: hostPageKeysAvailable && !(systemContent && systemContent.detailReservesScrollLetters)
@@ -463,7 +463,7 @@ PanelWindow {
     // A detail which animates its own layout is the height owner. Bypassing
     // the cached destination avoids a second, delayed bottom-edge animation.
     readonly property bool inlineHeightActive: contentRevealed && !closing && !navigationMorphActive && !labelMorphSurfaceActive && (loadedContent?.animatedContentHeight || 0) > 0
-    readonly property real contentChromeHeight: tabs.implicitHeight + hubFooter.implicitHeight + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance
+    readonly property real contentChromeHeight: tabs.implicitHeight + hubFooter.implicitHeight + (contextualHints.visible ? contextualHints.implicitHeight + theme.spacing2 : 0) + tabs.anchors.topMargin + contentViewport.anchors.topMargin + contentViewport.anchors.bottomMargin + footerBottomClearance
     readonly property real contentHeight: inlineHeightActive ? loadedContent.animatedContentHeight + contentChromeHeight : measuredContentSize.height > 0 ? measuredContentSize.height : expansionState.originHeight
 
     function updateContentGeometry(force: bool): void {
@@ -1179,6 +1179,54 @@ PanelWindow {
                 onLabelsRequested: host.appearance.toggleLabels()
             }
 
+            Column {
+                id: contextualHints
+                z: 250
+                opacity: shellSurface.contentReveal
+                width: Math.max(1, parent.width - host.theme.spacing3 * 2)
+                height: implicitHeight
+                visible: widgetOverflow.visible || contextOverflow.visible
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.max(0, hubFooter.y - height - host.theme.spacing2)
+                spacing: host.theme.spacing1
+                onImplicitHeightChanged: geometryUpdate.restart()
+                onVisibleChanged: geometryUpdate.restart()
+
+                KeyHintStrip {
+                    id: widgetOverflow
+                    visible: host.systemContent !== null && host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && presentedHints.some(hint => hint && hint.shortcut && hint.visible !== false)
+                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
+                    runtime: host.runtime
+                    theme: host.theme
+                    hints: host.systemContent?.dashboardOverflowHints || []
+                }
+
+                KeyHintStrip {
+                    id: contextOverflow
+                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
+                    runtime: host.runtime
+                    theme: host.theme
+                    hints: []
+                    ownerRoot: host.loadedContent
+                    includeDisplacedActions: true
+                    visible: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && presentedHints.length > 0
+                }
+            }
+
+            Rectangle {
+                z: 249
+                visible: contextualHints.visible
+                opacity: shellSurface.contentReveal
+                x: contextualHints.x + (contextualHints.width - width) / 2
+                y: contextualHints.y - host.theme.spacing2
+                width: Math.min(contextualHints.width, Math.max(1, widgetOverflow.visible ? widgetOverflow.oneLineWidth : 0, contextOverflow.visible ? contextOverflow.oneLineWidth : 0) + host.theme.spacing4 * 2)
+                height: contextualHints.height + host.theme.spacing2 * 2
+                radius: host.theme.radiusMedium
+                color: host.theme.expressiveSurface
+                border.width: host.theme.borderThin
+                border.color: host.theme.subtleBorder
+            }
+
             // The same raised material as Controls groups keeps footer key hints
             // readable without leaving them on the darker frame backing. This is
             // a static fill, not another blurred or animated layer.
@@ -1188,7 +1236,7 @@ PanelWindow {
                 opacity: shellSurface.contentReveal
                 x: hubFooter.x + (hubFooter.width - width) / 2
                 y: hubFooter.y - host.theme.spacing2
-                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0, widgetOverflow.visible ? widgetOverflow.width : 0, contextOverflow.visible ? contextOverflow.width : 0) + host.theme.spacing4 * 2))
+                width: Math.min(hubFooter.width, Math.max(1, Math.max(footerHints.implicitWidth, hubFooter.scrollHintsVisible ? footerScrollHints.implicitWidth : 0) + host.theme.spacing4 * 2))
                 height: hubFooter.height + host.theme.spacing2 * 2
                 radius: host.theme.radiusMedium
                 color: host.theme.expressiveSurface
@@ -1220,32 +1268,6 @@ PanelWindow {
                 // Footer paging hints belong to the current navigation owner,
                 // including nested collections, not only to overflowing pages.
                 readonly property bool scrollHintsVisible: host.footerPageKeysAvailable
-
-                // Direct-action hints normally stay on their tile. When a
-                // compact layout cannot fit one, this view-local strip owns
-                // only the omitted chords, never a duplicate.
-                KeyHintStrip {
-                    id: widgetOverflow
-                    visible: host.systemContent !== null && host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && hints.length > 0
-                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
-                    runtime: host.runtime
-                    theme: host.theme
-                    hints: host.systemContent?.dashboardOverflowHints || []
-                }
-
-                // This contextual region is separate from the navigation footer.
-                // A new control contributes automatically when its own complete
-                // keycap no longer fits the actual painted action.
-                KeyHintStrip {
-                    id: contextOverflow
-                    width: Math.max(1, parent.width - host.theme.spacing3 * 2)
-                    runtime: host.runtime
-                    theme: host.theme
-                    hints: []
-                    ownerRoot: host.loadedContent
-                    includeDisplacedActions: true
-                    visible: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && presentedHints.length > 0
-                }
 
                 Row {
                     id: footerHints
@@ -1322,7 +1344,7 @@ PanelWindow {
                 width: Math.max(0, shellSurface.width - host.theme.spacing4 * 2)
                 anchors {
                     top: tabs.bottom
-                    bottom: hubFooter.top
+                    bottom: contextualHints.visible ? contextualHints.top : hubFooter.top
                     topMargin: host.theme.spacing3
                     // Every view clears the shared navigation footer by the same amount.
                     bottomMargin: host.theme.spacing3 + host.theme.spacing4

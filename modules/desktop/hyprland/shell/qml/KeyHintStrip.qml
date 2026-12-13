@@ -25,7 +25,7 @@ Item {
         const displaced = [];
         const displacedIds = new Set();
         function visit(item) {
-            if (!item || item.isKeyHintStrip || item.visible === false || (item !== ownerRoot && item.opacity <= 0.01))
+            if (!item || item.isKeyHintStrip || item.visible === false || item.ignoreHintOwnership === true)
                 return;
             if (item.shortcut && typeof item.shortcut === "string") {
                 const id = item.actionId || "";
