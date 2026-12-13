@@ -447,8 +447,13 @@ Item {
     property bool helpOpen: false
     property bool helpResultsFocus: false
     onHelpOpenChanged: {
-        if (helpOpen)
+        if (helpOpen) {
             helpResultsFocus = results.activeFocus;
+            Qt.callLater(() => {
+                if (helpOpen)
+                    paletteHelp.forceActiveFocus();
+            });
+        }
     }
 
     property bool copyOnSuccessClose: false
@@ -850,35 +855,40 @@ Item {
         autoRepeat: false
         context: Qt.ApplicationShortcut
         enabled: palette.open && !palette.promptActive && !search.activeFocus
-        onActivated: palette.helpOpen = !palette.helpOpen
+        onActivated: {
+            if (palette.helpOpen)
+                palette.dismissOrReset();
+            else
+                palette.helpOpen = true;
+        }
     }
 
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.unified")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open && !palette.promptActive
+        enabled: palette.open && !palette.promptActive && !palette.helpOpen
         onActivated: palette.chooseScope("unified")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.apps")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open && !palette.promptActive
+        enabled: palette.open && !palette.promptActive && !palette.helpOpen
         onActivated: palette.chooseScope("apps")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.actions")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open && !palette.promptActive
+        enabled: palette.open && !palette.promptActive && !palette.helpOpen
         onActivated: palette.chooseScope("actions")
     }
     Shortcut {
         sequence: palette.runtime.shellSequence("CommandPalette.emoji")
         autoRepeat: false
         context: Qt.ApplicationShortcut
-        enabled: palette.open && !palette.promptActive
+        enabled: palette.open && !palette.promptActive && !palette.helpOpen
         onActivated: palette.chooseScope("emoji")
     }
 
@@ -1822,7 +1832,7 @@ Item {
                     spacing: theme.spacing2
 
                     Text {
-                        width: parent.width - helpButton.width - parent.spacing
+                        width: Math.max(1, parent.width - helpButton.width - (detailBack.visible ? detailBack.width + parent.spacing : 0) - parent.spacing)
                         anchors.verticalCenter: parent.verticalCenter
                         text: palette.actionMode ? "Actions for " + palette.actionTarget.name : palette.nested && palette.activeView ? palette.activeView.title : palette.parameterTarget ? (palette.parameterTarget.parameterMode === "move" ? "Move to workspace" : palette.parameterTarget.name) : "What do you want to do?"
                         elide: Text.ElideRight
@@ -1830,6 +1840,23 @@ Item {
                         font.family: runtime.fontSans
                         font.pixelSize: theme.fontSize(24)
                         font.weight: Font.DemiBold
+                    }
+
+                    ShellAction {
+                        id: detailBack
+                        visible: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.detailsOpen
+                        width: visible ? Math.max(88, implicitWidth) : 0
+                        height: 40
+                        anchors.verticalCenter: parent.verticalCenter
+                        runtime: palette.runtime
+                        theme: palette.theme
+                        motion: palette.motion
+                        compact: true
+                        horizontalCompact: true
+                        title: "Back"
+                        icon: "󰁍"
+                        actionId: "CommandPalette.back"
+                        onActivated: palette.dismissOrReset()
                     }
 
                     ShellSurface {
@@ -2335,6 +2362,7 @@ Item {
 
             Loader {
                 id: nestedDetails
+                enabled: !palette.helpOpen
                 readonly property string requestedSource: palette.activeView ? palette.activeView.detailSource : ""
                 active: !palette.promptActive && palette.nested && !!palette.activeView && palette.activeView.detailsOpen && (!!palette.activeView.detailsComponent || requestedSource.length > 0)
                 visible: active
@@ -2417,12 +2445,23 @@ Item {
                     width: Math.max(1, parent.width - resultCount.implicitWidth - theme.spacing2)
                     runtime: palette.runtime
                     theme: palette.theme
-                    hints: palette.activeView && palette.activeView.detailsOpen ? (palette.activeView.detailsFooterHints || []).concat([
+                    hints: palette.activeView && palette.activeView.detailsOpen ? [
                         {
-                            shortcut: palette.runtime.shellHint("CommandPalette.back"),
-                            label: "Back"
+                            shortcut: palette.runtime.shellHint("CommandPalette.select"),
+                            label: palette.activeView.detailSelectionLabel,
+                            visible: palette.activeView.detailSelectionLabel.length > 0
+                        },
+                        {
+                            shortcut: palette.runtime.shellHint("CommandPalette.detailAdjust"),
+                            label: "Adjust",
+                            visible: palette.activeView.detailAdjustable
+                        },
+                        {
+                            shortcut: palette.runtime.shellHint("CommandPalette.detailPage"),
+                            label: "Page",
+                            visible: palette.activeView.detailPaging
                         }
-                    ]) : palette.actionMode ? [
+                    ].filter(entry => entry.visible) : palette.actionMode ? [
                         {
                             shortcut: palette.runtime.shellHint("CommandPalette.actionMenu"),
                             label: "Results"
@@ -2484,6 +2523,13 @@ Item {
             theme: palette.theme
             motion: palette.motion
             open: palette.helpOpen && !palette.promptActive
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: event => {
+                if (!palette.helpOpen)
+                    return;
+                palette.handleHelpKey(event.key, event.modifiers, event.isAutoRepeat);
+                event.accepted = true;
+            }
             title: palette.nested && palette.activeView ? palette.activeView.title + " controls" : "Command palette controls"
             bindings: [
                 {

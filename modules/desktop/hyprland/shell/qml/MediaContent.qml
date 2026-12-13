@@ -504,6 +504,7 @@ FocusScope {
                 }
                 enabled: content.media.seekable && content.media.length > 0
                 density: ShellSlider.Compact
+                accessibleName: "Playback position"
 
                 onInteractionStarted: value => {
                     content.scrubbing = true;

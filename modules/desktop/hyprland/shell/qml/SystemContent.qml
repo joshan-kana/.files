@@ -898,6 +898,7 @@ FocusScope {
                                     from: 1
                                     to: 100
                                     value: root.brightness.percent
+                                    accessibleName: "Brightness"
                                     enabled: root.brightness.supported
                                     density: ShellSlider.Prominent
                                     onInteractionStarted: root.selectSlider("brightness")

@@ -15,6 +15,9 @@ PaletteView {
     emptyMessage: vaultState === "unavailable" ? "BITWARDEN CLI UNAVAILABLE" : currentSearch > 0 || refreshing ? "SEARCHING VAULT" : vaultState === "unlocked" ? "NO MATCHES" : "VAULT LOCKED"
     feedback: detailMode === "generator" ? generatorMessage || "GENERATOR READY" : ready && saveFailed && (!statusMessage || statusMessage === "VAULT READY") ? "UNLOCK NOT SAVED · CHECK SECRET SERVICE" : statusMessage
     hideSearchInDetails: detailMode === "generator"
+    detailSelectionLabel: detailMode === "generator" ? "Setting" : "Field"
+    detailAdjustable: detailMode === "generator"
+    detailPaging: detailMode !== "generator"
     query: ""
     selectedEntry: null
     entries: ready ? matches : vaultState === "unavailable" ? [
@@ -37,25 +40,6 @@ PaletteView {
         }
     ]
 
-    detailsFooterHints: vault.runtime ? detailMode === "generator" ? [
-        {
-            shortcut: vault.runtime.shellHint("BitwardenGenerator.generate"),
-            label: "Generate"
-        },
-        {
-            shortcut: vault.runtime.shellHint("BitwardenGenerator.copy"),
-            label: "Copy"
-        }
-    ] : [
-        {
-            shortcut: vault.runtime.shellHint("BitwardenDetails.select"),
-            label: "Field"
-        },
-        {
-            shortcut: vault.runtime.shellHint("BitwardenDetails.page"),
-            label: "Page"
-        }
-    ] : []
     detailsHelpBindings: vault.runtime ? detailMode === "generator" ? [
         {
             key: vault.runtime.shellHint("BitwardenGenerator.select"),
@@ -93,6 +77,10 @@ PaletteView {
         {
             key: vault.runtime.shellHint("BitwardenDetails.reveal"),
             action: "Reveal or hide selected sensitive field"
+        },
+        {
+            key: vault.runtime.shellHint("BitwardenDetails.open"),
+            action: "Open selected website field"
         },
         {
             key: vault.runtime.shellHint("BitwardenDetails.page"),

@@ -290,7 +290,7 @@ FocusScope {
                         spacing: calendar.theme.spacing3
 
                         Column {
-                            width: Math.min(112, parent.width * 0.31)
+                            width: Math.min(parent.width * 0.4, Math.max(112, previous.implicitWidth + next.implicitWidth + calendar.theme.spacing2))
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: calendar.theme.spacing2
 
@@ -310,14 +310,20 @@ FocusScope {
                                     id: previous
                                     theme: calendar.theme
                                     motion: calendar.motion
+                                    runtime: calendar.runtime
                                     icon: ""
+                                    actionName: "Previous month"
+                                    shortcut: calendar.runtime.shellHint("CalendarContent.previousMonth")
                                     onActivated: calendar.browseMonths(-1)
                                 }
                                 CalendarNavButton {
                                     id: next
                                     theme: calendar.theme
                                     motion: calendar.motion
+                                    runtime: calendar.runtime
                                     icon: ""
+                                    actionName: "Next month"
+                                    shortcut: calendar.runtime.shellHint("CalendarContent.nextMonth")
                                     onActivated: calendar.browseMonths(1)
                                 }
                             }
@@ -399,20 +405,16 @@ FocusScope {
 
         Item {
             width: parent.width
-            height: Math.max(calendarHints.implicitHeight, resetButton.height)
+            height: Math.max(calendarHints.implicitHeight, footerActions.height)
 
             KeyHintStrip {
                 id: calendarHints
-                width: Math.max(1, parent.width - 2 * (resetButton.width + calendar.theme.spacing2))
+                width: Math.max(1, parent.width - 2 * (footerActions.width + calendar.theme.spacing2))
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 runtime: calendar.runtime
                 theme: calendar.theme
                 hints: [
-                    {
-                        shortcut: calendar.runtime.shellHint("CalendarContent.months"),
-                        label: "Months"
-                    },
                     {
                         shortcut: calendar.runtime.shellHint("CalendarContent.days"),
                         label: "Days"
@@ -420,22 +422,39 @@ FocusScope {
                 ]
             }
 
-            ShellAction {
-                id: resetButton
-                width: Math.max(76, implicitWidth)
-                height: Math.max(30, implicitHeight)
+            Row {
+                id: footerActions
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                iconOnly: true
-                icon: "󰃰"
-                title: "Today"
-                shortcut: calendar.runtime.shellHint("CalendarContent.today")
-                iconHint: true
-                inlineIconHint: true
-                runtime: calendar.runtime
-                theme: calendar.theme
-                motion: calendar.motion
-                onActivated: calendar.today()
+                spacing: calendar.theme.spacing2
+
+                ShellAction {
+                    width: Math.max(76, implicitWidth)
+                    height: Math.max(calendar.theme.minActionTarget, implicitHeight)
+                    iconOnly: true
+                    icon: "󰑐"
+                    title: "Refresh"
+                    actionId: "CalendarContent.refresh"
+                    inlineIconHint: true
+                    runtime: calendar.runtime
+                    theme: calendar.theme
+                    motion: calendar.motion
+                    onActivated: qmlAgenda.refresh()
+                }
+                ShellAction {
+                    id: resetButton
+                    width: Math.max(76, implicitWidth)
+                    height: Math.max(calendar.theme.minActionTarget, implicitHeight)
+                    iconOnly: true
+                    icon: "󰃰"
+                    title: "Today"
+                    actionId: "CalendarContent.today"
+                    inlineIconHint: true
+                    runtime: calendar.runtime
+                    theme: calendar.theme
+                    motion: calendar.motion
+                    onActivated: calendar.today()
+                }
             }
         }
     }

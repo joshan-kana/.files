@@ -25,7 +25,7 @@ FocusScope {
 
     function handleKey(event: var): void {
         const modifier = event.modifiers || Qt.NoModifier;
-        if (event.isAutoRepeat && (event.key === details.runtime.shellKeyCode("palette", "Escape") || details.runtime.shellMatchesHint("BitwardenDetails.copy", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.copyAlternate", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.reveal", event.key, modifier))) {
+        if (event.isAutoRepeat && (event.key === details.runtime.shellKeyCode("palette", "Escape") || details.runtime.shellMatchesHint("BitwardenDetails.copy", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.copyAlternate", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.reveal", event.key, modifier) || details.runtime.shellMatchesHint("BitwardenDetails.open", event.key, modifier))) {
             event.accepted = true;
             return;
         }
@@ -51,6 +51,10 @@ FocusScope {
         } else if (count > 0 && details.runtime.shellMatchesHint("BitwardenDetails.reveal", event.key, modifier)) {
             if (details.record.fields[selectedIndex].concealed)
                 revealedIndex = revealedIndex === selectedIndex ? -1 : selectedIndex;
+        } else if (count > 0 && details.runtime.shellMatchesHint("BitwardenDetails.open", event.key, modifier)) {
+            const field = details.record.fields[selectedIndex];
+            if (field.openable)
+                details.panel.openWebsite(details.panel.detailEntry, true, Number(field.key.slice(4)));
         } else {
             return;
         }
@@ -76,18 +80,8 @@ FocusScope {
             Row {
                 width: parent.width
                 spacing: details.theme.spacing3
-                ShellAction {
-                    id: backAction
-                    runtime: details.runtime
-                    theme: details.theme
-                    motion: details.motion
-                    compact: true
-                    title: "Back"
-                    icon: "󰁍"
-                    onActivated: details.backRequested()
-                }
                 Column {
-                    width: Math.max(1, parent.width - backAction.width - parent.spacing)
+                    width: parent.width
                     spacing: details.theme.spacing1
                     Text {
                         width: parent.width
@@ -168,6 +162,7 @@ FocusScope {
                                 motion: details.motion
                                 title: "Open"
                                 icon: "󰖟"
+                                actionId: fieldCard.index === details.selectedIndex ? "BitwardenDetails.open" : ""
                                 onActivated: details.panel.openWebsite(details.panel.detailEntry, true, Number(fieldCard.modelData.key.slice(4)))
                             }
                             ShellAction {

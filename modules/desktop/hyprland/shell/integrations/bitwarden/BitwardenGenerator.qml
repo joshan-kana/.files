@@ -87,6 +87,11 @@ FocusScope {
     ] : []
 
     property int selectedIndex: 0
+    readonly property var selectableIndices: controls.map((control, index) => toggleAvailable(control) ? index : -1).filter(index => index >= 0)
+    onSelectableIndicesChanged: {
+        if (!selectableIndices.includes(selectedIndex) && selectableIndices.length > 0)
+            selectedIndex = selectableIndices.find(index => index > selectedIndex) ?? selectableIndices[selectableIndices.length - 1];
+    }
     property bool revealed: false
     readonly property string activeKind: generator.options.kind || ""
 
@@ -147,6 +152,16 @@ FocusScope {
         generator.panel.setGeneratorOptions(next);
     }
 
+    function moveSelection(direction: int): void {
+        const candidates = selectableIndices.filter(index => direction > 0 ? index > selectedIndex : index < selectedIndex);
+        if (candidates.length > 0)
+            selectedIndex = direction > 0 ? candidates[0] : candidates[candidates.length - 1];
+    }
+
+    function toggleAvailable(control: var): bool {
+        return control.enabled !== false && (control.type !== "toggle" || !["uppercase", "lowercase", "number", "special"].includes(control.key) || !options[control.key] || ["uppercase", "lowercase", "number", "special"].some(key => key !== control.key && options[key]));
+    }
+
     function adjust(index: int, direction: int): void {
         const control = controls[index];
         if (!control || control.enabled === false)
@@ -183,16 +198,16 @@ FocusScope {
                     generator.update("kind", generator.options.kind === "password" ? "passphrase" : "password");
             }
         } else if (generator.runtime.shellNavigates("palette", "down", event.key, "all", modifiers)) {
-            selectedIndex = Math.min(controls.length - 1, selectedIndex + 1);
+            moveSelection(1);
         } else if (generator.runtime.shellNavigates("palette", "up", event.key, "all", modifiers)) {
-            selectedIndex = Math.max(0, selectedIndex - 1);
+            moveSelection(-1);
         } else if (generator.runtime.shellNavigates("palette", "left", event.key, "all", modifiers)) {
             adjust(selectedIndex, -1);
         } else if (generator.runtime.shellNavigates("palette", "right", event.key, "all", modifiers)) {
             adjust(selectedIndex, 1);
         } else if (event.key === Qt.Key_Space && modifiers === Qt.NoModifier) {
             const control = controls[selectedIndex];
-            if (control)
+            if (control && toggleAvailable(control) && (!event.isAutoRepeat || control.type === "range"))
                 adjust(selectedIndex, control.type === "toggle" ? options[control.key] ? -1 : 1 : 1);
         } else {
             return;
@@ -220,19 +235,8 @@ FocusScope {
                 width: parent.width
                 spacing: generator.theme.spacing2
 
-                ShellAction {
-                    id: backAction
-                    runtime: generator.runtime
-                    theme: generator.theme
-                    motion: generator.motion
-                    compact: true
-                    icon: "󰁍"
-                    title: "Back"
-                    onActivated: generator.backRequested()
-                }
-
                 Text {
-                    width: Math.max(1, parent.width - backAction.width - parent.spacing)
+                    width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
                     text: generator.options.kind === "passphrase" ? "Passphrase generator" : "Password generator"
                     font.family: generator.runtime.fontSans
@@ -264,6 +268,7 @@ FocusScope {
                         theme: generator.theme
                         motion: generator.motion
                         title: modelData.title
+                        actionId: generator.options.kind === modelData.key ? "" : "BitwardenGenerator.mode"
                         active: generator.options.kind === modelData.key
                         enabled: generator.panel.generatorReady && !generator.panel.generatorBusy
                         compact: true
@@ -312,6 +317,7 @@ FocusScope {
                             theme: generator.theme
                             motion: generator.motion
                             title: "Reveal"
+                            actionId: "BitwardenGenerator.reveal"
                             icon: generator.revealed ? "󰈈" : "󰈉"
                             enabled: generator.panel.generatorValue.length > 0
                             onActivated: generator.revealed = !generator.revealed
@@ -355,7 +361,7 @@ FocusScope {
                     required property int index
                     width: body.width
                     height: 76
-                    selected: generator.selectedIndex === index
+                    selected: generator.selectedIndex === index && generator.toggleAvailable(control.modelData)
                     theme: generator.theme
                     motion: generator.motion
                     surfaceLayer: ShellSurface.Control
@@ -401,6 +407,8 @@ FocusScope {
                             to: typeof control.modelData.max === "number" ? control.modelData.max : 1
                             value: generator.panel.generatorReady && control.modelData.type === "range" && typeof generator.options[control.modelData.key] === "number" ? generator.options[control.modelData.key] : 0
                             wheelStep: 1
+                            accessibleName: control.modelData.title
+                            onInteractionStarted: generator.selectedIndex = control.index
                             onValueRequested: value => generator.update(control.modelData.key, Math.round(value))
                         }
                         ShellAction {
@@ -408,7 +416,7 @@ FocusScope {
                             width: control.modelData.type === "toggle" ? 110 : Math.max(1, controlRow.width - controlRow.spacing - fieldLabel.width)
                             height: 44
                             visible: control.modelData.type !== "range"
-                            enabled: generator.panel.generatorReady && !generator.panel.generatorBusy
+                            enabled: generator.panel.generatorReady && !generator.panel.generatorBusy && generator.toggleAvailable(control.modelData)
                             runtime: generator.runtime
                             theme: generator.theme
                             motion: generator.motion

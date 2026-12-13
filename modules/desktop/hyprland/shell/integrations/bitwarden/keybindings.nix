@@ -2,6 +2,7 @@
   "BitwardenDetails.copy" = "ENTER";
   "BitwardenDetails.copyAlternate" = "C";
   "BitwardenDetails.reveal" = "R";
+  "BitwardenDetails.open" = "O";
   "BitwardenDetails.select" = "NAV_VERTICAL";
   "BitwardenDetails.page" = "U/D · PGUP/PGDN";
   "BitwardenView.sync" = "Q";

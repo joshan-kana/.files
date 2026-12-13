@@ -419,7 +419,7 @@ PanelWindow {
                             compact: true
                             horizontalCompact: true
                             width: Math.min(135, Math.max(78, implicitWidth))
-                            height: 31
+                            height: Math.max(40, qmlPopup.theme.minActionTarget)
                             title: modelData.text || "Action"
                             iconName: qmlPopup.notificationState.safeActionIcon(toast.notification, modelData)
                             onActivated: qmlPopup.notificationState.invokeAction(toast.notification, index)
@@ -433,7 +433,7 @@ PanelWindow {
                         compact: true
                         horizontalCompact: true
                         width: 78
-                        height: 31
+                        height: Math.max(40, qmlPopup.theme.minActionTarget)
                         title: toast.notification && toast.notification.hasInlineReply ? "Reply…" : "More…"
                         icon: toast.notification && toast.notification.hasInlineReply ? "󰭹" : "󰇙"
                         onActivated: {

@@ -175,6 +175,8 @@
           "CalendarContent.scrollUp" = "U";
           "CalendarContent.scrollDown" = "D";
           "CalendarContent.months" = "NAV_VERTICAL";
+          "CalendarContent.previousMonth" = "NAV_KEY_UP_PRIMARY";
+          "CalendarContent.nextMonth" = "NAV_KEY_DOWN_PRIMARY";
           "CalendarContent.selectCalendar" = "NAV_VERTICAL";
           "CalendarContent.today" = "T";
           "CalendarContent.refresh" = "R";
@@ -852,6 +854,8 @@
           "ClipboardPaletteView.pinned" = "R";
           "ClipboardPaletteView.clear" = "BACKSPACE";
           "CommandPalette.actionMenu" = "ALT+ENTER";
+          "CommandPalette.detailAdjust" = "NAV_HORIZONTAL";
+          "CommandPalette.detailPage" = "U/D · PGUP/PGDN";
           "CommandPalette.actions" = "ALT+3";
           "CommandPalette.apps" = "ALT+2";
           "CommandPalette.back" = "ESC";

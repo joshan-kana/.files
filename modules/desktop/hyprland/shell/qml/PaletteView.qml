@@ -25,7 +25,9 @@ Item {
     property Component detailsComponent: null
     property string detailSource: ""
     property var detailsHelpBindings: []
-    property var detailsFooterHints: []
+    property string detailSelectionLabel: ""
+    property bool detailAdjustable: false
+    property bool detailPaging: false
     function closeDetails(): void {
         detailsOpen = false;
         detailData = null;

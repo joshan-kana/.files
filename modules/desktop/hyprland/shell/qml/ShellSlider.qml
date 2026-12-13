@@ -49,6 +49,40 @@ Item {
     // Wheel input follows the same unit and bounds as pointer/keyboard edits.
     // Set wheelStep when the owner has a physical unit; otherwise use 5%.
     property real wheelStep: 0
+    property string accessibleName: "Adjust value"
+    readonly property real adjustmentStep: wheelStep > 0 ? wheelStep : (to - from) * 0.05
+
+    Accessible.role: Accessible.Slider
+    Accessible.name: accessibleName
+    Accessible.value: String(value)
+    Accessible.minimumValue: from
+    Accessible.maximumValue: to
+    Accessible.stepSize: adjustmentStep
+    Accessible.onIncreaseAction: requestAdjustment(1)
+    Accessible.onDecreaseAction: requestAdjustment(-1)
+    activeFocusOnTab: enabled && interactive
+
+    function requestAdjustment(direction: int): void {
+        if (!enabled || !interactive || to <= from)
+            return;
+        const next = Math.max(from, Math.min(to, value + adjustmentStep * direction));
+        if (next === value)
+            return;
+        interactionStarted(next);
+        valueRequested(next);
+        interactionFinished(next);
+    }
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Escape) {
+            if (parent)
+                parent.forceActiveFocus();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            requestAdjustment(event.key === Qt.Key_Right ? 1 : -1);
+            event.accepted = true;
+        }
+    }
 
     signal valueRequested(real value)
     signal interactionStarted(real value)
