@@ -605,39 +605,38 @@ PaletteView {
         }
     }
 
-    toolbarActions: (vault.ready ? [
-            {
-                title: "Sync",
-                icon: "󰑐",
-                action: "sync",
-                actionId: "BitwardenView.sync"
-            },
-            {
-                title: "Lock",
-                icon: "󰌾",
-                action: "lock",
-                actionId: "BitwardenView.lock"
-            },
-            {
-                title: "Sign out",
-                icon: "󰍃",
-                action: "logout",
-                actionId: "BitwardenView.logout"
-            },
-            {
-                title: vault.timeoutLabel,
-                icon: "󰔟",
-                action: "timeout",
-                actionId: "BitwardenView.timeout"
-            }
-        ] : []).concat([
+    toolbarActions: [
+        {
+            title: "Sync",
+            icon: "󰑐",
+            action: "sync",
+            actionId: "BitwardenView.sync"
+        },
+        {
+            title: vault.timeoutLabel,
+            icon: "󰔟",
+            action: "timeout",
+            actionId: "BitwardenView.timeout"
+        },
         {
             title: "Generate",
             icon: "󰌆",
             action: "generate",
             actionId: "BitwardenView.generate"
+        },
+        {
+            title: "Lock",
+            icon: "󰌾",
+            action: "lock",
+            actionId: "BitwardenView.lock"
+        },
+        {
+            title: "Sign out",
+            icon: "󰍃",
+            action: "logout",
+            actionId: "BitwardenView.logout"
         }
-    ])
+    ].filter(entry => vault.ready || entry.action === "generate")
     toolbarHeight: 44
     onToolbarAction: action => {
         if (action === "sync")
