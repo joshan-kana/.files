@@ -5,9 +5,11 @@ import hashlib
 import os
 import re
 import secrets
+import select
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 LIMIT_BYTES = 8 * 1024 * 1024
@@ -33,18 +35,27 @@ def checked_selection(mime):
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
+    deadline = time.monotonic() + 3
+    payload = bytearray()
     try:
-        payload = proc.stdout.read(LIMIT_BYTES + 1)
-        if len(payload) > LIMIT_BYTES:
-            proc.kill()
-            return None
-        if proc.wait(timeout=3):
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([proc.stdout], [], [], remaining)[0]:
+                raise subprocess.TimeoutExpired(proc.args, 3)
+            chunk = os.read(proc.stdout.fileno(), min(65536, LIMIT_BYTES + 1 - len(payload)))
+            if not chunk:
+                break
+            payload.extend(chunk)
+            if len(payload) > LIMIT_BYTES:
+                return None
+        if proc.wait(timeout=max(0.01, deadline - time.monotonic())):
             return None
         return hashlib.sha256(payload).hexdigest()
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+        proc.stdout.close()
 
 
 def schedule(mime):
