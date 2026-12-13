@@ -11,13 +11,14 @@ let
   kwalletPamInit = pkgs.writeShellApplication {
     name = "desktop-shell-kwallet-pam-init";
     runtimeInputs = [
-      pkgs.gnugrep
+      pkgs.gawk
       pkgs.iproute2
       pkgs.systemd
     ];
     text = ''
       trap 'systemctl --user unset-environment PAM_KWALLET5_LOGIN || true' EXIT
-      if [ -n "''${PAM_KWALLET5_LOGIN:-}" ] && ss -xlnH | grep -Fq -- "$PAM_KWALLET5_LOGIN"; then
+      # Read every socket to avoid SIGPIPE under pipefail; compare the bound path exactly.
+      if [ -n "''${PAM_KWALLET5_LOGIN:-}" ] && ss -xlnH | awk -v socket="$PAM_KWALLET5_LOGIN" '$5 == socket { found = 1 } END { exit !found }'; then
         ${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init
       fi
     '';
