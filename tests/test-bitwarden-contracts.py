@@ -83,21 +83,6 @@ class BitwardenContracts(unittest.TestCase):
         worker.status = lambda: "unlocked"
         return worker
 
-    def background_request(self, worker, request):
-        """Observe completion of the actual asynchronous request worker."""
-        threads = []
-        original = threading.Thread
-
-        def capture(*args, **kwargs):
-            thread = original(*args, **kwargs)
-            threads.append(thread)
-            return thread
-
-        with patch.object(self.adapter.threading, "Thread", side_effect=capture):
-            worker.dispatch(request)
-        self.assertEqual(len(threads), 1)
-        return threads[0]
-
     def test_generator_options_reject_invalid_input(self):
         """A caller cannot bypass CLI feature constraints or inject arguments."""
         defaults = self.adapter.GENERATOR_DEFAULTS.copy()
@@ -335,6 +320,7 @@ class BitwardenContracts(unittest.TestCase):
         """A blocked CLI index rebuild cannot delay explicit Lock."""
         entered = threading.Event()
         release = threading.Event()
+        request_threads = []
         worker = self.new_worker(self.adapter.metadata({"id": IDENT, "name": "Cached", "type": 2}))
         worker.last_status_checked = time.monotonic()
         replies = []
@@ -342,6 +328,7 @@ class BitwardenContracts(unittest.TestCase):
 
         def cli(*args, **_kwargs):
             if args[:2] == ("list", "items"):
+                request_threads.append(threading.current_thread())
                 entered.set()
                 if not release.wait(15):
                     raise RuntimeError("Synthetic refresh stuck")
@@ -354,7 +341,7 @@ class BitwardenContracts(unittest.TestCase):
             patch.object(self.adapter, "bw", side_effect=cli),
             patch.object(self.adapter, "secret_storage", return_value=True),
         ):
-            refresh_thread = self.background_request(worker, {"id": 1, "op": "refresh", "query": ""})
+            worker.dispatch({"id": 1, "op": "refresh", "query": ""})
             self.assertTrue(entered.wait(1))
             self.assertEqual(worker.search("cached")[0]["name"], "Cached")
             locked = threading.Event()
@@ -372,8 +359,8 @@ class BitwardenContracts(unittest.TestCase):
                 release.set()
                 lock_thread.join(2)
             self.assertFalse(lock_thread.is_alive())
-            refresh_thread.join(5)
-            self.assertFalse(refresh_thread.is_alive())
+            request_threads[0].join(5)
+            self.assertFalse(request_threads[0].is_alive())
             self.assertFalse(worker.refresh_busy)
             self.assertEqual(worker.items, [])
             self.assertFalse(any(reply.get("id") == 1 for reply in replies))
@@ -574,11 +561,13 @@ class BitwardenContracts(unittest.TestCase):
         worker = self.new_worker(entry)
         entered = threading.Event()
         finish_lookup = threading.Event()
+        request_threads = []
         replies = []
         worker.send = replies.append
 
         def cli(*args, **_kwargs):
             if args[:2] == ("get", "item"):
+                request_threads.append(threading.current_thread())
                 entered.set()
                 if not finish_lookup.wait(15):
                     raise RuntimeError("Synthetic lookup timed out")
@@ -588,7 +577,7 @@ class BitwardenContracts(unittest.TestCase):
             return "{}"
 
         with patch.object(self.adapter, "bw", side_effect=cli), patch.object(self.adapter, "secret_storage", return_value=True):
-            details_thread = self.background_request(worker, {"id": 1, "op": "details", "item": IDENT})
+            worker.dispatch({"id": 1, "op": "details", "item": IDENT})
             self.assertTrue(entered.wait(1))
             locked = threading.Event()
 
@@ -605,8 +594,8 @@ class BitwardenContracts(unittest.TestCase):
                 finish_lookup.set()
                 lock_thread.join(2)
             self.assertFalse(lock_thread.is_alive())
-            details_thread.join(5)
-            self.assertFalse(details_thread.is_alive())
+            request_threads[0].join(5)
+            self.assertFalse(request_threads[0].is_alive())
             self.assertFalse(any(reply.get("id") == 1 for reply in replies))
             self.assertTrue(any(reply.get("id") == 2 for reply in replies))
 
