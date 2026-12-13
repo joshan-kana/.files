@@ -132,8 +132,8 @@ in
       h = "uwsm start hyprland.desktop";
     };
 
-    # Initialize the PAM wallet once per login after Wayland is ready,
-    # independently of later graphical-session restarts.
+    # The PAM socket is single-use. Clear its manager flag after the handoff
+    # so a later Home Manager activation cannot try the same socket again.
     systemd.user.services.kwallet-pam-init = {
       Unit = {
         Description = "Initialize KWallet from PAM login";
@@ -144,6 +144,7 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${pkgs.kdePackages.kwallet-pam}/libexec/pam_kwallet_init";
+        ExecStartPost = "${pkgs.systemd}/bin/systemctl --user unset-environment PAM_KWALLET5_LOGIN";
       };
       Install.WantedBy = [ "graphical-session.target" ];
     };
