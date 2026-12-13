@@ -387,6 +387,16 @@ FocusScope {
         backRequested();
     }
 
+    function cancelActiveNested(): bool {
+        // Every detail owns its own innermost interaction. New deferred
+        // panels participate without adding a new branch to hub navigation.
+        for (const item of viewStack.children) {
+            if (item.isDeferredDetail && item.open && item.cancelNested())
+                return true;
+        }
+        return false;
+    }
+
     function navigateBack(): void {
         // One action for the header and Escape. Resolve nested interactions
         // before changing pages or closing the hub.
@@ -396,18 +406,9 @@ FocusScope {
             if (sessionPanel.open && sessionPanel.armedAction.length > 0)
                 sessionPanel.invoke("cancelConfirmation");
             helpOpen = false;
-        } else if (themePanel.open && themePanel.panel && themePanel.panel.searching) {
-            themePanel.invoke("leaveSearch");
-        } else if (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.searching) {
-            wallpaperPanel.invoke("leaveSearch");
-        } else if (wallpaperPanel.open && wallpaperPanel.panel && wallpaperPanel.panel.view !== "gallery") {
-            wallpaperPanel.invoke("showGallery");
-        } else if (settingsPanel.open && settingsPanel.panel && settingsPanel.panel.cancelNested()) {
-            return;
-        } else if (vhsPanel.open && vhsPanel.panel?.resetMode) {
-            vhsPanel.panel.resetMode = false;
-            return;
-        } else if (resourcesPanel.open && resourcesPanel.panel && resourcesPanel.panel.cancelNested()) {
+        } else if (statusRevokePending) {
+            statusContent.cancelRevoke();
+        } else if (cancelActiveNested()) {
             return;
         } else if (mixerOpen) {
             mixerView.finishLoading();
@@ -415,37 +416,6 @@ FocusScope {
                 backFromDetail();
         } else if (audioChooserOpen) {
             audioDeck.handleKey(Qt.Key_Escape, Qt.NoModifier);
-        } else if (networkPanel.open && networkPanel.panel && networkPanel.panel.profileTextEditing) {
-            networkPanel.invoke("finishProfileText", false);
-        } else if (networkPanel.open && networkPanel.panel && networkPanel.panel.profileEditing) {
-            networkPanel.invoke("closeProfileEditor");
-        } else if (networkPanel.open && networkPanel.passwordPrompt) {
-            networkPanel.invoke("cancelPassword");
-        } else if (networkHotspotPending) {
-            networkPanel.invoke("cancelHotspot");
-        } else if (statusRevokePending) {
-            statusContent.cancelRevoke();
-        } else if (recordingsPanel.open && recordingsPanel.panel && recordingsPanel.panel.exportOptionsOpen) {
-            if (!recordingsPanel.invoke("cancelExportNested"))
-                recordingsPanel.invoke("closeExport");
-            keyboardFocus.forceActiveFocus();
-        } else if (recordingsPanel.open && recordingsPanel.panel && recordingsPanel.panel.ocrVisible) {
-            recordingsPanel.invoke("closeText");
-            keyboardFocus.forceActiveFocus();
-        } else if (recordingsPanel.open && recordingsPanel.deletePending.length > 0) {
-            recordingsPanel.invoke("cancelDelete");
-        } else if (sessionPanel.open && sessionPanel.armedAction.length > 0) {
-            sessionPanel.invoke("cancelConfirmation");
-        } else if (bluetoothForgetPending) {
-            bluetoothPanel.invoke("cancelForget");
-        } else if (bluetoothPanel.open && bluetoothPanel.panel && bluetoothPanel.panel.renaming) {
-            bluetoothPanel.invoke("finishRename", false);
-        } else if (bluetoothPanel.open && bluetoothPanel.panel && bluetoothPanel.panel.deviceDetail) {
-            bluetoothPanel.invoke("toggleDeviceDetail");
-        } else if (networkPanel.open && networkPanel.detailView) {
-            networkPanel.invoke("toggleDetailView");
-        } else if (networkPanel.open && networkPanel.savedView) {
-            networkPanel.invoke("toggleSavedView");
         } else if (trayMenu.open) {
             if (trayMenu.panel && trayMenu.panel.stack.length <= 1) {
                 trayMenu.closeMenu();

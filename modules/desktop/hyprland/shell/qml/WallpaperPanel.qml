@@ -854,6 +854,18 @@ Item {
     function enterSearch(): void {
         searchField.forceActiveFocus();
     }
+    function cancelNested(): bool {
+        if (searching) {
+            leaveSearch();
+            return true;
+        }
+        if (view !== "gallery") {
+            showGallery();
+            return true;
+        }
+        return false;
+    }
+
     function leaveSearch(): void {
         panel.keyboardRequested();
     }

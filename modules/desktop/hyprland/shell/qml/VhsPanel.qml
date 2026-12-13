@@ -256,6 +256,13 @@ Item {
         keyboardRequested();
     }
 
+    function cancelNested(): bool {
+        if (!resetMode)
+            return false;
+        resetMode = false;
+        return true;
+    }
+
     function closeView(): void {
         resetMode = false;
         pendingResetKey = "";

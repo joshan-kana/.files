@@ -427,6 +427,13 @@ Item {
         statusError = false;
     }
 
+    function cancelNested(): bool {
+        if (!searching)
+            return false;
+        leaveSearch();
+        return true;
+    }
+
     function enterSearch(): void {
         searchField.forceActiveFocus();
     }

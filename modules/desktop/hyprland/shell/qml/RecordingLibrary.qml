@@ -406,6 +406,21 @@ Item {
         statusText = "EXPORTING PRIVATE LOCAL CAPTURE…";
         exportProcess.exec([runtime.recordingLibrary, "export", exportEntryName, exportFormat, exportCodec, String(exportFps), String(exportBitrate), String(exportQuality), exportAudio && exportFormat !== "gif" ? "yes" : "no"]);
     }
+    function cancelNested(): bool {
+        if (exportOptionsOpen) {
+            if (!cancelExportNested())
+                closeExport();
+        } else if (ocrVisible) {
+            closeText();
+        } else if (deletePending.length > 0) {
+            cancelDelete();
+        } else {
+            return false;
+        }
+        keyboardRequested();
+        return true;
+    }
+
     function cancelExportNested(): bool {
         for (const editor of [exportFpsEditor, exportBitrateEditor, exportQualityEditor]) {
             if (editor.cancel())

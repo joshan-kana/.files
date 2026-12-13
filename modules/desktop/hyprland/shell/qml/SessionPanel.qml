@@ -190,6 +190,13 @@ Item {
         }
     }
 
+    function cancelNested(): bool {
+        if (armedAction.length === 0)
+            return false;
+        cancelConfirmation();
+        return true;
+    }
+
     function cancelConfirmation(): void {
         confirmation.cancel();
         armedAction = "";

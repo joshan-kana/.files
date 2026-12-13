@@ -159,6 +159,18 @@ Item {
         keyboardRequested();
     }
 
+    function cancelNested(): bool {
+        if (forgetAddress.length > 0)
+            cancelForget();
+        else if (renaming)
+            finishRename(false);
+        else if (deviceDetail)
+            toggleDeviceDetail();
+        else
+            return false;
+        return true;
+    }
+
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         if (renaming)
             return false;

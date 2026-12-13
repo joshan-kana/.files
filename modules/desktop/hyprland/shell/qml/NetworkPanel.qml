@@ -783,6 +783,24 @@ Item {
         keyboardRequested();
     }
 
+    function cancelNested(): bool {
+        if (profileTextEditing)
+            finishProfileText(false);
+        else if (profileEditing)
+            closeProfileEditor();
+        else if (passwordPrompt)
+            cancelPassword();
+        else if (hotspotConfirmation.length > 0)
+            cancelHotspot();
+        else if (detailView)
+            toggleDetailView();
+        else if (savedView)
+            toggleSavedView();
+        else
+            return false;
+        return true;
+    }
+
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         if (passwordPrompt || profileTextEditing)
             return false;

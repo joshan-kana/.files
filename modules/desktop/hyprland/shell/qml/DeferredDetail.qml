@@ -6,6 +6,7 @@ import QtQuick
 Loader {
     id: detail
     asynchronous: true
+    readonly property bool isDeferredDetail: true
     active: false
     required property Motion motion
     property bool requested: false
@@ -88,6 +89,10 @@ Loader {
         pendingMenuItem = null;
         if (panel)
             panel.closeMenu();
+    }
+
+    function cancelNested(): bool {
+        return !!(open && panel && typeof panel.cancelNested === "function" && panel.cancelNested());
     }
 
     function invoke(method: string, ...args) {
