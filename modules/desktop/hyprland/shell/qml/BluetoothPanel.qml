@@ -546,7 +546,7 @@ Item {
                         font.pixelSize: width
                     }
                     Column {
-                        width: Math.max(1, parent.width - panel.theme.fontSize(deviceRow.modelData.connected ? 42 : 30) - deviceTail.width - parent.spacing * 2)
+                        width: Math.max(1, parent.width - panel.theme.fontSize(deviceRow.modelData.connected ? 42 : 30) - (deviceTail.visible ? deviceTail.width + parent.spacing : 0) - parent.spacing)
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: panel.theme.spacing1
 
@@ -600,20 +600,10 @@ Item {
 
                     Column {
                         id: deviceTail
-                        width: Math.max(panel.theme.fontSize(80), deviceHint.implicitWidth)
+                        visible: deviceRow.modelData.batteryAvailable
+                        width: panel.theme.fontSize(80)
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: panel.theme.spacing1
-
-                        KeyHint {
-                            id: deviceHint
-                            anchors.right: parent.right
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            compact: true
-                            shortcut: !deviceRow.selected ? "" : deviceRow.modelData.pairing || !deviceRow.modelData.paired ? panel.runtime.shellHint("BluetoothPanel.pair") : panel.runtime.shellHint("BluetoothPanel.activate")
-                            actionId: !deviceRow.selected ? "" : deviceRow.modelData.pairing || !deviceRow.modelData.paired ? "BluetoothPanel.pair" : "BluetoothPanel.activate"
-                            label: deviceRow.modelData.pairing ? "Cancel" : !deviceRow.modelData.paired ? "Pair" : deviceRow.modelData.connected ? "Drop" : "Link"
-                        }
 
                         LevelTrack {
                             visible: deviceRow.modelData.batteryAvailable
@@ -828,37 +818,7 @@ Item {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.select"),
                     label: "Select",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.devices.length > 0
-                },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.activate"),
-                    actionId: "BluetoothPanel.activate",
-                    label: panel.selectedDevice()?.connected ? "Drop" : "Link",
-                    visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
-                },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.radio"),
-                    actionId: "BluetoothPanel.radio",
-                    label: "Radio",
-                    visible: panel.adapterAvailable
-                },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.scan"),
-                    actionId: "BluetoothPanel.scan",
-                    label: "Scan",
-                    visible: panel.adapterAvailable && panel.system.bluetoothEnabled
-                },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.pair"),
-                    actionId: "BluetoothPanel.pair",
-                    label: panel.selectedDevice()?.pairing ? "Cancel pairing" : "Pair",
-                    visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.devices.length > 0
-                },
-                {
-                    shortcut: panel.runtime.shellHint("BluetoothPanel.trust"),
-                    actionId: "BluetoothPanel.trust",
-                    label: panel.selectedDevice()?.trusted ? "Untrust" : "Trust",
-                    visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
-                },
+                }
             ]
         }
     }

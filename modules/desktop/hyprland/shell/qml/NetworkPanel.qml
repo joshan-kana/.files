@@ -1022,7 +1022,7 @@ Item {
             ShellUtilityAction {
                 id: refreshHeader
                 visible: !panel.profileEditing && (panel.savedView || panel.detailView)
-                enabled: panel.hotspotConfirmation.length === 0
+                enabled: !panel.passwordPrompt && panel.hotspotConfirmation.length === 0
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -1157,22 +1157,10 @@ Item {
 
                     Item {
                         id: networkTail
-                        width: Math.max(panel.theme.fontSize(80), networkActionHint.implicitWidth, networkStateLabel.implicitWidth)
-                        height: Math.max(networkActionHint.implicitHeight, networkStateLabel.implicitHeight)
+                        visible: networkRow.modelData.stateChanging
+                        width: Math.max(panel.theme.fontSize(80), networkStateLabel.implicitWidth)
+                        height: networkStateLabel.implicitHeight
                         anchors.verticalCenter: parent.verticalCenter
-
-                        KeyHint {
-                            id: networkActionHint
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: !networkRow.modelData.stateChanging
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            compact: true
-                            shortcut: networkRow.selected ? panel.runtime.shellHint("NetworkPanel.connectNetwork") : ""
-                            actionId: networkRow.selected ? "NetworkPanel.connect" : ""
-                            label: networkRow.modelData.connected ? "Drop" : "Join"
-                        }
 
                         Text {
                             id: networkStateLabel
@@ -1266,7 +1254,7 @@ Item {
                     }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - 76 - statusLabel.width - parent.spacing * 2)
+                        width: Math.max(1, parent.width - 76 - statusLabel.width - parent.spacing * (statusLabel.visible ? 2 : 1))
                         spacing: panel.theme.spacing1
                         Text {
                             width: parent.width
@@ -1289,21 +1277,9 @@ Item {
                     Item {
                         id: statusLabel
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 135
-                        height: Math.max(profileAction.implicitHeight, pendingLabel.implicitHeight)
-
-                        KeyHint {
-                            id: profileAction
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: panel.actionUuid !== profileRow.modelData.uuid && profileRow.modelData.supported
-                            runtime: panel.runtime
-                            theme: panel.theme
-                            compact: true
-                            shortcut: profileRow.selected ? panel.runtime.shellHint("NetworkPanel.connectProfile") : ""
-                            actionId: profileRow.selected ? "NetworkPanel.connect" : ""
-                            label: profileRow.modelData.connected ? "Drop" : "Join"
-                        }
+                        visible: panel.actionUuid === profileRow.modelData.uuid || !profileRow.modelData.supported
+                        width: visible ? 135 : 0
+                        height: pendingLabel.implicitHeight
 
                         Text {
                             id: pendingLabel
@@ -1838,7 +1814,7 @@ Item {
             runtime: panel.runtime
             theme: panel.theme
             ownerRoot: panel
-            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0 && presentedHints.length > 0
+            visible: !panel.profileEditing && !panel.passwordPrompt && panel.hotspotConfirmation.length === 0 && presentedHints.length > 0
             hints: [
                 {
                     shortcut: panel.runtime.shellHint("NetworkPanel.select"),
@@ -1846,32 +1822,9 @@ Item {
                     visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
                 },
                 {
-                    shortcut: panel.runtime.shellHint("NetworkPanel.connect"),
-                    actionId: "NetworkPanel.connect",
-                    label: "Connect",
-                    visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
-                },
-                {
-                    shortcut: panel.runtime.shellHint("NetworkPanel.toggleWifi"),
-                    actionId: "NetworkPanel.toggleWifi",
-                    label: "Wi-Fi",
-                    visible: !panel.detailView && !panel.savedView && panel.system.wifiAvailable
-                },
-                {
-                    shortcut: panel.runtime.shellHint("NetworkPanel.saved"),
-                    actionId: "NetworkPanel.saved",
-                    label: panel.savedView ? "Scan" : "Saved",
-                    visible: !panel.detailView
-                },
-                {
                     shortcut: panel.runtime.shellHint("NetworkPanel.listScroll"),
                     label: "Scroll",
                     visible: panel.detailView
-                },
-                {
-                    shortcut: panel.runtime.shellHint("NetworkPanel.advanced"),
-                    actionId: "NetworkPanel.advanced",
-                    label: "Advanced"
                 }
             ]
         }
