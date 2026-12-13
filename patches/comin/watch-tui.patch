@@ -1,8 +1,8 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..fa5b072 100644
+index db47699..189c71b 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
-@@ -5,21 +5,25 @@ import (
+@@ -5,21 +5,32 @@ import (
  	"fmt"
  	"os"
  	"strings"
@@ -28,10 +28,17 @@ index db47699..fa5b072 100644
 +	action    string
 +	requestID string
 +}
++
++type reconcileTrackedState struct{ sequence uint64 }
++
++func (m Model) reconcileAfterDelay() tea.Cmd {
++	sequence := m.trackingSequence
++	return tea.Tick(3*time.Second, func(time.Time) tea.Msg { return reconcileTrackedState{sequence} })
++}
  
  func spinnerTick() tea.Cmd {
  	return tea.Tick(time.Millisecond*200, func(t time.Time) tea.Msg {
-@@ -27,34 +31,32 @@ func spinnerTick() tea.Cmd {
+@@ -27,34 +38,32 @@ func spinnerTick() tea.Cmd {
  	})
  }
  
@@ -79,7 +86,7 @@ index db47699..fa5b072 100644
  	),
  	Quit: key.NewBinding(
  		key.WithKeys("q", "ctrl+c"),
-@@ -63,11 +65,34 @@ var keys = keyMap{
+@@ -63,11 +72,35 @@ var keys = keyMap{
  }
  
  type Model struct {
@@ -109,6 +116,7 @@ index db47699..fa5b072 100644
 +	trackedAction             string
 +	trackedDeploymentID       string
 +	trackedGenerationID       string
++	trackingSequence          uint64
 +	stateRevision             uint64
 +	approvalStateUnknown      bool
 +	trackingReadFailures      int
@@ -119,7 +127,7 @@ index db47699..fa5b072 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +102,621 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +110,631 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -152,6 +160,7 @@ index db47699..fa5b072 100644
 +	}
 +	m.pendingAction = name
 +	if name == "rebuild" || name == "redeploy" {
++		m.trackingSequence++
 +		m.trackedAction = name
 +		m.trackedGenerationID = ""
 +		m.trackedDeploymentID = ""
@@ -462,10 +471,13 @@ index db47699..fa5b072 100644
 +				m.manager.IsSuspended = msg.action == "suspend"
 +			}
 +			m = m.reconcileRecordedActions()
-+			if m.client != nil && ((m.trackedAction == msg.action &&
++			if m.client != nil && m.trackedAction == msg.action &&
 +				((msg.action == "rebuild" && m.trackedGenerationID != "") ||
-+					(msg.action == "redeploy" && m.trackedDeploymentID != ""))) ||
-+				msg.action == "suspend" || msg.action == "resume") {
++					(msg.action == "redeploy" && m.trackedDeploymentID != "")) {
++				m.stateRevision++
++				return m, tea.Batch(m.refreshState(), m.reconcileAfterDelay())
++			}
++			if m.client != nil && (msg.action == "suspend" || msg.action == "resume") {
 +				m.stateRevision++
 +				return m, m.refreshState()
 +			}
@@ -491,6 +503,12 @@ index db47699..fa5b072 100644
 +				action := m.trackedAction
 +				return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return retryTrackedState{action, requestID} })
 +			}
++		}
++		return m, nil
++	case reconcileTrackedState:
++		if m.trackedAction != "" && m.pendingAction == "" && m.client != nil && msg.sequence == m.trackingSequence {
++			m.stateRevision++
++			return m, tea.Batch(m.refreshState(), m.reconcileAfterDelay())
 +		}
 +		return m, nil
 +	case retryTrackedState:
@@ -583,7 +601,7 @@ index db47699..fa5b072 100644
  				} else {
 -					m.client.Suspend() // nolint: errcheck
 +					m.logOffset = adjustOffset(m.logOffset, keyName, len(m.logs), m.logRows())
- 				}
++				}
 +			case "history":
 +				if key.Matches(msg, m.keys.History) {
 +					m.panel, m.historyDetails = "", false
@@ -608,10 +626,10 @@ index db47699..fa5b072 100644
 +			case "help":
 +				if key.Matches(msg, m.keys.Help) {
 +					m.panel = ""
-+				}
-+			}
+ 				}
+ 			}
 +			return m, nil
-+		}
+ 		}
 +		switch {
 +		case key.Matches(msg, m.keys.Help):
 +			m.panel = "help"
@@ -653,12 +671,12 @@ index db47699..fa5b072 100644
 +			if m.client == nil {
 +				m.notice = "Not connected"
 +				return m, nil
- 			}
++			}
 +			if m.manager.IsSuspended {
 +				return m.startAction("resume", m.client.Resume)
 +			}
 +			return m.startAction("suspend", m.client.Suspend)
- 		}
++		}
 +
  	}
  	return m, nil
@@ -1192,10 +1210,10 @@ index 0000000..d6fddf8
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..bde6416
+index 0000000..a3efa40
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,879 @@
 +package cmd
 +
 +import (
@@ -2034,6 +2052,45 @@ index 0000000..bde6416
 +				t.Fatalf("terminal outcome still tracking: %q", m.trackedAction)
 +			}
 +		})
++	}
++}
++
++func TestTrackedActionReconcilesAfterMissedCompletion(t *testing.T) {
++	generation := &protobuf.Generation{Uuid: "tracked", EvalStatus: "evaluated", BuildStatus: "built", AttemptNumber: 2,
++		Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "new"}}}}
++	m := Model{client: &client.Client{}, trackedAction: "rebuild", trackedGenerationID: "tracked", trackingSequence: 7,
++		acceptedAttemptKind: "build", acceptedBuildAttempt: 2,
++		manager: tui.ManagerModel{Builder: tui.BuilderModel{Generation: &protobuf.Generation{Uuid: "tracked", EvalStatus: "evaluated", BuildStatus: "building", AttemptNumber: 2}}}}
++	next, command := m.Update(reconcileTrackedState{sequence: 7})
++	m = next.(Model)
++	if command == nil {
++		t.Fatal("lost completion events cannot trigger state reconciliation")
++	}
++	next, _ = m.Update(stateFound{revision: m.stateRevision, state: &protobuf.State{Store: &protobuf.Store{Generations: []*protobuf.Generation{generation}}}})
++	m = next.(Model)
++	if m.trackedAction != "" || !strings.HasPrefix(m.notice, "Build succeeded") {
++		t.Fatalf("completion not recovered from state: %q, %q", m.trackedAction, m.notice)
++	}
++	_, command = m.Update(reconcileTrackedState{sequence: 7})
++	if command != nil {
++		t.Fatal("completed action continues state polling")
++	}
++	m.trackedAction = "rebuild"
++	m.trackedGenerationID = "tracked"
++	m.trackingSequence = 8
++	_, command = m.Update(reconcileTrackedState{sequence: 7})
++	if command != nil {
++		t.Fatal("obsolete reconciliation tick reactivated for another attempt")
++	}
++}
++
++func TestAcceptedRebuildStartsFiniteReconciliation(t *testing.T) {
++	accepted := &protobuf.Generation{Uuid: "accepted", EvalStatus: "evaluating", EvalStartedAt: timestamppb.Now()}
++	m := Model{client: &client.Client{}, trackedAction: "rebuild", pendingAction: "rebuild", trackingSequence: 1}
++	next, command := m.Update(actionDone{action: "rebuild", generationID: "accepted", acceptedGeneration: accepted})
++	m = next.(Model)
++	if command == nil || m.trackedAction != "rebuild" {
++		t.Fatal("accepted rebuild did not schedule reconciliation")
 +	}
 +}
 diff --git a/internal/builder/builder_test.go b/internal/builder/builder_test.go

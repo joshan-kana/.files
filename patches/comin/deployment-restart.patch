@@ -65,7 +65,7 @@ index 7130c4f..66d9756 100644
 +	assert.NotEqual(t, before, hashUnitFile(link))
 +}
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index 437fbdc..71a6116 100644
+index cd59da3..fcf73d7 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -76,7 +76,7 @@ index 437fbdc..71a6116 100644
  	"sync"
  	"time"
  
-@@ -323,7 +324,7 @@ func (m *Manager) Run(ctx context.Context) {
+@@ -371,7 +372,7 @@ func (m *Manager) Run(ctx context.Context) {
  				e := &protobuf.Event_RebootRequired{Deployment: dpl}
  				m.broker.Publish(&protobuf.Event{Type: &protobuf.Event_RebootRequired_{RebootRequired: e}, CreatedAt: timestamppb.New(time.Now().UTC())})
  			}
