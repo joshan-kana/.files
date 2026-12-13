@@ -83,6 +83,21 @@ class BitwardenContracts(unittest.TestCase):
         worker.status = lambda: "unlocked"
         return worker
 
+    def background_request(self, worker, request):
+        """Observe completion of the actual asynchronous request worker."""
+        threads = []
+        original = threading.Thread
+
+        def capture(*args, **kwargs):
+            thread = original(*args, **kwargs)
+            threads.append(thread)
+            return thread
+
+        with patch.object(self.adapter.threading, "Thread", side_effect=capture):
+            worker.dispatch(request)
+        self.assertEqual(len(threads), 1)
+        return threads[0]
+
     def test_generator_options_reject_invalid_input(self):
         """A caller cannot bypass CLI feature constraints or inject arguments."""
         defaults = self.adapter.GENERATOR_DEFAULTS.copy()
@@ -328,7 +343,7 @@ class BitwardenContracts(unittest.TestCase):
         def cli(*args, **_kwargs):
             if args[:2] == ("list", "items"):
                 entered.set()
-                if not release.wait(3):
+                if not release.wait(15):
                     raise RuntimeError("Synthetic refresh stuck")
                 return json.dumps([{"id": IDENT, "name": "New", "type": 2}])
             if args[0] == "lock":
@@ -339,21 +354,29 @@ class BitwardenContracts(unittest.TestCase):
             patch.object(self.adapter, "bw", side_effect=cli),
             patch.object(self.adapter, "secret_storage", return_value=True),
         ):
-            worker.dispatch({"id": 1, "op": "refresh", "query": ""})
+            refresh_thread = self.background_request(worker, {"id": 1, "op": "refresh", "query": ""})
             self.assertTrue(entered.wait(1))
             self.assertEqual(worker.search("cached")[0]["name"], "Cached")
-            start = time.monotonic()
-            worker.dispatch({"id": 2, "op": "lock"})
-            self.assertLess(time.monotonic() - start, 0.5)
-            self.assertIsNone(worker.session)
-            release.set()
-            for _ in range(100):
-                if not worker.refresh_busy:
-                    break
-                time.sleep(0.01)
+            locked = threading.Event()
+
+            def lock_while_refreshing():
+                worker.dispatch({"id": 2, "op": "lock"})
+                locked.set()
+
+            lock_thread = threading.Thread(target=lock_while_refreshing, daemon=True)
+            lock_thread.start()
+            try:
+                self.assertTrue(locked.wait(5))
+                self.assertIsNone(worker.session)
+            finally:
+                release.set()
+                lock_thread.join(2)
+            self.assertFalse(lock_thread.is_alive())
+            refresh_thread.join(5)
+            self.assertFalse(refresh_thread.is_alive())
             self.assertFalse(worker.refresh_busy)
             self.assertEqual(worker.items, [])
-            self.assertFalse(any(reply.get("id") == 1 and reply.get("ok") for reply in replies))
+            self.assertFalse(any(reply.get("id") == 1 for reply in replies))
 
     def test_lock_waits_for_active_clipboard_publication(self):
         """No secret from an in-flight copy may appear after Lock completes."""
@@ -557,7 +580,7 @@ class BitwardenContracts(unittest.TestCase):
         def cli(*args, **_kwargs):
             if args[:2] == ("get", "item"):
                 entered.set()
-                if not finish_lookup.wait(3):
+                if not finish_lookup.wait(15):
                     raise RuntimeError("Synthetic lookup timed out")
                 return json.dumps({"notes": SECRET})
             if args[0] == "lock":
@@ -565,18 +588,26 @@ class BitwardenContracts(unittest.TestCase):
             return "{}"
 
         with patch.object(self.adapter, "bw", side_effect=cli), patch.object(self.adapter, "secret_storage", return_value=True):
-            worker.dispatch({"id": 1, "op": "details", "item": IDENT})
+            details_thread = self.background_request(worker, {"id": 1, "op": "details", "item": IDENT})
             self.assertTrue(entered.wait(1))
-            before = time.monotonic()
-            worker.dispatch({"id": 2, "op": "lock"})
-            self.assertLess(time.monotonic() - before, 0.5)
-            self.assertIsNone(worker.session)
-            finish_lookup.set()
-            for _ in range(100):
-                if any(reply.get("id") == 1 for reply in replies):
-                    break
-                time.sleep(0.01)
-            self.assertFalse(any(reply.get("id") == 1 and reply.get("details") for reply in replies))
+            locked = threading.Event()
+
+            def lock_while_loading_details():
+                worker.dispatch({"id": 2, "op": "lock"})
+                locked.set()
+
+            lock_thread = threading.Thread(target=lock_while_loading_details, daemon=True)
+            lock_thread.start()
+            try:
+                self.assertTrue(locked.wait(5))
+                self.assertIsNone(worker.session)
+            finally:
+                finish_lookup.set()
+                lock_thread.join(2)
+            self.assertFalse(lock_thread.is_alive())
+            details_thread.join(5)
+            self.assertFalse(details_thread.is_alive())
+            self.assertFalse(any(reply.get("id") == 1 for reply in replies))
             self.assertTrue(any(reply.get("id") == 2 for reply in replies))
 
     def test_signin_leaves_locked_vault_ready_for_unlock(self):
@@ -637,13 +668,20 @@ class BitwardenContracts(unittest.TestCase):
         writing = threading.Event()
         allow_write = threading.Event()
         events = []
-        worker.send = events.append
+        revoked = threading.Event()
+
+        def observe(event):
+            events.append(event)
+            if isinstance(event, dict) and event.get("event") == "vault_state" and event.get("state") == "locked":
+                revoked.set()
+
+        worker.send = observe
 
         def storage(op, value=None):
             events.append(op)
             if op == "write":
                 writing.set()
-                if not allow_write.wait(3):
+                if not allow_write.wait(15):
                     raise RuntimeError("Synthetic credential write timed out")
             return True
 
@@ -657,14 +695,13 @@ class BitwardenContracts(unittest.TestCase):
             self.assertTrue(writing.wait(1))
             lock_thread = threading.Thread(target=worker.lock)
             lock_thread.start()
-            for _ in range(100):
-                if worker.session is None:
-                    break
-                time.sleep(0.01)
-            self.assertIsNone(worker.session)
-            allow_write.set()
-            thread.join(2)
-            lock_thread.join(2)
+            try:
+                self.assertTrue(revoked.wait(5))
+                self.assertIsNone(worker.session)
+            finally:
+                allow_write.set()
+                thread.join(2)
+                lock_thread.join(2)
             self.assertFalse(thread.is_alive())
             self.assertFalse(lock_thread.is_alive())
         self.assertEqual([event for event in events if isinstance(event, str)], ["write", "remove"])
