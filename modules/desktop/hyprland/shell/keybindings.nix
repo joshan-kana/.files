@@ -920,6 +920,8 @@ rec {
       && byScope.palette."CommandPalette.promptCancel" == "ESC"
       && !(builtins.hasAttr "CommandPalette.promptConfirm" actions)
       && !(builtins.hasAttr "CommandPalette.promptCancel" actions)
+      && !(builtins.hasAttr "Return" (overrides.palette or { }))
+      && !(builtins.hasAttr "Escape" (overrides.palette or { }))
       || builtins.throw "Credential prompts reserve Enter to confirm and Escape to cancel; printable action bindings cannot override text entry.";
     builtins.listToAttrs (
       builtins.concatMap (
