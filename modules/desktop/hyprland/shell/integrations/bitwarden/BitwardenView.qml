@@ -50,6 +50,10 @@ PaletteView {
             action: "Adjust selected setting"
         },
         {
+            key: vault.runtime.shellHint("BitwardenGenerator.activate"),
+            action: "Toggle selected option or increase selected value"
+        },
+        {
             key: vault.runtime.shellHint("BitwardenGenerator.generate"),
             action: "Generate new value"
         },

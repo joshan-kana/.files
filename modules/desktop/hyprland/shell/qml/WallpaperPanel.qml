@@ -1182,6 +1182,18 @@ Item {
                             }
                         }
 
+                        KeyHint {
+                            z: 2
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: panel.theme.spacing2
+                            runtime: panel.runtime
+                            theme: panel.theme
+                            compact: true
+                            actionId: "WallpaperPanel.set"
+                            shortcut: entry.current ? panel.runtime.shellHint("WallpaperPanel.set") : ""
+                        }
+
                         StateLayer {
                             id: cardPress
                             theme: panel.theme
@@ -1265,6 +1277,7 @@ Item {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
+            ownerRoot: panel
             hints: [
                 {
                     shortcut: panel.runtime.shellHint("WallpaperPanel.columns"),
@@ -1280,6 +1293,7 @@ Item {
                 },
                 {
                     shortcut: panel.runtime.shellHint("WallpaperPanel.set"),
+                    actionId: "WallpaperPanel.set",
                     label: "Set"
                 }
             ]

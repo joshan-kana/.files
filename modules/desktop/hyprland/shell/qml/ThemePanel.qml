@@ -920,6 +920,19 @@ Item {
                     }
                 }
 
+                KeyHint {
+                    z: 2
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: panel.theme.spacing2
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    compact: true
+                    actionId: "ThemePanel.apply"
+                    shortcut: themeCard.index === panel.selectedIndex ? panel.runtime.shellHint("ThemePanel.apply") : ""
+                    available: !panel.operationRunning
+                }
+
                 StateLayer {
                     id: previewPress
                     theme: panel.theme
@@ -951,6 +964,7 @@ Item {
             width: parent.width
             runtime: panel.runtime
             theme: panel.theme
+            ownerRoot: panel
             hints: [
                 {
                     shortcut: panel.runtime.shellHint("ThemePanel.columns"),
@@ -966,6 +980,7 @@ Item {
                 },
                 {
                     shortcut: panel.runtime.shellHint("ThemePanel.apply"),
+                    actionId: "ThemePanel.apply",
                     label: "Apply"
                 }
             ]

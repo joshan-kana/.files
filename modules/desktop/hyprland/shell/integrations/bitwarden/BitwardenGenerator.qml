@@ -205,7 +205,7 @@ FocusScope {
             adjust(selectedIndex, -1);
         } else if (generator.runtime.shellNavigates("palette", "right", event.key, "all", modifiers)) {
             adjust(selectedIndex, 1);
-        } else if (event.key === Qt.Key_Space && modifiers === Qt.NoModifier) {
+        } else if (matching("BitwardenGenerator.activate")) {
             const control = controls[selectedIndex];
             if (control && toggleAvailable(control) && (!event.isAutoRepeat || control.type === "range"))
                 adjust(selectedIndex, control.type === "toggle" ? options[control.key] ? -1 : 1 : 1);
@@ -432,6 +432,19 @@ FocusScope {
                                 generator.adjust(control.index, field.type === "toggle" ? generator.options[field.key] ? -1 : 1 : 1);
                             }
                         }
+                    }
+
+                    KeyHint {
+                        z: 2
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: generator.theme.spacing1
+                        runtime: generator.runtime
+                        theme: generator.theme
+                        compact: true
+                        actionId: "BitwardenGenerator.activate"
+                        shortcut: generator.selectedIndex === control.index ? generator.runtime.shellHint("BitwardenGenerator.activate") : ""
+                        available: generator.toggleAvailable(control.modelData) && !generator.panel.generatorBusy
                     }
                 }
             }

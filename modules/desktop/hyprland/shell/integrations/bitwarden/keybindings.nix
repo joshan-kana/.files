@@ -12,6 +12,7 @@
   "BitwardenView.generate" = "T";
   "BitwardenGenerator.select" = "NAV_VERTICAL";
   "BitwardenGenerator.adjust" = "NAV_HORIZONTAL";
+  "BitwardenGenerator.activate" = "SPACE";
   "BitwardenGenerator.generate" = "G";
   "BitwardenGenerator.copy" = "C";
   "BitwardenGenerator.reveal" = "V";
