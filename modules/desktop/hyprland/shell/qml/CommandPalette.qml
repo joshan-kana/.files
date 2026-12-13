@@ -409,6 +409,8 @@ Item {
             return;
         }
         if (nested && activeView && activeView.detailsOpen) {
+            if (detailKeyboardOwner.releaseNestedFocus())
+                return;
             activeView.closeDetails();
             if (viewActionDirectEntry) {
                 if (viewDirectEntry)
@@ -1853,7 +1855,7 @@ Item {
                         motion: palette.motion
                         compact: true
                         horizontalCompact: true
-                        title: "Back"
+                        title: detailKeyboardOwner.focusedDescendant ? "Exit control" : "Back"
                         icon: "󰁍"
                         actionId: "CommandPalette.back"
                         onActivated: palette.dismissOrReset()
@@ -2358,6 +2360,11 @@ Item {
                     font.pixelSize: theme.fontSize(12)
                     font.letterSpacing: 1.5
                 }
+            }
+
+            KeyboardOwnership {
+                id: detailKeyboardOwner
+                focusRoot: nestedDetails.item
             }
 
             Loader {

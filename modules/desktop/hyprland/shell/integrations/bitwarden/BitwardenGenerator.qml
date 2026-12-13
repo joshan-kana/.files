@@ -86,16 +86,6 @@ FocusScope {
         }
     ] : []
 
-    property Item focusedParameter: null
-    function releaseParameterFocus(): bool {
-        const target = focusedParameter;
-        if (!target || !target.activeFocus)
-            return false;
-        target.focus = false;
-        generator.forceActiveFocus();
-        return true;
-    }
-
     property int selectedIndex: 0
     readonly property var selectableIndices: controls.map((control, index) => toggleAvailable(control) ? index : -1).filter(index => index >= 0)
     onSelectableIndicesChanged: {
@@ -196,10 +186,9 @@ FocusScope {
         const mode = matching("BitwardenGenerator.mode");
         if (escape || generate || copy || reveal || mode) {
             if (!event.isAutoRepeat) {
-                if (escape) {
-                    if (!generator.releaseParameterFocus())
-                        backRequested();
-                } else if (generate)
+                if (escape)
+                    backRequested();
+                else if (generate)
                     generator.panel.generateValue();
                 else if (copy)
                     generator.panel.copyGenerated();
@@ -407,15 +396,8 @@ FocusScope {
                             }
                         }
                         ShellSlider {
-                            id: rangeSlider
                             anchors.verticalCenter: parent.verticalCenter
                             focusReturnTarget: generator
-                            onActiveFocusChanged: {
-                                if (activeFocus)
-                                    generator.focusedParameter = rangeSlider;
-                                else if (generator.focusedParameter === rangeSlider)
-                                    generator.focusedParameter = null;
-                            }
                             width: Math.max(1, controlRow.width - controlRow.spacing - fieldLabel.width)
                             height: 36
                             visible: control.modelData.type === "range"
