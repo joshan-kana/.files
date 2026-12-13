@@ -946,10 +946,10 @@ index 0000000..ae83268
 +}
 diff --git a/cmd/watch_panels.go b/cmd/watch_panels.go
 new file mode 100644
-index 0000000..9bd077c
+index 0000000..3b40820
 --- /dev/null
 +++ b/cmd/watch_panels.go
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,520 @@
 +package cmd
 +
 +import (
@@ -1149,6 +1149,7 @@ index 0000000..9bd077c
 +	if item == nil || item.Uuid == "" {
 +		return items
 +	}
++	items = append([]*protobuf.Deployment(nil), items...)
 +	for i, old := range items {
 +		if old != nil && old.Uuid == item.Uuid {
 +			items[i] = item
@@ -1471,10 +1472,10 @@ index 0000000..9bd077c
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..50f62a9
+index 0000000..dcf59a8
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,1126 @@
+@@ -0,0 +1,1140 @@
 +package cmd
 +
 +import (
@@ -2584,6 +2585,20 @@ index 0000000..50f62a9
 +			t.Fatalf("updated selected history record was not kept current: %s", m.historyDetailView())
 +		}
 +	})
++	for _, details := range []bool{false, true} {
++		t.Run(fmt.Sprintf("reordered selected record details=%t", details), func(t *testing.T) {
++			m := Model{keys: keys, panel: "history", historyDetails: details, historyOffset: 1,
++				history: []*protobuf.Deployment{selected, prior}}
++			updated := deployment("prior", "aaa11111", 4, "done")
++			next, _ := m.Update(client.Streamer{Event: &protobuf.Event{Type: &protobuf.Event_DeploymentFinishedType{
++				DeploymentFinishedType: &protobuf.Event_DeploymentFinished{Deployment: updated},
++			}}})
++			m = next.(Model)
++			if m.historyOffset != 0 || m.historyDetails != details || !strings.Contains(m.historyDetailView(), "aaa11111") {
++				t.Fatalf("deployment selection changed when its timestamp was updated: index=%d details=%s", m.historyOffset, m.historyDetailView())
++			}
++		})
++	}
 +	t.Run("selected record removed", func(t *testing.T) {
 +		m := Model{keys: keys, panel: "history", historyDetails: true, historyOffset: 1, history: []*protobuf.Deployment{selected, prior}, stateRevision: 9}
 +		next, _ := m.Update(stateFound{revision: 9, state: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{newest, selected}}}})
