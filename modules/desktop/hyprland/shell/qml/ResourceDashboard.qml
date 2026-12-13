@@ -88,7 +88,7 @@ Item {
             driveHealth = [];
     }
     property int selectedProcessPid: 0
-    property int selectedProcessStart: 0
+    property real selectedProcessStart: 0
     // An outgoing row can remain painted without staying actionable.
     property bool processSelectionActive: false
     readonly property var selectedProcess: resourceState.processes.find(row => row.pid === selectedProcessPid && row.start === selectedProcessStart) || null
