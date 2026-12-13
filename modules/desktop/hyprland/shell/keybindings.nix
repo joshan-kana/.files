@@ -873,6 +873,8 @@
           "CommandPalette.navigate" = "TAB";
           "CommandPalette.navigateSearch" = "NAV_VERTICAL_ARROWS";
           "CommandPalette.pageResults" = "U/D · PGUP/PGDN";
+          "CommandPalette.promptCancel" = "ESC";
+          "CommandPalette.promptConfirm" = "ENTER";
           "CommandPalette.resultActions" = "ALT+ENTER";
           "CommandPalette.resultBack" = "ESC";
           "CommandPalette.select" = "NAV_VERTICAL";

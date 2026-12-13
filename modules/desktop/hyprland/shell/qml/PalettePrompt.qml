@@ -62,14 +62,14 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
-        if (prompt.runtime.shellMatchesHint("CommandPalette.back", event.key, event.modifiers)) {
+        if (prompt.runtime.shellMatchesHint("CommandPalette.promptCancel", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 prompt.cancel();
         } else if (prompt.choosing && prompt.runtime.shellNavigates("palette", "up", event.key, "all", event.modifiers)) {
             prompt.selectedIndex = Math.max(0, prompt.selectedIndex - 1);
         } else if (prompt.choosing && prompt.runtime.shellNavigates("palette", "down", event.key, "all", event.modifiers)) {
             prompt.selectedIndex = Math.min(prompt.choices.length - 1, prompt.selectedIndex + 1);
-        } else if (prompt.choosing && prompt.runtime.shellMatchesHint("CommandPalette.confirm", event.key, event.modifiers)) {
+        } else if (prompt.choosing && prompt.runtime.shellMatchesHint("CommandPalette.promptConfirm", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 prompt.confirm();
         } else if (prompt.choosing && event.modifiers === Qt.NoModifier) {
@@ -139,11 +139,11 @@ FocusScope {
                     const editingKey = event.key >= Qt.Key_Space && event.key <= Qt.Key_AsciiTilde && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
                     if (editingKey)
                         return;
-                    if (prompt.runtime.shellMatchesHint("CommandPalette.confirm", event.key, event.modifiers)) {
+                    if (prompt.runtime.shellMatchesHint("CommandPalette.promptConfirm", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             prompt.confirm();
                         event.accepted = true;
-                    } else if (prompt.runtime.shellMatchesHint("CommandPalette.back", event.key, event.modifiers)) {
+                    } else if (prompt.runtime.shellMatchesHint("CommandPalette.promptCancel", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             prompt.cancel();
                         event.accepted = true;
@@ -200,7 +200,7 @@ FocusScope {
                 theme: prompt.theme
                 motion: prompt.motion
                 title: "Cancel"
-                actionId: "CommandPalette.back"
+                actionId: "CommandPalette.promptCancel"
                 compact: true
                 horizontalCompact: true
                 onActivated: prompt.cancel()
@@ -213,7 +213,7 @@ FocusScope {
                 theme: prompt.theme
                 motion: prompt.motion
                 title: "Continue"
-                actionId: "CommandPalette.confirm"
+                actionId: "CommandPalette.promptConfirm"
                 compact: true
                 horizontalCompact: true
                 enabled: credential.text.length > 0
