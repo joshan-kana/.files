@@ -36,7 +36,7 @@ Item {
         {
             key: runtime.shellHint("NetworkPanel.connect"),
             action: "Join / disconnect",
-            visible: selectedItemsAvailable
+            visible: selectedItemsAvailable && (!savedView || savedSelected?.supported === true)
         },
         {
             key: runtime.shellHint("NetworkPanel.toggleWifi"),
@@ -1636,13 +1636,17 @@ Item {
         spacing: panel.theme.spacing2
 
         Row {
+            id: networkUtilities
             width: parent.width
             spacing: panel.theme.spacing2
             visible: !panel.profileEditing && !panel.passwordPrompt
+            readonly property real widthScale: Math.max(1, width - spacing * 3) / Math.max(1, wifiShareAction.implicitWidth + hotspotAction.implicitWidth + connectivityCheckAction.implicitWidth + networkEditorAction.implicitWidth)
+            height: Math.max(panel.theme.minActionTarget, wifiShareAction.implicitHeight, hotspotAction.implicitHeight, connectivityCheckAction.implicitHeight, networkEditorAction.implicitHeight)
+
             ShellAction {
                 id: wifiShareAction
-                width: Math.max(1, (parent.width - parent.spacing) / 2)
-                height: Math.max(40, implicitHeight)
+                width: Math.max(1, implicitWidth * networkUtilities.widthScale)
+                height: networkUtilities.height
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -1657,8 +1661,8 @@ Item {
             }
             ShellAction {
                 id: hotspotAction
-                width: Math.max(1, (parent.width - parent.spacing) / 2)
-                height: Math.max(40, implicitHeight)
+                width: Math.max(1, implicitWidth * networkUtilities.widthScale)
+                height: networkUtilities.height
                 runtime: panel.runtime
                 theme: panel.theme
                 motion: panel.motion
@@ -1669,6 +1673,36 @@ Item {
                 actionId: "NetworkPanel.hotspot"
                 enabled: panel.hotspotAvailable && panel.hotspotConfirmation.length === 0
                 onActivated: panel.requestHotspot()
+            }
+            ShellAction {
+                id: connectivityCheckAction
+                width: Math.max(1, implicitWidth * networkUtilities.widthScale)
+                height: networkUtilities.height
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                title: "Check connectivity"
+                icon: DesktopIcons.actionGlyph("refresh")
+                actionId: "NetworkPanel.checkConnectivity"
+                enabled: panel.canCheckConnectivity && panel.hotspotConfirmation.length === 0
+                onActivated: panel.checkConnectivity()
+            }
+            ShellAction {
+                id: networkEditorAction
+                width: Math.max(1, implicitWidth * networkUtilities.widthScale)
+                height: networkUtilities.height
+                runtime: panel.runtime
+                theme: panel.theme
+                motion: panel.motion
+                compact: true
+                horizontalCompact: true
+                icon: DesktopIcons.actionGlyph("settings")
+                title: "Advanced"
+                actionId: "NetworkPanel.advanced"
+                enabled: panel.hotspotConfirmation.length === 0 && panel.runtime.networkConnectionEditor.length > 0
+                onActivated: Quickshell.execDetached([panel.runtime.networkConnectionEditor])
             }
         }
         ShellAction {
@@ -1700,23 +1734,6 @@ Item {
             icon: DesktopIcons.actionGlyph("cancel")
             actionId: "NetworkPanel.cancelHotspot"
             onActivated: panel.cancelHotspot()
-        }
-
-        ShellAction {
-            id: connectivityCheckAction
-            visible: !panel.profileEditing && !panel.passwordPrompt
-            width: parent.width
-            height: Math.max(40, implicitHeight)
-            runtime: panel.runtime
-            theme: panel.theme
-            motion: panel.motion
-            compact: true
-            horizontalCompact: true
-            title: "Check connectivity"
-            icon: DesktopIcons.actionGlyph("refresh")
-            actionId: "NetworkPanel.checkConnectivity"
-            enabled: panel.canCheckConnectivity && panel.hotspotConfirmation.length === 0
-            onActivated: panel.checkConnectivity()
         }
 
         Row {
@@ -1757,10 +1774,10 @@ Item {
 
         Row {
             id: networkActions
-            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0
+            visible: !panel.profileEditing && !panel.passwordPrompt && panel.hotspotConfirmation.length === 0
             width: parent.width
             spacing: panel.theme.spacing2
-            height: Math.max(48, panel.theme.fontSize(60))
+            height: networkUtilities.height
 
             Repeater {
                 model: [
@@ -1780,13 +1797,7 @@ Item {
                         id: "NetworkPanel.connect",
                         title: panel.savedView ? panel.savedSelected?.connected ? "Disconnect" : "Connect" : panel.selectedNetwork()?.connected ? "Disconnect" : "Connect",
                         icon: "󰈁",
-                        available: !panel.detailView && panel.selectedItemsAvailable && !panel.actionBusy
-                    },
-                    {
-                        id: "NetworkPanel.advanced",
-                        title: "Advanced",
-                        icon: DesktopIcons.actionGlyph("settings"),
-                        available: panel.runtime.networkConnectionEditor.length > 0
+                        available: !panel.detailView && panel.selectedItemsAvailable && (!panel.savedView || panel.savedSelected?.supported === true) && !panel.actionBusy
                     },
                     {
                         id: "NetworkPanel.detail",
@@ -1797,7 +1808,7 @@ Item {
                 ]
                 delegate: ShellAction {
                     required property var modelData
-                    width: Math.max(1, (networkActions.width - networkActions.spacing * 4) / 5)
+                    width: Math.max(1, (networkActions.width - networkActions.spacing * 3) / 4)
                     height: networkActions.height
                     runtime: panel.runtime
                     theme: panel.theme
@@ -1817,8 +1828,6 @@ Item {
                             panel.activateSelected();
                         else if (modelData.id === "NetworkPanel.detail")
                             panel.toggleDetailView();
-                        else if (panel.runtime.networkConnectionEditor.length > 0)
-                            Quickshell.execDetached([panel.runtime.networkConnectionEditor]);
                     }
                 }
             }
