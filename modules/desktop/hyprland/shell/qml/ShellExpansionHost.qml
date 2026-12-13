@@ -191,7 +191,7 @@ PanelWindow {
     readonly property bool textEditorFocused: keyboardOwner.textEditorFocused
     readonly property bool tabShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && !(systemContent && systemContent.audioChooserOpen)
     readonly property bool confirmationPending: (!!systemContent && (systemContent.resetConfirmPending || systemContent.sessionConfirmationPending || systemContent.networkPasswordPending || systemContent.recordingDeletePending || systemContent.bluetoothForgetPending || systemContent.networkHotspotPending || systemContent.statusRevokePending)) || (!!activityContent && activityContent.clearConfirmPending)
-    readonly property string escapeHintLabel: helpVisible ? "Close Help" : systemContent ? systemContent.backActionLabel : confirmationPending ? "Cancel" : weatherContent && weatherContent.locationEditing ? "Exit search" : detailVisible || (activityContent && (activityContent.replyEditing || activityContent.policyOpen || activityContent.expandedGroupKey.length > 0)) ? "Back" : "Close"
+    readonly property string escapeHintLabel: helpVisible ? "Close Help" : loadedContent?.backActionLabel || (confirmationPending ? "Cancel" : "Close")
     // Hub scrolling is a fallback only for views without their own paging
     // owner. Calendar, Activity and collection details consume paging locally.
     readonly property bool hostPageShortcutsEnabled: expansionState.hasCurrent && !helpVisible && !confirmationPending && !textEditorFocused && (expansionState.currentName === "weather" || expansionState.currentName === "media" || (expansionState.currentName === "system" && (!detailVisible || !!systemContent?.detailUsesHostPaging)))
@@ -765,7 +765,7 @@ PanelWindow {
         sequence: host.runtime.shellSequence("ShellExpansionHost.closeAll")
         autoRepeat: false
         context: Qt.WindowShortcut
-        enabled: host.expansionState.hasCurrent && !host.confirmationPending && !host.systemContent
+        enabled: host.expansionState.hasCurrent && !host.systemContent
         onActivated: host.expansionState.close()
     }
 
@@ -1493,6 +1493,7 @@ PanelWindow {
                     bindings: host.helpKeys
                     backdropRadius: host.theme.radiusPanel
                     contentArea: contentViewport
+                    onCloseAllRequested: host.expansionState.close()
                     onDismissed: {
                         if (host.systemContent)
                             host.systemContent.helpOpen = false;

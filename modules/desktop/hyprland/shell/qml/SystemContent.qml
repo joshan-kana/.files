@@ -227,7 +227,7 @@ FocusScope {
         }
         return entries;
     }
-    readonly property string helpTitle: settingsPanel.open ? "Settings" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
+    readonly property string helpTitle: settingsPanel.open ? "Settings" : vhsPanel.open ? "VHS controls" : statusOpen ? "System status" : recordingsPanel.open ? "Captures" : wallpaperPanel.open ? wallpaperPanel.panel?.view === "atmosphere" ? "Wallpaper atmospheres" : wallpaperPanel.panel?.policyView ? "Wallpaper schedule" : "Wallpaper gallery" : mixerOpen ? "Audio mixer" : resourcesPanel.open ? "Resource monitor" : (bluetoothPanel.open ? "Bluetooth controls" : (networkPanel.open ? "Network controls" : (themePanel.open ? "Theme controls" : (sessionPanel.open ? "Session controls" : (trayMenu.open ? "Tray menu controls" : "System controls")))))
     readonly property var helpBindings: {
         const actions = settingsPanel.open ? settingsPanel.panel?.helpBindings || [] : vhsPanel.open ? vhsPanel.panel?.helpBindings || [] : statusOpen ? statusContent.helpBindings : recordingsPanel.open ? recordingsPanel.panel?.helpBindings || [] : wallpaperPanel.open ? wallpaperPanel.panel?.helpBindings || [] : mixerOpen ? mixerView.panel?.helpBindings || [] : resourcesPanel.open ? resourcesPanel.panel?.helpBindings || [] : bluetoothPanel.open ? bluetoothPanel.panel?.helpBindings || [] : networkPanel.open ? networkPanel.panel?.helpBindings || [] : themePanel.open ? themePanel.panel?.helpBindings || [] : sessionPanel.open ? sessionPanel.panel?.helpBindings || [] : trayMenu.open ? [
             {
@@ -303,7 +303,7 @@ FocusScope {
     // The exposed detail owns its measured destination. Keep each outgoing
     // loader at its own width while the expansion host clips the crossfade.
     readonly property Item currentDetail: settingsPanel.open ? settingsPanel : vhsPanel.open ? vhsPanel : statusOpen ? statusPanel : recordingsPanel.open ? recordingsPanel : wallpaperPanel.open ? wallpaperPanel : mixerOpen ? mixerView : sessionPanel.open ? sessionPanel : resourcesPanel.open ? resourcesPanel : networkPanel.open ? networkPanel : bluetoothPanel.open ? bluetoothPanel : themePanel.open ? themePanel : null
-    readonly property string nestedBackLabel: (statusOpen ? statusContent.nestedBackLabel : (currentDetail as DeferredDetail)?.nestedBackLabel) || (audioChooserOpen ? "Close audio device picker" : "")
+    readonly property string nestedBackLabel: (statusOpen ? statusContent.nestedBackLabel : (currentDetail as DeferredDetail)?.nestedBackLabel) || trayMenu.nestedBackLabel || (audioChooserOpen ? "Close audio device picker" : "")
     readonly property string backActionLabel: helpOpen ? "Close Help" : nestedBackLabel || (modalConfirmationPending || resetConfirmPending ? "Cancel confirmation" : dashboardFocusActive ? "Exit focus" : detailsVisible && returnToControls ? "Back to Controls" : "Close")
     implicitWidth: currentDetail ? currentDetail.width : detailsVisible ? theme.controlsDetailWidth : dashboardWidthBudget
     implicitHeight: currentDetail ? currentDetail.implicitHeight : content.implicitHeight
@@ -1942,7 +1942,7 @@ FocusScope {
                 root.motion.noteKeyDown(event.key);
                 // Match the actual pressed chord, not Qt's unrelated global
                 // Shortcut activation. Details share this same input owner.
-                if (!root.modalConfirmationPending && root.runtime.shellMatchesHint("ShellExpansionHost.closeAll", event.key, event.modifiers)) {
+                if (root.runtime.shellMatchesHint("ShellExpansionHost.closeAll", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.closeRequested();
                     event.accepted = true;

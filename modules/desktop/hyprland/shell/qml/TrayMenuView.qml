@@ -15,6 +15,7 @@ Item {
 
     readonly property var currentHandle: open && stack.length > 0 ? stack[stack.length - 1].handle : null
     readonly property string currentTitle: open && stack.length > 0 ? stack[stack.length - 1].label : "Tray"
+    readonly property string nestedBackLabel: !open ? "" : stack.length > 1 ? "Back to " + stack[stack.length - 2].label : "Close tray menu"
     readonly property var items: opener.children ? opener.children.values : []
     readonly property int itemCount: items.length
     readonly property bool pageNavigationUseful: {

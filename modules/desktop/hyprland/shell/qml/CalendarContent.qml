@@ -23,6 +23,7 @@ FocusScope {
     property real slideProgress: 1
     property bool sliding: false
     property bool calendarPickerOpen: false
+    readonly property string backActionLabel: calendarPickerOpen ? "Close calendar selection" : "Close"
     property int calendarPickerIndex: 0
 
     function navigateBack(): void {

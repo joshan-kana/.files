@@ -17,6 +17,7 @@ FocusScope {
 
     property bool engaged: false
     property bool returnToControls: false
+    readonly property string backActionLabel: returnToControls ? "Back to Controls" : "Close"
     property bool helpOpen: false
     readonly property string visualizerMode: appearance.spectrumPresentation("mediaVisualizerMode")
     readonly property bool lyricsVisible: appearance.mediaLyricsVisible

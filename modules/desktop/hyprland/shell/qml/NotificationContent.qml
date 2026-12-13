@@ -27,6 +27,7 @@ FocusScope {
         id: internalClearConfirmation
     }
     readonly property bool clearConfirmPending: clearConfirmation.pending.length > 0
+    readonly property string backActionLabel: clearConfirmPending ? "Cancel confirmation" : appSettingsOpen ? appSettings.nestedBackLabel || "Back to notifications" : replyEditing ? "Cancel reply" : policyOpen ? "Close notification policy" : expandedGroupKey.length > 0 ? "Collapse notification group" : "Close"
     // Use the actual action labels, not a second fixed Help vocabulary.
     readonly property var toolbarHelp: appSettingsOpen && appSettings.resetMode ? appSettings.helpBindings : [
         {
@@ -219,7 +220,8 @@ FocusScope {
         if (clearConfirmation.pending) {
             clearConfirmation.cancel();
         } else if (appSettingsOpen) {
-            appSettingsOpen = false;
+            if (!appSettings.cancelNested())
+                appSettingsOpen = false;
         } else if (replyEditing) {
             replyOwner = null;
             replyEditing = false;
@@ -862,7 +864,7 @@ FocusScope {
                     }
                     if (event.key === center.runtime.shellKeyCode("activity", "Escape") || event.key === center.runtime.shellKeyCode("activity", "Backspace")) {
                         if (!event.isAutoRepeat)
-                            appSettings.resetMode = false;
+                            center.navigateBack();
                     } else
                         appSettings.handleResetKey(event.key, event.modifiers, event.isAutoRepeat);
                     event.accepted = true;
@@ -882,7 +884,8 @@ FocusScope {
                         return;
                     }
                     if (event.key === center.runtime.shellKeyCode("activity", "Escape") || event.key === center.runtime.shellKeyCode("activity", "Backspace")) {
-                        center.appSettingsOpen = false;
+                        if (!event.isAutoRepeat)
+                            center.navigateBack();
                     } else if (center.runtime.shellNavigates("activity", "down", event.key, "all", event.modifiers)) {
                         appSettings.move(1);
                     } else if (center.runtime.shellNavigates("activity", "up", event.key, "all", event.modifiers)) {

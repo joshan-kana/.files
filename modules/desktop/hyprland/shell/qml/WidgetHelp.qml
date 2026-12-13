@@ -63,6 +63,7 @@ Item {
     }
 
     signal dismissed
+    signal closeAllRequested
 
     z: 200
     visible: open || opacity > 0.01
@@ -82,7 +83,10 @@ Item {
             if (!help.open)
                 return;
             const matches = action => help.runtime.shellMatchesHint(action, event.key, event.modifiers);
-            if (matches("HubTabs.help") || matches("ShellExpansionHost.back") || event.key === help.runtime.shellKeyCode("controls", "Backspace")) {
+            if (matches("ShellExpansionHost.closeAll")) {
+                if (!event.isAutoRepeat)
+                    help.closeAllRequested();
+            } else if (matches("HubTabs.help") || matches("ShellExpansionHost.back") || event.key === help.runtime.shellKeyCode("controls", "Backspace")) {
                 if (!event.isAutoRepeat)
                     help.dismissed();
             } else if (help.keyboardScroll) {

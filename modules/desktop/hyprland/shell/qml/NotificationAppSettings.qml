@@ -47,6 +47,14 @@ Item {
         return resetList.handleKey(key, modifiers, autoRepeat);
     }
     readonly property bool editing: customSnoozeInput.editing
+    readonly property string nestedBackLabel: resetMode ? "Back to application preferences" : editing ? "Exit snooze entry" : ""
+    function cancelNested(): bool {
+        if (resetMode) {
+            resetMode = false;
+            return true;
+        }
+        return customSnoozeInput.cancel();
+    }
     readonly property var helpBindings: resetMode ? [...resetList.helpBindings,
         {
             key: runtime.shellHint("ResetList.close"),

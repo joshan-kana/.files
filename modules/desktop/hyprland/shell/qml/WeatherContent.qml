@@ -15,6 +15,7 @@ FocusScope {
     readonly property bool stackedOutlook: width < 560 || theme.textScale >= 1.4
     property bool engaged: false
     property bool locationEditing: false
+    readonly property string backActionLabel: locationEditing ? "Exit location search" : "Close"
     function editLocation(): void {
         locationEditing = true;
         locationField.text = weather.preferredLocation;
