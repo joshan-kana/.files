@@ -238,9 +238,9 @@ Item {
                 palette.externalPrompt = prompt;
         }
         function onPromptDismissed(): void {
+            const preferResults = palette.navigationResultsFocus;
             palette.externalPrompt = null;
-            if (palette.open)
-                search.forceActiveFocus();
+            Qt.callLater(() => palette.restoreNavigationFocus(preferResults));
         }
         function onEntriesChanged(): void {
             if (!palette.nested)
@@ -276,7 +276,7 @@ Item {
     signal argumentCommandTriggered(string commandId, string argument)
 
     property bool actionMode: false
-    property bool actionReturnToResults: false
+    property bool navigationResultsFocus: false
     property var actionTarget: null
     property var actionEntries: []
     property string actionQuery: ""
@@ -397,6 +397,19 @@ Item {
         search.forceActiveFocus();
     }
 
+    function restoreNavigationFocus(preferResults: bool): void {
+        if (!open || promptActive)
+            return;
+        if (nested && activeView && activeView.detailsOpen) {
+            if (nestedDetails.item)
+                nestedDetails.item.forceActiveFocus();
+        } else if (preferResults && results.visible && (displayedModel.values.length > 0 || nestedToolbar.visible)) {
+            results.forceActiveFocus();
+        } else {
+            search.forceActiveFocus();
+        }
+    }
+
     function dismissOrReset(): void {
         if (helpOpen) {
             helpOpen = false;
@@ -411,14 +424,16 @@ Item {
         if (nested && activeView && activeView.detailsOpen) {
             if (detailKeyboardOwner.releaseNestedFocus())
                 return;
+            const preferResults = navigationResultsFocus;
             activeView.closeDetails();
             if (viewActionDirectEntry) {
                 if (viewDirectEntry)
                     hide();
                 else
                     leaveView();
-            } else
-                results.forceActiveFocus();
+            } else {
+                restoreNavigationFocus(preferResults);
+            }
             return;
         }
         if (actionMode) {
@@ -661,11 +676,9 @@ Item {
 
     function toggleActions(): void {
         if (actionMode) {
+            const preferResults = navigationResultsFocus;
             leaveActions();
-            if (actionReturnToResults && results.currentIndex >= 0)
-                results.forceActiveFocus();
-            else
-                search.forceActiveFocus();
+            restoreNavigationFocus(preferResults);
         } else
             openActions();
     }
@@ -1162,13 +1175,11 @@ Item {
     function completePrompt(id: int, value: string, cancelled: bool): void {
         if (!externalPrompt || externalPrompt.id !== id)
             return;
+        const preferResults = navigationResultsFocus;
         externalPrompt = null;
         if (activeView)
             activeView.respondToPrompt(id, value, cancelled);
-        Qt.callLater(() => {
-            if (open && !promptActive)
-                search.forceActiveFocus();
-        });
+        Qt.callLater(() => restoreNavigationFocus(preferResults));
     }
 
     function cancelPrompt(): void {
@@ -1451,7 +1462,6 @@ Item {
         }
         pendingPreviewRequestId = 0;
         priorQuery = search.text;
-        actionReturnToResults = results.activeFocus;
         actionTarget = entry;
         actionEntries = options;
         actionMode = true;
@@ -2027,6 +2037,11 @@ Item {
                         verticalAlignment: Text.AlignVCenter
                     }
 
+                    onActiveFocusChanged: {
+                        if (activeFocus && palette.open && !palette.promptActive && !palette.actionMode && !(palette.activeView && palette.activeView.detailsOpen))
+                            palette.navigationResultsFocus = false;
+                    }
+
                     onTextChanged: {
                         palette.copyFeedback = "";
                         if (palette.actionMode) {
@@ -2132,6 +2147,10 @@ Item {
                 spacing: theme.spacing1
                 clip: true
                 currentIndex: -1
+                onActiveFocusChanged: {
+                    if (activeFocus && palette.open && !palette.promptActive && !palette.actionMode && !(palette.activeView && palette.activeView.detailsOpen))
+                        palette.navigationResultsFocus = true;
+                }
                 onCurrentIndexChanged: {
                     if (!palette.actionMode && currentIndex >= 0 && currentIndex < resultModel.values.length)
                         palette.selectionIdentity = palette.identity(resultModel.values[currentIndex]);
