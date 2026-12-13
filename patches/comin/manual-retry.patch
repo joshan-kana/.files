@@ -31,14 +31,24 @@ index e23ab4f..1898394 100644
  			fmt.Printf("No confirmation is required\n")
  		}
 diff --git a/internal/deployer/deployer.go b/internal/deployer/deployer.go
-index 99c1638..a616d2b 100644
+index 99c1638..a80257c 100644
 --- a/internal/deployer/deployer.go
 +++ b/internal/deployer/deployer.go
-@@ -41,6 +41,12 @@ type Deployer struct {
+@@ -10,6 +10,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/dustin/go-humanize"
++	"github.com/google/uuid"
+ 	"github.com/nlewo/comin/internal/broker"
+ 	"github.com/nlewo/comin/internal/store"
+ 	"github.com/nlewo/comin/internal/types"
+@@ -41,6 +42,14 @@ type Deployer struct {
  	Operation string
  	// Reason is the reason of the next deployment
  	Reason                string
 +	manualPending         bool
++	manualID              string
++	activeDeploymentID    string
 +	pendingID             string
 +	deferredID            string
 +	deferredGeneration    *protobuf.Generation
@@ -47,7 +57,7 @@ index 99c1638..a616d2b 100644
  	generationAvailableCh chan struct{}
  	postDeploymentCommand string
  
-@@ -141,6 +147,13 @@ func New(store *store.Store, deployFunc DeployFunc, previousDeployment *protobuf
+@@ -141,6 +150,13 @@ func New(store *store.Store, deployFunc DeployFunc, previousDeployment *protobuf
  		logrus.Infof("deployer: suspended because of %s", dState.SuspendReason)
  		deployer.isSuspended.Store(true)
  	}
@@ -61,7 +71,7 @@ index 99c1638..a616d2b 100644
  
  	return deployer
  }
-@@ -189,7 +202,7 @@ func (d *Deployer) IsAlreadyDeployed(generation *protobuf.Generation, operation
+@@ -189,7 +205,7 @@ func (d *Deployer) IsAlreadyDeployed(generation *protobuf.Generation, operation
  // running, this generation will be deployed once the current
  // deployment is finished. If this generation is the same than the one
  // of the last deployment, this generation is skipped.
@@ -70,7 +80,7 @@ index 99c1638..a616d2b 100644
  	forceStr := "false"
  	if force {
  		forceStr = "true"
-@@ -199,6 +212,25 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+@@ -199,6 +215,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
  	defer d.mu.Unlock()
  
  	if force || !d.IsAlreadyDeployed(generation, operation) {
@@ -78,7 +88,11 @@ index 99c1638..a616d2b 100644
 +		if !force {
 +			// Keep automatic work until completion or a newer submission.
 +			var err error
-+			pendingID, err = d.store.DeployerSetPending(generation, operation, reason)
++			predecessorID := d.activeDeploymentID
++			if d.manualPending {
++				predecessorID = d.manualID
++			}
++			pendingID, err = d.store.DeployerSetPending(generation, operation, reason, predecessorID)
 +			if err != nil {
 +				return fmt.Errorf("persist automatic deployment: %w", err)
 +			}
@@ -96,7 +110,7 @@ index 99c1638..a616d2b 100644
  		d.GenerationToDeploy = generation
  		d.Operation = operation
  		d.Reason = reason
-@@ -207,6 +239,28 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+@@ -207,6 +246,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
  		default:
  		}
  	}
@@ -112,6 +126,7 @@ index 99c1638..a616d2b 100644
 +	if d.isSuspended.Load() || d.isDeploying.Load() || d.GenerationToDeploy != nil {
 +		return fmt.Errorf("deployment is suspended, queued or running")
 +	}
++	d.manualID = uuid.NewString()
 +	d.pendingID = ""
 +	d.GenerationToDeploy = generation
 +	d.Operation = operation
@@ -125,12 +140,21 @@ index 99c1638..a616d2b 100644
  }
  
  func (d *Deployer) Run(ctx context.Context) {
-@@ -226,11 +280,33 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -226,11 +288,47 @@ func (d *Deployer) Run(ctx context.Context) {
  			d.mu.Lock()
  			g := d.GenerationToDeploy
  			operationSubmitted := d.Operation
 +			reason := d.Reason
 +			pendingID := d.pendingID
++			deploymentID := pendingID
++			if deploymentID == "" && d.manualPending {
++				deploymentID = d.manualID
++			}
++			if deploymentID == "" {
++				deploymentID = uuid.NewString()
++			}
++			d.manualID = ""
++			d.activeDeploymentID = deploymentID
 +			d.pendingID = ""
  			d.GenerationToDeploy = nil
 +			d.manualPending = false
@@ -151,25 +175,43 @@ index 99c1638..a616d2b 100644
 +			}
  			d.mu.Unlock()
 +			if g == nil {
++				d.mu.Lock()
++				if d.activeDeploymentID == deploymentID {
++					d.activeDeploymentID = ""
++				}
++				d.mu.Unlock()
 +				continue
 +			}
  			logrus.Infof("deployer: deploying generation %s with the submitted operation %s", g.Uuid, operationSubmitted)
  			booted, current := utils.GetBootedAndCurrentStorepaths()
 -			dpl := d.store.NewDeployment(g, operationSubmitted, d.Reason, booted, current)
-+			dpl := d.store.NewDeployment(g, operationSubmitted, reason, booted, current)
++			dpl := d.store.NewDeployment(g, operationSubmitted, reason, booted, current, deploymentID)
  			operationComputed := dpl.Operation
  			d.mu.Lock()
  			d.previousDeployment.Swap(d.Deployment())
-@@ -239,6 +315,7 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -239,6 +337,12 @@ func (d *Deployer) Run(ctx context.Context) {
  			d.mu.Unlock()
  			if err := d.store.DeploymentStarted(dpl.Uuid, booted, current); err != nil {
  				logrus.Errorf("deployer: could not update the deployment %s in the store", dpl.Uuid)
++				d.mu.Lock()
++				if d.activeDeploymentID == deploymentID {
++					d.activeDeploymentID = ""
++				}
++				d.mu.Unlock()
 +				d.isDeploying.Store(false)
  				continue
  			}
  			if operationComputed != types.OperationNull {
-@@ -262,6 +339,11 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -260,8 +364,19 @@ func (d *Deployer) Run(ctx context.Context) {
+ 			deployment.EndedAt = timestamppb.New(time.Now().UTC())
+ 			if err := d.store.DeploymentFinished(dpl.Uuid, err, cominNeedRestart, profilePath, booted, current); err != nil {
  				logrus.Errorf("deployer: could not update the deployment %s in the store", dpl.Uuid)
++				d.mu.Lock()
++				if d.activeDeploymentID == deploymentID {
++					d.activeDeploymentID = ""
++				}
++				d.mu.Unlock()
++				d.isDeploying.Store(false)
  				continue
  			}
 +			// A later automatic submission can replace the pending entry
@@ -180,8 +222,20 @@ index 99c1638..a616d2b 100644
  			cmd := d.postDeploymentCommand
  			if cmd != "" {
  				// TODO: we should also log these outputs
+@@ -271,6 +386,11 @@ func (d *Deployer) Run(ctx context.Context) {
+ 				}
+ 			}
+ 
++			d.mu.Lock()
++			if d.activeDeploymentID == deploymentID {
++				d.activeDeploymentID = ""
++			}
++			d.mu.Unlock()
+ 			d.isDeploying.Store(false)
+ 			d.deployment.Store(deployment)
+ 			d.DeploymentDoneCh <- d.Deployment()
 diff --git a/internal/deployer/deployer_test.go b/internal/deployer/deployer_test.go
-index 15141e7..3a8ef0f 100644
+index 15141e7..52659c4 100644
 --- a/internal/deployer/deployer_test.go
 +++ b/internal/deployer/deployer_test.go
 @@ -7,8 +7,8 @@ import (
@@ -194,7 +248,7 @@ index 15141e7..3a8ef0f 100644
  	"github.com/stretchr/testify/assert"
  )
  
-@@ -163,3 +163,240 @@ func TestDeployerSuspend(t *testing.T) {
+@@ -163,3 +163,287 @@ func TestDeployerSuspend(t *testing.T) {
  		assert.True(t, d.IsDeploying())
  	}, 3*time.Second, 100*time.Millisecond)
  }
@@ -433,6 +487,53 @@ index 15141e7..3a8ef0f 100644
 +	}
 +	if g := d.State().GenerationToDeploy; g != nil {
 +		t.Fatalf("undurable deployment was enqueued: %v", g)
++	}
++}
++
++func TestAutomaticWorkQueuedAfterManualReservationRemainsRecoverable(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	defer bk.Stop()
++	dir := t.TempDir()
++	filename := dir + "/state.json"
++	st, err := store.New(bk, filename, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	d := New(st, func(context.Context, string, string, []string, io.WriteCloser, io.WriteCloser) (bool, string, error) {
++		return false, "", nil
++	}, nil, "", bk)
++	manual := &protobuf.Generation{Uuid: "manual", OutPath: "/nix/store/manual"}
++	next := &protobuf.Generation{Uuid: "queued", OutPath: "/nix/store/queued"}
++	if err := d.SubmitIfIdle(manual, "switch", "manual"); err != nil {
++		t.Fatal(err)
++	}
++	reserved := d.manualID
++	if reserved == "" {
++		t.Fatal("manual reservation lacks an identity")
++	}
++	if err := d.Submit(next, "switch", false, "builder"); err != nil {
++		t.Fatal(err)
++	}
++	if d.deferredGeneration == nil {
++		t.Fatal("accepted automatic work was not deferred")
++	}
++	applied := st.NewDeployment(manual, "switch", "manual", "", "/nix/store/previous", reserved)
++	if err := st.DeploymentStarted(applied.Uuid, "", "/nix/store/previous"); err != nil {
++		t.Fatal(err)
++	}
++	if err := st.DeploymentFinished(applied.Uuid, nil, false, "", "", "/nix/store/manual"); err != nil {
++		t.Fatal(err)
++	}
++	recovered, err := store.New(bk, filename, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := recovered.Load(); err != nil {
++		t.Fatal(err)
++	}
++	if pending := recovered.DeployerPending(); pending == nil || pending.Generation.GetUuid() != "queued" {
++		t.Fatalf("automatic work lost after manual switch: %v", pending)
 +	}
 +}
 diff --git a/internal/fetcher/git.go b/internal/fetcher/git.go
@@ -1015,6 +1116,39 @@ index de2b096..5c9b6d1 100644
  }
  
  func (c *cominServer) Init() (*grpc.Server, net.Listener, error) {
+diff --git a/internal/store/deployment.go b/internal/store/deployment.go
+index f5ee056..a28a4df 100644
+--- a/internal/store/deployment.go
++++ b/internal/store/deployment.go
+@@ -126,15 +126,26 @@ func loadInhibitors(filepath string) map[string]string {
+ 	return inhibitors
+ }
+ 
+-func (s *Store) NewDeployment(g *protobuf.Generation, operationSubmitted, reason, bootedStorepath, currentStorepath string) *protobuf.Deployment {
++func (s *Store) NewDeployment(g *protobuf.Generation, operationSubmitted, reason, bootedStorepath, currentStorepath string, reservedID ...string) *protobuf.Deployment {
+ 	currentInhibitors := loadInhibitors(path.Join(currentStorepath, "switch-inhibitors"))
+ 	newInhibitors := loadInhibitors(path.Join(g.OutPath, "switch-inhibitors"))
+ 	operation, operationreason := computeOperation(operationSubmitted, currentInhibitors, newInhibitors)
+ 
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
++	if len(reservedID) > 0 && reservedID[0] != "" {
++		// An interrupted Init record has not executed. Replacing it avoids
++		// duplicate UUIDs when its queued submission resumes.
++		s.persisted.Deployments = slices.DeleteFunc(s.persisted.Deployments, func(d *protobuf.Deployment) bool {
++			return d != nil && d.Uuid == reservedID[0] && d.Status == StatusToString(Init) && d.StartedAt == nil
++		})
++	}
++	deploymentID := uuid.NewString()
++	if len(reservedID) > 0 && reservedID[0] != "" {
++		deploymentID = reservedID[0]
++	}
+ 	d := &protobuf.Deployment{
+-		Uuid:               uuid.New().String(),
++		Uuid:               deploymentID,
+ 		Generation:         g,
+ 		OperationSubmitted: operationSubmitted,
+ 		Operation:          operation,
 diff --git a/internal/store/generation.go b/internal/store/generation.go
 index eed874a..aaf022b 100644
 --- a/internal/store/generation.go
@@ -1067,10 +1201,14 @@ index eed874a..aaf022b 100644
  	g.AttemptNumber++
  	s.lastBuildStarted = g
 diff --git a/internal/store/store.go b/internal/store/store.go
-index b5c3a3b..cd78580 100644
+index b5c3a3b..9e16224 100644
 --- a/internal/store/store.go
 +++ b/internal/store/store.go
-@@ -4,6 +4,7 @@ import (
+@@ -1,9 +1,11 @@
+ package store
+ 
+ import (
++	"encoding/json"
  	"errors"
  	"fmt"
  	"os"
@@ -1078,11 +1216,12 @@ index b5c3a3b..cd78580 100644
  	"sync"
  
  	"github.com/google/uuid"
-@@ -13,12 +14,14 @@ import (
+@@ -13,12 +15,15 @@ import (
  	"github.com/nlewo/comin/pkg/protobuf"
  	"github.com/sirupsen/logrus"
  	"google.golang.org/protobuf/encoding/protojson"
 +	"google.golang.org/protobuf/proto"
++	"google.golang.org/protobuf/types/known/timestamppb"
  )
  
  type Store struct {
@@ -1093,7 +1232,7 @@ index b5c3a3b..cd78580 100644
  	generationGcRoot   string
  	bootEntryCapacity  int
  	successfulCapacity int
-@@ -90,10 +93,86 @@ func (s *Store) LastDeployment() (ok bool, d *protobuf.Deployment) {
+@@ -90,10 +95,158 @@ func (s *Store) LastDeployment() (ok bool, d *protobuf.Deployment) {
  func (s *Store) DeployerUpdate(state *protobuf.DeployerState) {
  	s.mu.Lock()
  	defer s.mu.Unlock()
@@ -1108,6 +1247,11 @@ index b5c3a3b..cd78580 100644
  
 +// The pending automatic deployment lives beside the existing state file.
 +// Older Comin versions can continue reading state.json unchanged.
++type pendingRecord struct {
++	Deployment    json.RawMessage `json:"deployment"`
++	PredecessorID string          `json:"predecessor_id,omitempty"`
++}
++
 +func (s *Store) pendingFilename() string { return s.filename + ".pending.json" }
 +
 +func (s *Store) DeployerPending() *protobuf.Deployment {
@@ -1118,7 +1262,7 @@ index b5c3a3b..cd78580 100644
 +
 +// persistPending writes a complete replacement before publishing it, so a
 +// process restart can recover either the previous entry or the new entry.
-+func (s *Store) persistPending(pending *protobuf.Deployment) error {
++func (s *Store) persistPending(pending *protobuf.Deployment, predecessorID string) error {
 +	path := s.pendingFilename()
 +	if pending == nil {
 +		err := os.Remove(path)
@@ -1127,7 +1271,11 @@ index b5c3a3b..cd78580 100644
 +		}
 +		return err
 +	}
-+	data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(pending)
++	encoded, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(pending)
++	if err != nil {
++		return err
++	}
++	data, err := json.Marshal(pendingRecord{Deployment: encoded, PredecessorID: predecessorID})
 +	if err != nil {
 +		return err
 +	}
@@ -1154,11 +1302,18 @@ index b5c3a3b..cd78580 100644
 +	return os.Rename(file.Name(), path)
 +}
 +
-+func (s *Store) DeployerSetPending(generation *protobuf.Generation, operation, reason string) (string, error) {
++func (s *Store) DeployerSetPending(generation *protobuf.Generation, operation, reason string, predecessorID ...string) (string, error) {
 +	s.mu.Lock()
 +	defer s.mu.Unlock()
-+	pending := &protobuf.Deployment{Uuid: uuid.NewString(), Generation: proto.CloneOf(generation), OperationSubmitted: operation, Reason: reason}
-+	if err := s.persistPending(pending); err != nil {
++	preceding := ""
++	if len(predecessorID) > 0 {
++		preceding = predecessorID[0]
++	}
++	pending := &protobuf.Deployment{
++		Uuid: uuid.NewString(), Generation: proto.CloneOf(generation), OperationSubmitted: operation,
++		Reason: reason, CreatedAt: timestamppb.Now(),
++	}
++	if err := s.persistPending(pending, preceding); err != nil {
 +		return "", err
 +	}
 +	s.pending = pending
@@ -1171,42 +1326,95 @@ index b5c3a3b..cd78580 100644
 +	if s.pending == nil || id == "" || s.pending.Uuid != id {
 +		return nil
 +	}
-+	if err := s.persistPending(nil); err != nil {
++	if err := s.persistPending(nil, ""); err != nil {
 +		return err
 +	}
 +	s.pending = nil
 +	return nil
 +}
 +
++// pendingSuperseded is called during startup before deployment retention can
++// discard the evidence needed to determine whether queued work is obsolete.
++func (s *Store) pendingSuperseded(pending *protobuf.Deployment, predecessorID string) bool {
++	for _, deployed := range s.persisted.Deployments {
++		if deployed == nil {
++			continue
++		}
++		// This submission already reached persistent deployment history.
++		// Replaying an ambiguous in-flight switch is unsafe even if the
++		// daemon did not record its completion before a crash.
++		if deployed.Uuid == pending.Uuid {
++			if deployed.Status != StatusToString(Init) || deployed.StartedAt != nil {
++				return true
++			}
++			// An unstarted Init is safe to retry, but a different later
++			// successful deployment can still supersede it.
++			continue
++		}
++		if deployed.Uuid == predecessorID {
++			continue
++		}
++		if deployed.Status != StatusToString(Done) || deployed.CreatedAt == nil {
++			continue
++		}
++		if deployed.CreatedAt.AsTime().After(pending.CreatedAt.AsTime()) {
++			return true
++		}
++	}
++	return false
++}
++
++func (s *Store) restorePending(data []byte) error {
++	var record pendingRecord
++	if err := json.Unmarshal(data, &record); err != nil {
++		return err
++	}
++	pending := &protobuf.Deployment{}
++	if err := protojson.Unmarshal(record.Deployment, pending); err != nil {
++		return err
++	}
++	if pending.Uuid == "" || pending.Generation == nil || pending.Generation.Uuid == "" ||
++		pending.OperationSubmitted == "" || pending.CreatedAt == nil {
++		return fmt.Errorf("invalid pending deployment record")
++	}
++	if s.pendingSuperseded(pending, record.PredecessorID) {
++		logrus.Warnf("store: discarding obsolete pending deployment %s", pending.Uuid)
++		if err := s.persistPending(nil, ""); err != nil {
++			logrus.Errorf("store: cannot remove obsolete pending deployment %s: %v", pending.Uuid, err)
++		}
++		s.pending = nil
++		return nil
++	}
++	s.pending = pending
++	return nil
++}
++
  func (s *Store) Load() (err error) {
  	var data protobuf.Store
  	content, err := os.ReadFile(s.filename)
-@@ -122,6 +201,23 @@ func (s *Store) Load() (err error) {
+@@ -122,6 +275,20 @@ func (s *Store) Load() (err error) {
  	if s.persisted.Deployer == nil {
  		s.persisted.Deployer = &protobuf.DeployerState{}
  	}
-+	// Read the separate queue record without changing the previous version's
-+	// persisted state schema.
++	// The queue is optional. A malformed or old-format sidecar must not
++	// prevent the primary deployment history from being recovered.
 +	pendingData, readErr := os.ReadFile(s.pendingFilename())
 +	if readErr == nil {
-+		pending := &protobuf.Deployment{}
-+		if err := protojson.Unmarshal(pendingData, pending); err != nil {
-+			return err
++		if err := s.restorePending(pendingData); err != nil {
++			logrus.Errorf("store: ignoring invalid pending deployment: %v", err)
++			s.pending = nil
 +		}
-+		if pending.Uuid == "" || pending.Generation == nil || pending.Generation.Uuid == "" || pending.OperationSubmitted == "" {
-+			return fmt.Errorf("store: invalid pending deployment record")
-+		}
-+		s.pending = pending
 +	} else if errors.Is(readErr, os.ErrNotExist) {
 +		s.pending = nil
 +	} else {
-+		return readErr
++		logrus.Errorf("store: cannot read pending deployment: %v", readErr)
++		s.pending = nil
 +	}
  
  	booted, current := utils.GetBootedAndCurrentStorepaths()
  
 diff --git a/internal/store/store_test.go b/internal/store/store_test.go
-index 90422be..cbdc316 100644
+index 90422be..bb668be 100644
 --- a/internal/store/store_test.go
 +++ b/internal/store/store_test.go
 @@ -4,7 +4,10 @@ import (
@@ -1220,7 +1428,7 @@ index 90422be..cbdc316 100644
  	"testing"
  	"time"
  
-@@ -304,3 +307,134 @@ func TestGenerationBuildErrorIsAFailure(t *testing.T) {
+@@ -304,3 +307,344 @@ func TestGenerationBuildErrorIsAFailure(t *testing.T) {
  	assert.Nil(t, err)
  	assert.Equal(t, BuildFailed.String(), got.BuildStatus)
  }
@@ -1353,6 +1561,216 @@ index 90422be..cbdc316 100644
 +	}
 +	if st.DeployerPending() != nil {
 +		t.Fatal("non-durable submission entered pending state")
++	}
++}
++
++func TestRecoveredPendingDeploymentIgnoresCompletedOrSupersededWork(t *testing.T) {
++	cases := []struct {
++		name           string
++		sameSubmission bool
++		completed      bool
++	}{
++		{name: "completed before sidecar clear", sameSubmission: true, completed: true},
++		{name: "superseded by later completed deployment", sameSubmission: false, completed: true},
++		{name: "previous deployment started but unresolved", sameSubmission: true, completed: false},
++	}
++	for _, tt := range cases {
++		t.Run(tt.name, func(t *testing.T) {
++			bk := broker.New()
++			bk.Start()
++			defer bk.Stop()
++			dir := t.TempDir()
++			filename := dir + "/state.json"
++			st, err := New(bk, filename, dir+"/roots", 3, 3, 3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			queued := &protobuf.Generation{Uuid: "queued", OutPath: "/nix/store/queued"}
++			id, err := st.DeployerSetPending(queued, "switch", "builder")
++			if err != nil {
++				t.Fatal(err)
++			}
++			deployed := &protobuf.Generation{Uuid: "newer", OutPath: "/nix/store/newer"}
++			reserved := ""
++			if tt.sameSubmission {
++				deployed = queued
++				reserved = id
++			}
++			finished := st.NewDeployment(deployed, "switch", "builder", "", "/nix/store/previous", reserved)
++			if err := st.DeploymentStarted(finished.Uuid, "", "/nix/store/previous"); err != nil {
++				t.Fatal(err)
++			}
++			if tt.completed {
++				if err := st.DeploymentFinished(finished.Uuid, nil, false, "", "", "/nix/store/newer"); err != nil {
++					t.Fatal(err)
++				}
++			}
++			next, err := New(bk, filename, dir+"/roots", 3, 3, 3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := next.Load(); err != nil {
++				t.Fatal(err)
++			}
++			if pending := next.DeployerPending(); pending != nil {
++				t.Fatalf("unsafe pending operation was restored: %v", pending)
++			}
++			if _, err := os.Stat(next.pendingFilename()); !os.IsNotExist(err) {
++				t.Fatalf("obsolete sidecar remains: %v", err)
++			}
++		})
++	}
++}
++
++func TestRecoveredPendingDeploymentPreservesExpectedPredecessor(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	defer bk.Stop()
++	dir := t.TempDir()
++	filename := dir + "/state.json"
++	st, err := New(bk, filename, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	queued := &protobuf.Generation{Uuid: "next", OutPath: "/nix/store/next"}
++	predecessor := "manual-reservation"
++	id, err := st.DeployerSetPending(queued, "switch", "builder", predecessor)
++	if err != nil {
++		t.Fatal(err)
++	}
++	manual := &protobuf.Generation{Uuid: "manual", OutPath: "/nix/store/manual"}
++	running := st.NewDeployment(manual, "switch", "manual", "", "/nix/store/prior", predecessor)
++	if err := st.DeploymentStarted(running.Uuid, "", "/nix/store/prior"); err != nil {
++		t.Fatal(err)
++	}
++	if err := st.DeploymentFinished(running.Uuid, nil, false, "", "", "/nix/store/manual"); err != nil {
++		t.Fatal(err)
++	}
++	next, err := New(bk, filename, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := next.Load(); err != nil {
++		t.Fatal(err)
++	}
++	if pending := next.DeployerPending(); pending == nil || pending.Uuid != id {
++		t.Fatalf("valid queued work lost behind its intended predecessor: %v", pending)
++	}
++}
++
++func TestInvalidPendingRecordDoesNotDiscardDeploymentHistory(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	defer bk.Stop()
++	dir := t.TempDir()
++	file := dir + "/state.json"
++	st, err := New(bk, file, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	recorded := st.NewDeployment(&protobuf.Generation{Uuid: "system", OutPath: "/nix/store/system"}, "switch", "builder", "", "/nix/store/prior")
++	if err := st.DeploymentStarted(recorded.Uuid, "", "/nix/store/prior"); err != nil {
++		t.Fatal(err)
++	}
++	if err := st.DeploymentFinished(recorded.Uuid, nil, false, "", "", "/nix/store/system"); err != nil {
++		t.Fatal(err)
++	}
++	for _, tc := range []struct{ name, data string }{
++		{name: "truncated", data: "not json"},
++		{name: "old format", data: `{"uuid":"legacy","generation":{"uuid":"legacy"},"operation_submitted":"switch"}`},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			if err := os.WriteFile(st.pendingFilename(), []byte(tc.data), 0600); err != nil {
++				t.Fatal(err)
++			}
++			next, err := New(bk, file, dir+"/roots", 3, 3, 3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := next.Load(); err != nil {
++				t.Fatalf("malformed queue made the main store unreadable: %v", err)
++			}
++			if pending := next.DeployerPending(); pending != nil {
++				t.Fatalf("untrusted queue was replayable: %v", pending)
++			}
++			if _, err := next.GetDeployment(recorded.Uuid); err != nil {
++				t.Fatalf("successful deployment lost: %v", err)
++			}
++		})
++	}
++}
++
++func TestPendingWithUnstartedDeploymentRemainsRecoverable(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	defer bk.Stop()
++	dir := t.TempDir()
++	path := dir + "/state.json"
++	st, err := New(bk, path, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	g := &protobuf.Generation{Uuid: "revision", OutPath: "/nix/store/revision"}
++	id, err := st.DeployerSetPending(g, "switch", "builder")
++	if err != nil {
++		t.Fatal(err)
++	}
++	st.NewDeployment(g, "switch", "builder", "", "/nix/store/old", id)
++	restarted, err := New(bk, path, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := restarted.Load(); err != nil {
++		t.Fatal(err)
++	}
++	if pending := restarted.DeployerPending(); pending == nil || pending.Uuid != id {
++		t.Fatalf("unstarted submission lost on restart: %v", pending)
++	}
++	restarted.NewDeployment(g, "switch", "builder", "", "/nix/store/old", id)
++	count := 0
++	for _, d := range restarted.DeploymentList() {
++		if d.Uuid == id {
++			count++
++		}
++	}
++	if count != 1 {
++		t.Fatalf("duplicate deployment records after retry: %d", count)
++	}
++}
++
++func TestUnstartedPendingDoesNotHideNewerDeployment(t *testing.T) {
++	bk := broker.New()
++	bk.Start()
++	defer bk.Stop()
++	dir := t.TempDir()
++	path := dir + "/state.json"
++	st, err := New(bk, path, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	old := &protobuf.Generation{Uuid: "old", OutPath: "/nix/store/old"}
++	id, err := st.DeployerSetPending(old, "switch", "builder")
++	if err != nil {
++		t.Fatal(err)
++	}
++	st.NewDeployment(old, "switch", "builder", "", "/nix/store/prior", id)
++	newer := &protobuf.Generation{Uuid: "new", OutPath: "/nix/store/new"}
++	finished := st.NewDeployment(newer, "switch", "builder", "", "/nix/store/prior")
++	if err := st.DeploymentStarted(finished.Uuid, "", "/nix/store/prior"); err != nil {
++		t.Fatal(err)
++	}
++	if err := st.DeploymentFinished(finished.Uuid, nil, false, "", "", "/nix/store/new"); err != nil {
++		t.Fatal(err)
++	}
++	next, err := New(bk, path, dir+"/roots", 3, 3, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := next.Load(); err != nil {
++		t.Fatal(err)
++	}
++	if p := next.DeployerPending(); p != nil {
++		t.Fatalf("obsolete unstarted entry took precedence over newer completed deployment: %v", p)
 +	}
 +}
 diff --git a/pkg/client/client.go b/pkg/client/client.go
