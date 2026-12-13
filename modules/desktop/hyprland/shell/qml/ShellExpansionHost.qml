@@ -1185,7 +1185,9 @@ PanelWindow {
                 opacity: shellSurface.contentReveal
                 width: Math.max(1, parent.width - host.theme.spacing3 * 2)
                 height: implicitHeight
-                visible: widgetOverflow.visible || contextOverflow.visible
+                readonly property bool dashboardHintsAvailable: host.systemContent !== null && host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && widgetOverflow.presentedHints.some(hint => hint && hint.shortcut && hint.visible !== false)
+                readonly property bool detailHintsAvailable: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && contextOverflow.presentedHints.length > 0
+                visible: dashboardHintsAvailable || detailHintsAvailable
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: Math.max(0, hubFooter.y - height - host.theme.spacing2)
                 spacing: host.theme.spacing1
@@ -1194,7 +1196,7 @@ PanelWindow {
 
                 KeyHintStrip {
                     id: widgetOverflow
-                    visible: host.systemContent !== null && host.expansionState.currentName === "system" && !host.detailVisible && !host.helpVisible && presentedHints.some(hint => hint && hint.shortcut && hint.visible !== false)
+                    visible: contextualHints.dashboardHintsAvailable
                     width: Math.max(1, parent.width - host.theme.spacing3 * 2)
                     runtime: host.runtime
                     theme: host.theme
@@ -1209,7 +1211,7 @@ PanelWindow {
                     hints: []
                     ownerRoot: host.loadedContent
                     includeDisplacedActions: true
-                    visible: host.expansionState.hasCurrent && !host.helpVisible && !host.confirmationPending && presentedHints.length > 0
+                    visible: contextualHints.detailHintsAvailable
                 }
             }
 
