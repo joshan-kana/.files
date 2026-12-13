@@ -44,7 +44,7 @@ Item {
     signal actionsChanged
     signal closeRequested
     signal promptRequested(var prompt)
-    signal promptDismissed
+    signal promptDismissed(int promptId)
     function respondToPrompt(promptId: int, value: string, cancelled: bool): void {
     }
     function actionsFor(entry) {

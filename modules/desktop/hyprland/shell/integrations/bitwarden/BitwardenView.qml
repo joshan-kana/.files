@@ -120,6 +120,7 @@ PaletteView {
     property int currentSearch: 0
     property int currentRefresh: 0
     property int authenticationRequest: 0
+    property int authenticationPromptId: 0
     property int vaultTimeout: 0
     property bool saveFailed: false
     property bool authenticateOnEntry: false
@@ -139,6 +140,7 @@ PaletteView {
             if (!running && vault.workerEnabled && vault.backend.length > 0) {
                 vault.workerEnabled = false;
                 vault.authenticationRequest = 0;
+                vault.dismissAuthenticationPrompt();
                 vault.pendingOperations = ({});
                 vault.generatorSettingsRequest = 0;
                 vault.generatorSettingsRefresh = 0;
@@ -151,7 +153,6 @@ PaletteView {
                 vault.closeDetails();
                 vault.saveFailed = false;
                 vault.authenticateOnEntry = false;
-                vault.promptDismissed();
                 vault.vaultState = "unavailable";
                 vault.statusMessage = "BITWARDEN BACKEND STOPPED";
             }
@@ -172,6 +173,13 @@ PaletteView {
         repeat: true
         running: !vault.visibleNow && vault.ready && vault.vaultTimeout > 0 && backendProcess.running
         onTriggered: vault.send("status")
+    }
+
+    function dismissAuthenticationPrompt(): void {
+        if (authenticationPromptId <= 0)
+            return;
+        promptDismissed(authenticationPromptId);
+        authenticationPromptId = 0;
     }
 
     function retryBackend(): void {
@@ -301,6 +309,7 @@ PaletteView {
         resumeStatusRequest = 0;
         suspendedDetailEntry = null;
         authenticationRequest = 0;
+        authenticationPromptId = 0;
         generatorSettingsRequest = 0;
         generatorSettingsRefresh = 0;
         pendingOperations = ({});
@@ -385,6 +394,7 @@ PaletteView {
         if (vaultState === "unavailable" || authenticationRequest > 0)
             return;
         authenticateOnEntry = false;
+        authenticationPromptId = 0;
         authenticationRequest = send("authenticate");
         if (authenticationRequest > 0)
             statusMessage = "AUTHENTICATING";
@@ -662,8 +672,10 @@ PaletteView {
         if (!visibleNow && message.id !== currentRefresh && message.state !== "locked" && message.state !== "unauthenticated")
             return;
         if (message.event === "prompt") {
-            if (authenticationRequest > 0 && message.prompt)
+            if (authenticationRequest > 0 && message.prompt) {
+                authenticationPromptId = message.prompt.id;
                 promptRequested(message.prompt);
+            }
             return;
         }
         if (message.id === generatorSettingsRequest && generatorSettingsRequest > 0) {
@@ -704,7 +716,7 @@ PaletteView {
                 saveFailed = message.remembered === false;
             if (message.event === "authentication") {
                 authenticationRequest = 0;
-                promptDismissed();
+                dismissAuthenticationPrompt();
             }
             vaultState = message.state || "unavailable";
             if (ready) {
@@ -731,7 +743,7 @@ PaletteView {
         }
         if (message.id === authenticationRequest && message.started === false) {
             authenticationRequest = 0;
-            promptDismissed();
+            dismissAuthenticationPrompt();
             statusMessage = "AUTHENTICATION UNAVAILABLE";
             return;
         }

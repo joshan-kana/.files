@@ -22,6 +22,7 @@ Item {
     property var viewRegistrations: []
     property string activeViewId: ""
     property var externalPrompt: null
+    property int focusReturnGeneration: 0
     readonly property bool promptActive: !!externalPrompt
     property bool viewDirectEntry: false
     property bool viewActionDirectEntry: false
@@ -234,13 +235,19 @@ Item {
             palette.hide();
         }
         function onPromptRequested(prompt): void {
-            if (palette.open && palette.nested && prompt && Number.isInteger(prompt.id))
+            if (palette.open && palette.nested && prompt && Number.isInteger(prompt.id)) {
+                palette.focusReturnGeneration++;
                 palette.externalPrompt = prompt;
+            }
         }
-        function onPromptDismissed(): void {
+        function onPromptDismissed(promptId: int): void {
+            if (!palette.externalPrompt || palette.externalPrompt.id !== promptId || !palette.open)
+                return;
             const preferResults = palette.navigationResultsFocus;
+            const owner = palette.activeView;
+            const interaction = palette.interactionGeneration;
             palette.externalPrompt = null;
-            Qt.callLater(() => palette.restoreNavigationFocus(preferResults));
+            palette.queueFocusReturn(preferResults, owner, interaction);
         }
         function onEntriesChanged(): void {
             if (!palette.nested)
@@ -395,6 +402,14 @@ Item {
         queueSymbolSearch();
         results.currentIndex = resultModel.values.length > 0 ? 0 : -1;
         search.forceActiveFocus();
+    }
+
+    function queueFocusReturn(preferResults: bool, owner: var, interaction: int): void {
+        const generation = ++focusReturnGeneration;
+        Qt.callLater(() => {
+            if (generation === focusReturnGeneration && interaction === interactionGeneration && activeView === owner && !helpOpen)
+                restoreNavigationFocus(preferResults);
+        });
     }
 
     function restoreNavigationFocus(preferResults: bool): void {
@@ -1176,10 +1191,12 @@ Item {
         if (!externalPrompt || externalPrompt.id !== id)
             return;
         const preferResults = navigationResultsFocus;
+        const owner = activeView;
+        const interaction = interactionGeneration;
         externalPrompt = null;
-        if (activeView)
-            activeView.respondToPrompt(id, value, cancelled);
-        Qt.callLater(() => restoreNavigationFocus(preferResults));
+        if (owner)
+            owner.respondToPrompt(id, value, cancelled);
+        queueFocusReturn(preferResults, owner, interaction);
     }
 
     function cancelPrompt(): void {
