@@ -28,10 +28,12 @@ FocusScope {
     function focusInput(): void {
         if (!request || !visible)
             return;
-        if (choosing)
+        if (choosing) {
+            credential.focus = false;
             forceActiveFocus();
-        else
+        } else {
             credential.forceActiveFocus();
+        }
     }
 
     function submit(value: string): void {
@@ -60,14 +62,14 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
+        if (prompt.runtime.shellMatchesHint("CommandPalette.back", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 prompt.cancel();
         } else if (prompt.choosing && prompt.runtime.shellNavigates("palette", "up", event.key, "all", event.modifiers)) {
             prompt.selectedIndex = Math.max(0, prompt.selectedIndex - 1);
         } else if (prompt.choosing && prompt.runtime.shellNavigates("palette", "down", event.key, "all", event.modifiers)) {
             prompt.selectedIndex = Math.min(prompt.choices.length - 1, prompt.selectedIndex + 1);
-        } else if (prompt.choosing && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        } else if (prompt.choosing && prompt.runtime.shellMatchesHint("CommandPalette.confirm", event.key, event.modifiers)) {
             if (!event.isAutoRepeat)
                 prompt.confirm();
         } else if (prompt.choosing && event.modifiers === Qt.NoModifier) {
@@ -132,11 +134,16 @@ FocusScope {
                 clip: true
 
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    // Printable keys belong to the credential field even when a
+                    // palette action is remapped to a letter.
+                    const editingKey = event.key >= Qt.Key_Space && event.key <= Qt.Key_AsciiTilde && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
+                    if (editingKey)
+                        return;
+                    if (prompt.runtime.shellMatchesHint("CommandPalette.confirm", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             prompt.confirm();
                         event.accepted = true;
-                    } else if (event.key === Qt.Key_Escape) {
+                    } else if (prompt.runtime.shellMatchesHint("CommandPalette.back", event.key, event.modifiers)) {
                         if (!event.isAutoRepeat)
                             prompt.cancel();
                         event.accepted = true;
@@ -193,7 +200,7 @@ FocusScope {
                 theme: prompt.theme
                 motion: prompt.motion
                 title: "Cancel"
-                shortcut: "Esc"
+                actionId: "CommandPalette.back"
                 compact: true
                 horizontalCompact: true
                 onActivated: prompt.cancel()
@@ -206,7 +213,7 @@ FocusScope {
                 theme: prompt.theme
                 motion: prompt.motion
                 title: "Continue"
-                shortcut: "↵"
+                actionId: "CommandPalette.confirm"
                 compact: true
                 horizontalCompact: true
                 enabled: credential.text.length > 0
