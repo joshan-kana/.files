@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..0b8d180 100644
+index db47699..7b3b9a3 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,32 @@ import (
@@ -131,7 +131,7 @@ index db47699..0b8d180 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +114,718 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +114,741 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -262,10 +262,34 @@ index db47699..0b8d180 100644
 +	}
 +}
 +
++func (m *Model) setHistory(deployments []*protobuf.Deployment) {
++	selectedID := ""
++	if m.panel == "history" {
++		entries := historyEntries(m.history)
++		if len(entries) > 0 {
++			selectedID = entries[min(max(0, m.historyOffset), len(entries)-1)].Uuid
++		}
++	}
++	m.history = deployments
++	entries := historyEntries(deployments)
++	if selectedID != "" {
++		for i, d := range entries {
++			if d.Uuid == selectedID {
++				m.historyOffset = i
++				return
++			}
++		}
++		if m.historyDetails {
++			m.historyDetails = false
++			m.detailOffset = 0
++		}
++	}
++	m.historyOffset = min(max(0, m.historyOffset), max(0, len(entries)-1))
++}
++
 +func (m *Model) updateHistory(state *protobuf.State) {
 +	if stored := state.GetStore(); stored != nil {
-+		m.history = stored.GetDeployments()
-+		m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
++		m.setHistory(stored.GetDeployments())
 +	}
 +}
 +
@@ -458,8 +482,7 @@ index db47699..0b8d180 100644
 +				}
 +			}
 +			if deploy := msg.Event.GetDeploymentFinishedType(); deploy != nil && deploy.Deployment != nil {
-+				m.history = upsertDeployment(m.history, deploy.Deployment)
-+				m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
++				m.setHistory(upsertDeployment(m.history, deploy.Deployment))
 +			}
  		} else {
  			m.manager.ConnectionMsg = msg.FailureMsg
@@ -667,7 +690,8 @@ index db47699..0b8d180 100644
 +						m.logDetails = true
 +						m.detailOffset = 0
 +					}
-+				} else {
+ 				} else {
+-					m.client.Suspend() // nolint: errcheck
 +					m.logOffset = adjustOffset(m.logOffset, keyName, len(m.logs), m.logRows())
 +				}
 +			case "history":
@@ -680,10 +704,9 @@ index db47699..0b8d180 100644
 +					}
 +				} else if m.historyDetails {
 +					m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.historyDetailLines()), m.detailRows())
- 				} else {
--					m.client.Suspend() // nolint: errcheck
++				} else {
 +					m.historyOffset = adjustHistoryOffset(m.historyOffset, keyName, len(historyEntries(m.history)), m.logRows())
- 				}
++				}
 +			case "errors":
 +				m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.builderErrorLines()), m.detailRows())
 +			case "confirm":
@@ -696,7 +719,7 @@ index db47699..0b8d180 100644
 +					if m.confirmDeploy != "" {
 +						return m.confirm("deploy", m.confirmDeploy)
 +					}
-+				}
+ 				}
 +			case "help":
 +				if key.Matches(msg, m.keys.Help) {
 +					m.panel = ""
@@ -752,10 +775,10 @@ index db47699..0b8d180 100644
 +			if m.client == nil {
 +				m.notice = "Not connected"
 +				return m, nil
-+			}
+ 			}
 +			if m.manager.IsSuspended {
 +				return m.startAction("resume", m.client.Resume)
- 			}
++			}
 +			return m.startAction("suspend", m.client.Suspend)
  		}
 +
@@ -1448,10 +1471,10 @@ index 0000000..9bd077c
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..0088d0e
+index 0000000..50f62a9
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,1056 @@
+@@ -0,0 +1,1126 @@
 +package cmd
 +
 +import (
@@ -2507,6 +2530,76 @@ index 0000000..0088d0e
 +	if strings.Contains(ansi.Strip(m.View()), "e errors") {
 +		t.Fatal("error shortcut shown when no errors exist")
 +	}
++}
++
++func TestHistorySelectionSurvivesDeploymentUpdates(t *testing.T) {
++	generation := func(commit string) *protobuf.Generation {
++		return &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: commit}}}}
++	}
++	deployment := func(id, commit string, day int, status string) *protobuf.Deployment {
++		return &protobuf.Deployment{Uuid: id, Generation: generation(commit), Status: status, Operation: "switch",
++			CreatedAt: timestamppb.New(time.Date(2025, 2, day, 0, 0, 0, 0, time.UTC)),
++			EndedAt:   timestamppb.New(time.Date(2025, 2, day, 0, 1, 0, 0, time.UTC))}
++	}
++	prior := deployment("prior", "aaa11111", 1, "done")
++	selected := deployment("selected", "bbb22222", 2, "done")
++	newest := deployment("new", "ccc33333", 3, "done")
++	initial := []*protobuf.Deployment{selected, prior}
++	for _, test := range []struct {
++		name     string
++		snapshot bool
++		details  bool
++	}{
++		{"stream list", false, false}, {"stream details", false, true},
++		{"snapshot list", true, false}, {"snapshot details", true, true},
++	} {
++		t.Run(test.name, func(t *testing.T) {
++			m := Model{keys: keys, panel: "history", historyDetails: test.details, historyOffset: 1,
++				history: append([]*protobuf.Deployment(nil), initial...), stateRevision: 7}
++			before := m.historyDetailView()
++			if !strings.Contains(before, "aaa11111") {
++				t.Fatalf("bad fixture: %s", before)
++			}
++			var updated tea.Model
++			if test.snapshot {
++				updated, _ = m.Update(stateFound{revision: 7, state: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{newest, selected, prior}}}})
++			} else {
++				updated, _ = m.Update(client.Streamer{Event: &protobuf.Event{Type: &protobuf.Event_DeploymentFinishedType{DeploymentFinishedType: &protobuf.Event_DeploymentFinished{Deployment: newest}}}})
++			}
++			m = updated.(Model)
++			if m.historyOffset != 2 || !strings.Contains(m.historyDetailView(), "aaa11111") {
++				t.Fatalf("selected history item moved: offset=%d details=%q", m.historyOffset, m.historyDetailView())
++			}
++			if m.historyDetails != test.details {
++				t.Fatalf("details view closed unexpectedly: %t", m.historyDetails)
++			}
++		})
++	}
++	t.Run("selected record updated", func(t *testing.T) {
++		m := Model{keys: keys, panel: "history", historyDetails: true, historyOffset: 0, history: []*protobuf.Deployment{selected, prior}}
++		updated := deployment("selected", "bbb22222", 2, "failed")
++		next, _ := m.Update(client.Streamer{Event: &protobuf.Event{Type: &protobuf.Event_DeploymentFinishedType{DeploymentFinishedType: &protobuf.Event_DeploymentFinished{Deployment: updated}}}})
++		m = next.(Model)
++		if m.historyOffset != 0 || !m.historyDetails || !strings.Contains(m.historyDetailView(), "failed") {
++			t.Fatalf("updated selected history record was not kept current: %s", m.historyDetailView())
++		}
++	})
++	t.Run("selected record removed", func(t *testing.T) {
++		m := Model{keys: keys, panel: "history", historyDetails: true, historyOffset: 1, history: []*protobuf.Deployment{selected, prior}, stateRevision: 9}
++		next, _ := m.Update(stateFound{revision: 9, state: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{newest, selected}}}})
++		m = next.(Model)
++		if m.historyDetails || m.historyOffset < 0 || m.historyOffset >= len(historyEntries(m.history)) {
++			t.Fatalf("removed deployment's details retained or selection out of range: offset=%d details=%v", m.historyOffset, m.historyDetails)
++		}
++	})
++	t.Run("history cleared", func(t *testing.T) {
++		m := Model{keys: keys, panel: "history", historyDetails: true, historyOffset: 0, history: []*protobuf.Deployment{selected}, stateRevision: 10}
++		next, _ := m.Update(stateFound{revision: 10, state: &protobuf.State{Store: &protobuf.Store{}}})
++		m = next.(Model)
++		if m.historyDetails || m.historyOffset != 0 || !strings.Contains(m.historyView(), "No recorded deployments") {
++			t.Fatalf("cleared history retains stale details: offset=%d details=%t", m.historyOffset, m.historyDetails)
++		}
++	})
 +}
 diff --git a/internal/builder/builder_test.go b/internal/builder/builder_test.go
 index ac6cdf9..15164aa 100644
