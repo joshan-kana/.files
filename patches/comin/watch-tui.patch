@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..63197e6 100644
+index db47699..0b8d180 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,32 @@ import (
@@ -86,7 +86,7 @@ index db47699..63197e6 100644
  	),
  	Quit: key.NewBinding(
  		key.WithKeys("q", "ctrl+c"),
-@@ -63,11 +72,38 @@ var keys = keyMap{
+@@ -63,11 +72,39 @@ var keys = keyMap{
  }
  
  type Model struct {
@@ -112,6 +112,7 @@ index db47699..63197e6 100644
 +	historyDetails            bool
 +	logDetails                bool
 +	logDetailEntry            logEntry
++	builderErrorDetail        builderErrorDetail
 +	detailOffset              int
 +	confirmBuild              string
 +	confirmDeploy             string
@@ -130,7 +131,7 @@ index db47699..63197e6 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +113,693 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +114,718 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -258,6 +259,13 @@ index db47699..63197e6 100644
 +	return func() tea.Msg {
 +		state, err := m.client.GetManagerState()
 +		return stateFound{state: state, err: err, revision: m.stateRevision}
++	}
++}
++
++func (m *Model) updateHistory(state *protobuf.State) {
++	if stored := state.GetStore(); stored != nil {
++		m.history = stored.GetDeployments()
++		m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
 +	}
 +}
 +
@@ -439,9 +447,8 @@ index db47699..63197e6 100644
 +			if state := msg.Event.GetManagerState().GetState(); state != nil {
 +				m.updateApprovals(state)
 +			}
-+			if state := msg.Event.GetManagerState(); state != nil && state.State != nil && state.State.Store != nil {
-+				m.history = state.State.Store.Deployments
-+				m.historyOffset = min(m.historyOffset, max(0, len(historyEntries(m.history))-1))
++			if state := msg.Event.GetManagerState().GetState(); state != nil {
++				m.updateHistory(state)
 +			}
 +			if line := msg.Event.GetLog().GetLine(); line != nil {
 +				entry := logEntryFromStream(msg.Event, line)
@@ -539,6 +546,7 @@ index db47699..63197e6 100644
 +			m = m.followRedeployState(msg.state)
 +			if msg.revision == m.stateRevision {
 +				m.updateApprovals(msg.state)
++				m.updateHistory(msg.state)
 +				tui.UpdateManager(&m.manager, &protobuf.Event{Type: &protobuf.Event_ManagerState_{ManagerState: &protobuf.Event_ManagerState{State: msg.state}}})
 +			}
 +			return m, nil
@@ -659,8 +667,7 @@ index db47699..63197e6 100644
 +						m.logDetails = true
 +						m.detailOffset = 0
 +					}
- 				} else {
--					m.client.Suspend() // nolint: errcheck
++				} else {
 +					m.logOffset = adjustOffset(m.logOffset, keyName, len(m.logs), m.logRows())
 +				}
 +			case "history":
@@ -673,9 +680,12 @@ index db47699..63197e6 100644
 +					}
 +				} else if m.historyDetails {
 +					m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.historyDetailLines()), m.detailRows())
-+				} else {
+ 				} else {
+-					m.client.Suspend() // nolint: errcheck
 +					m.historyOffset = adjustHistoryOffset(m.historyOffset, keyName, len(historyEntries(m.history)), m.logRows())
-+				}
+ 				}
++			case "errors":
++				m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.builderErrorLines()), m.detailRows())
 +			case "confirm":
 +				switch keyName {
 +				case "b":
@@ -690,10 +700,10 @@ index db47699..63197e6 100644
 +			case "help":
 +				if key.Matches(msg, m.keys.Help) {
 +					m.panel = ""
- 				}
- 			}
++				}
++			}
 +			return m, nil
- 		}
++		}
 +		switch {
 +		case key.Matches(msg, m.keys.Help):
 +			m.panel = "help"
@@ -706,6 +716,12 @@ index db47699..63197e6 100644
 +		case key.Matches(msg, m.keys.History):
 +			m.panel = "history"
 +			m.historyOffset, m.historyDetails, m.detailOffset = 0, false, 0
++		case keyName == "e":
++			if detail, ok := builderErrors(m.manager.Builder.Generation); ok {
++				m.builderErrorDetail = detail
++				m.panel = "errors"
++				m.detailOffset = 0
++			}
 +		case key.Matches(msg, m.keys.Build):
 +			if m.client == nil {
 +				m.notice = "Not connected"
@@ -739,9 +755,9 @@ index db47699..63197e6 100644
 +			}
 +			if m.manager.IsSuspended {
 +				return m.startAction("resume", m.client.Resume)
-+			}
+ 			}
 +			return m.startAction("suspend", m.client.Suspend)
-+		}
+ 		}
 +
  	}
  	return m, nil
@@ -773,6 +789,8 @@ index db47699..63197e6 100644
 +		} else {
 +			b.WriteString(m.historyView())
 +		}
++	case "errors":
++		b.WriteString(m.builderErrorView())
 +	case "confirm":
 +		b.WriteString("COMIN · APPROVALS\n\n")
 +		if m.confirmBuild != "" {
@@ -791,11 +809,12 @@ index db47699..63197e6 100644
 +		b.WriteString("  s  Suspend or resume automatic deployment\n")
 +		b.WriteString("  l  Service and build logs; Enter inspects full line\n")
 +		b.WriteString("  h  Deployment history; Enter for full details/errors\n")
++		b.WriteString("  e  Inspect stored evaluation/build errors (if any)\n")
 +		b.WriteString("  q  Quit; Esc return\n")
 +	default:
 +		b.WriteString(m.manager.View())
 +	}
-+	if m.notice != "" {
++	if m.notice != "" && m.panel != "errors" {
 +		b.WriteString("\n  " + m.notice + "\n")
 +	}
 +	if m.panel == "" {
@@ -817,11 +836,18 @@ index db47699..63197e6 100644
 +			primary = append(primary, m.keys.Confirm)
 +		}
 +		secondary := []key.Binding{key.NewBinding(key.WithKeys("s"), key.WithHelp("s", suspend)), m.keys.Logs, m.keys.History, m.keys.Help, m.keys.Quit}
++		if _, ok := builderErrors(m.manager.Builder.Generation); ok {
++			secondary = append([]key.Binding{key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "errors"))}, secondary...)
++		}
 +		if m.width > 0 && m.width < 76 {
 +			b.WriteString("\n" + m.helpRow(primary[:2]...))
 +			b.WriteString("\n" + m.helpRow(primary[2:]...))
-+			b.WriteString("\n" + m.helpRow(secondary[:2]...))
-+			b.WriteString("\n" + m.helpRow(secondary[2:]...) + "\n")
++			middle := 2
++			if len(secondary) > 5 {
++				middle = 3
++			}
++			b.WriteString("\n" + m.helpRow(secondary[:middle]...))
++			b.WriteString("\n" + m.helpRow(secondary[middle:]...) + "\n")
 +		} else {
 +			b.WriteString("\n" + m.helpRow(primary...))
 +			b.WriteString("\n" + m.helpRow(secondary...) + "\n")
@@ -897,10 +923,10 @@ index 0000000..ae83268
 +}
 diff --git a/cmd/watch_panels.go b/cmd/watch_panels.go
 new file mode 100644
-index 0000000..37b6745
+index 0000000..9bd077c
 --- /dev/null
 +++ b/cmd/watch_panels.go
-@@ -0,0 +1,482 @@
+@@ -0,0 +1,519 @@
 +package cmd
 +
 +import (
@@ -1383,12 +1409,49 @@ index 0000000..37b6745
 +func (m Model) logDetailView() string {
 +	return "COMIN · LOG DETAILS\n\n" + pagedDetails(m.logDetailLines(), m.detailOffset, m.detailRows()) + "\n\n  j/k scroll · PgUp/PgDn · Home/End"
 +}
++
++// Capture the currently reported failure so later state updates cannot change
++// the diagnostic being inspected.
++type builderErrorDetail struct {
++	commit     string
++	evaluation string
++	build      string
++}
++
++func builderErrors(g *protobuf.Generation) (builderErrorDetail, bool) {
++	if g == nil || (g.EvalErr == "" && g.BuildErr == "") {
++		return builderErrorDetail{}, false
++	}
++	return builderErrorDetail{
++		commit:     shortCommit(g.GetSource().GetGit().GetSelectedCommitId()),
++		evaluation: g.EvalErr, build: g.BuildErr,
++	}, true
++}
++
++func (m Model) builderErrorLines() []string {
++	lines := make([]string, 0, 12)
++	if m.builderErrorDetail.commit != "" {
++		lines = append(lines, detailLines("Commit", m.builderErrorDetail.commit, max(35, m.width))...)
++	}
++	if m.builderErrorDetail.evaluation != "" {
++		lines = append(lines, detailLines("Evaluation", m.builderErrorDetail.evaluation, max(35, m.width))...)
++	}
++	if m.builderErrorDetail.build != "" {
++		lines = append(lines, detailLines("Build", m.builderErrorDetail.build, max(35, m.width))...)
++	}
++	return lines
++}
++
++func (m Model) builderErrorView() string {
++	return "COMIN · BUILD DIAGNOSTICS\n\n" + pagedDetails(m.builderErrorLines(), m.detailOffset, m.detailRows()) +
++		"\n\n  j/k scroll · PgUp/PgDn · Home/End"
++}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..4a935a1
+index 0000000..0088d0e
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,983 @@
+@@ -0,0 +1,1056 @@
 +package cmd
 +
 +import (
@@ -2370,6 +2433,79 @@ index 0000000..4a935a1
 +	m.manager.IsSuspended = true
 +	if got := m.unavailableAction("deploy"); got != "suspended" {
 +		t.Fatalf("suspended hint: %s", got)
++	}
++}
++
++func TestAcceptedSnapshotUpdatesDeployTargetWithoutRewinding(t *testing.T) {
++	generation := func(revision string) *protobuf.Generation {
++		return &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: revision}}}}
++	}
++	recorded := func(uuid, revision string, day int) *protobuf.Deployment {
++		return &protobuf.Deployment{Uuid: uuid, Generation: generation(revision), OperationSubmitted: "switch",
++			CreatedAt: timestamppb.New(time.Date(2025, 5, day, 0, 0, 0, 0, time.UTC)),
++			EndedAt:   timestamppb.New(time.Date(2025, 5, day, 1, 0, 0, 0, time.UTC))}
++	}
++	previous := recorded("previous", "previous1", 1)
++	newest := recorded("newest", "newest99", 2)
++	m := Model{keys: keys, width: 110, history: []*protobuf.Deployment{previous}, stateRevision: 3}
++	updated, _ := m.Update(stateFound{revision: 3, state: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{previous, newest}}}})
++	m = updated.(Model)
++	if target := deploymentTarget(m.history); !strings.Contains(target, "newest99") {
++		t.Fatalf("accepted snapshot did not update deployed target: %s", target)
++	}
++	updated, _ = m.Update(stateFound{revision: 2, state: &protobuf.State{Store: &protobuf.Store{Deployments: []*protobuf.Deployment{previous}}}})
++	m = updated.(Model)
++	if target := deploymentTarget(m.history); !strings.Contains(target, "newest99") {
++		t.Fatalf("stale snapshot rewound deployment target: %s", target)
++	}
++}
++
++func TestBuildAndEvaluationFailuresCanBeReadInFull(t *testing.T) {
++	evaluation := "evaluation prefix " + strings.Repeat("dependency chain ", 20) + "END_EVALUATION_REASON"
++	build := "build prefix " + strings.Repeat("derivation failed ", 20) + "END_BUILD_REASON"
++	gen := &protobuf.Generation{Uuid: "failed-generation", EvalStatus: "failed", BuildStatus: "failed", EvalErr: evaluation, BuildErr: build,
++		Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision5"}}}}
++	m := Model{keys: keys, width: 55, height: 14, manager: tui.ManagerModel{Builder: tui.BuilderModel{Generation: gen}}}
++	if !strings.Contains(ansi.Strip(m.View()), "e errors") {
++		t.Fatal("failed builder has no discoverable detail action")
++	}
++	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
++	m = next.(Model)
++	if m.panel != "errors" {
++		t.Fatalf("builder diagnostics did not open: %q", m.panel)
++	}
++	// The inspected error remains stable if the builder advances while open.
++	m.manager.Builder.Generation = &protobuf.Generation{Uuid: "next", BuildStatus: "built"}
++	lines := m.builderErrorLines()
++	full := strings.Join(lines, "\n")
++	for _, needle := range []string{"END_EVALUATION_REASON", "END_BUILD_REASON"} {
++		if !strings.Contains(strings.Join(strings.Fields(full), " "), needle) {
++			t.Fatalf("lost %s in full diagnostics", needle)
++		}
++	}
++	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnd})
++	m = next.(Model)
++	if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View())), " "), "END_BUILD_REASON") {
++		t.Fatal("last part of build failure cannot be reached via End")
++	}
++	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyHome})
++	m = next.(Model)
++	if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View())), " "), "evaluation prefix") {
++		t.Fatal("evaluation failure cannot be reached via Home")
++	}
++	for _, line := range strings.Split(ansi.Strip(m.View()), "\n") {
++		if ansi.StringWidth(line) > m.width {
++			t.Fatalf("diagnostic overflow at width %d: %q", m.width, line)
++		}
++	}
++	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
++	m = next.(Model)
++	if m.panel != "" {
++		t.Fatal("Esc should return to dashboard")
++	}
++	m.manager.Builder.Generation = &protobuf.Generation{Uuid: "healthy"}
++	if strings.Contains(ansi.Strip(m.View()), "e errors") {
++		t.Fatal("error shortcut shown when no errors exist")
 +	}
 +}
 diff --git a/internal/builder/builder_test.go b/internal/builder/builder_test.go
