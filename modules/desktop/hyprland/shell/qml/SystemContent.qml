@@ -238,12 +238,12 @@ FocusScope {
                     key: root.runtime.shellHint("SystemContent.legend.back"),
                     action: root.returnToControls ? "Back to Controls" : "Close"
                 }
-            ])] : statusOpen ? [...statusContent.helpBindings,
-        {
-            key: root.runtime.shellHint("StatusContent.close"),
-            action: root.returnToControls ? "Back to Controls" : "Close"
-        }
-    ] : recordingsPanel.open ? [...(recordingsPanel.panel?.helpBindings || [])] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
+            ])] : statusOpen ? [...statusContent.helpBindings, ...(statusContent.pendingRevoke.length > 0 ? [] : [
+                {
+                    key: root.runtime.shellHint("StatusContent.close"),
+                    action: statusContent.permissionsOpen ? "Back to system status" : root.returnToControls ? "Back to Controls" : "Close"
+                }
+            ])] : recordingsPanel.open ? [...(recordingsPanel.panel?.helpBindings || [])] : wallpaperPanel.open ? [...(wallpaperPanel.panel?.helpBindings || []),
         {
             key: root.runtime.shellHint("SystemContent.legend.esc"),
             action: wallpaperPanel.panel?.resetMode ? "Return to atmosphere" : wallpaperPanel.panel?.view !== "gallery" ? "Back to wallpaper gallery" : root.returnToControls ? "Back to Controls" : "Close"
@@ -388,10 +388,9 @@ FocusScope {
     }
 
     function cancelActiveNested(): bool {
-        // Every detail owns its own innermost interaction. New deferred
-        // panels participate without adding a new branch to hub navigation.
+        // Details own their innermost interaction, whether deferred or not.
         for (const item of viewStack.children) {
-            if (item.isDeferredDetail && item.open && item.cancelNested())
+            if (item.open && typeof item.cancelNested === "function" && item.cancelNested())
                 return true;
         }
         return false;
@@ -406,8 +405,6 @@ FocusScope {
             if (sessionPanel.open && sessionPanel.armedAction.length > 0)
                 sessionPanel.invoke("cancelConfirmation");
             helpOpen = false;
-        } else if (statusRevokePending) {
-            statusContent.cancelRevoke();
         } else if (cancelActiveNested()) {
             return;
         } else if (mixerOpen) {
@@ -1728,6 +1725,9 @@ FocusScope {
             }
             function closeView(): void {
                 open = false;
+            }
+            function cancelNested(): bool {
+                return statusContent.cancelNested();
             }
 
             StatusContent {

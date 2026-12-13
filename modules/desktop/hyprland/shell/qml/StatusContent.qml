@@ -127,6 +127,17 @@ Item {
             action: "Copy system status"
         }
     ].filter(entry => entry.visible !== false)
+    function cancelNested(): bool {
+        if (pendingRevoke.length > 0) {
+            cancelRevoke();
+            return true;
+        }
+        if (permissionsOpen) {
+            togglePermissions();
+            return true;
+        }
+        return false;
+    }
     function handleKey(key: int, modifiers: int, autoRepeat: bool): bool {
         const matches = action => runtime.shellMatchesHint(action, key, modifiers);
         const back = key === runtime.shellKeyCode("controls", "Backspace");
@@ -134,7 +145,7 @@ Item {
             if (!autoRepeat && matches("StatusContent.confirmRevoke"))
                 confirmRevoke();
             else if (!autoRepeat && (matches("StatusContent.cancelRevoke") || back))
-                cancelRevoke();
+                cancelNested();
             return true;
         }
         if (matches("StatusContent.permissions")) {
@@ -151,7 +162,7 @@ Item {
                 moveGrant(-1);
         } else if (back && permissionsOpen) {
             if (!autoRepeat)
-                togglePermissions();
+                cancelNested();
         } else if (matches("StatusContent.copy")) {
             if (!autoRepeat)
                 triggerCopy();
