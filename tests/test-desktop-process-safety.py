@@ -70,11 +70,49 @@ class ProcessSafetyTests(unittest.TestCase):
                 self.process(binary, unit)
                 report = SimpleNamespace(stdout=f"PID %CPU %MEM COMMAND\n{self.pid} 2.0 1.0 example\n")
                 with patch.object(resources.subprocess, "run", return_value=report):
-                    rows = resources.list_processes("cpu")
+                    rows = self.command("list", "cpu")
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["pid"], self.pid)
                 self.assertTrue(rows[0]["owned"])
                 self.assertIs(rows[0]["interruptible"], interruptible)
+
+    def test_foreign_process_is_visible_but_cannot_be_managed(self):
+        """Do not authorize another user's process from either command path."""
+        self.process("/usr/bin/example", "app.slice/app-example.scope")
+        report = SimpleNamespace(stdout=f"PID %CPU %MEM COMMAND\n{self.pid} 2.0 1.0 example\n")
+        with (
+            patch.object(os, "getuid", return_value=os.getuid() + 1),
+            patch.object(resources.subprocess, "run", return_value=report),
+            patch.object(os, "pidfd_open", return_value=6),
+            patch.object(os, "close"),
+            patch.object(signal, "pidfd_send_signal") as send,
+        ):
+            rows = self.command("list", "cpu")
+            self.assertEqual(len(rows), 1)
+            self.assertFalse(rows[0]["owned"])
+            self.assertFalse(rows[0]["interruptible"])
+            with self.assertRaisesRegex(PermissionError, "Only processes owned"):
+                resources.main(["action", "terminate", str(self.pid), str(self.started)])
+            send.assert_not_called()
+
+    def test_missing_executable_is_not_interruptible(self):
+        """An unreadable executable cannot make an owned process actionable."""
+        self.process("/usr/bin/example", "app.slice/app-example.scope")
+        (self.proc / str(self.pid) / "exe").unlink()
+        report = SimpleNamespace(stdout=f"PID %CPU %MEM COMMAND\n{self.pid} 2.0 1.0 example\n")
+        with (
+            patch.object(resources.subprocess, "run", return_value=report),
+            patch.object(os, "pidfd_open", return_value=6),
+            patch.object(os, "close"),
+            patch.object(signal, "pidfd_send_signal") as send,
+        ):
+            rows = self.command("list", "cpu")
+            self.assertEqual(len(rows), 1)
+            self.assertTrue(rows[0]["owned"])
+            self.assertFalse(rows[0]["interruptible"])
+            with self.assertRaises(OSError):
+                resources.main(["action", "terminate", str(self.pid), str(self.started)])
+            send.assert_not_called()
 
     def test_all_signals_refuse_protected_services(self):
         """Wrapped compositor and auxiliary service processes cannot be interrupted."""
