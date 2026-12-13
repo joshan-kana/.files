@@ -611,6 +611,7 @@ Item {
                             theme: panel.theme
                             compact: true
                             shortcut: !deviceRow.selected ? "" : deviceRow.modelData.pairing || !deviceRow.modelData.paired ? panel.runtime.shellHint("BluetoothPanel.pair") : panel.runtime.shellHint("BluetoothPanel.activate")
+                            actionId: !deviceRow.selected ? "" : deviceRow.modelData.pairing || !deviceRow.modelData.paired ? "BluetoothPanel.pair" : "BluetoothPanel.activate"
                             label: deviceRow.modelData.pairing ? "Cancel" : !deviceRow.modelData.paired ? "Pair" : deviceRow.modelData.connected ? "Drop" : "Link"
                         }
 
@@ -752,6 +753,71 @@ Item {
             }
         }
 
+        Row {
+            id: deviceActions
+            visible: !panel.deviceDetail && panel.forgetAddress.length === 0
+            width: parent.width
+            spacing: panel.theme.spacing2
+            height: Math.max(48, panel.theme.fontSize(60))
+
+            Repeater {
+                model: [
+                    {
+                        id: "BluetoothPanel.radio",
+                        title: panel.system.bluetoothEnabled ? "Radio off" : "Radio on",
+                        icon: DesktopIcons.capabilityGlyph("bluetooth", {
+                            active: panel.system.bluetoothEnabled
+                        }),
+                        available: panel.adapterAvailable
+                    },
+                    {
+                        id: "BluetoothPanel.scan",
+                        title: panel.system.bluetoothDiscovering ? "Stop scan" : "Scan",
+                        icon: DesktopIcons.actionGlyph("refresh"),
+                        available: panel.adapterAvailable && panel.system.bluetoothEnabled
+                    },
+                    {
+                        id: panel.selectedDevice()?.paired ? "BluetoothPanel.activate" : "BluetoothPanel.pair",
+                        title: panel.selectedDevice()?.pairing ? "Cancel pairing" : panel.selectedDevice()?.paired ? panel.selectedDevice()?.connected ? "Disconnect" : "Connect" : "Pair",
+                        icon: "󰂯",
+                        available: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.devices.length > 0
+                    },
+                    {
+                        id: "BluetoothPanel.trust",
+                        title: panel.selectedDevice()?.trusted ? "Untrust" : "Trust",
+                        icon: "󰒃",
+                        available: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
+                    }
+                ]
+                delegate: ShellAction {
+                    required property var modelData
+                    width: Math.max(1, (deviceActions.width - deviceActions.spacing * 3) / 4)
+                    height: deviceActions.height
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    icon: modelData.icon
+                    title: modelData.title
+                    actionId: modelData.id
+                    enabled: modelData.available
+                    onActivated: {
+                        if (modelData.id === "BluetoothPanel.radio")
+                            panel.toggleBluetooth();
+                        else if (modelData.id === "BluetoothPanel.scan")
+                            panel.toggleDiscovery();
+                        else if (modelData.id === "BluetoothPanel.pair")
+                            panel.pairSelected();
+                        else if (modelData.id === "BluetoothPanel.activate")
+                            panel.activateSelected();
+                        else
+                            panel.toggleTrust();
+                    }
+                }
+            }
+        }
+
         KeyHintStrip {
             visible: !panel.deviceDetail && panel.forgetAddress.length === 0
             width: parent.width
@@ -765,26 +831,31 @@ Item {
                 },
                 {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.activate"),
+                    actionId: "BluetoothPanel.activate",
                     label: panel.selectedDevice()?.connected ? "Drop" : "Link",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
                 },
                 {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.radio"),
+                    actionId: "BluetoothPanel.radio",
                     label: "Radio",
                     visible: panel.adapterAvailable
                 },
                 {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.scan"),
+                    actionId: "BluetoothPanel.scan",
                     label: "Scan",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled
                 },
                 {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.pair"),
+                    actionId: "BluetoothPanel.pair",
                     label: panel.selectedDevice()?.pairing ? "Cancel pairing" : "Pair",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.devices.length > 0
                 },
                 {
                     shortcut: panel.runtime.shellHint("BluetoothPanel.trust"),
+                    actionId: "BluetoothPanel.trust",
                     label: panel.selectedDevice()?.trusted ? "Untrust" : "Trust",
                     visible: panel.adapterAvailable && panel.system.bluetoothEnabled && panel.selectedDevice()?.paired === true
                 },

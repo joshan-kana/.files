@@ -1170,6 +1170,7 @@ Item {
                             theme: panel.theme
                             compact: true
                             shortcut: networkRow.selected ? panel.runtime.shellHint("NetworkPanel.connectNetwork") : ""
+                            actionId: networkRow.selected ? "NetworkPanel.connect" : ""
                             label: networkRow.modelData.connected ? "Drop" : "Join"
                         }
 
@@ -1300,6 +1301,7 @@ Item {
                             theme: panel.theme
                             compact: true
                             shortcut: profileRow.selected ? panel.runtime.shellHint("NetworkPanel.connectProfile") : ""
+                            actionId: profileRow.selected ? "NetworkPanel.connect" : ""
                             label: profileRow.modelData.connected ? "Drop" : "Join"
                         }
 
@@ -1754,60 +1756,115 @@ Item {
         }
 
         Row {
+            id: networkActions
+            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0
             width: parent.width
             spacing: panel.theme.spacing2
-            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0
-            KeyHintStrip {
-                width: Math.max(1, parent.width - detailsButton.width - parent.spacing)
-                runtime: panel.runtime
-                theme: panel.theme
-                hints: [
+            height: Math.max(48, panel.theme.fontSize(60))
+
+            Repeater {
+                model: [
                     {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.select"),
-                        label: "Select",
-                        visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
+                        id: "NetworkPanel.toggleWifi",
+                        title: panel.system.wifiEnabled ? "Wi-Fi off" : "Wi-Fi on",
+                        icon: panel.system.wifiEnabled ? "󰤭" : "󰖪",
+                        available: panel.system.wifiAvailable && !panel.savedView && !panel.detailView
                     },
                     {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.connect"),
-                        label: "Connect",
-                        visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
+                        id: "NetworkPanel.saved",
+                        title: panel.savedView ? "Scan networks" : "Saved",
+                        icon: "󰋺",
+                        available: !panel.detailView
                     },
                     {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.toggleWifi"),
-                        label: "Wi-Fi",
-                        visible: !panel.detailView && !panel.savedView && panel.system.wifiAvailable
+                        id: "NetworkPanel.connect",
+                        title: panel.savedView ? panel.savedSelected?.connected ? "Disconnect" : "Connect" : panel.selectedNetwork()?.connected ? "Disconnect" : "Connect",
+                        icon: "󰈁",
+                        available: !panel.detailView && panel.selectedItemsAvailable && !panel.actionBusy
                     },
                     {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.saved"),
-                        label: panel.savedView ? "Scan" : "Saved",
-                        visible: !panel.detailView
+                        id: "NetworkPanel.advanced",
+                        title: "Advanced",
+                        icon: DesktopIcons.actionGlyph("settings"),
+                        available: panel.runtime.networkConnectionEditor.length > 0
                     },
                     {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.listScroll"),
-                        label: "Scroll",
-                        visible: panel.detailView
-                    },
-                    {
-                        shortcut: panel.runtime.shellHint("NetworkPanel.advanced"),
-                        label: "Advanced"
+                        id: "NetworkPanel.detail",
+                        title: panel.detailView ? "Back" : "Details",
+                        icon: panel.detailView ? "󰅌" : "󰋼",
+                        available: true
                     }
                 ]
+                delegate: ShellAction {
+                    required property var modelData
+                    width: Math.max(1, (networkActions.width - networkActions.spacing * 4) / 5)
+                    height: networkActions.height
+                    runtime: panel.runtime
+                    theme: panel.theme
+                    motion: panel.motion
+                    compact: true
+                    horizontalCompact: true
+                    icon: modelData.icon
+                    title: modelData.title
+                    actionId: modelData.id
+                    enabled: modelData.available
+                    onActivated: {
+                        if (modelData.id === "NetworkPanel.toggleWifi")
+                            panel.toggleWifi();
+                        else if (modelData.id === "NetworkPanel.saved")
+                            panel.toggleSavedView();
+                        else if (modelData.id === "NetworkPanel.connect")
+                            panel.activateSelected();
+                        else if (modelData.id === "NetworkPanel.detail")
+                            panel.toggleDetailView();
+                        else if (panel.runtime.networkConnectionEditor.length > 0)
+                            Quickshell.execDetached([panel.runtime.networkConnectionEditor]);
+                    }
+                }
             }
-            ShellAction {
-                id: detailsButton
-                width: implicitWidth
-                height: Math.max(40, implicitHeight)
-                runtime: panel.runtime
-                theme: panel.theme
-                motion: panel.motion
-                compact: true
-                horizontalCompact: true
-                icon: panel.detailView ? "󰅌" : "󰋼"
-                title: panel.detailView ? "Back" : "Details"
-                shortcut: panel.runtime.shellHint("NetworkPanel.detail")
-                active: panel.detailView
-                onActivated: panel.toggleDetailView()
-            }
+        }
+
+        KeyHintStrip {
+            width: parent.width
+            runtime: panel.runtime
+            theme: panel.theme
+            ownerRoot: panel
+            visible: !panel.profileEditing && panel.hotspotConfirmation.length === 0 && presentedHints.length > 0
+            hints: [
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.select"),
+                    label: "Select",
+                    visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
+                },
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.connect"),
+                    actionId: "NetworkPanel.connect",
+                    label: "Connect",
+                    visible: !panel.detailView && (panel.savedView || panel.system.wifiAvailable)
+                },
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.toggleWifi"),
+                    actionId: "NetworkPanel.toggleWifi",
+                    label: "Wi-Fi",
+                    visible: !panel.detailView && !panel.savedView && panel.system.wifiAvailable
+                },
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.saved"),
+                    actionId: "NetworkPanel.saved",
+                    label: panel.savedView ? "Scan" : "Saved",
+                    visible: !panel.detailView
+                },
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.listScroll"),
+                    label: "Scroll",
+                    visible: panel.detailView
+                },
+                {
+                    shortcut: panel.runtime.shellHint("NetworkPanel.advanced"),
+                    actionId: "NetworkPanel.advanced",
+                    label: "Advanced"
+                }
+            ]
         }
     }
 }
