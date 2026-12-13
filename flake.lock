@@ -1271,11 +1271,11 @@
         "treefmt-nix": "treefmt-nix_2"
       },
       "locked": {
-        "lastModified": 1797136029,
-        "narHash": "sha256-R09QH7Q2x2wjwfJAhBT07/aHH298SuLKp2AHmUOOxdY=",
+        "lastModified": 1797136230,
+        "narHash": "sha256-vkFps5K+C/Uvk03gSZkfdAGPcVe+acxgmpPveEz976Q=",
         "owner": "joshan-kana",
         "repo": "vela",
-        "rev": "96119a036b3f9df9c88093f2cf224d2158d24a60",
+        "rev": "dee9383bb492a4dc2147f2a439a0ddcba0f335bd",
         "type": "github"
       },
       "original": {
