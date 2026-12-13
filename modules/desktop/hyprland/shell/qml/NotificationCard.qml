@@ -223,7 +223,6 @@ SquircleSurface {
                     motion: card.motion
                     compact: true
                     horizontalCompact: true
-                    quietAction: true
                     icon: card.expanded ? "󰅃" : card.groupCount > 1 ? "󰓩" : "󰅀"
                     title: card.groupCount > 1 ? card.groupCount + " notifications" : card.expanded ? "Collapse" : "Details"
                     shortcut: card.selected ? card.runtime.shellHint("NotificationContent.expand") + (card.defaultAction ? "" : " / " + card.runtime.shellHint("NotificationCard.open")) : ""
