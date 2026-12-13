@@ -520,7 +520,7 @@ in
     };
   };
 
-  vela = _: {
+  velaTui = _: {
     home = { pkgs, ... }: {
       home.packages = [ pkgs.vela-tui ];
     };
