@@ -1,5 +1,5 @@
 diff --git a/cmd/watch.go b/cmd/watch.go
-index db47699..189c71b 100644
+index db47699..63197e6 100644
 --- a/cmd/watch.go
 +++ b/cmd/watch.go
 @@ -5,21 +5,32 @@ import (
@@ -73,8 +73,8 @@ index db47699..189c71b 100644
  		key.WithKeys("f"),
  		key.WithHelp("f", "fetch"),
  	),
-+	Build:   key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "rebuild")),
-+	Deploy:  key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "redeploy")),
++	Build:   key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "build")),
++	Deploy:  key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "deploy")),
 +	Logs:    key.NewBinding(key.WithKeys("l"), key.WithHelp("l", "logs")),
 +	History: key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "history")),
 +	Confirm: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "approvals")),
@@ -86,7 +86,7 @@ index db47699..189c71b 100644
  	),
  	Quit: key.NewBinding(
  		key.WithKeys("q", "ctrl+c"),
-@@ -63,11 +72,35 @@ var keys = keyMap{
+@@ -63,11 +72,38 @@ var keys = keyMap{
  }
  
  type Model struct {
@@ -110,6 +110,9 @@ index db47699..189c71b 100644
 +	height                    int
 +	history                   []*protobuf.Deployment
 +	historyDetails            bool
++	logDetails                bool
++	logDetailEntry            logEntry
++	detailOffset              int
 +	confirmBuild              string
 +	confirmDeploy             string
 +	pendingAction             string
@@ -127,7 +130,7 @@ index db47699..189c71b 100644
  }
  
  func consumeStream(m Model) func() tea.Msg {
-@@ -77,49 +110,631 @@ func consumeStream(m Model) func() tea.Msg {
+@@ -77,49 +113,693 @@ func consumeStream(m Model) func() tea.Msg {
  }
  
  func (m Model) Init() tea.Cmd {
@@ -151,10 +154,57 @@ index db47699..189c71b 100644
 +
 +// The RPC confirms submission, not completion. For rebuilds, the daemon's
 +// generation UUID identifies the exact result to follow in the event stream.
++func actionLabel(name string) string {
++	switch name {
++	case "rebuild":
++		return "Build"
++	case "redeploy":
++		return "Deploy"
++	default:
++		return name
++	}
++}
++
++func (m Model) unavailableAction(action string) string {
++	if m.client == nil || m.manager.ConnectionMsg != "" {
++		return "disconnected"
++	}
++	if m.manager.IsSuspended {
++		return "suspended"
++	}
++	if m.pendingAction != "" {
++		return "request pending"
++	}
++	switch action {
++	case "build":
++		if m.manager.Fetcher.IsFetching {
++			return "fetching"
++		}
++		if m.manager.Builder.IsEvaluating || m.manager.Builder.IsBuilding {
++			return "builder busy"
++		}
++		rs := m.manager.Fetcher.GitRepositoryStatus
++		if rs == nil || rs.SelectedCommitId == "" {
++			return "no fetched revision"
++		}
++		if rs.SelectedCommitShouldBeSigned.GetValue() && !rs.SelectedCommitSigned.GetValue() {
++			return "unverified revision"
++		}
++	case "deploy":
++		if m.manager.Deployer.IsSuspended || m.manager.Deployer.IsDeploying {
++			return "deployer busy"
++		}
++		if latestRecordedDeployment(m.history) == nil {
++			return "no recorded deployment"
++		}
++	}
++	return ""
++}
++
 +func (m Model) startAction(name string, action func() error) (tea.Model, tea.Cmd) {
 +	if m.pendingAction != "" || (m.trackedAction != "" && (name == "rebuild" || name == "redeploy")) {
 +		if m.trackedAction != "" {
-+			m.notice = m.trackedAction + " in progress · Esc clears tracking"
++			m.notice = actionLabel(m.trackedAction) + " in progress · Esc clears tracking"
 +		}
 +		return m, nil
 +	}
@@ -167,7 +217,7 @@ index db47699..189c71b 100644
 +		m.trackingReadFailures = 0
 +		m.acceptedAttemptKind = ""
 +	}
-+	m.notice = name + " · submitting…"
++	m.notice = actionLabel(name) + " · submitting…"
 +	return m, func() tea.Msg {
 +		result := actionDone{action: name, startedRevision: m.stateRevision}
 +		switch {
@@ -263,11 +313,11 @@ index db47699..189c71b 100644
 +		m.notice = "Build succeeded · " + shortCommit(g.GetSource().GetGit().GetSelectedCommitId())
 +		m.trackedAction = ""
 +	case g.BuildStatus == store.Building.String():
-+		m.notice = "Rebuild · building configuration…"
++		m.notice = "Build · building configuration…"
 +	case g.EvalStatus == store.Evaluated.String():
 +		m.notice = "Evaluation succeeded · awaiting build…"
 +	case g.EvalStatus == store.Evaluating.String():
-+		m.notice = "Rebuild · evaluating revision…"
++		m.notice = "Build · evaluating revision…"
 +	}
 +	return m
 +}
@@ -312,7 +362,7 @@ index db47699..189c71b 100644
 +	}
 +	switch d.Status {
 +	case store.StatusToString(store.Running):
-+		m.notice = "Redeploy · activating configuration…"
++		m.notice = "Deploy · activating configuration…"
 +	case store.StatusToString(store.Done):
 +		m.notice = "Deployment succeeded · " + d.Operation
 +		m.trackedAction = ""
@@ -397,7 +447,7 @@ index db47699..189c71b 100644
 +				entry := logEntryFromStream(msg.Event, line)
 +				m.logs = appendLog(m.logs, entry)
 +				if m.logOffset > 0 && entry.message != "" {
-+					m.logOffset = min(m.logOffset+1, max(0, len(m.logs)-m.logRows()))
++					m.logOffset = min(m.logOffset+1, max(0, len(m.logs)-1))
 +				}
 +			}
 +			if deploy := msg.Event.GetDeploymentFinishedType(); deploy != nil && deploy.Deployment != nil {
@@ -420,7 +470,7 @@ index db47699..189c71b 100644
 +			m.trackedDeploymentID = msg.previousDeploymentID
 +			if msg.previousDeploymentID == "" && m.trackedAction == "redeploy" {
 +				m.trackedAction = ""
-+				m.notice = "Redeploy accepted · daemon did not return tracking identity; upgrade daemon"
++				m.notice = "Deploy accepted · daemon did not return tracking identity; upgrade daemon"
 +			}
 +		}
 +		if msg.err == nil && msg.action == "rebuild" {
@@ -441,18 +491,18 @@ index db47699..189c71b 100644
 +			}
 +		}
 +		if msg.err != nil {
-+			m.notice = msg.action + " failed · " + msg.err.Error()
++			m.notice = actionLabel(msg.action) + " failed · " + msg.err.Error()
 +			if m.trackedAction == msg.action {
 +				m.trackedAction = ""
 +			}
 +		} else if msg.action == "rebuild" && m.trackedAction == "rebuild" {
 +			if m.client != nil && (m.trackedGenerationID == "" || m.acceptedAttemptKind == "") {
 +				m.trackedAction = ""
-+				m.notice = "Rebuild accepted · daemon cannot report attempt identity; upgrade daemon"
++				m.notice = "Build accepted · daemon cannot report attempt identity; upgrade daemon"
 +			} else {
-+				m.notice = "Rebuild submitted · awaiting Comin…"
++				m.notice = "Build submitted · awaiting Comin…"
 +			}
-+		} else if m.notice == msg.action+" · submitting…" {
++		} else if m.notice == actionLabel(msg.action)+" · submitting…" {
 +			switch {
 +			case msg.action == "suspend":
 +				m.notice = "Automatic deployments suspended"
@@ -463,7 +513,7 @@ index db47699..189c71b 100644
 +			case msg.action == "fetch":
 +				m.notice = "Fetch requested · remote status updates independently"
 +			default:
-+				m.notice = msg.action + " submitted · awaiting Comin…"
++				m.notice = actionLabel(msg.action) + " submitted · awaiting Comin…"
 +			}
 +		}
 +		if msg.err == nil {
@@ -585,9 +635,12 @@ index db47699..189c71b 100644
 +			if keyName == "esc" {
 +				if m.panel == "history" && m.historyDetails {
 +					m.historyDetails = false
++				} else if m.panel == "logs" && m.logDetails {
++					m.logDetails = false
 +				} else {
 +					m.panel = ""
 +				}
++				m.detailOffset = 0
 +				return m, nil
  			}
 -		case key.Matches(msg, m.keys.Suspend):
@@ -596,8 +649,16 @@ index db47699..189c71b 100644
 -					m.client.Resume() // nolint: errcheck
 +			switch m.panel {
 +			case "logs":
-+				if key.Matches(msg, m.keys.Logs) {
++				if m.logDetails {
++					m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.logDetailLines()), m.detailRows())
++				} else if key.Matches(msg, m.keys.Logs) {
 +					m.panel = ""
++				} else if keyName == "enter" {
++					if entry, ok := m.selectedLog(); ok {
++						m.logDetailEntry = entry
++						m.logDetails = true
++						m.detailOffset = 0
++					}
  				} else {
 -					m.client.Suspend() // nolint: errcheck
 +					m.logOffset = adjustOffset(m.logOffset, keyName, len(m.logs), m.logRows())
@@ -608,8 +669,11 @@ index db47699..189c71b 100644
 +				} else if keyName == "enter" {
 +					if len(historyEntries(m.history)) != 0 {
 +						m.historyDetails = !m.historyDetails
++						m.detailOffset = 0
 +					}
-+				} else if !m.historyDetails {
++				} else if m.historyDetails {
++					m.detailOffset = adjustDetails(m.detailOffset, keyName, len(m.historyDetailLines()), m.detailRows())
++				} else {
 +					m.historyOffset = adjustHistoryOffset(m.historyOffset, keyName, len(historyEntries(m.history)), m.logRows())
 +				}
 +			case "confirm":
@@ -635,12 +699,13 @@ index db47699..189c71b 100644
 +			m.panel = "help"
 +		case key.Matches(msg, m.keys.Logs):
 +			m.panel = "logs"
++			m.logDetails = false
 +			if !m.recentLogsLoaded {
 +				return m, readServiceLogs
 +			}
 +		case key.Matches(msg, m.keys.History):
 +			m.panel = "history"
-+			m.historyOffset, m.historyDetails = 0, false
++			m.historyOffset, m.historyDetails, m.detailOffset = 0, false, 0
 +		case key.Matches(msg, m.keys.Build):
 +			if m.client == nil {
 +				m.notice = "Not connected"
@@ -697,7 +762,11 @@ index db47699..189c71b 100644
 -	b.WriteString("\nHelp: " + m.help.View(m.keys) + "\n")
 +	switch m.panel {
 +	case "logs":
-+		b.WriteString(m.logsView())
++		if m.logDetails {
++			b.WriteString(m.logDetailView())
++		} else {
++			b.WriteString(m.logsView())
++		}
 +	case "history":
 +		if m.historyDetails {
 +			b.WriteString(m.historyDetailView())
@@ -716,12 +785,12 @@ index db47699..189c71b 100644
 +	case "help":
 +		b.WriteString("COMIN · KEYBOARD HELP\n\n")
 +		b.WriteString("  f  Fetch remotes and reconcile changed revisions\n")
-+		b.WriteString("  b  Rebuild the latest verified fetched revision; retry failures\n")
-+		b.WriteString("  d  Redeploy the latest recorded configuration\n")
++		b.WriteString("  b  Build selected verified revision; retry failures\n")
++		b.WriteString("  d  Deploy latest recorded config (no rebuild)\n")
 +		b.WriteString("  c  Review pending build/deploy approvals\n")
 +		b.WriteString("  s  Suspend or resume automatic deployment\n")
-+		b.WriteString("  l  Service and build logs; scroll with j/k\n")
-+		b.WriteString("  h  Deployment history; Enter for details\n")
++		b.WriteString("  l  Service and build logs; Enter inspects full line\n")
++		b.WriteString("  h  Deployment history; Enter for full details/errors\n")
 +		b.WriteString("  q  Quit; Esc return\n")
 +	default:
 +		b.WriteString(m.manager.View())
@@ -730,18 +799,14 @@ index db47699..189c71b 100644
 +		b.WriteString("\n  " + m.notice + "\n")
 +	}
 +	if m.panel == "" {
-+		build := "rebuild"
-+		if g := m.manager.Builder.Generation; g != nil {
-+			if g.EvalStatus == store.EvalFailed.String() {
-+				build = "retry evaluation"
-+			}
-+			if g.BuildStatus == store.BuildFailed.String() {
-+				build = "retry build"
-+			}
++		b.WriteString("\n  " + deploymentTarget(m.history) + "\n")
++		build := "build"
++		deploy := "deploy"
++		if reason := m.unavailableAction("build"); reason != "" {
++			build += " (" + reason + ")"
 +		}
-+		deploy := "redeploy"
-+		if d := m.manager.Deployer.Deployment; d != nil && d.Status == "failed" {
-+			deploy = "retry deploy"
++		if reason := m.unavailableAction("deploy"); reason != "" {
++			deploy += " (" + reason + ")"
 +		}
 +		suspend := "suspend"
 +		if m.manager.IsSuspended {
@@ -832,10 +897,10 @@ index 0000000..ae83268
 +}
 diff --git a/cmd/watch_panels.go b/cmd/watch_panels.go
 new file mode 100644
-index 0000000..d6fddf8
+index 0000000..37b6745
 --- /dev/null
 +++ b/cmd/watch_panels.go
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,482 @@
 +package cmd
 +
 +import (
@@ -1010,7 +1075,7 @@ index 0000000..d6fddf8
 +	case "end":
 +		offset = 0
 +	}
-+	return min(max(0, offset), max(0, count-rows))
++	return min(max(0, offset), max(0, count-1))
 +}
 +
 +func adjustHistoryOffset(offset int, key string, count int, rows int) int {
@@ -1086,13 +1151,14 @@ index 0000000..d6fddf8
 +	b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render("  Latest service output + live build/deploy logs"))
 +	b.WriteString("\n\n")
 +	rows := m.logRows()
-+	start := max(0, len(m.logs)-rows-m.logOffset)
++	selected := len(m.logs) - 1 - min(m.logOffset, max(0, len(m.logs)-1))
++	start := max(0, selected-rows+1)
 +	end := min(len(m.logs), start+rows)
 +	width := m.width
 +	if width < 30 {
 +		width = 30
 +	}
-+	for _, line := range m.logs[start:end] {
++	for i, line := range m.logs[start:end] {
 +		stage := strings.ToUpper(line.stage)
 +		if len(stage) > 7 {
 +			stage = stage[:7]
@@ -1102,7 +1168,7 @@ index 0000000..d6fddf8
 +		if detail == "" {
 +			continue
 +		}
-+		detail = ansi.Truncate(detail, max(8, width-23), "…")
++		detail = ansi.Truncate(detail, max(8, width-25), "…")
 +		messageStyle := lipgloss.NewStyle()
 +		switch line.level {
 +		case "error", "fatal":
@@ -1110,7 +1176,11 @@ index 0000000..d6fddf8
 +		case "warn", "warning", "stderr":
 +			messageStyle = messageStyle.Foreground(lipgloss.Color("3"))
 +		}
-+		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(fmt.Sprintf("  %-8s", line.when)))
++		marker := "  "
++		if start+i == selected {
++			marker = "> "
++		}
++		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(marker + fmt.Sprintf("%-8s", line.when)))
 +		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(stage + " "))
 +		b.WriteString(messageStyle.Render(detail) + "\n")
 +	}
@@ -1118,22 +1188,21 @@ index 0000000..d6fddf8
 +		b.WriteString("  No output yet. New output will appear here.\n")
 +	}
 +	if m.logOffset > 0 {
-+		b.WriteString(fmt.Sprintf("\n  %d older lines above the live tail\n", m.logOffset))
++		b.WriteString(fmt.Sprintf("\n  %d lines before newest\n", m.logOffset))
 +	}
-+	b.WriteString("\n  j/k scroll · PgUp/PgDn · Home/End · l/Esc close")
++	b.WriteString("\n  j/k select · Enter inspect full line · PgUp/PgDn")
 +	return b.String()
 +}
 +
-+func (m Model) historyDetailView() string {
++func (m Model) historyDetailLines() []string {
 +	entries := historyEntries(m.history)
 +	if len(entries) == 0 {
-+		return "No recorded deployments yet.\n"
++		return []string{"  No recorded deployments yet."}
 +	}
 +	d := entries[min(max(0, m.historyOffset), len(entries)-1)]
 +	git := d.Generation.Source.GetGit()
 +	width := max(35, m.width)
-+	var b strings.Builder
-+	b.WriteString("COMIN · DEPLOYMENT DETAILS\n\n")
++	lines := make([]string, 0, 24)
 +	for _, item := range [][2]string{
 +		{"Status", d.Status}, {"Operation", d.Operation},
 +		{"Commit", git.SelectedCommitId},
@@ -1145,11 +1214,15 @@ index 0000000..d6fddf8
 +		{"Generation", d.Generation.Uuid}, {"Store path", d.Generation.OutPath},
 +	} {
 +		if item[1] != "" {
-+			b.WriteString("  " + fmt.Sprintf("%-12s", item[0]) + ansi.Truncate(item[1], max(8, width-17), "…") + "\n")
++			lines = append(lines, detailLines(item[0], item[1], width)...)
 +		}
 +	}
-+	b.WriteString("\n  Enter / Esc back to history\n")
-+	return b.String()
++	return lines
++}
++
++func (m Model) historyDetailView() string {
++	return "COMIN · DEPLOYMENT DETAILS\n\n" + pagedDetails(m.historyDetailLines(), m.detailOffset, m.detailRows()) +
++		"\n\n  j/k scroll · PgUp/PgDn · Home/End"
 +}
 +
 +func formatDeploymentDate(t *timestamppb.Timestamp) string {
@@ -1205,15 +1278,117 @@ index 0000000..d6fddf8
 +	if len(entries) == 0 {
 +		b.WriteString("\n  No recorded deployments yet.")
 +	}
-+	b.WriteString("\n\n  j/k select · Enter details · h/Esc close")
++	b.WriteString("\n\n  j/k select · Enter details")
 +	return b.String()
++}
++
++func latestRecordedDeployment(history []*protobuf.Deployment) *protobuf.Deployment {
++	var latest *protobuf.Deployment
++	for _, d := range history {
++		if d == nil || d.Generation == nil {
++			continue
++		}
++		if latest == nil || (d.EndedAt != nil && d.CreatedAt != nil && latest.CreatedAt != nil && d.CreatedAt.AsTime().After(latest.CreatedAt.AsTime())) {
++			latest = d
++		}
++	}
++	return latest
++}
++
++func deploymentTarget(history []*protobuf.Deployment) string {
++	latest := latestRecordedDeployment(history)
++	if latest == nil {
++		return "Deploy target: none recorded"
++	}
++	git := latest.Generation.GetSource().GetGit()
++	revision := shortCommit(git.GetSelectedCommitId())
++	if revision == "" {
++		revision = "unknown commit"
++	}
++	operation := latest.OperationSubmitted
++	if operation == "" {
++		operation = latest.Operation
++	}
++	if operation == "" {
++		operation = "unknown operation"
++	}
++	target := "Deploy target: " + revision + " · " + operation
++	if branch := git.GetSelectedBranchName(); branch != "" {
++		target += " (" + git.GetSelectedRemoteName() + "/" + branch + ")"
++	}
++	return target
++}
++
++func detailLines(label, value string, width int) []string {
++	prefix := "  " + fmt.Sprintf("%-12s", label)
++	wrapped := strings.Split(ansi.Wrap(value, max(8, width-16), " "), "\n")
++	lines := make([]string, 0, len(wrapped))
++	for i, line := range wrapped {
++		if i == 0 {
++			lines = append(lines, prefix+line)
++		} else {
++			lines = append(lines, strings.Repeat(" ", 14)+line)
++		}
++	}
++	return lines
++}
++
++func (m Model) detailRows() int {
++	if m.height <= 0 {
++		return 18
++	}
++	return max(3, m.height-6)
++}
++
++func pagedDetails(lines []string, offset, rows int) string {
++	limit := max(0, len(lines)-rows)
++	offset = min(max(0, offset), limit)
++	visible := lines[offset:min(len(lines), offset+rows)]
++	return strings.Join(visible, "\n")
++}
++
++func adjustDetails(offset int, key string, count, rows int) int {
++	switch key {
++	case "j", "down":
++		offset++
++	case "k", "up":
++		offset--
++	case "pgdown":
++		offset += rows
++	case "pgup":
++		offset -= rows
++	case "home":
++		offset = 0
++	case "end":
++		offset = count
++	}
++	return min(max(0, offset), max(0, count-rows))
++}
++
++func (m Model) selectedLog() (logEntry, bool) {
++	if len(m.logs) == 0 {
++		return logEntry{}, false
++	}
++	index := len(m.logs) - 1 - min(max(0, m.logOffset), len(m.logs)-1)
++	return m.logs[index], true
++}
++
++func (m Model) logDetailLines() []string {
++	entry := m.logDetailEntry
++	lines := []string{"  Time: " + entry.when, "  Stage: " + entry.stage, "  Level: " + entry.level, ""}
++	lines = append(lines, detailLines("Message", entry.message, max(35, m.width))...)
++	return lines
++}
++
++func (m Model) logDetailView() string {
++	return "COMIN · LOG DETAILS\n\n" + pagedDetails(m.logDetailLines(), m.detailOffset, m.detailRows()) + "\n\n  j/k scroll · PgUp/PgDn · Home/End"
 +}
 diff --git a/cmd/watch_panels_test.go b/cmd/watch_panels_test.go
 new file mode 100644
-index 0000000..a3efa40
+index 0000000..4a935a1
 --- /dev/null
 +++ b/cmd/watch_panels_test.go
-@@ -0,0 +1,879 @@
+@@ -0,0 +1,983 @@
 +package cmd
 +
 +import (
@@ -1372,7 +1547,7 @@ index 0000000..a3efa40
 +	if strings.Contains(view, "c approvals") {
 +		t.Fatal("approval key displayed with no pending approval")
 +	}
-+	for _, expected := range []string{"f fetch", "b rebuild", "d redeploy", "s suspend", "l logs", "h history", "? help", "q quit"} {
++	for _, expected := range []string{"f fetch", "b build", "d deploy", "s suspend", "l logs", "h history", "? help", "q quit"} {
 +		if !strings.Contains(view, expected) {
 +			t.Fatalf("small terminal lost control %q: %s", expected, view)
 +		}
@@ -1392,12 +1567,12 @@ index 0000000..a3efa40
 +	model := Model{keys: keys}
 +	updated, command := model.startAction("rebuild", func() error { return nil })
 +	model = updated.(Model)
-+	if model.notice != "rebuild · submitting…" {
++	if model.notice != "Build · submitting…" {
 +		t.Fatalf("request message: %s", model.notice)
 +	}
 +	updated, _ = model.Update(command())
 +	model = updated.(Model)
-+	if model.notice != "Rebuild submitted · awaiting Comin…" {
++	if model.notice != "Build submitted · awaiting Comin…" {
 +		t.Fatalf("RPC acknowledgement is not completion: %s", model.notice)
 +	}
 +	g := &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "abcd1234"}}}}
@@ -2091,6 +2266,110 @@ index 0000000..a3efa40
 +	m = next.(Model)
 +	if command == nil || m.trackedAction != "rebuild" {
 +		t.Fatal("accepted rebuild did not schedule reconciliation")
++	}
++}
++
++func TestDeployTargetUsesRecordedDeploymentNotBuilder(t *testing.T) {
++	git := func(commit string) *protobuf.Generation {
++		return &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{
++			SelectedCommitId: commit, SelectedRemoteName: "origin", SelectedBranchName: "main",
++		}}}}
++	}
++	older := &protobuf.Deployment{Uuid: "older", Generation: git("aaaa1111"), OperationSubmitted: "test",
++		CreatedAt: timestamppb.New(time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)), EndedAt: timestamppb.New(time.Date(2025, 2, 1, 0, 2, 0, 0, time.UTC))}
++	newest := &protobuf.Deployment{Uuid: "newer", Generation: git("bbbb2222"), OperationSubmitted: "boot",
++		CreatedAt: timestamppb.New(time.Date(2025, 2, 2, 0, 0, 0, 0, time.UTC)), EndedAt: timestamppb.New(time.Date(2025, 2, 2, 0, 2, 0, 0, time.UTC))}
++	m := Model{keys: keys, help: help.New(), width: 100, history: []*protobuf.Deployment{older, newest},
++		manager: tui.ManagerModel{Builder: tui.BuilderModel{Generation: git("cccc3333")}}}
++	text := ansi.Strip(m.View())
++	if !strings.Contains(text, "Deploy target: bbbb2222 · boot (origin/main)") {
++		t.Fatalf("deploy target does not describe latest recorded deployment: %s", text)
++	}
++	if strings.Contains(text, "Deploy target: cccc3333") {
++		t.Fatal("displayed latest build rather than deployment")
++	}
++	m.history = nil
++	if !strings.Contains(ansi.Strip(m.View()), "Deploy target: none recorded") {
++		t.Fatal("missing deployment target was invented")
++	}
++}
++
++func TestFullErrorsStayInspectableInNarrowTerminal(t *testing.T) {
++	full := strings.Repeat("evaluation details ", 11) + "final diagnostic marker"
++	m := Model{keys: keys, width: 54, height: 14, panel: "logs", logs: []logEntry{{message: "older"}, {message: full, level: "error", stage: "build", when: "12:34:56"}}}
++	start := ansi.Strip(m.logsView())
++	if !strings.Contains(start, "> 12:34:56") {
++		t.Fatalf("selected log line not visible: %s", start)
++	}
++	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = updated.(Model)
++	if !m.logDetails {
++		t.Fatal("Enter did not open full log line")
++	}
++	text := ansi.Strip(m.View())
++	if strings.Contains(text, "final diagnostic marker") {
++		t.Fatal("long log detail did not require paging at narrow height")
++	}
++	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnd})
++	m = updated.(Model)
++	text = ansi.Strip(m.View())
++	if !strings.Contains(strings.Join(strings.Fields(text), " "), "final diagnostic marker") {
++		t.Fatalf("last part of error lost: %s", text)
++	}
++	for _, line := range strings.Split(text, "\n") {
++		if ansi.StringWidth(line) > m.width {
++			t.Fatalf("detail overflow at %d: %q", m.width, line)
++		}
++	}
++	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
++	m = updated.(Model)
++	if m.panel != "logs" || m.logDetails {
++		t.Fatal("Esc did not return from log detail to logs")
++	}
++
++	gen := &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "abcd5678"}}}}
++	m = Model{keys: keys, width: 54, height: 14, panel: "history", history: []*protobuf.Deployment{{Uuid: "sample", Generation: gen, ErrorMsg: full}}}
++	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
++	m = updated.(Model)
++	if !m.historyDetails {
++		t.Fatal("Enter did not open deployment details")
++	}
++	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnd})
++	m = updated.(Model)
++	if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View())), " "), "final diagnostic marker") {
++		t.Fatal("deployment error end was truncated")
++	}
++	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
++	m = updated.(Model)
++	if m.panel != "history" || m.historyDetails {
++		t.Fatal("Esc did not return to history")
++	}
++}
++
++func TestAvailabilityHintsReflectRealState(t *testing.T) {
++	gen := &protobuf.Generation{Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "abcdef"}}}}
++	m := Model{client: &client.Client{}, history: []*protobuf.Deployment{{Uuid: "existing", Generation: gen}}, manager: tui.ManagerModel{
++		Fetcher: tui.FetcherModel{GitRepositoryStatus: &protobuf.GitRepositoryStatus{SelectedCommitId: "abcdef"}},
++	}}
++	if got := m.unavailableAction("build"); got != "" {
++		t.Fatalf("build should be available: %s", got)
++	}
++	if got := m.unavailableAction("deploy"); got != "" {
++		t.Fatalf("deploy should be available: %s", got)
++	}
++	m.manager.Builder.IsBuilding = true
++	if got := m.unavailableAction("build"); got != "builder busy" {
++		t.Fatalf("busy build hint: %s", got)
++	}
++	m.manager.Builder.IsBuilding = false
++	m.manager.Deployer.IsDeploying = true
++	if got := m.unavailableAction("deploy"); got != "deployer busy" {
++		t.Fatalf("busy deploy hint: %s", got)
++	}
++	m.manager.Deployer.IsDeploying = false
++	m.manager.IsSuspended = true
++	if got := m.unavailableAction("deploy"); got != "suspended" {
++		t.Fatalf("suspended hint: %s", got)
 +	}
 +}
 diff --git a/internal/builder/builder_test.go b/internal/builder/builder_test.go
