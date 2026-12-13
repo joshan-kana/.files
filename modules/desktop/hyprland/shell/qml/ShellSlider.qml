@@ -58,6 +58,7 @@ Item {
     Accessible.onIncreaseAction: requestAdjustment(1)
     Accessible.onDecreaseAction: requestAdjustment(-1)
     activeFocusOnTab: enabled && interactive
+    property Item focusReturnTarget: null
 
     function requestAdjustment(direction: int): void {
         if (!enabled || !interactive || to <= from)
@@ -71,7 +72,14 @@ Item {
     }
 
     Keys.onPressed: event => {
-        if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+        if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier && root.activeFocus) {
+            root.focus = false;
+            if (root.focusReturnTarget)
+                root.focusReturnTarget.forceActiveFocus();
+            else if (root.parent)
+                root.parent.forceActiveFocus();
+            event.accepted = true;
+        } else if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
             requestAdjustment(event.key === Qt.Key_Right ? 1 : -1);
             event.accepted = true;
         }
