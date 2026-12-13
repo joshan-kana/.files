@@ -269,7 +269,7 @@ def remove_pin(ident):
 def copy_pin(ident):
     """Restore a pinned item with its supported content type."""
     metadata, data = read_pin(ident)
-    subprocess.run(["wl-copy", "--type", mime_for(metadata["kind"], data)], input=data, check=True)
+    subprocess.run(["wl-copy", "--type", mime_for(metadata["kind"], data)], input=data, check=True, timeout=8)
 
 
 def main(args):
