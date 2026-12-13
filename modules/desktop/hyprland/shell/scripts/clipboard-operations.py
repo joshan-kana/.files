@@ -242,7 +242,7 @@ def expire_if_same(ident, digest):
 def pin_history(ident, kind):
     """Save a bounded copy of an explicitly selected history entry."""
     valid_history(ident)
-    if kind not in KINDS:
+    if kind not in {"TEXT", "IMAGE"}:
         raise ValueError("Unsupported item type")
     data = decoded_history(ident)
     folder = location()

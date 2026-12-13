@@ -188,6 +188,12 @@ class ClipboardContracts(unittest.TestCase):
             module.main(["clear", mime, second])
             self.assertEqual(sum(command[0] == "wl-copy" for command in commands), 1)
 
+    def test_unsupported_binary_pins_are_rejected_before_storage(self):
+        """A caller cannot retain an item without a supported restore format."""
+        rejected = self.run_command("pin", "42", "BINARY")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertFalse((self.root / "state/desktop-shell/clipboard-pins").exists())
+
     def test_unrecognized_history_identifier_never_reaches_cliphist(self):
         """Reject malformed history identifiers before accessing native history."""
         result = self.run_command("pin", "../42", "TEXT")
