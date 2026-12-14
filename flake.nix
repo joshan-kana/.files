@@ -334,7 +334,10 @@
               yamllint.options = lib.mkAfter [ "--strict" ];
               editorconfig-check = {
                 command = lib.getExe pkgs.editorconfig-checker;
-                options = [ "-disable-indent-size" ];
+                options = [
+                  "-disable-indent-size"
+                  "-fix"
+                ];
                 includes = [ "*" ];
                 excludes = [
                   "*.lock"
@@ -377,11 +380,11 @@
                 options = [
                   "format"
                   "analyzers"
-                  "--verify-no-changes"
                   "--severity"
                   "warn"
                 ];
                 includes = [ "*.csproj" ];
+                priority = 2;
                 # dotnet format accepts one project at a time.
                 no-positional-arg-support = true;
               };
