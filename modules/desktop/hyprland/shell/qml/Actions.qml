@@ -249,7 +249,7 @@ QtObject {
     }
 
     function toggleBitwarden(): void {
-        if (launcher.externalPrompt)
+        if (launcher.externalPrompt || !launcher.registeredView("bitwarden"))
             return;
         if (!launcher.open)
             hideTransient("launcher");

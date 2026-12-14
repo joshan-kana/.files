@@ -19,7 +19,7 @@ QtObject {
                 units: weather.runtime.weatherUnits
             })
     }
-    readonly property string declaredLocation: Quickshell.env("DESKTOP_SHELL_WEATHER_LOCATION") || runtime.weatherLocation
+    readonly property string declaredLocation: runtime.weatherLocation
     readonly property string preferredLocation: saved.value("location")
     readonly property bool locationOverridden: saved.has("location")
     readonly property string units: saved.value("units")
