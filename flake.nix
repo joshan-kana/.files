@@ -261,9 +261,8 @@
                       fi
                       backups+=("$file.bak")
                     done
-                    trap 'rm -f -- "''${backups[@]}" || exit 1' EXIT
-                    trap 'exit 1' HUP INT TERM
                     "$qmllint" --fix "$@" --max-warnings -1
+                    rm -f -- "''${backups[@]}"
                     "$qmllint" "$@"
                   ''
                 );
