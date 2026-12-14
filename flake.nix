@@ -172,6 +172,21 @@
             [default.extend-words]
             hass = "hass"
           '';
+          qmlTypeImports =
+            let
+              linuxPkgs = pkgsFor "x86_64-linux";
+            in
+            linuxPkgs.runCommand "desktop-shell-qml-types" { } ''
+              mkdir -p "$out"
+              for source in \
+                ${linuxPkgs.quickshell}/lib/qt-6/qml \
+                ${linuxPkgs.desktop-shell-visuals}/lib/qt-6/qml; do
+                find "$source" -type f \( -name qmldir -o -name '*.qmltypes' -o -name '*.qml' \) -print0 |
+                  while IFS= read -r -d "" file; do
+                    install -Dm644 "$file" "$out/''${file#"$source"/}"
+                  done
+              done
+            '';
         in
         treefmt-nix.lib.evalModule pkgs {
           projectRootFile = "flake.nix";
@@ -186,7 +201,7 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
-            qmlformat.enable = pkgs.stdenv.hostPlatform.isLinux;
+            qmlformat.enable = true;
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -246,6 +261,20 @@
               };
               prettier.priority = 1;
               biome.priority = 2;
+              qmlformat.priority = 1;
+              qml-lint = {
+                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                includes = [ "*.qml" ];
+                options = [
+                  "--max-warnings"
+                  "0"
+                  "-I"
+                  "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  "-I"
+                  "${qmlTypeImports}"
+                ];
+                priority = 2;
+              };
               js-unused-locals = {
                 command = lib.getExe' pkgs.eslint "eslint";
                 includes = [ "*.js" ];
@@ -422,24 +451,6 @@
                 priority = 2;
                 # dotnet format accepts one project at a time.
                 no-positional-arg-support = true;
-              };
-            }
-            // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              qmlformat.priority = 1;
-              qml-lint = {
-                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
-                includes = [ "*.qml" ];
-                options = [
-                  "--max-warnings"
-                  "0"
-                  "-I"
-                  "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
-                  "-I"
-                  "${pkgs.quickshell}/lib/qt-6/qml"
-                  "-I"
-                  "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
-                ];
-                priority = 2;
               };
             };
           };
