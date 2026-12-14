@@ -525,7 +525,7 @@ in
       home.shellAliases = {
         dh = "gh dash";
         gp = "gh pr";
-        gr = "git push -u origin HEAD && gh pr create --fill-first --label complete-issue-on-merge --label ci:check";
+        gr = "git push -u origin HEAD && gh pr create --fill-first";
         gm = "gh pr merge --auto --delete-branch --squash";
         gpt = "gh pr list";
         gps = "gh pr status";
