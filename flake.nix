@@ -262,7 +262,7 @@
                       backups+=("$file.bak")
                     done
                     "$qmllint" --fix "$@" --max-warnings -1
-                    rm -f -- "''${backups[@]}"
+                    ${lib.getExe' pkgs.coreutils "rm"} -f -- "''${backups[@]}"
                     "$qmllint" "$@"
                   ''
                 );
