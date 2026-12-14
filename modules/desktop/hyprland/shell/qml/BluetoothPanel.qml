@@ -761,9 +761,12 @@ Item {
             visible: !panel.deviceDetail && panel.forgetAddress.length === 0
             width: parent.width
             spacing: panel.theme.spacing2
-            height: Math.max(48, panel.theme.fontSize(60))
+            height: Math.max(panel.theme.minActionTarget, ...Array.from({
+                length: deviceActionRepeater.count
+            }, (_, index) => deviceActionRepeater.itemAt(index)?.implicitHeight ?? 0))
 
             Repeater {
+                id: deviceActionRepeater
                 model: [
                     {
                         id: "BluetoothPanel.radio",
