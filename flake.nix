@@ -924,6 +924,7 @@
                   jq
                   imagemagick
                   glslang
+                  util-linux
                   (python3.withPackages (ps: [
                     ps.pyyaml
                     ps.keymap-drawer
@@ -943,6 +944,7 @@
                 node --test tests/test-lyrics-clock.js
                 node --test tests/test-notification-journal.js
                 python3 tests/test-desktop-capture.py
+                python3 tests/test-wallpaper-apply.py
                 python3 tests/test-desktop-process-safety.py
                 python3 tests/test-window-rule-contracts.py
                 python3 tests/test-shortcut-collisions.py

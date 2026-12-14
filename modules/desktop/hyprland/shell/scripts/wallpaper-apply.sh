@@ -9,7 +9,7 @@ theme="${XDG_CONFIG_HOME:-$HOME/.config}/desktop-shell/theme.json"
 runtime="${XDG_CONFIG_HOME:-$HOME/.config}/desktop-shell/runtime.json"
 wallpaper=""
 if [ -f "$theme" ]; then
-  wallpaper="$(jq -er '.wallpaper | select(type == "string" and length > 0)' "$theme")"
+  wallpaper="$(jq -er '.wallpaper | select(type == "string")' "$theme")"
 fi
 default_video="$(jq -r '.wallpaperVideoDefault // empty' "$runtime" 2>/dev/null || true)"
 [ -f "$default_video" ] || default_video=""
