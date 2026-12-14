@@ -248,7 +248,25 @@
               biome.priority = 2;
               qmlformat.priority = 1;
               qml-lint = {
-                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                command = toString (
+                  pkgs.writeShellScript "qmllint-fix" ''
+                    set -euo pipefail
+                    qmllint=${lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint"}
+                    backups=()
+                    for file in "$@"; do
+                      [[ $file == *.qml ]] || continue
+                      if [[ -e $file.bak || -L $file.bak ]]; then
+                        echo "Refusing to overwrite $file.bak" >&2
+                        exit 1
+                      fi
+                      backups+=("$file.bak")
+                    done
+                    trap 'rm -f -- "''${backups[@]}" || exit 1' EXIT
+                    trap 'exit 1' HUP INT TERM
+                    "$qmllint" --fix "$@" --max-warnings -1
+                    "$qmllint" "$@"
+                  ''
+                );
                 includes = [ "*.qml" ];
                 options = [
                   "--max-warnings"
