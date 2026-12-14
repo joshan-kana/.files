@@ -206,6 +206,13 @@ in
           description = "Clipboard history";
         }
         {
+          key = "B";
+          id = "bitwarden.toggle";
+          action = global "desktop-shell:bitwarden";
+          section = "LAUNCHERS";
+          description = "Open Bitwarden vault";
+        }
+        {
           key = "TAB";
           mods = [ "super" ];
           id = "overview.toggle";

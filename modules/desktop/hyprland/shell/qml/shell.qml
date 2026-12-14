@@ -629,7 +629,7 @@ ShellRoot {
                     keywords: entry.keywords,
                     backend: entry.backend,
                     keepAlive: entry.keepAlive === true,
-                    view: Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") ? "file://" + Quickshell.env("DESKTOP_SHELL_SOURCE_ROOT") + "/" + entry.source : entry.view
+                    view: entry.view
                 })))
         parent: modalHost.contentItem
         screen: qmlScreens.focusedScreen
@@ -850,6 +850,13 @@ ShellRoot {
         description: "Open theme picker"
         onPressed: actions.showTheme()
     }
+    GlobalShortcut {
+        appid: "desktop-shell"
+        name: "bitwarden"
+        description: "Open Bitwarden vault"
+        onPressed: actions.toggleBitwarden()
+    }
+
     GlobalShortcut {
         appid: "desktop-shell"
         name: "wallpaper"

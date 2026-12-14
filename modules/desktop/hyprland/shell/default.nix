@@ -892,16 +892,6 @@ in
           default = false;
           description = "Use the theme background instead of the underlying wallpaper for the procedural atmosphere.";
         };
-        atmosphereOpacity = lib.mkOption {
-          type = lib.types.numbers.between constraints.appearance.atmosphereOpacity.min constraints.appearance.atmosphereOpacity.max;
-          default = 0.65;
-          description = "Opacity of the procedural wallpaper atmosphere.";
-        };
-        atmosphereSpeed = lib.mkOption {
-          type = lib.types.numbers.between constraints.appearance.atmosphereSpeed.min constraints.appearance.atmosphereSpeed.max;
-          default = 1.0;
-          description = "Speed of procedural wallpaper motion.";
-        };
         wallpaperResizeMode = lib.mkOption {
           type = lib.types.enum constraints.appearance.wallpaperResizeMode.values;
           default = "crop";
@@ -1652,7 +1642,7 @@ in
           '') (entry.extraQml or [ ])}
         '') paletteIntegrations}
       '';
-      productionShellPath = "${shellRoot}/qml";
+      shellPath = "${shellRoot}/qml";
       mediaPlayerWindow = pkgs.writeShellApplication {
         name = "desktop-shell-media-player-window";
         runtimeInputs = [
@@ -1952,6 +1942,7 @@ in
             (builtins.removeAttrs entry [
               "view"
               "extraQml"
+              "source"
             ])
             // {
               view = "${shellRoot}/${entry.source}";
@@ -2006,7 +1997,6 @@ in
           busctl = lib.getExe' pkgs.systemd "busctl";
           mediaPlayerWindow = lib.getExe mediaPlayerWindow;
           lyricsResolver = lib.getExe lyricsResolver;
-          bluetoothctl = lib.getExe' pkgs.bluez "bluetoothctl";
           weatherCurl = lib.getExe pkgs.curl;
           agendaQuery = lib.getExe agendaQuery;
           agendaSetup = lib.getExe agendaSetup;
@@ -2074,19 +2064,7 @@ in
         runtimeInputs = [ pkgs.quickshell ];
         text = ''
           ${shellEnvironment}
-          exec qs --path "${productionShellPath}" "$@"
-        '';
-      };
-
-      developmentLauncher = pkgs.writeShellApplication {
-        name = "desktop-shell-dev";
-        runtimeInputs = [ pkgs.quickshell ];
-        text = ''
-          ${shellEnvironment}
-          export DESKTOP_SHELL_SOURCE_ROOT=${
-            lib.escapeShellArg (osConfig.my.paths.repoPath + "/modules/desktop/hyprland/shell")
-          }
-          exec qs --path ${lib.escapeShellArg "${osConfig.my.paths.repoPath}/modules/desktop/hyprland/shell/qml"} "$@"
+          exec qs --path "${shellPath}" "$@"
         '';
       };
 
@@ -2095,7 +2073,7 @@ in
         runtimeInputs = [ pkgs.quickshell ];
         text = ''
           ${shellEnvironment}
-          exec qs --no-duplicate --path "${productionShellPath}/lock.qml"
+          exec qs --no-duplicate --path "${shellPath}/lock.qml"
         '';
       };
 
@@ -2251,7 +2229,7 @@ in
           pkgs.losslesscut
         ];
         text = ''
-          export DESKTOP_SHELL_SHELL_PATH=${lib.escapeShellArg "${productionShellPath}"}
+          export DESKTOP_SHELL_SHELL_PATH=${lib.escapeShellArg "${shellPath}"}
           ${builtins.readFile ./scripts/open-capture.sh}
         '';
       };
@@ -2348,7 +2326,6 @@ in
         paletteSearch
         resourceProcess
         inputSettings
-        developmentLauncher
         lockCommand
         sessionCommand
         clipboardOperations
@@ -2378,6 +2355,52 @@ in
         pkgs.mpvpaper
         spectrumAnalyzer
       ];
+
+      # A standalone shell keeps its configuration even without the optional theme scope.
+      # The theme policy overrides this default with its Stylix-generated palette.
+      xdg.configFile."desktop-shell/theme.json".source = lib.mkDefault (
+        json.generate "desktop-shell-fallback-theme.json" {
+          theme = {
+            background = "#111111";
+            surface = "#1a1a1a";
+            surfaceRaised = "#242424";
+            outline = "#383838";
+            textMuted = "#909090";
+            text = "#d0d0d0";
+            textStrong = "#e5e5e5";
+            textBright = "#ffffff";
+            critical = "#ef767a";
+            warning = "#e9b96e";
+            positive = "#8dc59a";
+            accent = "#80bce6";
+            accentSecondary = "#bca7e8";
+            accentTertiary = "#86d2c7";
+            accentWarm = "#e9aa80";
+            accentWorkspace = "#80bce6";
+            accentUtility = "#bca7e8";
+            accentEnergy = "#e9b96e";
+            accentNature = "#8dc59a";
+          };
+          roles = {
+            command = "#80bce6";
+            choice = "#bca7e8";
+            adjustment = "#86d2c7";
+            readback = "#e9aa80";
+            utility = "#bca7e8";
+            search = "#e9b96e";
+            toggle = "#8dc59a";
+            progress = "#86d2c7";
+            focus = "#80bce6";
+          };
+          fonts = {
+            sans = "sans-serif";
+            serif = "serif";
+            mono = "monospace";
+          };
+          wallpaper = "";
+          tools.themeSet = "";
+        }
+      );
 
       xdg.configFile."desktop-shell/runtime.json".source = runtimeConfig;
 

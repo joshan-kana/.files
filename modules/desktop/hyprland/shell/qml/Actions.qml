@@ -248,6 +248,14 @@ QtObject {
         launcher.enterView("clipboard", true);
     }
 
+    function toggleBitwarden(): void {
+        if (launcher.externalPrompt)
+            return;
+        if (!launcher.open)
+            hideTransient("launcher");
+        launcher.enterView("bitwarden", true);
+    }
+
     function toggleOverview(): void {
         if (!overviewPanel.open)
             hideTransient("overview");

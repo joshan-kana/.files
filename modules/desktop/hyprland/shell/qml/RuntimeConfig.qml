@@ -15,10 +15,9 @@ QtObject {
     readonly property string terminal: root.configData.defaults.terminal
     readonly property string editor: root.configData.defaults.editor
     readonly property string wallpaper: root.themeAdapter.wallpaper
-    readonly property string bluetoothctl: root.configData.tools.bluetoothctl
-    readonly property string weatherCurl: Quickshell.env("DESKTOP_SHELL_WEATHER_CURL") || root.configData.tools.weatherCurl
+    readonly property string weatherCurl: root.configData.tools.weatherCurl
     readonly property string agendaSetup: root.configData.tools.agendaSetup
-    readonly property string agendaQuery: Quickshell.env("DESKTOP_SHELL_AGENDA_QUERY") || root.configData.tools.agendaQuery
+    readonly property string agendaQuery: root.configData.tools.agendaQuery
     readonly property string brightnessctl: root.configData.tools.brightnessctl
     readonly property string cliphist: root.configData.tools.cliphist
     readonly property string emojiTest: root.configData.tools.emojiTest
@@ -48,8 +47,8 @@ QtObject {
     readonly property string easyeffectsCli: root.configData.tools.easyeffectsCli
     readonly property string easyeffects: root.configData.tools.easyeffects
     readonly property string vhsControl: root.configData.tools.vhsControl
-    readonly property string sessionCommand: Quickshell.env("DESKTOP_SHELL_SESSION_COMMAND") || root.configData.tools.sessionCommand
-    readonly property string themeSet: Quickshell.env("DESKTOP_SHELL_THEME_SET") || root.themeAdapter.tools.themeSet
+    readonly property string sessionCommand: root.configData.tools.sessionCommand
+    readonly property string themeSet: root.themeAdapter.tools.themeSet
     readonly property string urlOpen: root.configData.tools.urlOpen
     readonly property string paletteSearch: root.configData.tools.paletteSearch
     readonly property string clipboardPaste: root.configData.tools.clipboardPaste
@@ -179,7 +178,7 @@ QtObject {
     }
 
     property FileView themeFile: FileView {
-        path: Quickshell.env("DESKTOP_SHELL_THEME") || root.configFile.path.replace(/runtime\.json$/, "theme.json")
+        path: root.configFile.path.replace(/runtime\.json$/, "theme.json")
         blockLoading: true
         watchChanges: true
         onFileChanged: {
