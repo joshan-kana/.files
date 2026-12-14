@@ -247,6 +247,35 @@
               prettier.priority = 1;
               biome.priority = 2;
               qmlformat.priority = 1;
+              qml-lint = {
+                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
+                includes = [ "*.qml" ];
+                options = [
+                  "--max-warnings"
+                  "0"
+                  "--ignore-settings"
+                  "--only-explicit-categories"
+                  "--syntax"
+                  "error"
+                  "--syntax.duplicate-ids"
+                  "error"
+                  "--syntax.id-quotation"
+                  "warning"
+                ];
+                priority = 2;
+              }
+              // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+                options = [
+                  "--max-warnings"
+                  "0"
+                  "-I"
+                  "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  "-I"
+                  "${pkgs.quickshell}/lib/qt-6/qml"
+                  "-I"
+                  "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
+                ];
+              };
               js-unused-locals = {
                 command = lib.getExe' pkgs.eslint "eslint";
                 includes = [ "*.js" ];
@@ -423,23 +452,6 @@
                 priority = 2;
                 # dotnet format accepts one project at a time.
                 no-positional-arg-support = true;
-              };
-            }
-            // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              qml-lint = {
-                command = lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint";
-                includes = [ "*.qml" ];
-                options = [
-                  "--max-warnings"
-                  "0"
-                  "-I"
-                  "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
-                  "-I"
-                  "${pkgs.quickshell}/lib/qt-6/qml"
-                  "-I"
-                  "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
-                ];
-                priority = 2;
               };
             };
           };
