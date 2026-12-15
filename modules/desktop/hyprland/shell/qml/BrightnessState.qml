@@ -58,9 +58,8 @@ QtObject {
         if (fields.length < 5)
             return false;
 
-        // brightnessctl -m: device,class,current,maximum,percentage.
-        // The fourth field is the maximum raw value, not the percentage.
-        const parsedPercent = parseInt(fields[4].replace("%", ""));
+        // brightnessctl -m: device,class,current,percentage,maximum.
+        const parsedPercent = parseInt(fields[3].replace("%", ""));
         if (!isFinite(parsedPercent))
             return false;
 
