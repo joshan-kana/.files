@@ -63,6 +63,12 @@ start)
     fi
     sleep 0.1
   done
+  # A delayed start must not continue recording after failure is reported.
+  systemctl --user stop "$service" || exit 1
+  rm -f -- "$config"
+  if [ "$(head -n 1 "$state" 2>/dev/null || true)" = starting ]; then
+    printf 'failed\n' >"$state"
+  fi
   printf 'Recorder did not become active\n' >&2
   exit 1
   ;;
