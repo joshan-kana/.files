@@ -7,6 +7,7 @@ import sys
 
 from dbus_next import BusType, Message, MessageType
 from dbus_next.aio import MessageBus
+from dbus_next.errors import DBusError
 
 SERVICE = "org.freedesktop.impl.portal.PermissionStore"
 PATH = "/org/freedesktop/impl/portal/PermissionStore"
@@ -103,7 +104,9 @@ async def revoke(table, resource, app):
         await asyncio.wait_for(store.call_delete_permission(table, resource, app), timeout=4)
         try:
             permissions, _ = await asyncio.wait_for(store.call_lookup(table, resource), timeout=4)
-        except Exception:
+        except DBusError as error:
+            if error.type != "org.freedesktop.portal.Error.NotFound":
+                raise
             permissions = {}
         if app in permissions:
             raise RuntimeError("Permission revocation not confirmed")
