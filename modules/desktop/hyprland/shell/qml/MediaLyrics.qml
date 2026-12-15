@@ -63,7 +63,7 @@ Item {
         focus: false
         reuseItems: true
         model: root.active && root.lyrics.hasLyrics ? root.lyrics.displayLines : []
-        currentIndex: root.untimed ? -1 : root.currentLine
+        currentIndex: root.untimed || !root.active || !root.lyrics.hasLyrics ? -1 : Math.max(0, root.currentLine)
         spacing: root.theme.spacing1
         highlightRangeMode: root.untimed ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
         preferredHighlightBegin: Math.max(0, (height - root.lineHeight) / 2)
