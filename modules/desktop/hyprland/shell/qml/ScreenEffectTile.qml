@@ -8,16 +8,15 @@ QuickSettingChip {
     required property AppearancePreferences appearance
     readonly property var descriptor: ScreenEffects.descriptor(mode)
     readonly property bool requestedEnabled: appearance.screenEffectsEnabled[mode] === true
-    readonly property bool nativeEffect: appearance.isScreenFx(mode)
-    readonly property bool effectSuspended: appearance.screenEffectsSuspended || (nativeEffect && !appearance.spatialMotionEnabled)
+    readonly property string effectStatus: appearance.screenEffectStatus(mode)
 
     icon: descriptor?.glyph || ""
     title: descriptor?.title || ""
-    readback: !requestedEnabled ? "Off" : effectSuspended ? "Suspended" : nativeEffect && !appearance.screenFxAvailable ? "Unavailable" : "On"
+    readback: effectStatus
     detailName: title + " effect settings"
     actionId: "SystemContent." + mode + "Toggle"
     detailActionId: "SystemContent." + mode + "Details"
-    active: requestedEnabled && !effectSuspended && (!nativeEffect || appearance.screenFxAvailable)
+    active: effectStatus === "On"
     checked: requestedEnabled
     switchControl: true
     primaryName: "Toggle " + title

@@ -494,6 +494,15 @@ QtObject {
     function screenEffectEnabled(mode: string): bool {
         return screenEffectKinds.includes(mode) && screenEffectsEnabled[mode] === true && !screenEffectsSuspended;
     }
+    function screenEffectStatus(mode: string): string {
+        if (!screenEffectKinds.includes(mode) || screenEffectsEnabled[mode] !== true)
+            return "Off";
+        if (screenEffectsSuspended || (isScreenFx(mode) && !spatialMotionEnabled))
+            return "Suspended";
+        if (isScreenFx(mode) && !screenFxAvailable)
+            return "Unavailable";
+        return "On";
+    }
     readonly property var screenEffectTuning: effective("screenEffectTuning")
 
     function screenEffectValues(mode: string): var {
@@ -503,15 +512,16 @@ QtObject {
     function setScreenEffect(mode: string): void {
         if (!screenEffectKinds.includes(mode))
             return;
+        const nextEnabled = !screenEffectsEnabled[mode];
         const enabled = Object.assign({}, hasOverride("screenEffectsEnabled") ? saved.overrides.screenEffectsEnabled : {}, {
-            [mode]: screenEffectsSuspended ? true : !screenEffectsEnabled[mode]
+            [mode]: nextEnabled
         });
         storeOverride("screenEffectsEnabled", enabled);
         if (isScreenFx(mode))
             screenFxApply.restart();
         else {
             vhsApply.stop();
-            applyVhs(true);
+            applyVhs(!screenEffectsSuspended || nextEnabled);
         }
     }
 

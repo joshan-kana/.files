@@ -352,6 +352,7 @@ Item {
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
     readonly property bool nativeScreenFx: appearance.isScreenFx(screenKind)
+    readonly property string screenStatus: screenTuning ? appearance.screenEffectStatus(screenKind) : ""
     readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || ["alerts", "nightLight", "spacing", "textScale", "bar", "frame", "motion", "lyrics", "input"].includes(kind)
     readonly property bool canReset: {
         if (kind === "input")
@@ -448,7 +449,7 @@ Item {
         })[kind] || "Settings"
     readonly property bool masterState: {
         if (screenTuning)
-            return appearance.screenEffectEnabled(screenKind);
+            return appearance.screenEffectsEnabled[screenKind] === true;
         switch (kind) {
         case "windows":
             return appearance.windowTransparencyEnabled;
@@ -1241,7 +1242,7 @@ Item {
             glyphFont: "Symbols Nerd Font"
             glyphColor: panel.theme.readableRoleColor(panel.foregroundRole)
             title: panel.titleText
-            detail: panel.subtitleText
+            detail: panel.screenTuning ? panel.screenStatus + " · " + panel.subtitleText : panel.subtitleText
             actions: [
                 ShellAction {
                     id: masterAction
