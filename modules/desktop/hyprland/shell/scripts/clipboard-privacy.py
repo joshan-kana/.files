@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bound sensitive clipboard copies to a short lifetime without storing payloads."""
 
+import fcntl
 import hashlib
 import os
 import re
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 LIMIT_BYTES = 8 * 1024 * 1024
@@ -58,11 +60,17 @@ def checked_selection(mime):
         proc.stdout.close()
 
 
-def schedule(mime):
+@contextmanager
+def expiry_lock():
+    """Serialize sensitive publication and expiry across helper processes."""
+    fd = os.open(expiry_directory() / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def schedule(mime, data):
     """Schedule a conditional clear before exposing the sensitive clipboard."""
-    data = sys.stdin.buffer.read(LIMIT_BYTES + 1)
-    if len(data) > LIMIT_BYTES:
-        raise ValueError("Clipboard payload too large")
     ticket = "expiry-" + secrets.token_hex(16)
     destination = expiry_directory() / ticket
     fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
@@ -97,34 +105,51 @@ def schedule(mime):
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
-    # Only the newest scheduled copy may clear the current selection.
-    fd, temporary = tempfile.mkstemp(prefix=".current-", dir=destination.parent)
-    try:
-        with os.fdopen(fd, "w") as output:
-            output.write(ticket)
-        os.replace(temporary, destination.parent / "current")
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    return ticket
+
+
+def copy(mime):
+    """Publish under the same lock used by the conditional expiry."""
+    data = sys.stdin.buffer.read(LIMIT_BYTES + 1)
+    if not 0 < len(data) <= LIMIT_BYTES:
+        raise ValueError("Invalid clipboard payload size")
+    with expiry_lock():
+        folder = expiry_directory()
+        ticket = schedule(mime, data)
+        fd, temporary = tempfile.mkstemp(prefix=".current-", dir=folder)
+        try:
+            with os.fdopen(fd, "w") as output:
+                output.write(ticket)
+            subprocess.run(["wl-copy", "--type", mime, "--sensitive"], input=data, check=True, timeout=8)
+            os.replace(temporary, folder / "current")
+        except BaseException:
+            (folder / ticket).unlink(missing_ok=True)
+            raise
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
 
 def main(args):
     """Schedule or perform an expiry without putting clipboard contents in argv."""
-    if len(args) == 2 and args[0] == "schedule" and SAFE_MIME.fullmatch(args[1]):
-        schedule(args[1])
+    if len(args) == 2 and args[0] == "copy" and SAFE_MIME.fullmatch(args[1]):
+        copy(args[1])
     elif len(args) == 3 and args[0] == "clear" and SAFE_MIME.fullmatch(args[1]) and TICKET.fullmatch(args[2]):
-        destination = expiry_directory() / args[2]
-        if destination.is_symlink():
-            raise ValueError("Invalid clipboard expiry ticket")
-        try:
-            digest = destination.read_text()
-        finally:
-            destination.unlink(missing_ok=True)
-        current = destination.parent / "current"
-        if current.is_symlink():
-            raise ValueError("Invalid clipboard expiry marker")
-        if DIGEST.fullmatch(digest) and current.is_file() and current.read_text() == args[2] and checked_selection(args[1]) == digest:
-            subprocess.run(["wl-copy", "--clear"], check=True, timeout=5)
-            current.unlink(missing_ok=True)
+        with expiry_lock():
+            destination = expiry_directory() / args[2]
+            if destination.is_symlink():
+                raise ValueError("Invalid clipboard expiry ticket")
+            try:
+                digest = destination.read_text()
+            except FileNotFoundError:
+                return
+            finally:
+                destination.unlink(missing_ok=True)
+            current = destination.parent / "current"
+            if current.is_symlink():
+                raise ValueError("Invalid clipboard expiry marker")
+            if DIGEST.fullmatch(digest) and current.is_file() and current.read_text() == args[2] and checked_selection(args[1]) == digest:
+                subprocess.run(["wl-copy", "--clear"], check=True, timeout=5)
+                current.unlink(missing_ok=True)
     else:
         raise ValueError("Invalid clipboard expiry operation")
 

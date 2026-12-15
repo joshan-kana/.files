@@ -295,6 +295,23 @@ class BitwardenContracts(unittest.TestCase):
             self.assertFalse(worker.refresh(worker.refresh_generation))
         self.assertEqual(worker.search("saved"), [entry])
 
+    def test_login_copy_preserves_whitespace(self):
+        """The exact structured login field is copied, including whitespace."""
+        item = {
+            "id": IDENT,
+            "name": "Login",
+            "type": 1,
+            "login": {"username": "  example\t", "password": "  synthetic password\n\t "},
+        }
+        worker = self.new_worker(self.adapter.metadata(item))
+        with (
+            patch.object(self.adapter, "bw", return_value=json.dumps(item)),
+            patch.object(worker, "private_copy", return_value=True) as copied,
+        ):
+            for field, value in item["login"].items():
+                self.assertTrue(worker.copy(IDENT, field))
+                copied.assert_called_with(value)
+
     def test_linked_password_field_uses_original_login_value(self):
         """A linked custom field resolves to the native login without copying an ID."""
         item = {
@@ -392,7 +409,11 @@ class BitwardenContracts(unittest.TestCase):
 
         worker.private_copy = publish
         with (
-            patch.object(self.adapter, "bw", side_effect=lambda *args, **kwargs: SECRET if args[:2] == ("get", "password") else ""),
+            patch.object(
+                self.adapter,
+                "bw",
+                side_effect=lambda *args, **kwargs: json.dumps({"login": {"password": SECRET}}) if args[:2] == ("get", "item") else "",
+            ),
             patch.object(self.adapter, "secret_storage", return_value=True),
         ):
             copy_thread = threading.Thread(target=worker.copy, args=(IDENT, "password"))
@@ -442,8 +463,8 @@ class BitwardenContracts(unittest.TestCase):
             return True
 
         def cli(*args, **_kwargs):
-            if args[:2] == ("get", "password"):
-                return SECRET
+            if args[:2] == ("get", "item"):
+                return json.dumps({"login": {"password": SECRET}})
             if args[0] == "status":
                 state = "locked" if threading.current_thread().name == "external-status" else "unlocked"
                 return json.dumps({"status": state})
@@ -489,11 +510,11 @@ class BitwardenContracts(unittest.TestCase):
         copied = []
 
         def lookup(*args, **kwargs):
-            if args[:2] == ("get", "password"):
+            if args[:2] == ("get", "item"):
                 fetching.set()
                 if not release.wait(3):
                     raise RuntimeError("Synthetic fetch never completed")
-                return SECRET
+                return json.dumps({"login": {"password": SECRET}})
             return ""
 
         worker.private_copy = lambda value: copied.append(value) or True

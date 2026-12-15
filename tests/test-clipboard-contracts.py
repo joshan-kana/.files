@@ -1,5 +1,6 @@
 """Verify private clipboard-pin storage through the command interface."""
 
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -170,23 +171,36 @@ class ClipboardContracts(unittest.TestCase):
         mime = "text/plain;charset=utf-8"
         payload = b"same synthetic password"
         commands = []
+
+        def assert_locked():
+            with (module.expiry_directory() / "lock").open("rb") as contender, self.assertRaises(BlockingIOError):
+                fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def run(args, **kwargs):
+            assert_locked()
+            commands.append(args)
+
+        def read_selection(mime):
+            assert_locked()
+            return hashlib.sha256(payload).hexdigest()
+
         with (
             patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}, clear=False),
             patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload))),
-            patch.object(module.subprocess, "run", side_effect=lambda args, **kwargs: commands.append(args)),
-            patch.object(module, "checked_selection", return_value=hashlib.sha256(payload).hexdigest()),
+            patch.object(module.subprocess, "run", side_effect=run),
+            patch.object(module, "checked_selection", side_effect=read_selection),
         ):
-            module.schedule(mime)
+            module.copy(mime)
             folder = module.expiry_directory()
             first = next(path.name for path in folder.glob("expiry-*"))
             sys.stdin.buffer.seek(0)
-            module.schedule(mime)
+            module.copy(mime)
             second = (folder / "current").read_text()
             self.assertNotEqual(first, second)
             module.main(["clear", mime, first])
-            self.assertFalse(any(command[0] == "wl-copy" for command in commands))
+            self.assertFalse(any(command == ["wl-copy", "--clear"] for command in commands))
             module.main(["clear", mime, second])
-            self.assertEqual(sum(command[0] == "wl-copy" for command in commands), 1)
+            self.assertEqual(sum(command == ["wl-copy", "--clear"] for command in commands), 1)
 
     def test_unsupported_binary_pins_are_rejected_before_storage(self):
         """A caller cannot retain an item without a supported restore format."""

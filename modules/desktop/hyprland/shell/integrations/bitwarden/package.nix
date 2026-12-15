@@ -10,7 +10,6 @@ pkgs.writeShellApplication {
     ]))
     bitwarden-cli
     libsecret
-    wl-clipboard
   ];
   text = ''
     exec python3 ${./bitwarden-adapter.py} "$@"

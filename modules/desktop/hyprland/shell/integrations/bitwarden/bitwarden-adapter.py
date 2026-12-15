@@ -926,19 +926,11 @@ class Worker:
         if not 0 < len(data) <= 8 * 1024 * 1024:
             return False
         subprocess.run(
-            ["desktop-shell-clipboard-private", "schedule", "text/plain;charset=utf-8"],
+            ["desktop-shell-clipboard-private", "copy", "text/plain;charset=utf-8"],
             input=data,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=8,
-            check=True,
-        )
-        subprocess.run(
-            ["wl-copy", "--type", "text/plain;charset=utf-8", "--sensitive"],
-            input=data,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=8,
+            timeout=30,
             check=True,
         )
         return True
@@ -957,11 +949,13 @@ class Worker:
         session = self.session
         try:
             with self.cli_lock:
-                if field in ("username", "password", "totp"):
+                if field == "totp":
                     secret = bw("get", field, ident, session=session).strip()
                 else:
                     item = json.loads(bw("get", "item", ident, session=session))
-                    if field == "notes":
+                    if field in ("username", "password"):
+                        secret = (item.get("login") or {}).get(field)
+                    elif field == "notes":
                         secret = item.get("notes")
                     elif field.startswith("uri:"):
                         index = int(field.split(":", 1)[1])
