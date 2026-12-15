@@ -220,17 +220,17 @@ let
       ];
       lyricsWordMovement = {
         min = 0.0;
-        max = 2.0;
+        max = 3.0;
         step = 0.1;
       };
       lyricsFontScale = {
         min = 0.7;
-        max = 1.8;
+        max = 2.5;
         step = 0.05;
       };
       lyricsLineSpacing = {
         min = 1.0;
-        max = 2.0;
+        max = 2.5;
         step = 0.05;
       };
       lyricsContextLines = {
@@ -240,12 +240,12 @@ let
       };
       lyricsWidth = {
         min = 0.3;
-        max = 0.95;
+        max = 1.0;
         step = 0.05;
       };
       lyricsHeight = {
         min = 0.2;
-        max = 0.8;
+        max = 1.0;
         step = 0.05;
       };
       lyricsBackdropOpacity = {
@@ -1155,7 +1155,7 @@ in
             options = {
               mode = lib.mkOption {
                 type = lib.types.enum constraints.appearance.lyricsHighlightColorMode.values;
-                default = "neutral";
+                default = "theme";
                 description = "Resolve completed lyric text from theme neutrals, the primary theme accent, or a chosen colour.";
               };
               custom = lib.mkOption {
@@ -1170,17 +1170,17 @@ in
         };
         lyricsWordMovement = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.lyricsWordMovement.min constraints.appearance.lyricsWordMovement.max;
-          default = 1.0;
+          default = 2.0;
           description = "Multiplier for word lift while timed words are sung; zero disables lift.";
         };
         lyricsFontScale = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.lyricsFontScale.min constraints.appearance.lyricsFontScale.max;
-          default = 1.0;
+          default = 1.8;
           description = "Relative lyric font size, shared by wallpaper and Now Playing.";
         };
         lyricsLineSpacing = lib.mkOption {
           type = lib.types.numbers.between constraints.appearance.lyricsLineSpacing.min constraints.appearance.lyricsLineSpacing.max;
-          default = 1.4;
+          default = 1.65;
           description = "Minimum line-height multiplier for synchronized lyrics.";
         };
         lyricsContextLines = lib.mkOption {
