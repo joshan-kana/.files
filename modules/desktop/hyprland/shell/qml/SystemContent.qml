@@ -2231,9 +2231,9 @@ FocusScope {
                 } else if (root.runtime.shellMatchesHint("AudioDeviceControl.chooser", event.key, event.modifiers)) {
                     if (!event.isAutoRepeat)
                         root.toggleSelectedAudioDeviceChooser();
-                } else if (event.key === root.runtime.shellKeyCode("controls", "BracketLeft") && root.system.trayCount > 0) {
+                } else if (root.runtime.shellMatchesHint("SystemContent.trayPrevious", event.key, event.modifiers) && root.system.trayCount > 0) {
                     root.trayIndex = (root.trayIndex - 1 + root.system.trayCount) % root.system.trayCount;
-                } else if (event.key === root.runtime.shellKeyCode("controls", "BracketRight") && root.system.trayCount > 0) {
+                } else if (root.runtime.shellMatchesHint("SystemContent.trayNext", event.key, event.modifiers) && root.system.trayCount > 0) {
                     root.trayIndex = (root.trayIndex + 1) % root.system.trayCount;
                 } else if ((event.key === root.runtime.shellKeyCode("controls", "Return") || event.key === root.runtime.shellKeyCode("controls", "Enter")) && root.system.trayCount > 0) {
                     if (!event.isAutoRepeat)

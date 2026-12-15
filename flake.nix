@@ -977,6 +977,7 @@
                 python3 tests/test-desktop-process-safety.py
                 python3 tests/test-window-rule-contracts.py
                 python3 tests/test-shortcut-collisions.py
+                node --test tests/test-controls-shortcuts.js
                 python3 tests/test-keyboard-profiles.py
                 node --test tests/test-keyboard-shortcuts.js
                 python3 tests/test-clipboard-contracts.py

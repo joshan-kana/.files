@@ -111,6 +111,8 @@ rec {
     "SystemContent.monochromeDetails" = "SHIFT+3";
     "SystemContent.musicReactive" = "4";
     "SystemContent.musicReactiveDetails" = "SHIFT+4";
+    "SystemContent.trayPrevious" = "[";
+    "SystemContent.trayNext" = "]";
     "SystemContent.scenes" = "=";
 
     "SystemContent.networkDetails" = "SHIFT+F";
