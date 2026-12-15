@@ -163,7 +163,6 @@ Item {
                 icon: modelData.action === "play" && root.media.playing ? "󰏤" : modelData.glyph
                 title: root.label(modelData.action)
                 shortcut: root.hint(modelData.action)
-                prominentAction: modelData.action === "play" && !root.compact && enabled
                 active: modelData.action === "play" && root.media.playing
                 enabled: root.canActivate(modelData.action)
                 onVisualPressedChanged: {
