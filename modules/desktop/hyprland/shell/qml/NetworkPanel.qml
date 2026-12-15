@@ -511,7 +511,7 @@ Item {
                 info.properties[field].push(value);
             }
         }
-        const current = all.find(device => device.name === detailDevice) || all.find(device => (device.properties["GENERAL.CONNECTION"] || []).includes(detailName)) || (detailDevice.length === 0 ? all.find(device => (device.properties["GENERAL.STATE"] || []).some(value => value.startsWith("100"))) : null);
+        const current = detailDevice ? all.find(device => device.name === detailDevice) : all.find(device => (device.properties["GENERAL.CONNECTION"] || []).includes(detailName));
         if (!current)
             return [];
         const values = current.properties;
@@ -577,8 +577,8 @@ Item {
         }
         const profile = savedView ? savedSelected : selectedNetwork();
         detailName = profile ? profile.name : system.networkName;
-        detailDevice = savedView && profile && profile.connected ? profile.device : "";
-        detailType = savedView && profile ? profile.label : system.wifiAvailable ? "WI-FI" : "WIRED";
+        detailDevice = savedView && profile ? (profile.connected ? profile.device : "") : profile ? wifiDeviceName : (system.connectedNetworkDevice?.name || "");
+        detailType = savedView && profile ? profile.label : profile || system.wifiConnected ? "WI-FI" : "WIRED";
         detailUuid = savedView && profile ? profile.uuid : "";
         detailConnected = profile ? Boolean(profile.connected) : system.networkConnected;
         detailRows = detailConnected ? [] : [
