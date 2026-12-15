@@ -250,9 +250,9 @@ public:
       surface.width = viewport[2];
       surface.height = viewport[3];
     }
+    if (surface.shaderFailures >= 3)
+      return false;
     if (!surface.program) {
-      if (surface.shaderFailures >= 3)
-        return false;
       surface.program = createProgram(fragmentSource);
       if (!surface.program) {
         ++surface.shaderFailures;
@@ -298,14 +298,40 @@ public:
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
 
-    if (!surface.current)
+    bool copied = true;
+    if (!surface.current) {
       createTexture(surface.current, surface.width, surface.height);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, surface.current);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, surface.width,
-                        surface.height);
+      copied = surface.current != 0 && glGetError() == GL_NO_ERROR;
+    }
+    if (copied) {
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D, surface.current);
+      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, surface.width,
+                          surface.height);
+      copied = glGetError() == GL_NO_ERROR;
+    }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, previousReadFramebuffer);
+    if (!copied) {
+      glBindTexture(GL_TEXTURE_2D, previousTexture);
+      glActiveTexture(previousActiveTexture);
+      if (blending)
+        glEnable(GL_BLEND);
+      if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+      if (surface.current)
+        glDeleteTextures(1, &surface.current);
+      surface.current = 0;
+      ++surface.shaderFailures;
+      if (surface.shaderFailures < 3)
+        scheduleFrame(monitorId);
+      else
+        reportShaderFailure();
+      return false;
+    }
+    surface.shaderFailures = 0;
+    if (failureReported)
+      clearShaderFailure();
 
     glUseProgram(surface.program);
     glBindVertexArray(surface.vao);
@@ -695,11 +721,13 @@ private:
             const auto count =
                 recv(self.audioFd, buffer.data(), buffer.size(), MSG_DONTWAIT);
             if (count <= 0) {
-              if (count == 0) {
-                self.disconnectAudio();
-                if (self.retry)
-                  wl_event_source_timer_update(self.retry, 1500);
-              }
+              if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                break;
+              if (count < 0 && errno == EINTR)
+                continue;
+              self.disconnectAudio();
+              if (self.retry)
+                wl_event_source_timer_update(self.retry, 1500);
               break;
             }
             self.pending.append(buffer.data(), count);
@@ -715,6 +743,11 @@ private:
           return 0;
         },
         this);
+    if (!audioSource) {
+      disconnectAudio();
+      if (retry)
+        wl_event_source_timer_update(retry, 1500);
+    }
   }
 
   bool controlBound = false;
