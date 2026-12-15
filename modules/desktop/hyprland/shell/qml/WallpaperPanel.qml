@@ -647,6 +647,93 @@ Item {
     property StdioCollector applyError: StdioCollector {}
     property string lastOperationLog: ""
 
+    property var thumbnailEntries: []
+
+    function dispatchThumbnails(): void {
+        if (!runtime.wallpaperLibrary.length)
+            return;
+        for (let i = 0; i < thumbnailWorkers.count; ++i) {
+            const worker = thumbnailWorkers.itemAt(i) as ThumbnailWorker;
+            if (!worker || worker.path.length > 0)
+                continue;
+            let candidate = null;
+            let animated = false;
+            let priority = Infinity;
+            for (const entry of thumbnailEntries) {
+                if (!entry)
+                    continue;
+                for (const motionPreview of [false, true]) {
+                    if (motionPreview ? !entry.motionPending || !entry.previewActive || !open || view !== "gallery" : !entry.posterPending)
+                        continue;
+                    let inFlight = false;
+                    for (let j = 0; j < thumbnailWorkers.count; ++j) {
+                        const other = thumbnailWorkers.itemAt(j) as ThumbnailWorker;
+                        if (other && other.path === entry.modelData && other.animated === motionPreview)
+                            inFlight = true;
+                    }
+                    if (inFlight)
+                        continue;
+                    const rank = (entry.current ? 0 : entry.previewActive ? 2 : 4) + Number(motionPreview);
+                    if (rank < priority) {
+                        candidate = entry;
+                        animated = motionPreview;
+                        priority = rank;
+                    }
+                }
+            }
+            if (candidate)
+                worker.start(candidate.modelData, animated);
+        }
+    }
+
+    function completeThumbnail(path: string, animated: bool, result: string): void {
+        for (const entry of thumbnailEntries) {
+            if (!entry || entry.modelData !== path)
+                continue;
+            if (animated) {
+                entry.motionPending = false;
+                if (entry.previewActive && open && view === "gallery")
+                    entry.motionPosterPath = result;
+            } else {
+                entry.posterPending = false;
+                entry.posterPath = result;
+            }
+        }
+        Qt.callLater(dispatchThumbnails);
+    }
+
+    // Gallery delegates enqueue work without owning decoder processes. The
+    // bounded pool survives scrolling; discarded delegates need no queued work.
+    Repeater {
+        id: thumbnailWorkers
+        model: 2
+        delegate: ThumbnailWorker {}
+        onItemAdded: Qt.callLater(panel.dispatchThumbnails)
+    }
+
+    component ThumbnailWorker: Item {
+        id: worker
+        property string path: ""
+        property bool animated: false
+
+        function start(path: string, animated: bool): void {
+            worker.path = path;
+            worker.animated = animated;
+            decoder.exec([panel.runtime.wallpaperLibrary, animated ? "thumbnail-animated" : "thumbnail", path]);
+        }
+
+        Process {
+            id: decoder
+            stdout: StdioCollector {
+                id: output
+            }
+            onExited: (code, status) => {
+                panel.completeThumbnail(worker.path, worker.animated, code === 0 ? output.text.trim() : "");
+                worker.path = "";
+            }
+        }
+    }
+
     property Process listProcess: Process {
         stdout: panel.listOutput
         stderr: panel.listError
@@ -1027,52 +1114,45 @@ Item {
                     readonly property bool previewActive: current || cardPress.pointerHovered
                     property string posterPath: ""
                     property string motionPosterPath: ""
-                    property StdioCollector motionPosterOutput: StdioCollector {}
-                    property Process motionPosterProcess: Process {
-                        stdout: entry.motionPosterOutput
-                        onExited: (code, status) => {
-                            if (code === 0 && entry.previewActive)
-                                entry.motionPosterPath = entry.motionPosterOutput.text.trim();
+                    property bool posterPending: true
+                    property bool motionPending: false
+
+                    function refreshMotionPreview(): void {
+                        if (previewActive && animatedFile && panel.open && panel.view === "gallery" && motionPosterPath.length === 0)
+                            motionPreviewDebounce.restart();
+                        else {
+                            motionPreviewDebounce.stop();
+                            motionPending = false;
                         }
+                        Qt.callLater(panel.dispatchThumbnails);
                     }
+
                     Timer {
                         id: motionPreviewDebounce
                         interval: 220
                         onTriggered: {
-                            if (entry.animatedFile && entry.previewActive && panel.open && panel.view === "gallery" && panel.runtime.wallpaperLibrary.length > 0 && !entry.motionPosterProcess.running && entry.motionPosterPath.length === 0)
-                                entry.motionPosterProcess.exec([panel.runtime.wallpaperLibrary, "thumbnail-animated", entry.modelData]);
+                            entry.motionPending = true;
+                            panel.dispatchThumbnails();
                         }
                     }
-                    onPreviewActiveChanged: {
-                        if (previewActive && animatedFile && panel.open && motionPosterPath.length === 0)
-                            motionPreviewDebounce.restart();
-                        else
-                            motionPreviewDebounce.stop();
-                    }
+                    onPreviewActiveChanged: refreshMotionPreview()
                     Connections {
                         target: panel
                         function onOpenChanged(): void {
-                            if (panel.open && entry.previewActive && entry.animatedFile && entry.motionPosterPath.length === 0)
-                                motionPreviewDebounce.restart();
-                            if (!panel.open) {
-                                motionPreviewDebounce.stop();
+                            if (!panel.open)
                                 entry.motionPosterPath = "";
-                            }
+                            entry.refreshMotionPreview();
                         }
-                    }
-                    property StdioCollector posterOutput: StdioCollector {}
-                    property Process posterProcess: Process {
-                        stdout: entry.posterOutput
-                        onExited: (code, status) => {
-                            if (code === 0)
-                                entry.posterPath = entry.posterOutput.text.trim();
+                        function onViewChanged(): void {
+                            entry.refreshMotionPreview();
                         }
                     }
                     Component.onCompleted: {
-                        if (panel.runtime.wallpaperLibrary.length > 0)
-                            posterProcess.exec([panel.runtime.wallpaperLibrary, "thumbnail", modelData]);
-                        if (previewActive && animatedFile && panel.open && motionPosterPath.length === 0)
-                            motionPreviewDebounce.restart();
+                        panel.thumbnailEntries.push(entry);
+                        refreshMotionPreview();
+                    }
+                    Component.onDestruction: {
+                        panel.thumbnailEntries = panel.thumbnailEntries.filter(candidate => candidate !== entry);
                     }
 
                     width: gallery.cellWidth
