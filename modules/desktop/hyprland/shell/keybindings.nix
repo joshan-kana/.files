@@ -115,6 +115,8 @@ rec {
     "SystemContent.trayNext" = "]";
     "SystemContent.shakeToggle" = "'";
     "SystemContent.shakeDetails" = "SHIFT+'";
+    "SystemContent.motionBlurToggle" = "\\";
+    "SystemContent.motionBlurDetails" = "SHIFT+\\";
     "SystemContent.scenes" = "=";
 
     "SystemContent.networkDetails" = "SHIFT+F";

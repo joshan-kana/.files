@@ -488,7 +488,7 @@ QtObject {
     readonly property var screenEffectKinds: runtime.constraints.appearance.screenEffectsEnabled.keys
     readonly property var shaderEffectKinds: screenEffectKinds.filter(mode => !isScreenFx(mode))
     function isScreenFx(mode: string): bool {
-        return mode === "shake";
+        return mode === "shake" || mode === "motionBlur";
     }
     readonly property bool vhsEnabled: screenEffectEnabled("vhs")
     function screenEffectEnabled(mode: string): bool {
@@ -499,7 +499,7 @@ QtObject {
             return "Off";
         if (screenEffectsSuspended || (isScreenFx(mode) && !spatialMotionEnabled))
             return "Suspended";
-        if (isScreenFx(mode) && !screenFxAvailable)
+        if (isScreenFx(mode) && !(mode === "motionBlur" ? motionBlurAvailable : screenFxAvailable))
             return "Unavailable";
         return "On";
     }
@@ -1087,8 +1087,16 @@ QtObject {
         printErrors: false
         onFileChanged: reload()
     }
+    property FileView motionBlurFailure: FileView {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/desktop-hyprland-blur-failed-" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
     readonly property bool screenFxReady: screenFxReadiness.text().trim() === "ready"
     readonly property bool screenFxAvailable: screenFxReady && screenFxCommandAvailable && screenFxFailure.text().trim() !== "failed"
+    readonly property bool motionBlurAvailable: screenFxReady && screenFxCommandAvailable && motionBlurFailure.text().trim() !== "failed"
     property bool screenFxCommandAvailable: true
     property bool screenFxQueued: false
     property StdioCollector screenFxOutput: StdioCollector {}
@@ -1127,7 +1135,8 @@ QtObject {
 
     function screenFxCommand(): var {
         const shake = screenEffectValues("shake");
-        const commands = [["shake", screenEffectEnabled("shake") && spatialMotionEnabled ? 1 : 0], ["strength", shake.strength], ["sensitivity", shake.sensitivity], ["minimumBass", shake.minimumBass], ["decay", shake.decay]].map(([name, value]) => name + " " + value);
+        const blur = screenEffectValues("motionBlur");
+        const commands = [["shake", screenEffectEnabled("shake") && spatialMotionEnabled ? 1 : 0], ["blur", screenEffectEnabled("motionBlur") && spatialMotionEnabled ? 1 : 0], ["strength", shake.strength], ["sensitivity", shake.sensitivity], ["minimumBass", shake.minimumBass], ["decay", shake.decay], ["exposure", blur.exposure]].map(([name, value]) => name + " " + value);
         return [runtime.hyprlandPluginControl, commands.join(";")];
     }
 
