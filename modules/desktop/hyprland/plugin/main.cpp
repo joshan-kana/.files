@@ -60,6 +60,7 @@ struct Surface {
   GLuint program = 0;
   GLuint vao = 0;
   GLuint current = 0;
+  GLuint captureFramebuffer = 0;
   int width = 0;
   int height = 0;
   unsigned int shaderFailures = 0;
@@ -107,20 +108,24 @@ public:
           auto &ctx = e.context->get();
           if (ctx.m_mode != Render::RENDER_MODE_NORMAL || ctx.readOnlyEffects())
             return;
-          for (const auto id : staleMonitors) {
-            auto it = surfaces.find(id);
-            if (it != surfaces.end()) {
-              release(it->second);
-              surfaces.erase(it);
+          if (!staleMonitors.empty()) {
+            for (const auto id : staleMonitors) {
+              auto it = surfaces.find(id);
+              if (it != surfaces.end()) {
+                release(it->second);
+                surfaces.erase(it);
+              }
             }
+            staleMonitors.clear();
+            syncShaderFailure();
           }
-          staleMonitors.clear();
           if ((shake && active()) || surfaces.contains(e.monitor->m_id))
             ctx.m_pass.add(makeUnique<EffectPass>(*this, e.monitor->m_id));
         });
     monitorRemoved = Event::bus()->m_events.monitor.removed.listen(
         [this](const PHLMONITOR &monitor) {
           staleMonitors.insert(monitor->m_id);
+          syncShaderFailure();
           scheduleFrames();
         });
     retry = wl_event_loop_add_timer(
@@ -215,9 +220,12 @@ public:
     if (!wasShake && shake) {
       for (auto &entry : surfaces)
         entry.second.shaderFailures = 0;
-      clearShaderFailure();
+      syncShaderFailure();
     }
     if (!shake) {
+      for (auto &entry : surfaces)
+        entry.second.shaderFailures = 0;
+      syncShaderFailure();
       impacts.fill({});
       bassBaseline = 0.0f;
       lastBassEnergy = 0.0f;
@@ -233,7 +241,7 @@ public:
   bool draw(MONITORID monitorId) {
     if (!shake || !active()) {
       const auto it = surfaces.find(monitorId);
-      if (it != surfaces.end()) {
+      if (it != surfaces.end() && it->second.shaderFailures < 3) {
         release(it->second);
         surfaces.erase(it);
       }
@@ -247,6 +255,7 @@ public:
       return false;
     if (surface.width != viewport[2] || surface.height != viewport[3]) {
       release(surface);
+      syncShaderFailure();
       surface.width = viewport[2];
       surface.height = viewport[3];
     }
@@ -264,8 +273,6 @@ public:
       }
       surface.shaderFailures = 0;
       glGenVertexArrays(1, &surface.vao);
-      if (failureReported)
-        clearShaderFailure();
     }
 
     const auto now = Clock::now();
@@ -298,18 +305,18 @@ public:
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
 
-    bool copied = true;
-    if (!surface.current) {
-      createTexture(surface.current, surface.width, surface.height);
-      copied = surface.current != 0 && glGetError() == GL_NO_ERROR;
-    }
+    bool copied = surface.current ||
+                  createTexture(surface, surface.width, surface.height);
     if (copied) {
       glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-      glActiveTexture(GL_TEXTURE0);
-      glBindTexture(GL_TEXTURE_2D, surface.current);
-      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, surface.width,
-                          surface.height);
-      copied = glGetError() == GL_NO_ERROR;
+      copied = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) ==
+               GL_FRAMEBUFFER_COMPLETE;
+      if (copied) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, surface.current);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, surface.width,
+                            surface.height);
+      }
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, previousReadFramebuffer);
     if (!copied) {
@@ -319,9 +326,7 @@ public:
         glEnable(GL_BLEND);
       if (scissor)
         glEnable(GL_SCISSOR_TEST);
-      if (surface.current)
-        glDeleteTextures(1, &surface.current);
-      surface.current = 0;
+      releaseCapture(surface);
       ++surface.shaderFailures;
       if (surface.shaderFailures < 3)
         scheduleFrame(monitorId);
@@ -330,8 +335,6 @@ public:
       return false;
     }
     surface.shaderFailures = 0;
-    if (failureReported)
-      clearShaderFailure();
 
     glUseProgram(surface.program);
     glBindVertexArray(surface.vao);
@@ -541,15 +544,42 @@ private:
     failureReported = false;
   }
 
-  static void createTexture(GLuint &texture, int width, int height) {
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
+  void syncShaderFailure() {
+    const bool failed = std::any_of(
+        surfaces.begin(), surfaces.end(), [this](const auto &entry) {
+          return !staleMonitors.contains(entry.first) &&
+                 entry.second.shaderFailures >= 3;
+        });
+    if (failed)
+      reportShaderFailure();
+    else if (failureReported)
+      clearShaderFailure();
+  }
+
+  static bool createTexture(Surface &surface, int width, int height) {
+    glGenTextures(1, &surface.current);
+    if (!surface.current)
+      return false;
+    glBindTexture(GL_TEXTURE_2D, surface.current);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, nullptr);
+
+    glGenFramebuffers(1, &surface.captureFramebuffer);
+    if (!surface.captureFramebuffer)
+      return false;
+    GLint previousDrawFramebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, surface.captureFramebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, surface.current, 0);
+    const bool complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) ==
+                          GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer);
+    return complete;
   }
 
   static GLuint compile(GLenum kind, const char *source) {
@@ -600,13 +630,21 @@ private:
     return program;
   }
 
+  static void releaseCapture(Surface &surface) {
+    if (surface.captureFramebuffer)
+      glDeleteFramebuffers(1, &surface.captureFramebuffer);
+    if (surface.current)
+      glDeleteTextures(1, &surface.current);
+    surface.captureFramebuffer = 0;
+    surface.current = 0;
+  }
+
   static void release(Surface &surface) {
     if (surface.program)
       glDeleteProgram(surface.program);
     if (surface.vao)
       glDeleteVertexArrays(1, &surface.vao);
-    if (surface.current)
-      glDeleteTextures(1, &surface.current);
+    releaseCapture(surface);
     surface = {};
   }
 

@@ -1045,7 +1045,22 @@ QtObject {
     property Timer screenFxApply: Timer {
         interval: 65
         repeat: false
-        onTriggered: appearance.applyScreenFx()
+        onTriggered: {
+            screenFxRetry.stop();
+            screenFxRetryCount = 0;
+            appearance.applyScreenFx();
+        }
+    }
+    property int screenFxRetryCount: 0
+    property Timer screenFxRetry: Timer {
+        interval: Math.min(2000, 250 * Math.pow(2, appearance.screenFxRetryCount))
+        repeat: false
+        onTriggered: {
+            if (!appearance.screenFxReady)
+                return;
+            appearance.screenFxRetryCount++;
+            appearance.applyScreenFx();
+        }
     }
 
     property FileView screenFxFailure: FileView {
@@ -1070,7 +1085,13 @@ QtObject {
     property Process screenFxProcess: Process {
         stdout: appearance.screenFxOutput
         onExited: (exitCode, exitStatus) => {
-            appearance.screenFxCommandAvailable = exitCode === 0 && appearance.screenFxOutput.text.trim() === "ok";
+            const success = exitCode === 0 && appearance.screenFxOutput.text.trim() === "ok";
+            appearance.screenFxCommandAvailable = success;
+            if (success) {
+                appearance.screenFxRetry.stop();
+                appearance.screenFxRetryCount = 0;
+            } else if (appearance.screenFxReady && appearance.screenFxRetryCount < 3)
+                appearance.screenFxRetry.restart();
             if (appearance.screenFxQueued) {
                 appearance.screenFxQueued = false;
                 appearance.screenFxApply.restart();
@@ -1080,6 +1101,8 @@ QtObject {
 
     onScreenEffectsSuspendedChanged: applyScreenFx()
     onScreenFxReadyChanged: {
+        screenFxRetry.stop();
+        screenFxRetryCount = 0;
         if (screenFxReady) {
             screenFxCommandAvailable = true;
             screenFxApply.restart();
