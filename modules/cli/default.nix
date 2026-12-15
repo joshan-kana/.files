@@ -521,8 +521,8 @@ in
   };
 
   velaTui = _: {
-    home = { pkgs, ... }: {
-      home.packages = [ pkgs.vela-tui ];
+    home = _: {
+      programs.vela-tui = { };
       home.shellAliases.yt = "vela-tui";
     };
   };
