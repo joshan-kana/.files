@@ -10,6 +10,10 @@ pausedFile="$runtimeDir/screen-effects-paused-$session"
 cacheDir="$runtimeDir/screen-compositions-$session"
 umask 077
 mkdir -p "$runtimeDir"
+# Emergency-off must also stop native effects when the shell is absent.
+if [[ "$command" == emergency-off ]]; then
+  desktop-hyprland-control 'shake 0' >/dev/null 2>&1 || :
+fi
 exec 9>"$runtimeDir/screen-effects.lock"
 flock -x 9
 
@@ -42,9 +46,7 @@ verifyConfig() {
 }
 
 managedShader() {
-  [[ "$1" == "$cacheDir/"* || "$1" == "$runtimeDir/vhs.frag/"* ||
-    "$1" == "$runtimeDir/crt.frag/"* || "$1" == "$runtimeDir/glitch.frag/"* ||
-    "$1" == "$runtimeDir/monochrome.frag/"* || "$1" == "$runtimeDir/comfort.frag/"* ]]
+  [[ "$1" == "$cacheDir/"* ]]
 }
 
 restoreOriginal() {
@@ -80,6 +82,7 @@ resume)
 emergency-off)
   [[ $# == 1 ]] || exit 2
   printf 'suspended\n' >"$pausedFile"
+  # Emergency shutdown must work even when the shell UI is not running.
   restoreOriginal
   exit 0
   ;;

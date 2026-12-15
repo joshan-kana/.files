@@ -351,6 +351,7 @@ Item {
     readonly property bool spectrumTuning: kind === "spectrum"
     readonly property bool screenTuning: kind.startsWith("screen.")
     readonly property string screenKind: screenTuning ? kind.slice("screen.".length) : ""
+    readonly property bool nativeScreenFx: appearance.isScreenFx(screenKind)
     readonly property bool hasReset: hasBlur || spectrumTuning || reactiveTuning || screenTuning || ["alerts", "nightLight", "spacing", "textScale", "bar", "frame", "motion", "lyrics", "input"].includes(kind)
     readonly property bool canReset: {
         if (kind === "input")
@@ -611,7 +612,7 @@ Item {
         if (reactiveTuning)
             return appearance.reactiveParameters;
         if (screenTuning)
-            return ScreenEffects.parameters(screenKind, runtime.constraints.appearance.screenEffectTuning);
+            return ScreenEffects.parameters(screenKind, runtime.constraints.appearance.screenEffectTuning, runtime.constraints.appearance.screenFxTuning);
         if (spectrumTuning)
             return appearance.spectrumParameters;
         if (kind === "lyrics")
@@ -991,12 +992,12 @@ Item {
         }
     ]
 
-    readonly property int choiceCount: kind === "spacing" ? 3 : screenTuning ? 3 : spectrumTuning ? spectrumDetails.choiceCount : kind === "nightLight" ? nightModes.count + nightDays.count + nightPauses.count : reactiveTuning ? reactivePresets.count + reactiveEmphases.count : kind === "alerts" ? alertPauses.count + quietDays.count : kind === "power" ? powerProfiles.count : kind === "stay" ? stayDurations.count : 0
+    readonly property int choiceCount: kind === "spacing" ? 3 : screenTuning && !nativeScreenFx ? 3 : spectrumTuning ? spectrumDetails.choiceCount : kind === "nightLight" ? nightModes.count + nightDays.count + nightPauses.count : reactiveTuning ? reactivePresets.count + reactiveEmphases.count : kind === "alerts" ? alertPauses.count + quietDays.count : kind === "power" ? powerProfiles.count : kind === "stay" ? stayDurations.count : 0
 
     function activateNumber(number: int): bool {
         let repeater = null;
         let index = number - 1;
-        if (screenTuning) {
+        if (screenTuning && !nativeScreenFx) {
             const choice = screenPresets.itemAt(index) as ShellChoice;
             if (!choice)
                 return false;
@@ -1556,7 +1557,7 @@ Item {
             }
 
             Column {
-                visible: panel.screenTuning
+                visible: panel.screenTuning && !panel.nativeScreenFx
                 width: parent.width
                 spacing: panel.theme.spacing2
                 Row {
@@ -1564,7 +1565,7 @@ Item {
                     spacing: panel.theme.spacing2
                     Repeater {
                         id: screenPresets
-                        model: ["Subtle", "Default", "Intense"]
+                        model: panel.nativeScreenFx ? [] : ["Subtle", "Default", "Intense"]
                         delegate: ShellChoice {
                             required property int index
                             required property string modelData

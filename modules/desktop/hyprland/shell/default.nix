@@ -32,7 +32,28 @@ let
         "glitch"
         "monochrome"
         "comfort"
+        "shake"
       ];
+      screenFxTuning = {
+        shake = {
+          strength = {
+            min = 0.15;
+            max = 5.0;
+          };
+          sensitivity = {
+            min = 0.4;
+            max = 3.0;
+          };
+          minimumBass = {
+            min = 0.1;
+            max = 0.95;
+          };
+          decay = {
+            min = 0.05;
+            max = 0.5;
+          };
+        };
+      };
       screenEffectTuning = {
         intensity = {
           min = 0.0;
@@ -1060,7 +1081,28 @@ in
                     default = { };
                     description = "Independent ${mode} screen effect parameters.";
                   }
-                );
+                )
+              // (lib.mapAttrs (
+                mode: parameters:
+                lib.mkOption {
+                  type = lib.types.submodule {
+                    options = lib.mapAttrs (
+                      parameter: bounds:
+                      lib.mkOption {
+                        type = lib.types.numbers.between bounds.min bounds.max;
+                        default = lib.getAttr parameter {
+                          strength = 1.9;
+                          sensitivity = 1.85;
+                          minimumBass = 0.65;
+                          decay = 0.11;
+                        };
+                        description = "Tuning parameter for the ${mode} screen effect.";
+                      }
+                    ) parameters;
+                  };
+                  default = { };
+                }
+              ) constraints.appearance.screenFxTuning);
           };
           default = { };
           description = "Per-effect fullscreen post-processing tuning.";
@@ -1847,6 +1889,12 @@ in
         '';
       };
 
+      hyprlandPluginControl = pkgs.writeShellApplication {
+        name = "desktop-hyprland-control";
+        runtimeInputs = [ pkgs.socat ];
+        text = builtins.readFile ./scripts/hyprland-plugin-control.sh;
+      };
+
       vhsControl = pkgs.writeShellApplication {
         name = "desktop-shell-vhs";
         runtimeInputs = [
@@ -1856,6 +1904,7 @@ in
           pkgs.python3
           pkgs.glslang
           pkgs.util-linux
+          hyprlandPluginControl
           osConfig.programs.hyprland.package
         ];
         text = ''
@@ -2030,6 +2079,7 @@ in
               '';
             }
           );
+          hyprlandPluginControl = lib.getExe hyprlandPluginControl;
           vhsControl = lib.getExe vhsControl;
           sessionCommand = lib.getExe sessionCommand;
           urlOpen = lib.getExe' pkgs.xdg-utils "xdg-open";

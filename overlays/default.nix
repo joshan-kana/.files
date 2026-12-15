@@ -11,6 +11,7 @@ _: {
     ./cosmic-noir-icons
     ./gh-dash
     ./hypr-persist
+    ./hyprland
     ./gimp
     ./gtksourceview
     ./x42-plugins
@@ -42,6 +43,7 @@ _: {
     ./linear
     ./libreoffice
     ./desktop-shell-spectrum
+    ./desktop-hyprland-plugin
     ./desktop-shell-visuals
     ./onlyoffice
     ./notion

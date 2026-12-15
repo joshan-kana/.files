@@ -38,6 +38,29 @@ const definitions = {
       artifacts: { title: "Data faults", description: "Random signal breaks" },
     },
   },
+  shake: {
+    title: "Screen shake",
+    glyph: "\u{F0566}",
+    description: "Shake the screen on bass hits",
+    parameters: {
+      strength: {
+        title: "Shake strength",
+        description: "How far the screen moves with each hit",
+      },
+      sensitivity: {
+        title: "Beat sensitivity",
+        description: "How distinctly a bass attack must rise to trigger",
+      },
+      minimumBass: {
+        title: "Minimum bass level",
+        description: "Ignore bass that is too quiet to move the screen",
+      },
+      decay: {
+        title: "Shake decay",
+        description: "How quickly the camera settles after a hit",
+      },
+    },
+  },
   comfort: {
     title: "Screen comfort",
     glyph: "󰌵",
@@ -76,21 +99,39 @@ const modes = Object.keys(definitions);
 function descriptor(mode) {
   return definitions[mode] || null;
 }
-function parameters(mode, bounds) {
+function parameters(mode, bounds, fxBounds) {
   const description = descriptor(mode);
   if (!description) return [];
   return Object.entries(description.parameters).map(([key, metadata]) => {
-    const limits = bounds[key];
+    const limits = (fxBounds?.[mode] || bounds)[key];
+    const fx = mode === "shake";
+    const percent = key === "exposure" || key === "minimumBass";
+    const duration = key === "decay";
+    const scale = percent
+      ? 100
+      : duration
+        ? 1000
+        : fx || key === "speed"
+          ? 1
+          : 100;
+    const step = percent ? 5 : duration ? 10 : fx || key === "speed" ? 0.05 : 5;
+    const suffix = percent
+      ? "%"
+      : duration
+        ? " ms"
+        : fx || key === "speed"
+          ? "×"
+          : "%";
     return {
       key: `screen.${mode}.${key}`,
       name: key,
       title: metadata.title,
       description: metadata.description,
-      minimum: limits.min * (key === "speed" ? 1 : 100),
-      maximum: limits.max * (key === "speed" ? 1 : 100),
-      step: key === "speed" ? 0.05 : 5,
-      scale: key === "speed" ? 1 : 100,
-      suffix: key === "speed" ? "×" : "%",
+      minimum: limits.min * scale,
+      maximum: limits.max * scale,
+      step,
+      scale,
+      suffix,
     };
   });
 }

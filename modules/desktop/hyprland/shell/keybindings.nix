@@ -113,6 +113,8 @@ rec {
     "SystemContent.musicReactiveDetails" = "SHIFT+4";
     "SystemContent.trayPrevious" = "[";
     "SystemContent.trayNext" = "]";
+    "SystemContent.shakeToggle" = "'";
+    "SystemContent.shakeDetails" = "SHIFT+'";
     "SystemContent.scenes" = "=";
 
     "SystemContent.networkDetails" = "SHIFT+F";
