@@ -669,8 +669,17 @@ QtObject {
         // Normally all three old cards remain until their exit completes.
         for (let i = popups.count - 1; i >= 0 && popups.count > maxToasts * 2 * Math.max(1, Quickshell.screens.length); --i) {
             if (popups.get(i).phase === "closing")
-                popups.remove(i);
+                removePopup(i);
         }
+    }
+
+    function removePopup(index: int): void {
+        const notification = popups.get(index).notification;
+        const key = recordKey(notification);
+        const recorded = !!key && liveById[key] === notification && journal.some(record => record.recordId === key);
+        popups.remove(index);
+        if (isLive(notification) && !NotificationSemantics.retainActionsForActivity(notification, recorded))
+            notification.expire();
     }
 
     function showPopup(notification): void {
@@ -721,15 +730,7 @@ QtObject {
             for (let i = root.popups.count - 1; i >= 0; --i) {
                 const item = root.popups.get(i);
                 if (item.phase === "closing" && item.removeAt <= now) {
-                    // A ListModel.get() wrapper becomes invalid once its row
-                    // is removed; capture every value before removal.
-                    const notification = item.notification;
-                    const key = root.recordKey(notification);
-                    const recorded = !!key && root.journal.some(record => record.recordId === key);
-                    const expire = !NotificationSemantics.retainActionsForActivity(notification, recorded);
-                    root.popups.remove(i);
-                    if (expire && root.isLive(notification))
-                        notification.expire();
+                    root.removePopup(i);
                 } else if (item.phase === "visible" && !item.paused && item.expires > 0 && item.expires <= now) {
                     root.popups.setProperty(i, "phase", "closing");
                     root.popups.setProperty(i, "removeAt", now + 220);
@@ -762,9 +763,7 @@ QtObject {
             const item = popups.get(i);
             const notification = item.notification;
             if (notification && NotificationSemantics.groupKey(notification) === groupKey && (!ordinaryOnly || notification.urgency !== NotificationUrgency.Critical)) {
-                popups.remove(i);
-                if ((notification.transient || !recordKey(notification)) && isLive(notification))
-                    notification.expire();
+                removePopup(i);
             }
         }
         rebalancePopups(Date.now());
@@ -777,9 +776,7 @@ QtObject {
             const item = popups.get(i);
             const notification = item.notification;
             if (item.outputName === outputName && notification && notification.urgency !== NotificationUrgency.Critical) {
-                popups.remove(i);
-                if (notification.transient && isLive(notification))
-                    notification.expire();
+                removePopup(i);
             }
         }
         rebalancePopups(Date.now());
@@ -792,9 +789,7 @@ QtObject {
             const item = popups.get(i);
             const notification = item.notification;
             if (notification && notification.urgency !== NotificationUrgency.Critical) {
-                popups.remove(i);
-                if (notification.transient && isLive(notification))
-                    notification.expire();
+                removePopup(i);
             }
         }
         rebalancePopups(Date.now());
@@ -804,12 +799,8 @@ QtObject {
 
     function hidePopup(notification): void {
         if (!notification) {
-            for (let i = 0; i < popups.count; ++i) {
-                const item = popups.get(i);
-                if (isLive(item.notification) && (item.notification.transient || !recordKey(item.notification)))
-                    item.notification.expire();
-            }
-            popups.clear();
+            for (let i = popups.count - 1; i >= 0; --i)
+                removePopup(i);
         } else {
             const now = Date.now();
             for (let i = 0; i < popups.count; ++i) {
