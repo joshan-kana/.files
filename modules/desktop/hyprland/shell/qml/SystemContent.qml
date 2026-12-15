@@ -1463,6 +1463,17 @@ FocusScope {
                             appearance: root.appearance
                             onDetailsRequested: root.openSetting("screen." + mode)
                         }
+
+                        ScreenEffectTile {
+                            mode: "motionBlur"
+                            width: visualTiles.cellWidth(this)
+                            height: visualTiles.cellHeight(this, root.dashboardTileHeight)
+                            runtime: root.runtime
+                            theme: root.theme
+                            motion: root.motion
+                            appearance: root.appearance
+                            onDetailsRequested: root.openSetting("screen." + mode)
+                        }
                     }
                 }
             }
