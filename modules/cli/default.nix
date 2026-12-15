@@ -526,7 +526,7 @@ in
         dh = "gh dash";
         gp = "gh pr";
         gr = "git push -u origin HEAD && gh pr create --fill-first";
-        grc = "gr --label complete-issue-on-merge";
+        grc = "gr --label sync-status";
         gm = "gh pr merge --auto --delete-branch --squash";
         gpt = "gh pr list";
         gps = "gh pr status";

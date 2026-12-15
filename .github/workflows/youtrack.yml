@@ -8,6 +8,7 @@ on:
         edited,
         reopened,
         labeled,
+        unlabeled,
         ready_for_review,
         converted_to_draft,
         closed,
@@ -34,7 +35,8 @@ jobs:
       github.event_name == 'pull_request_target' &&
       github.event.action != 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'labeled' || github.event.label.name == 'complete-issue-on-merge')
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'sync-status')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -42,10 +44,15 @@ jobs:
       pull-requests: write
     steps:
       - name: Link pull request
-        uses: joshan-kana/github-youtrack@afc90c66ee11d816f6b76f0d16042f3e5405292b
+        uses: joshan-kana/github-youtrack@0121dae5e05439b4a0c0efd1a85838fd41c14424
         with:
           mode: link
           project: infra
+          youtrack-url: https://infrastructure.youtrack.cloud
+          state-field: Status
+          active-state: Active
+          review-state: Review
+          status-sync-label: sync-status
           github-token: ${{ github.token }}
           youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
           pr-number: ${{ github.event.pull_request.number }}
@@ -56,15 +63,20 @@ jobs:
       github.event_name == 'pull_request_target' &&
       github.event.action == 'closed' &&
       github.event.pull_request.merged &&
-      contains(github.event.pull_request.labels.*.name, 'complete-issue-on-merge')
+      contains(github.event.pull_request.labels.*.name, 'sync-status')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Complete linked task
-        uses: joshan-kana/github-youtrack@afc90c66ee11d816f6b76f0d16042f3e5405292b
+        uses: joshan-kana/github-youtrack@0121dae5e05439b4a0c0efd1a85838fd41c14424
         with:
           mode: complete
           project: infra
+          youtrack-url: https://infrastructure.youtrack.cloud
+          state-field: Status
+          completed-state: Closed
+          protected-states: HOLD
+          status-sync-label: sync-status
           youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
 
   activity:
@@ -81,9 +93,10 @@ jobs:
       pull-requests: read
     steps:
       - name: Reconcile review activity
-        uses: joshan-kana/github-youtrack@afc90c66ee11d816f6b76f0d16042f3e5405292b
+        uses: joshan-kana/github-youtrack@0121dae5e05439b4a0c0efd1a85838fd41c14424
         with:
           mode: activity
           project: infra
+          youtrack-url: https://infrastructure.youtrack.cloud
           github-token: ${{ github.token }}
           youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}

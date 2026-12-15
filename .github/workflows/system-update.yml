@@ -167,14 +167,19 @@ jobs:
 
       - name: Link update task
         if: steps.update-report.outputs.pr_number != ''
-        uses: joshan-kana/github-youtrack@afc90c66ee11d816f6b76f0d16042f3e5405292b
+        uses: joshan-kana/github-youtrack@0121dae5e05439b4a0c0efd1a85838fd41c14424
         with:
           mode: link
           project: infra
+          youtrack-url: https://infrastructure.youtrack.cloud
+          state-field: Status
+          active-state: Active
+          review-state: Review
+          status-sync-label: sync-status
           github-token: ${{ github.token }}
           youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
           pr-number: ${{ steps.update-report.outputs.pr_number }}
-          complete-on-merge: "true"
+          add-status-sync-label: "true"
           summary: Update system
           description-file: ${{ runner.temp }}/system-update-report.md
 
