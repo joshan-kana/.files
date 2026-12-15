@@ -568,6 +568,7 @@ Item {
     // An empty path selects the active wallpaper when the gallery opens.
     property string selectionPath: ""
     property bool loading: false
+    property bool listRefreshPending: false
     property bool transitionPending: false
     Timer {
         id: transitionComplete
@@ -734,6 +735,34 @@ Item {
         }
     }
 
+    function updateLibrary(next: var): void {
+        if (!Array.isArray(next) || next.some(path => typeof path !== "string"))
+            throw new Error("Invalid wallpaper library");
+        if (next.length === entries.length && next.every((path, index) => path === entries[index]))
+            return;
+
+        const anchorIndex = gallery.indexAt(gallery.contentX + gallery.cellWidth / 2, gallery.contentY + 1);
+        const anchorItem = anchorIndex >= 0 ? gallery.itemAtIndex(anchorIndex) : null;
+        const anchorPath = anchorItem && selectionPath ? filteredEntries[anchorIndex] : "";
+        const anchorOffset = anchorItem ? gallery.contentY - anchorItem.y : 0;
+
+        entries = next;
+        const position = filteredEntries.indexOf(selectionPath || currentPath);
+        if (position >= 0) {
+            selectedIndex = position;
+            selectionPath = filteredEntries[position];
+        } else if (selectionPath && !entries.includes(selectionPath)) {
+            selectionPath = selectedPath();
+        }
+
+        const restoredIndex = anchorPath ? filteredEntries.indexOf(anchorPath) : -1;
+        if (restoredIndex >= 0) {
+            gallery.forceLayout();
+            gallery.positionViewAtIndex(restoredIndex, GridView.Beginning);
+            gallery.contentY = Math.max(gallery.originY, Math.min(gallery.originY + Math.max(0, gallery.contentHeight - gallery.height), gallery.contentY + anchorOffset));
+        }
+    }
+
     property Process listProcess: Process {
         stdout: panel.listOutput
         stderr: panel.listError
@@ -741,17 +770,19 @@ Item {
             panel.loading = false;
             if (code !== 0) {
                 panel.statusText = panel.listError.text.trim() || "Could not open Wallpaper gallery";
-                return;
-            }
-            try {
-                panel.entries = JSON.parse(panel.listOutput.text);
-                const position = panel.filteredEntries.indexOf(panel.selectionPath || panel.currentPath);
-                if (position >= 0) {
-                    panel.selectedIndex = position;
-                    panel.selectionPath = panel.filteredEntries[position];
+            } else {
+                try {
+                    panel.updateLibrary(JSON.parse(panel.listOutput.text));
+                } catch (error) {
+                    panel.statusText = "Invalid Wallpaper gallery response";
                 }
-            } catch (error) {
-                panel.statusText = "Invalid Wallpaper gallery response";
+            }
+            if (panel.listRefreshPending) {
+                panel.listRefreshPending = false;
+                Qt.callLater(() => {
+                    if (panel.open)
+                        panel.refreshLibrary();
+                });
             }
         }
     }
@@ -813,7 +844,7 @@ Item {
     // library remains a separate, deferred operation.
     function prewarm(): void {
         if (runtime.wallpaperLibrary.length > 0 && entries.length === 0 && !listProcess.running)
-            listProcess.exec([runtime.wallpaperLibrary, "list"]);
+            refreshLibrary();
     }
 
     function openView(): void {
@@ -835,13 +866,19 @@ Item {
         open = false;
     }
 
-    function refresh(): void {
+    function refreshLibrary(): void {
         if (runtime.wallpaperLibrary.length === 0)
             return;
-        if (!listProcess.running && entries.length === 0) {
-            loading = true;
-            listProcess.exec([runtime.wallpaperLibrary, "list"]);
+        if (listProcess.running) {
+            listRefreshPending = true;
+            return;
         }
+        loading = entries.length === 0;
+        listProcess.exec([runtime.wallpaperLibrary, "list"]);
+    }
+
+    function refresh(): void {
+        refreshLibrary();
         refreshCurrent();
     }
 

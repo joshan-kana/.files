@@ -8,9 +8,8 @@ if [ "$action" = thumbnail-animated ]; then
   image="$output"
   [ -f "$image" ] && [[ $image == /* ]] || exit 2
   case "${image,,}" in *.gif | *.mp4 | *.webm | *.mkv | *.mov) ;; *) exit 2 ;; esac
-  # The selected item alone gets a short, muted cached motion
-  # preview. No decoding or background player when the gallery is
-  # closed or global reduced motion is active.
+  # Selected and hovered entries use short, muted cached previews
+  # independently of desktop motion settings.
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/desktop-shell/wallpaper-thumbnails"
   mkdir -p "$cache"
   key="$(printf '%s:%s' "$image" "$(stat -c '%Y:%s' "$image")" | sha256sum | cut -d' ' -f1)"
