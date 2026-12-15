@@ -32,6 +32,7 @@ let
         "monochrome"
         "comfort"
         "shake"
+        "motionBlur"
       ];
       screenFxTuning = {
         shake = {
@@ -50,6 +51,12 @@ let
           decay = {
             min = 0.05;
             max = 0.5;
+          };
+        };
+        motionBlur = {
+          exposure = {
+            min = 0.0;
+            max = 1.0;
           };
         };
       };
@@ -1142,6 +1149,7 @@ in
                           sensitivity = 1.85;
                           minimumBass = 0.65;
                           decay = 0.11;
+                          exposure = 0.55;
                         };
                         description = "Tuning parameter for the ${mode} screen effect.";
                       }
