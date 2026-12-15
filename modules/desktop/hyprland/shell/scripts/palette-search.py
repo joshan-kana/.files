@@ -66,8 +66,8 @@ def declared_roots():
     return defaults
 
 
-def search_roots():
-    """Return canonical roots without private directories or traversal."""
+def root_candidates():
+    """Resolve configured roots, including ones that do not yet exist."""
     home = Path.home().resolve()
     store = Path("/nix/store")
     result = []
@@ -75,19 +75,18 @@ def search_roots():
         if not candidate.is_absolute() or ".." in candidate.parts or candidate.is_symlink():
             continue
         try:
-            root = candidate.resolve(strict=True)
+            root = candidate.resolve(strict=False)
         except (OSError, RuntimeError):
             continue
-        if (
-            not root.is_dir()
-            or any(part.startswith(".") for part in root.parts)
-            or root in (home, store)
-            or root in store.parents
-            or store in root.parents
-        ):
+        if any(part.startswith(".") for part in root.parts) or root in (home, store) or root in store.parents or store in root.parents:
             continue
         result.append(root)
     return list(dict.fromkeys(result))
+
+
+def search_roots():
+    """Return existing canonical roots without private directories or traversal."""
+    return [root for root in root_candidates() if root.is_dir()]
 
 
 def files():
@@ -216,21 +215,22 @@ def bookmarks():
         if kind == "chromium":
             try:
                 data = json.loads(source.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 continue
 
-            def visit(node, source_label=label):
+            roots = data.get("roots") if isinstance(data, dict) else None
+            pending = list(reversed(list(roots.values()))) if isinstance(roots, dict) else []
+            while pending:
+                node = pending.pop()
                 if not isinstance(node, dict):
-                    return
+                    continue
                 if node.get("type") == "url" and isinstance(node.get("url"), str):
                     url = node["url"]
                     if url.startswith(("http://", "https://")):
-                        yield url, str(node.get("name", url))[:200], 2, source_label
-                for child in node.get("children", []) or []:
-                    yield from visit(child)
-
-            for node in data.get("roots", {}).values():
-                yield from visit(node)
+                        yield url, str(node.get("name", url))[:200], 2, label
+                children = node.get("children")
+                if isinstance(children, list):
+                    pending.extend(reversed(children))
         else:
             try:
                 # Read-only access to a live WAL database; never copy or mutate
@@ -712,14 +712,15 @@ def watch_changes(search_server, home, config):
     from watchdog.observers import Observer
 
     while True:
-        roots = search_roots()
+        candidates = root_candidates()
+        roots = [root for root in candidates if root.is_dir()]
         notifications = Queue()
         observer = Observer()
         watch_paths = set()
         browser_layout = set(browser_watch_containers()) | set(browser_profile_roots())
 
         class Changes(FileSystemEventHandler):
-            def on_any_event(self, event, roots=roots, notifications=notifications, browser_layout=browser_layout):
+            def on_any_event(self, event, roots=roots, candidates=candidates, notifications=notifications, browser_layout=browser_layout):
                 # A child file event already describes ordinary directory
                 # mutations. Rewalking its parent would defeat incremental indexing.
                 if event.event_type in ("opened", "closed_no_write") or (
@@ -740,7 +741,7 @@ def watch_changes(search_server, home, config):
                         notifications.put(event)
                         return
                     if event.is_directory and (
-                        is_watch_layout_change(path, roots)
+                        is_watch_layout_change(path, candidates)
                         or (
                             event.event_type == "created"
                             and path.parent in browser_layout
@@ -773,6 +774,13 @@ def watch_changes(search_server, home, config):
         add(config.parent, False)
         for root in roots:
             add(root, True)
+        # Watch the nearest existing parent of each declared root so that a
+        # missing nested directory can become searchable later.
+        for root in candidates:
+            for parent in root.parents:
+                if parent.is_dir() and not parent.is_symlink():
+                    add(parent, False)
+                    break
         for base in browser_profile_roots():
             if base != home:
                 add(base, True)
@@ -790,16 +798,17 @@ def watch_changes(search_server, home, config):
                 event = notifications.get()
                 batch = [event]
                 # Wait only after receiving an event to coalesce write bursts.
-                while True:
+                deadline = time.monotonic() + 1.0
+                while (remaining := deadline - time.monotonic()) > 0:
                     try:
-                        batch.append(notifications.get(timeout=0.35))
+                        batch.append(notifications.get(timeout=min(0.35, remaining)))
                     except Empty:
                         break
                 changed = {Path(path) for event in batch for path in (event.src_path, getattr(event, "dest_path", "")) if path}
                 if config in changed or any(
                     event.is_directory
                     and any(
-                        is_watch_layout_change(path, roots)
+                        is_watch_layout_change(path, candidates)
                         for path in (Path(event.src_path), Path(getattr(event, "dest_path", "") or event.src_path))
                     )
                     for event in batch
@@ -849,10 +858,9 @@ def is_bookmark_change(path):
     return path.name in {"Bookmarks", "places.sqlite", "places.sqlite-wal", "profiles.ini"}
 
 
-def is_watch_layout_change(path, roots):
-    """Only resubscribe when a watched root or home profile container changes."""
-    home = Path.home()
-    return path in roots or (path.parent == home and path in declared_roots())
+def is_watch_layout_change(path, candidates):
+    """Resubscribe when a configured root or its missing ancestor appears."""
+    return any(path == root or path in root.parents for root in candidates)
 
 
 if __name__ == "__main__":

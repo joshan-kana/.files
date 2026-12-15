@@ -29,7 +29,8 @@ class PaletteWatcherContracts(unittest.TestCase):
             data_home.mkdir(parents=True)
             runtime = config_home / "desktop-shell/runtime.json"
             runtime.parent.mkdir(parents=True)
-            runtime.write_text(json.dumps({"palette": {"fileRoots": [str(files)]}}))
+            missing = home / "missing-parent" / "nested" / "selected"
+            runtime.write_text(json.dumps({"palette": {"fileRoots": [str(files), str(missing)]}}))
             existing_app = config_home / "preinstalled-app"
             existing_app.mkdir()
             env = {
@@ -73,6 +74,11 @@ class PaletteWatcherContracts(unittest.TestCase):
             try:
                 until(lambda: (cache_home / "desktop-shell/search.sqlite3").is_file())
 
+                missing.mkdir(parents=True)
+                late = missing / "late-root-marker.txt"
+                late.write_text("late root")
+                until(lambda: [item["path"] for item in search("late-root-marker")] == [str(late)])
+
                 first = files / "first"
                 first.mkdir()
                 entry = first / "watcher-visible-unique.txt"
@@ -103,8 +109,12 @@ class PaletteWatcherContracts(unittest.TestCase):
                     )
                 )
                 until(lambda: len(search("Watcher bookmark unique")) == 1)
-                bookmarks.write_text(json.dumps({"roots": {"bookmark_bar": {"children": []}}}))
+                bookmarks.write_text("null")
                 until(lambda: search("Watcher bookmark unique") == [])
+                bookmarks.write_text(json.dumps({"roots": {"bookmark_bar": {"children": 1}}}))
+                after_invalid = files / "after-invalid-bookmarks.txt"
+                after_invalid.write_text("visible")
+                until(lambda: [item["path"] for item in search("after-invalid-bookmarks")] == [str(after_invalid)])
 
                 # A profile can appear inside an application directory that
                 # existed before the watcher started. No directory creation
