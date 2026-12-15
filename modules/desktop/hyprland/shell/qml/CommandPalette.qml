@@ -1292,7 +1292,7 @@ Item {
             return "";
         if (nested)
             return activeViewId + ":" + (entry.id || entry.name);
-        return entry.kind + ":" + (entry.commandId || entry.alias || entry.address || entry.workspaceId || (entry.desktopEntry && entry.desktopEntry.id) || entry.name);
+        return entry.kind + ":" + (entry.commandId || entry.alias || entry.address || entry.workspaceId || (entry.desktopEntry && entry.desktopEntry.id) || entry.path || entry.url || entry.result || entry.name);
     }
 
     function selectedEntry(): var {
