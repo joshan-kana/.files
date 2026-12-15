@@ -2185,7 +2185,6 @@ in
           pkgs.coreutils
           pkgs.file
           pkgs.kdePackages.kdialog
-          pkgs.satty
           pkgs.wl-clipboard
         ];
         text = builtins.readFile ./scripts/markup.sh;
@@ -2197,12 +2196,12 @@ in
           pkgs.jq
           captureLocations
           captureNotify
+          imageMarkup
           pkgs.grim
           pkgs.imagemagick
           pkgs.coreutils
           pkgs.wl-clipboard
           pkgs.systemd
-          pkgs.satty
           pkgs.tesseract
           pkgs.libnotify
         ];
