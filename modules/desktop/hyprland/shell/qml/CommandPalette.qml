@@ -2297,7 +2297,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: !!modelData.glyph
                                 text: modelData.glyph || ""
-                                font.family: modelData.glyphFont || ""
+                                font.family: modelData.glyphFont || runtime.fontSans
                                 color: theme.textStrong
                                 font.pixelSize: theme.fontSize(24)
                             }
