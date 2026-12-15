@@ -179,7 +179,7 @@ Item {
             height: root.trackHeight + root.theme.spacing2
             radius: width / 2
             x: root.handleSize / 2 + Math.max(0, Math.min(1, modelData)) * Math.max(1, root.width - root.handleSize) - width / 2
-            anchors.verticalCenter: parent.verticalCenter
+            y: (root.height - height) / 2
             color: root.theme.textMuted
         }
     }
