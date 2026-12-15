@@ -310,9 +310,7 @@ Column {
                     const index = modes.indexOf(lyricsDetail.appearance.lyricsHighlightColor.mode);
                     const next = modes[(index + 1) % modes.length];
                     lyricsDetail.appearance.setLyricsHighlightColorMode(next);
-                    if (next === "custom" && !lyricsDetail.colorEditorOpen)
-                        lyricsDetail.openColorEditor();
-                    else if (next !== "custom" && lyricsDetail.colorEditorOpen)
+                    if (next !== "custom" && lyricsDetail.colorEditorOpen)
                         lyricsDetail.closeColorEditor();
                 }
             }
