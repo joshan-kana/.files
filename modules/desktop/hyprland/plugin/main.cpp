@@ -185,6 +185,7 @@ uniform vec2 displacement;
 uniform vec2 overscan;
 uniform float shutterDuration;
 uniform int windowCount;
+uniform int hasMovingWindows;
 uniform vec4 windowRects[24];
 uniform vec2 windowVelocity[24];
 uniform vec2 windowShape[24];
@@ -222,8 +223,7 @@ int ownerAt(vec2 uv) {
     }
     return 0;
 }
-int movingWindowAt(vec2 uv) {
-    int owner = ownerAt(uv);
+int movingWindowAt(vec2 uv, int owner) {
     if (owner < 0)
         return 0;
     vec2 pixel = screenPixel(uv);
@@ -256,12 +256,6 @@ void main() {
     // even when their current and previous colours happen to be identical.
     // At thin features the flow-grid centre may fall on the surrounding
     // background. Evaluate nearby vectors against this precise output pixel.
-    int owner = ownerAt(uv);
-    if (owner < 0) {
-        color = crisp;
-        return;
-    }
-    int movingWindow = movingWindowAt(uv);
     vec2 dimensions = vec2(textureSize(motionField, 0));
     // Select one coherent motion direction before averaging neighbouring
     // estimates. Opposing objects must not cancel each other's blur.
@@ -284,6 +278,18 @@ void main() {
             }
         }
     }
+    // Most output pixels never move. Keep the exact neighbourhood search for
+    // thin features, but avoid per-window ownership checks in static regions.
+    if (bestScore < 0.08 && hasMovingWindows == 0) {
+        color = crisp;
+        return;
+    }
+    int owner = ownerAt(uv);
+    if (owner < 0) {
+        color = crisp;
+        return;
+    }
+    int movingWindow = hasMovingWindows != 0 ? movingWindowAt(uv, owner) : 0;
     if (bestScore < 0.08 && movingWindow == 0) {
         color = crisp;
         return;
@@ -777,6 +783,7 @@ public:
     std::array<float, 24 * 2> windowVelocity{};
     std::array<float, 24 * 2> windowShape{};
     int windowCount = 0;
+    bool hasMovingWindows = false;
     if (needsHistory) {
       auto previousPositions = std::move(surface.windowPositions);
       surface.windowPositions.clear();
@@ -848,6 +855,10 @@ public:
             if (history) {
               windowVelocity[2 * windowCount] = float(trace.velocity.x);
               windowVelocity[2 * windowCount + 1] = float(trace.velocity.y);
+              hasMovingWindows |=
+                  std::hypot(trace.velocity.x, trace.velocity.y) *
+                      (0.030f * exposure * 0.5f) >=
+                  0.75f;
             }
             ++windowCount;
           }
@@ -949,6 +960,8 @@ public:
                     0.030f * exposure);
         glUniform1i(glGetUniformLocation(activeProgram, "windowCount"),
                     windowCount);
+        glUniform1i(glGetUniformLocation(activeProgram, "hasMovingWindows"),
+                    hasMovingWindows ? 1 : 0);
         if (windowCount > 0) {
           glUniform4fv(glGetUniformLocation(activeProgram, "windowRects[0]"),
                        windowCount, windowRects.data());
