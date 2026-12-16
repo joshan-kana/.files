@@ -114,12 +114,9 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
       (editScope moduleRegistry.nix {
         builders = { config, system, ... }: {
           my.nix.builder = {
-            rank = 1;
-            machine = {
-              hostName = "${config.networking.hostName}.home";
-              publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
-              systems = [ system ] ++ config.boot.binfmt.emulatedSystems;
-            };
+            hostName = "${config.networking.hostName}.home";
+            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
+            systems = [ system ] ++ config.boot.binfmt.emulatedSystems;
           };
         };
       })

@@ -55,13 +55,10 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
       }:
       {
         my.nix.builder = {
-          rank = 0;
-          machine = {
-            hostName = "mac.home:${toString (lib.head config.services.openssh.ports)}";
-            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
-            inherit system;
-            speedFactor = 2;
-          };
+          hostName = "mac.home:${toString (lib.head config.services.openssh.ports)}";
+          publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
+          inherit system;
+          speedFactor = 2;
         };
       };
   };

@@ -69,20 +69,19 @@ in
     nix.builder = mkOption {
       type = types.nullOr (
         types.submodule {
-          options = {
-            rank = mkOption {
-              type = types.ints.unsigned;
-              description = "Routing order. Builds may only delegate to lower-ranked stores.";
-            };
-            machine = mkOption {
-              type = options.nix.buildMachines.type.nestedTypes.elemType;
-              description = "Build capacity advertised to other hosts.";
-            };
-          };
+          options =
+            builtins.removeAttrs (options.nix.buildMachines.type.nestedTypes.elemType.getSubOptions [ ])
+              [
+                "_module"
+                "protocol"
+                "sshUser"
+                "sshKey"
+              ];
+          config.maxJobs = lib.mkDefault 12;
         }
       );
       default = null;
-      description = "Remote builder capacity offered by this host.";
+      description = "Remote build capacity offered by this host.";
     };
 
     secretsDir = mkOption {

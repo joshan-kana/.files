@@ -53,35 +53,20 @@ in
   builders =
     _:
     let
-      localBuilder = config.my.nix.builder;
-      builders = builtins.mapAttrs (_: host: host.config.my.nix.builder) (
-        inputs.self.nixosConfigurations // inputs.self.darwinConfigurations
-      );
+      builders = lib.filterAttrs (
+        name: host: name != configurationName && host.config.my.nix.builder != null
+      ) (inputs.self.nixosConfigurations // inputs.self.darwinConfigurations);
       remoteProgram = "/run/current-system/sw/bin/nix-daemon --option builders @/dev/null";
-
-      # Output locks are acquired before delegation, so even independent
-      # requests must follow an acyclic ordering between stores.
-      machines =
-        lib.mapAttrsToList
-          (
-            _: builder:
-            builder.machine
-            // {
-              hostName = "${builder.machine.hostName}?remote-program=${lib.escapeURL remoteProgram}";
-              protocol = "ssh-ng";
-              sshUser = config.my.users.primary.name;
-              sshKey = nixBuilderSecret;
-              maxJobs = 12;
-            }
-          )
-          (
-            lib.filterAttrs (
-              name: builder:
-              name != configurationName
-              && builder != null
-              && (localBuilder == null || builder.rank < localBuilder.rank)
-            ) builders
-          );
+      machines = lib.mapAttrsToList (
+        _: host:
+        host.config.my.nix.builder
+        // {
+          hostName = "${host.config.my.nix.builder.hostName}?remote-program=${lib.escapeURL remoteProgram}";
+          protocol = "ssh-ng";
+          sshUser = host.config.my.users.primary.name;
+          sshKey = nixBuilderSecret;
+        }
+      ) builders;
     in
     {
       nix = {
@@ -89,7 +74,7 @@ in
         buildMachines = machines;
       };
 
-      config = lib.mkIf (localBuilder != null) {
+      config = lib.mkIf (config.my.nix.builder != null) {
         users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
           ''restrict,command="${remoteProgram} --stdio" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder''
         ];
