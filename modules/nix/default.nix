@@ -1,7 +1,7 @@
 {
   config,
-  builderSpecs,
-  localBuilder,
+  configurationName,
+  inputs,
   pkgs,
   lib,
   system,
@@ -53,6 +53,10 @@ in
   builders =
     _:
     let
+      localBuilder = config.my.nix.builder;
+      builders = builtins.mapAttrs (_: host: host.config.my.nix.builder) (
+        inputs.self.nixosConfigurations // inputs.self.darwinConfigurations
+      );
       remoteProgram = "/run/current-system/sw/bin/nix-daemon --option builders @/dev/null";
 
       # Output locks are acquired before delegation, so even independent
@@ -60,12 +64,10 @@ in
       machines =
         lib.mapAttrsToList
           (
-            name: builder:
+            _: builder:
             builder.machine
             // {
-              hostName = "${
-                localBuilder.endpoints.${name} or builder.machine.hostName
-              }?remote-program=${lib.escapeURL remoteProgram}";
+              hostName = "${builder.machine.hostName}?remote-program=${lib.escapeURL remoteProgram}";
               protocol = "ssh-ng";
               sshUser = config.my.users.primary.name;
               sshKey = nixBuilderSecret;
@@ -73,7 +75,12 @@ in
             }
           )
           (
-            lib.filterAttrs (_: builder: localBuilder == null || builder.rank < localBuilder.rank) builderSpecs
+            lib.filterAttrs (
+              name: builder:
+              name != configurationName
+              && builder != null
+              && (localBuilder == null || builder.rank < localBuilder.rank)
+            ) builders
           );
     in
     {

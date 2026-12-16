@@ -45,6 +45,27 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     };
   };
 
+  nix = editScope moduleRegistry.nix {
+    builders =
+      {
+        config,
+        lib,
+        system,
+        ...
+      }:
+      {
+        my.nix.builder = {
+          rank = 0;
+          machine = {
+            hostName = "mac.home:${toString (lib.head config.services.openssh.ports)}";
+            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
+            inherit system;
+            speedFactor = 2;
+          };
+        };
+      };
+  };
+
   container = { config, ... }: {
     # OrbStack LXC containers have no Wi-Fi and /etc may be read-only.
     systemd.services.wpa_supplicant.enable = lib.mkIf (config.boot.isContainer or false) (

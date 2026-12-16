@@ -2,6 +2,7 @@
   configurationName,
   config,
   lib,
+  options,
   system,
   ...
 }:
@@ -63,6 +64,25 @@ in
       type = types.str;
       default = configurationName;
       description = "Configuration name for this host.";
+    };
+
+    nix.builder = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            rank = mkOption {
+              type = types.ints.unsigned;
+              description = "Routing order. Builds may only delegate to lower-ranked stores.";
+            };
+            machine = mkOption {
+              type = options.nix.buildMachines.type.nestedTypes.elemType;
+              description = "Build capacity advertised to other hosts.";
+            };
+          };
+        }
+      );
+      default = null;
+      description = "Remote builder capacity offered by this host.";
     };
 
     secretsDir = mkOption {

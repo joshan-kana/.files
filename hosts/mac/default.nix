@@ -9,6 +9,38 @@
 lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
   my.users.primary.homeRoot = "/Users";
 
+  nix = editScope moduleRegistry.nix {
+    builders =
+      {
+        config,
+        inherited,
+        lib,
+        system,
+        ...
+      }:
+      {
+        my.nix.builder = {
+          rank = 2;
+          machine = {
+            hostName = "${config.networking.hostName}.home";
+            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
+            inherit system;
+          };
+        };
+
+        # Use the local SSH ports for builders hosted by this Mac.
+        nix.buildMachines = map (
+          builder:
+          builder
+          // {
+            hostName =
+              lib.replaceStrings [ "${config.networking.hostName}.home:" ] [ "127.0.0.1:" ]
+                builder.hostName;
+          }
+        ) inherited.nix.buildMachines;
+      };
+  };
+
   networking = editScope moduleRegistry.networking {
     ssh = _: {
       home = _: {

@@ -109,13 +109,27 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         ];
       };
   };
-  nix = extendScope moduleRegistry.nix {
-    server = { config, ... }: {
-      boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+  nix =
+    extendScope
+      (editScope moduleRegistry.nix {
+        builders = { config, system, ... }: {
+          my.nix.builder = {
+            rank = 1;
+            machine = {
+              hostName = "${config.networking.hostName}.home";
+              publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
+              systems = [ system ] ++ config.boot.binfmt.emulatedSystems;
+            };
+          };
+        };
+      })
+      {
+        server = { config, ... }: {
+          boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-      users.users.${config.my.users.primary.name}.linger = true;
-    };
-  };
+          users.users.${config.my.users.primary.name}.linger = true;
+        };
+      };
   networking =
     extendScope
       (editScope moduleRegistry.networking {

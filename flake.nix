@@ -505,7 +505,6 @@
         {
           system,
           hostModule,
-          builder ? null,
           moduleRegistryInput ? moduleRegistry,
           configurationOutputName ? configurationName,
           configurationFlakeSubdirectory ? null,
@@ -545,8 +544,6 @@
               system
               ;
             inherit (semantic) editScope extendScope;
-            inherit builderSpecs;
-            localBuilder = builder;
             moduleRegistry = moduleRegistryInput;
           };
           modules = [
@@ -583,25 +580,18 @@
         nixos-orbstack = {
           system = "aarch64-linux";
           hostModule = ./hosts/nixos-orbstack;
-          builder = import ./hosts/nixos-orbstack/builder.nix;
         };
 
         nixos-server = {
           system = "x86_64-linux";
           hostModule = ./hosts/nixos-server;
-          builder = import ./hosts/nixos-server/builder.nix;
         };
 
         mac = {
           system = "aarch64-darwin";
           hostModule = ./hosts/mac;
-          builder = import ./hosts/mac/builder.nix;
         };
       };
-
-      builderSpecs = lib.mapAttrs (_: spec: spec.builder) (
-        lib.filterAttrs (_: spec: spec ? builder) hostSpecs
-      );
 
       nixosHostSpecs = lib.filterAttrs (_: spec: (lib.systems.elaborate spec.system).isLinux) hostSpecs;
       darwinHostSpecs = lib.filterAttrs (_: spec: (lib.systems.elaborate spec.system).isDarwin) hostSpecs;
