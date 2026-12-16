@@ -1,6 +1,7 @@
 {
   config,
-  configurationName,
+  builderSpecs,
+  localBuilder,
   pkgs,
   lib,
   system,
@@ -49,17 +50,22 @@ in
     inherit settings;
   };
 
-  builders = _: {
-    nix = {
-      distributedBuilds = true;
-      buildMachines =
+  builders =
+    _:
+    let
+      remoteProgram = "/run/current-system/sw/bin/nix-daemon --option builders @/dev/null";
+
+      # Output locks are acquired before delegation, so even independent
+      # requests must follow an acyclic ordering between stores.
+      machines =
         lib.mapAttrsToList
           (
-            _: builder:
-            builder
+            name: builder:
+            builder.machine
             // {
-              # An SSH builder must not delegate work back to its caller.
-              hostName = "${builder.hostName}?remote-program=nix-daemon%20--option%20builders%20@/dev/null";
+              hostName = "${
+                localBuilder.endpoints.${name} or builder.machine.hostName
+              }?remote-program=${lib.escapeURL remoteProgram}";
               protocol = "ssh-ng";
               sshUser = config.my.users.primary.name;
               sshKey = nixBuilderSecret;
@@ -67,30 +73,21 @@ in
             }
           )
           (
-            builtins.removeAttrs {
-              mac = {
-                hostName = "mac.home";
-                publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
-                system = "aarch64-darwin";
-              };
-              nixos-orbstack = {
-                hostName = if configurationName == "mac" then "127.0.0.1:32223" else "mac.home:32223";
-                publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
-                system = "aarch64-linux";
-                speedFactor = 2;
-              };
-              nixos-server = {
-                hostName = "nixos-server.home";
-                publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
-                systems = [
-                  "x86_64-linux"
-                  "aarch64-linux"
-                ];
-              };
-            } [ configurationName ]
+            lib.filterAttrs (_: builder: localBuilder == null || builder.rank < localBuilder.rank) builderSpecs
           );
+    in
+    {
+      nix = {
+        distributedBuilds = machines != [ ];
+        buildMachines = machines;
+      };
+
+      config = lib.mkIf (localBuilder != null) {
+        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
+          ''restrict,command="${remoteProgram} --stdio" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder''
+        ];
+      };
     };
-  };
 
   home = _: {
     programs.attic-client = {

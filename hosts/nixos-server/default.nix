@@ -113,12 +113,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     server = { config, ... }: {
       boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-      users.users.${config.my.users.primary.name} = {
-        openssh.authorizedKeys.keys = [
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-        ];
-        linger = true;
-      };
+      users.users.${config.my.users.primary.name}.linger = true;
     };
   };
   networking =

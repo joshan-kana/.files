@@ -45,14 +45,6 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     };
   };
 
-  nix = editScope moduleRegistry.nix {
-    builders = { config, ... }: {
-      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-      ];
-    };
-  };
-
   container = { config, ... }: {
     # OrbStack LXC containers have no Wi-Fi and /etc may be read-only.
     systemd.services.wpa_supplicant.enable = lib.mkIf (config.boot.isContainer or false) (
