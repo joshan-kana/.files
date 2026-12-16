@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "DesktopIcons.js" as DesktopIcons
 
 Column {
     id: picker
