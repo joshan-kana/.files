@@ -39,8 +39,9 @@ function validProfile(profile, effectKeys) {
     typeof enabled === "object" &&
     !Array.isArray(enabled) &&
     Array.isArray(effectKeys) &&
-    Object.keys(enabled).length === effectKeys.length &&
-    effectKeys.every((key) => typeof enabled[key] === "boolean") &&
+    Object.keys(enabled).every(
+      (key) => effectKeys.includes(key) && typeof enabled[key] === "boolean",
+    ) &&
     typeof profile.animations === "boolean" &&
     typeof profile.silent === "boolean" &&
     typeof profile.presentation === "boolean"

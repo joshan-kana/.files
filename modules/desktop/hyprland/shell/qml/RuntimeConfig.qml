@@ -46,6 +46,7 @@ QtObject {
     readonly property string windowRules: root.configData.tools.windowRules
     readonly property string easyeffectsCli: root.configData.tools.easyeffectsCli
     readonly property string easyeffects: root.configData.tools.easyeffects
+    readonly property string hyprlandPluginControl: root.configData.tools.hyprlandPluginControl
     readonly property string vhsControl: root.configData.tools.vhsControl
     readonly property string sessionCommand: root.configData.tools.sessionCommand
     readonly property string themeSet: root.themeAdapter.tools.themeSet

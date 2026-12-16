@@ -215,6 +215,7 @@ in
       in
       {
         xwayland.enable = xwaylandEnabled;
+        plugins = [ pkgs.desktop-hyprland-plugin ];
         systemd.enable = false;
         configType = "lua";
 

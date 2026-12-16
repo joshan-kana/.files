@@ -7,15 +7,17 @@ QuickSettingChip {
     required property string mode
     required property AppearancePreferences appearance
     readonly property var descriptor: ScreenEffects.descriptor(mode)
+    readonly property bool requestedEnabled: appearance.screenEffectsEnabled[mode] === true
+    readonly property string effectStatus: appearance.screenEffectStatus(mode)
 
     icon: descriptor?.glyph || ""
     title: descriptor?.title || ""
-    readback: appearance.screenEffectsSuspended ? "Suspended" : active ? "On" : "Off"
+    readback: effectStatus
     detailName: title + " effect settings"
     actionId: "SystemContent." + mode + "Toggle"
     detailActionId: "SystemContent." + mode + "Details"
-    active: appearance.screenEffectEnabled(mode)
-    checked: appearance.screenEffectsEnabled[mode] === true
+    active: effectStatus === "On"
+    checked: requestedEnabled
     switchControl: true
     primaryName: "Toggle " + title
     activeColor: theme.roleColor("reactive")

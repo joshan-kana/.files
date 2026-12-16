@@ -57,6 +57,7 @@ ShellRoot {
     AppearancePreferences {
         id: qmlAppearance
         runtime: qmlRuntime
+        spatialMotionEnabled: qmlMotion.enabled
         frameGlassExposed: desktopFrame.glassExposed
         // The shared frame already blurs connected hub surfaces.
         expansionGlassExposed: (qmlExpansionState.hasCurrent || expansionHost.closing) && !expansionHost.frameVisible

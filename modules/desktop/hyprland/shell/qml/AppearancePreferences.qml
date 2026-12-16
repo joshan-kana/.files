@@ -48,7 +48,7 @@ QtObject {
                     emphasis: bounds.musicReactiveEmphasis
                 },
                 screenEffectTuning: Object.keys(appearance.runtime.appearanceDefaults.screenEffectTuning).reduce((result, mode) => {
-                    result[mode] = bounds.screenEffectTuning;
+                    result[mode] = bounds.screenFxTuning?.[mode] || bounds.screenEffectTuning;
                     return result;
                 }, {})
             };
@@ -483,10 +483,25 @@ QtObject {
     }
     readonly property bool screenEffectsSuspended: effectSuspension.text().trim() === "suspended"
     readonly property var screenEffectsEnabled: Object.assign({}, runtime.appearanceDefaults.screenEffectsEnabled, effective("screenEffectsEnabled"))
+    property bool spatialMotionEnabled: true
+    onSpatialMotionEnabledChanged: applyScreenFx()
     readonly property var screenEffectKinds: runtime.constraints.appearance.screenEffectsEnabled.keys
+    readonly property var shaderEffectKinds: screenEffectKinds.filter(mode => !isScreenFx(mode))
+    function isScreenFx(mode: string): bool {
+        return mode === "shake";
+    }
     readonly property bool vhsEnabled: screenEffectEnabled("vhs")
     function screenEffectEnabled(mode: string): bool {
         return screenEffectKinds.includes(mode) && screenEffectsEnabled[mode] === true && !screenEffectsSuspended;
+    }
+    function screenEffectStatus(mode: string): string {
+        if (!screenEffectKinds.includes(mode) || screenEffectsEnabled[mode] !== true)
+            return "Off";
+        if (screenEffectsSuspended || (isScreenFx(mode) && !spatialMotionEnabled))
+            return "Suspended";
+        if (isScreenFx(mode) && !screenFxAvailable)
+            return "Unavailable";
+        return "On";
     }
     readonly property var screenEffectTuning: effective("screenEffectTuning")
 
@@ -497,12 +512,17 @@ QtObject {
     function setScreenEffect(mode: string): void {
         if (!screenEffectKinds.includes(mode))
             return;
+        const nextEnabled = !screenEffectsEnabled[mode];
         const enabled = Object.assign({}, hasOverride("screenEffectsEnabled") ? saved.overrides.screenEffectsEnabled : {}, {
-            [mode]: screenEffectsSuspended ? true : !screenEffectsEnabled[mode]
+            [mode]: nextEnabled
         });
         storeOverride("screenEffectsEnabled", enabled);
-        vhsApply.stop();
-        applyVhs(true);
+        if (isScreenFx(mode))
+            screenFxApply.restart();
+        else {
+            vhsApply.stop();
+            applyVhs(!screenEffectsSuspended || nextEnabled);
+        }
     }
 
     function screenEffectEnabledOverridden(mode: string): bool {
@@ -522,14 +542,18 @@ QtObject {
             storeOverride("screenEffectsEnabled", enabled);
         else
             clearOverride("screenEffectsEnabled");
-        vhsApply.stop();
-        applyVhs(true);
+        if (isScreenFx(mode))
+            screenFxApply.restart();
+        else {
+            vhsApply.stop();
+            applyVhs(true);
+        }
     }
 
     function setScreenEffectValue(mode: string, key: string, value: real): void {
         if (!screenEffectKinds.includes(mode) || mode === "vhs")
             return;
-        const bounds = runtime.constraints.appearance.screenEffectTuning[key];
+        const bounds = (runtime.constraints.appearance.screenFxTuning?.[mode] || runtime.constraints.appearance.screenEffectTuning)[key];
         if (!bounds || !Number.isFinite(value) || value < bounds.min || value > bounds.max)
             return;
         const explicit = hasOverride("screenEffectTuning") ? screenEffectTuning : {};
@@ -540,7 +564,7 @@ QtObject {
         });
         storeOverride("screenEffectTuning", tuning);
         if (screenEffectEnabled(mode))
-            vhsApply.restart();
+            (isScreenFx(mode) ? screenFxApply : vhsApply).restart();
     }
 
     function resetScreenEffectParameter(mode: string, key: string): void {
@@ -559,7 +583,7 @@ QtObject {
         else
             clearOverride("screenEffectTuning");
         if (screenEffectEnabled(mode))
-            vhsApply.restart();
+            (isScreenFx(mode) ? screenFxApply : vhsApply).restart();
     }
 
     function resetScreenEffect(mode: string): void {
@@ -573,7 +597,7 @@ QtObject {
         else
             clearOverride("screenEffectTuning");
         if (screenEffectEnabled(mode))
-            vhsApply.restart();
+            (isScreenFx(mode) ? screenFxApply : vhsApply).restart();
     }
 
     function screenEffectPreset(mode: string): string {
@@ -581,7 +605,7 @@ QtObject {
         const defaults = runtime.appearanceDefaults.screenEffectTuning?.[mode];
         if (!defaults)
             return "Custom";
-        if (Math.abs(values.intensity - defaults.intensity) < 0.005 && Object.keys(defaults).every(key => Math.abs(values[key] - defaults[key]) < 0.005))
+        if (Object.keys(defaults).every(key => Math.abs(values[key] - defaults[key]) < 0.005))
             return "Default";
         if (Object.keys(defaults).every(key => key === "intensity" || Math.abs(values[key] - defaults[key]) < 0.005)) {
             if (Math.abs(values.intensity - 0.25) < 0.005)
@@ -608,7 +632,7 @@ QtObject {
         });
         storeOverride("screenEffectTuning", tuning);
         if (screenEffectEnabled(mode))
-            vhsApply.restart();
+            (isScreenFx(mode) ? screenFxApply : vhsApply).restart();
     }
     readonly property real vhsIntensity: effective("vhsIntensity")
     readonly property real vhsTracking: effective("vhsTracking")
@@ -761,8 +785,10 @@ QtObject {
             if (saved.valid(key, values[key]))
                 next[key] = values[key];
         sceneValues = next;
-        if (before[0] !== JSON.stringify(screenEffectsEnabled))
+        if (before[0] !== JSON.stringify(screenEffectsEnabled)) {
             applyVhs();
+            applyScreenFx();
+        }
         if (before[1] !== windowTransparencyEnabled)
             applyWindowTransparency();
         if (before[2] !== shellGlassEnabled)
@@ -803,6 +829,7 @@ QtObject {
 
     Component.onCompleted: {
         applyVhs();
+        applyScreenFx();
         applyWindowTransparency();
         applyShellGlass();
         applyBlurSize();
@@ -814,8 +841,10 @@ QtObject {
         windowOpacityApply.stop();
         blurSizeApply.stop();
         vhsApply.stop();
+        screenFxApply.stop();
         if (apply) {
             applyVhs();
+            applyScreenFx();
             applyWindowTransparency();
             applyShellGlass();
             applyBlurSize();
@@ -824,6 +853,11 @@ QtObject {
 
     function resetOperations(): var {
         const steps = [];
+        if (runtime.hyprlandPluginControl)
+            steps.push({
+                label: "Screen motion",
+                command: screenFxCommand()
+            });
         if (runtime.vhsControl)
             steps.push({
                 label: "VHS",
@@ -972,10 +1006,14 @@ QtObject {
         function onVhsControlChanged(): void {
             appearance.applyVhs();
         }
+        function onHyprlandPluginControlChanged(): void {
+            appearance.applyScreenFx();
+        }
         function onHyprctlChanged(): void {
             appearance.applyWindowTransparency();
             appearance.applyShellGlass();
             appearance.applyBlurSize();
+            appearance.applyScreenFx();
         }
     }
 
@@ -989,6 +1027,7 @@ QtObject {
                 appearance.applyShellGlass();
                 appearance.applyBlurSize();
                 appearance.applyVhs();
+                appearance.applyScreenFx();
             }
         }
     }
@@ -1013,16 +1052,110 @@ QtObject {
         onTriggered: appearance.applyVhs()
     }
 
+    property Timer screenFxApply: Timer {
+        interval: 65
+        repeat: false
+        onTriggered: {
+            screenFxRetry.stop();
+            screenFxRetryCount = 0;
+            appearance.applyScreenFx();
+        }
+    }
+    property int screenFxRetryCount: 0
+    property Timer screenFxRetry: Timer {
+        interval: Math.min(2000, 250 * Math.pow(2, appearance.screenFxRetryCount))
+        repeat: false
+        onTriggered: {
+            if (!appearance.screenFxReady)
+                return;
+            appearance.screenFxRetryCount++;
+            appearance.applyScreenFx();
+        }
+    }
+
+    property FileView screenFxFailure: FileView {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/desktop-hyprland-shake-failed-" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+    property FileView screenFxReadiness: FileView {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/desktop-hyprland-ready-" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+    readonly property bool screenFxReady: screenFxReadiness.text().trim() === "ready"
+    readonly property bool screenFxAvailable: screenFxReady && screenFxCommandAvailable && screenFxFailure.text().trim() !== "failed"
+    property bool screenFxCommandAvailable: true
+    property bool screenFxQueued: false
+    property StdioCollector screenFxOutput: StdioCollector {}
+    property Process screenFxProcess: Process {
+        stdout: appearance.screenFxOutput
+        onExited: (exitCode, exitStatus) => {
+            const success = exitCode === 0 && appearance.screenFxOutput.text.trim() === "ok";
+            appearance.screenFxCommandAvailable = success;
+            if (success) {
+                appearance.screenFxRetry.stop();
+                appearance.screenFxRetryCount = 0;
+            } else if (appearance.screenFxReady && appearance.screenFxRetryCount < 3)
+                appearance.screenFxRetry.restart();
+            if (appearance.screenFxQueued) {
+                appearance.screenFxQueued = false;
+                appearance.screenFxApply.restart();
+            }
+        }
+    }
+
+    onScreenEffectsSuspendedChanged: applyScreenFx()
+    onScreenFxReadyChanged: {
+        screenFxRetry.stop();
+        screenFxRetryCount = 0;
+        if (screenFxReady) {
+            screenFxCommandAvailable = true;
+            screenFxApply.restart();
+        } else {
+            screenFxCommandAvailable = false;
+        }
+    }
+    onScreenFxAvailableChanged: {
+        if (screenFxCommandAvailable)
+            applyScreenFx();
+    }
+
+    function screenFxCommand(): var {
+        const shake = screenEffectValues("shake");
+        const commands = [["shake", screenEffectEnabled("shake") && spatialMotionEnabled ? 1 : 0], ["strength", shake.strength], ["sensitivity", shake.sensitivity], ["minimumBass", shake.minimumBass], ["decay", shake.decay]].map(([name, value]) => name + " " + value);
+        return [runtime.hyprlandPluginControl, commands.join(";")];
+    }
+
+    function applyScreenFx(): void {
+        if (!runtime.hyprlandPluginControl.length) {
+            screenFxCommandAvailable = false;
+            return;
+        }
+        if (screenFxProcess.running) {
+            screenFxQueued = true;
+            return;
+        }
+        screenFxProcess.exec(screenFxCommand());
+    }
+
     function vhsCommand(resume = false): var {
         const tuning = {};
-        for (const mode of screenEffectKinds)
+        for (const mode of shaderEffectKinds)
             if (mode !== "vhs")
                 tuning[mode] = screenEffectValues(mode);
         tuning.vhs = {};
         for (const key of vhsParameterKeys)
             tuning.vhs[key] = effective(key);
         return [runtime.vhsControl, "apply", JSON.stringify({
-                enabled: screenEffectsEnabled,
+                enabled: shaderEffectKinds.reduce((result, mode) => {
+                    result[mode] = screenEffectsEnabled[mode] === true;
+                    return result;
+                }, {}),
                 tuning: tuning,
                 resume: resume
             })];
