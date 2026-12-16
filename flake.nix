@@ -186,6 +186,7 @@
             };
             nixfmt.enable = true;
             prettier.enable = true;
+            qmlformat.enable = true;
             shfmt.enable = true;
             stylua.enable = true;
             taplo.enable = true;
@@ -242,6 +243,86 @@
                 ];
                 # mpv's //! shader hook directives must never be reflowed.
                 options = [ "--style={BasedOnStyle: LLVM, ReflowComments: Never}" ];
+              };
+              prettier.priority = 1;
+              biome.priority = 2;
+              qmlformat.priority = 1;
+              qml-lint = {
+                command = toString (
+                  pkgs.writeShellScript "qmllint-fix" ''
+                    set -euo pipefail
+                    qmllint=${lib.getExe' pkgs.kdePackages.qtdeclarative "qmllint"}
+                    backups=()
+                    for file in "$@"; do
+                      [[ $file == *.qml ]] || continue
+                      if [[ -e $file.bak || -L $file.bak ]]; then
+                        echo "Refusing to overwrite $file.bak" >&2
+                        exit 1
+                      fi
+                      backups+=("$file.bak")
+                    done
+                    "$qmllint" --fix "$@" --max-warnings -1
+                    ${lib.getExe' pkgs.coreutils "rm"} -f -- "''${backups[@]}"
+                    "$qmllint" "$@"
+                  ''
+                );
+                includes = [ "*.qml" ];
+                options = [
+                  "--max-warnings"
+                  "0"
+                  "--ignore-settings"
+                  "--only-explicit-categories"
+                  "--syntax"
+                  "error"
+                  "--syntax.duplicate-ids"
+                  "error"
+                  "--syntax.id-quotation"
+                  "warning"
+                ];
+                priority = 2;
+              }
+              // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+                options = [
+                  "--max-warnings"
+                  "0"
+                  "-I"
+                  "${pkgs.kdePackages.qtdeclarative}/lib/qt-6/qml"
+                  "-I"
+                  "${pkgs.quickshell}/lib/qt-6/qml"
+                  "-I"
+                  "${pkgs.desktop-shell-visuals}/lib/qt-6/qml"
+                ];
+              };
+              js-unused-locals = {
+                command = lib.getExe' pkgs.eslint "eslint";
+                includes = [ "*.js" ];
+                options = [
+                  "--config"
+                  (toString (
+                    pkgs.writeText "js-unused-locals.config.mjs" ''
+                      export default [{
+                        rules: { "no-unused-vars": ["error", { vars: "local", caughtErrors: "none" }] }
+                      }, {
+                        files: ["**/qml/**/*.js"],
+                        languageOptions: { sourceType: "script" }
+                      }];
+                    ''
+                  ))
+                ];
+                priority = 2;
+              };
+              quick-lint-js = {
+                command = lib.getExe pkgs.quick-lint-js;
+                includes = [
+                  "*.cjs"
+                  "*.js"
+                  "*.jsx"
+                  "*.mjs"
+                  "*.ts"
+                  "*.tsx"
+                ];
+                options = [ "--exit-fail-on=all" ];
+                priority = 2;
               };
 
               ruff-check.options = [
@@ -312,6 +393,7 @@
                   "*.hxx"
                 ];
                 options = [
+                  "--library=qt"
                   "--enable=warning,style,performance,portability"
                   "--check-level=exhaustive"
                   "--inconclusive"
@@ -862,6 +944,49 @@
           ) self.darwinConfigurations) pkgs.emptyFile;
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          desktop-tests =
+            pkgs.runCommand "desktop-tests"
+              {
+                nativeBuildInputs = with pkgs; [
+                  nodejs
+                  nix
+                  jq
+                  imagemagick
+                  glslang
+                  util-linux
+                  (python3.withPackages (ps: [
+                    ps.pyyaml
+                    ps.keymap-drawer
+                    ps.json5
+                    ps.watchdog
+                    ps.pexpect
+                    ps.dbus-next
+                  ]))
+                ];
+              }
+              ''
+                export HOME="$TMPDIR/home"
+                export NIX_CONFIG='experimental-features = nix-command flakes'
+                mkdir -p "$HOME"
+                cd ${self.outPath}
+                python3 tests/test-lyrics-contracts.py
+                node --test tests/test-lyrics-clock.js
+                node --test tests/test-notification-journal.js
+                python3 tests/test-desktop-capture.py
+                python3 tests/test-wallpaper-apply.py
+                python3 tests/test-desktop-process-safety.py
+                python3 tests/test-window-rule-contracts.py
+                python3 tests/test-shortcut-collisions.py
+                node --test tests/test-controls-shortcuts.js
+                python3 tests/test-keyboard-profiles.py
+                node --test tests/test-keyboard-shortcuts.js
+                python3 tests/test-clipboard-contracts.py
+                python3 tests/test-bitwarden-contracts.py
+                python3 tests/test-palette-index-contracts.py
+                python3 tests/test-palette-watcher.py
+                python3 tests/test-screen-effect-compilation.py glslangValidator
+                touch "$out"
+              '';
           shell-access =
             pkgs.runCommand "shell-access-tests"
               {
