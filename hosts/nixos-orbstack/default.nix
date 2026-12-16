@@ -46,22 +46,11 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
   };
 
   nix = editScope moduleRegistry.nix {
-    builders =
-      {
-        config,
-        inherited,
-        lib,
-        ...
-      }:
-      {
-        nix.buildMachines = lib.filter (
-          builder: builder.hostName != "mac.home:32223"
-        ) inherited.nix.buildMachines;
-
-        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-        ];
-      };
+    builders = { config, ... }: {
+      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
+      ];
+    };
   };
 
   container = { config, ... }: {

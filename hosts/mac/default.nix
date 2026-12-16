@@ -9,19 +9,6 @@
 lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
   my.users.primary.homeRoot = "/Users";
 
-  nix = editScope moduleRegistry.nix {
-    builders = { inherited, ... }: {
-      # OrbStack runs on this Mac, so use its local SSH port.
-      nix.buildMachines = map (
-        builder:
-        if builder.hostName == "mac.home:32223" then
-          builder // { hostName = "127.0.0.1:32223"; }
-        else
-          builder
-      ) inherited.nix.buildMachines;
-    };
-  };
-
   networking = editScope moduleRegistry.networking {
     ssh = _: {
       home = _: {
