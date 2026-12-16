@@ -4,15 +4,15 @@
     "source": "ghcr.io/dicklesworthstone/mcp_agent_mail_rust:latest"
   },
   "n8n": {
-    "digest": "sha256:9a233a6b05e1265c17b6969e4e8514529981cb2b9711c8b8e3d5be2b6b44eb03",
+    "digest": "sha256:6e4fa8f08d4f8f6b338692a5ca0fa352a3ba619eeea6f0be86032a0548aec770",
     "source": "docker.io/n8nio/n8n:latest"
   },
   "onedev": {
-    "digest": "sha256:a658f77efa7f194e206ba7a60e413e5aa78606d265bf9470686c4974947ed986",
+    "digest": "sha256:ae99b1e70b571598e9a3778a0ff1abda7411518585b3062d8d689e35ba927262",
     "source": "1dev/server:latest"
   },
   "streamystats": {
-    "digest": "sha256:ed70da9fa82f8630c400cc79e9704aa32148547570a06daf36e8aeb626819c8a",
+    "digest": "sha256:fd0e4e637d74b82cdd6b38042a25ffb1b2dbef74ee02a348f669e9aeddb3310e",
     "source": "ghcr.io/fredrikburmester/streamystats-aio:latest"
   }
 }
