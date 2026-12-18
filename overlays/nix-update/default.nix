@@ -10,7 +10,7 @@ _: {
             tag = "v${finalAttrs.version}";
             hash = "sha256-TCOhUWb53V3nrJRD3JuADly1U9fNi0Z79QMcjhbefHg=";
           };
-          patches = (old.patches or [ ]) ++ [ ../../patches/nix-update/portable-source-hash.patch ];
+          patches = (old.patches or [ ]) ++ [ ../../patches/nix-update/portable-hash-prefetch.patch ];
           passthru = (old.passthru or { }) // {
             autoUpdate = false;
           };

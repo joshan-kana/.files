@@ -135,10 +135,17 @@
         }).config.nixpkgs.overlays;
 
       pkgsFor =
-        system:
+        {
+          system,
+          buildSystem ? system,
+          config ? { },
+        }:
         import nixpkgs {
-          inherit system;
-          overlays = overlaysFor system;
+          inherit config;
+          localSystem.system = buildSystem;
+          crossSystem.system = system;
+          overlays = lib.optionals (buildSystem == system) (overlaysFor system);
+          crossOverlays = lib.optionals (buildSystem != system) (overlaysFor system);
         };
 
       repoToolExcludedDirs = [
@@ -167,7 +174,7 @@
       treefmtFor =
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
           typosConfig = pkgs.writeText "typos.toml" ''
             [default.extend-words]
             hass = "hass"
@@ -477,7 +484,7 @@
       preCommitFor =
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
         in
         pre-commit-hooks.lib.${system}.run {
           src = self;
@@ -635,7 +642,7 @@
         system:
         import ./docs {
           inherit lib semanticScopeOptions;
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
           source = self;
           configurations = self.nixosConfigurations;
           inherit (self) darwinConfigurations;
@@ -645,12 +652,8 @@
       updatePackagesFor =
         system:
         let
-          overlays = overlaysFor system;
-          pkgs = import nixpkgs {
-            inherit system overlays;
-            config.allowUnfree = true;
-          };
-          names = lib.unique (lib.concatMap (overlay: builtins.attrNames (overlay pkgs pkgs)) overlays);
+          pkgs = self.lib.pkgsFor { inherit system; };
+          names = lib.unique (lib.concatMap (overlay: builtins.attrNames (overlay pkgs pkgs)) pkgs.overlays);
         in
         lib.filterAttrs (
           name: package:
@@ -669,7 +672,7 @@
       docsCommandsFor =
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
         in
         {
           build = pkgs.writeShellApplication {
@@ -698,6 +701,15 @@
     {
       lib = {
         inherit semanticScopeOptions themedNixosConfigurations themedDarwinConfigurations;
+        pkgsFor =
+          {
+            system,
+            buildSystem ? system,
+          }:
+          pkgsFor {
+            inherit system buildSystem;
+            config.allowUnfree = true;
+          };
         schemaRegistry = (import ./lib/schemas { inherit inputs lib; }).registry;
         updateablePackages = forAllSystems (system: builtins.attrNames (updatePackagesFor system));
         routinePackageUpdates = forAllSystems (
@@ -725,7 +737,7 @@
       devShells = forAllSystems (
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
           treefmt = treefmtFor system;
           neovimGrammarPackage = pkgs.vimPlugins.nvim-treesitter.withAllGrammars;
           neovimGrammarRuntime = pkgs.buildEnv {
@@ -818,7 +830,7 @@
       checks = forAllSystems (
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
           treefmt = treefmtFor system;
           semanticTest = import ./tests/semantic-scopes.nix { inherit inputs system; };
           semanticPortabilityTest = import ./tests/semantic-system-portability.nix { inherit inputs; };
@@ -1021,7 +1033,7 @@
       apps = forAllSystems (
         system:
         let
-          pkgs = pkgsFor system;
+          pkgs = pkgsFor { inherit system; };
           treefmt = treefmtFor system;
           docsCommands = docsCommandsFor system;
           plasmaRc2nix = lib.attrByPath [ system "rc2nix" ] null inputs.plasma-manager.packages;

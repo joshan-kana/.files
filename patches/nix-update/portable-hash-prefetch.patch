@@ -1,0 +1,198 @@
+diff --git a/nix_update/dependency_hashes.py b/nix_update/dependency_hashes.py
+index f27d664..92594f4 100644
+--- a/nix_update/dependency_hashes.py
++++ b/nix_update/dependency_hashes.py
+@@ -52,44 +52,143 @@ def extract_hash_from_nix_error(stderr: str) -> str | None:
+     return None
+ 
+ 
+-def nix_prefetch(opts: Options, attr: str | None) -> str:
+-    expr = opts.get_package()
+-
+-    if attr is not None:
+-        expr += f".{attr}"
+-
+-    extra_env: dict[str, str] = {}
+-    tempdir: tempfile.TemporaryDirectory[str] | None = None
+-    stderr = ""
+-    if extra_env.get("XDG_RUNTIME_DIR") is None:
+-        tempdir = tempfile.TemporaryDirectory()
+-        extra_env["XDG_RUNTIME_DIR"] = tempdir.name
+-    try:
+-        res = run(
++def prefetch_url_source(opts: Options, expr: str) -> str | None:
++    source = json.loads(
++        run(
+             [
+-                "nix-build",
++                "nix-instantiate",
++                "--eval",
++                "--json",
++                "--strict",
+                 "--expr",
+-                f'let src = {expr}; in (src.overrideAttrs or (f: src // f src)) (_: {{ outputHash = ""; outputHashAlgo = "sha256"; }})',
++                f'let src = {expr}; in {{ urls = src.urls or []; mode = src.outputHashMode or ""; hash = src.outputHash or ""; algo = src.outputHashAlgo or "sha256"; }}',
+                 *opts.extra_flags,
+             ],
+-            extra_env=extra_env,
+-            stderr=subprocess.PIPE,
+-            check=False,
++        ).stdout,
++    )
++    if source["urls"] and source["mode"] in {"flat", "recursive"}:
++        args = [
++            "nix",
++            "store",
++            "prefetch-file",
++            "--json",
++            "--name",
++            "source",
++            "--hash-type",
++            source["hash"].split("-", 1)[0]
++            if "-" in source["hash"]
++            else source["algo"],
++        ]
++        if source["mode"] == "recursive":
++            args.append("--unpack")
++        for url in source["urls"]:
++            result = run([*args, url], check=False)
++            if result.returncode == 0:
++                return json.loads(result.stdout)["hash"]
++    return None
++
++
++def nix_prefetch(opts: Options, attr: str | None) -> str:
++    flake_store_path = opts.get_flake_import_path()
++    target = opts.get_package(flake_store_path=flake_store_path)
++    attr_path = f".{attr}" if attr is not None else ""
++    expr = target + attr_path
++
++    host = None
++    if opts.system and (attr == "src" or opts.flake):
++        host = run(
++            ["nix", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem"]
++        ).stdout.strip()
++        if attr == "src" and host != opts.system:
++            got = prefetch_url_source(opts, expr)
++            if got is not None:
++                return got
++
++    expressions: list[tuple[str, str]] = []
++    if opts.flake and host is not None and host != opts.system:
++        flake = (
++            f"(builtins.getFlake {json.dumps(flake_store_path or opts.import_path)})"
+         )
+-        stderr = res.stderr.strip()
+-        got = extract_hash_from_nix_error(stderr)
+-    finally:
+-        if tempdir:
+-            tempdir.cleanup()
+-
+-    if got is None:
+-        tail = "\n".join(stderr.splitlines()[-20:])
+-        msg = (
+-            f"failed to retrieve hash when trying to update {opts.attribute}.{attr}\n"
+-            f"--- nix stderr (last 20 lines) ---\n{tail}"
++        native_system = json.dumps(host)
++        target_system = json.dumps(opts.system)
++        attribute = opts.escaped_attribute
++        cross_package = (
++            f"({flake}.lib.pkgsFor {{ system = {target_system}; "
++            f"buildSystem = {native_system}; }}).{attribute}"
+         )
+-        raise UpdateError(msg)
+-    return got
++        # Re-evaluate the requested target with native build tools, not the
++        # native variant of the package (which may have different dependencies).
++        expressions.append(
++            (
++                "cross package",
++                f"""
++                let
++                    target = {target};
++                    cross = {cross_package};
++                    original = target{attr_path};
++                    portable = cross{attr_path};
++                in
++                    assert portable.system == {native_system};
++                    assert (target.version or null) == (cross.version or null);
++                    assert toString (target.src or "") == toString (cross.src or "");
++                    assert toString (original.src or "") == toString (portable.src or "");
++                    assert (portable.urls or []) == (original.urls or []);
++                    assert (portable.url or null) == (original.url or null);
++                    assert (portable.rev or null) == (original.rev or null);
++                    assert portable.outputHash == original.outputHash;
++                    assert portable.outputHashMode == original.outputHashMode;
++                    assert (portable.outputHashAlgo or null) == (original.outputHashAlgo or null);
++                    portable
++                """,
++            )
++        )
++    # Keep upstream's target-platform build as the fallback.
++    expressions.append((opts.attribute, expr))
++
++    failures = []
++    with tempfile.TemporaryDirectory() as tempdir:
++        for label, candidate in expressions:
++            root = Path(tempdir) / "prefetch"
++            root.unlink(missing_ok=True)
++            res = run(
++                [
++                    "nix-instantiate",
++                    "--add-root",
++                    str(root),
++                    "--indirect",
++                    "--expr",
++                    f'let src = {candidate}; in (src.overrideAttrs or (f: src // f src)) (_: {{ outputHash = ""; outputHashAlgo = "sha256"; }})',
++                    *opts.extra_flags,
++                ],
++                extra_env={"XDG_RUNTIME_DIR": tempdir},
++                stderr=subprocess.PIPE,
++                check=False,
++            )
++            stderr = res.stderr.strip()
++            if res.returncode == 0:
++                drv = str(root.resolve())
++                res = run(
++                    ["nix-store", "--realise", drv, *opts.extra_flags],
++                    extra_env={"XDG_RUNTIME_DIR": tempdir},
++                    stderr=subprocess.PIPE,
++                    check=False,
++                )
++                stderr = res.stderr.strip()
++                mismatch = re.search(
++                    rf"hash mismatch in fixed-output derivation '{re.escape(drv)}':\n"
++                    r"[^\n]+\n[^\n]+",
++                    stderr,
++                )
++                if mismatch and (got := extract_hash_from_nix_error(mismatch[0])):
++                    return got
++            tail = "\n".join(stderr.splitlines()[-20:])
++            failures.append(f"--- {label}: nix stderr (last 20 lines) ---\n{tail}")
++
++    msg = (
++        f"failed to retrieve hash when trying to update {opts.attribute}.{attr}\n"
++        + "\n".join(failures)
++    )
++    raise UpdateError(msg)
+ 
+ 
+ def update_hash_with_prefetch(
+diff --git a/nix_update/options.py b/nix_update/options.py
+index a5de82b..972f91f 100644
+--- a/nix_update/options.py
++++ b/nix_update/options.py
+@@ -179,10 +179,11 @@ class Options:
+             return None
+         return get_flake_store_path(self.import_path)
+ 
+-    def get_package(self) -> str:
++    def get_package(self, *, flake_store_path: str | None = None) -> str:
+         """Get the Nix expression for the package."""
+         import_path_to_use = self.escaped_import_path
+-        flake_store_path = self.get_flake_import_path()
++        if flake_store_path is None:
++            flake_store_path = self.get_flake_import_path()
+         if flake_store_path is not None:
+             import_path_to_use = json.dumps(flake_store_path)
+ 
