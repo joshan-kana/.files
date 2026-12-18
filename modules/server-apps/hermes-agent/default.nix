@@ -9,6 +9,7 @@ let
   inherit (config.my) server;
   inherit (config.my.users) primary;
   hermesUser = "hermes";
+  webappPort = 9120;
   hermesSecret = "${server.secretsDir}/hermes.env";
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
   primaryHome = "${primary.homeRoot}/${primary.name}";
@@ -104,12 +105,19 @@ in
         default = "gpt-6-luna";
       };
       toolsets = [ "all" ];
+      webapp = {
+        enabled = true;
+        host = "0.0.0.0";
+        port = webappPort;
+      };
     };
   };
 
   systemd.services.hermes-agent.path = lib.mkAfter [ "/run/current-system/sw" ];
 
   environment.systemPackages = [ hermesCli ];
+
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ webappPort ];
 
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {
@@ -130,6 +138,8 @@ in
   };
 
   systemd.services.hermes-agent = {
+    restartTriggers = [ (builtins.toJSON config.services.hermes-agent.settings.webapp) ];
+
     unitConfig = {
       AssertPathExists = [
         hermesSecret
