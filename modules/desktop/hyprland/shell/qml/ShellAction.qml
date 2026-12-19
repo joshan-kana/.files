@@ -43,13 +43,17 @@ Item {
     // back into the same binding graph that decides whether to paint it.
     property bool hintFits: true
     function reconcileHintFit(): void {
-        const fits = shortcut.length === 0 || width + 0.5 >= implicitWidth;
+        // Horizontal compact actions reserve the keycap in their own row and
+        // wrap the label into the remaining width. Keep the keycap on the
+        // action in every label mode instead of displacing it to the strip.
+        const fits = shortcut.length === 0 || horizontalCompact || width + 0.5 >= implicitWidth;
         if (hintFits !== fits)
             hintFits = fits;
     }
     onWidthChanged: Qt.callLater(reconcileHintFit)
     onImplicitWidthChanged: Qt.callLater(reconcileHintFit)
     onShortcutChanged: Qt.callLater(reconcileHintFit)
+    onHorizontalCompactChanged: Qt.callLater(reconcileHintFit)
     Component.onCompleted: Qt.callLater(reconcileHintFit)
     property bool switchControl: false
     property bool quietAction: false
