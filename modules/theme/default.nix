@@ -1,4 +1,5 @@
 {
+  config,
   configurationName,
   inputs,
   lib,
@@ -767,7 +768,65 @@ in
     };
     serverApps = {
       hermesAgent = {
-        services.hermes-agent.settings.desktop.font_family = activeTheme.fonts.sansSerif.name;
+        services.hermes-agent.hermesHomeFiles."skins/stylix.yaml" =
+          (pkgs.formats.yaml { }).generate "hermes-stylix-skin.yaml"
+            (
+              with config.lib.stylix.colors.withHashtag;
+              {
+                name = "stylix";
+                description = "Stylix ${activeTheme.label} palette";
+                colors = {
+                  background = base00;
+                  status_bar_bg = base01;
+                  voice_status_bg = base01;
+                  completion_menu_bg = base01;
+                  completion_menu_meta_bg = base01;
+                  completion_menu_current_bg = base02;
+                  completion_menu_meta_current_bg = base02;
+                  selection_bg = base02;
+                  input_rule = base02;
+                  ui_border = base02;
+                  banner_border = base02;
+                  session_border = base03;
+                  syntax_comment = base03;
+                  banner_dim = base04;
+                  ui_thinking = base04;
+                  status_bar_dim = base04;
+                  banner_title = base0D;
+                  banner_text = base05;
+                  ui_text = base05;
+                  ui_primary = base0D;
+                  status_bar_text = base05;
+                  status_bar_strong = base06;
+                  prompt = base05;
+                  ui_accent = base0D;
+                  banner_accent = base0C;
+                  ui_label = base0C;
+                  session_label = base0C;
+                  response_border = base0D;
+                  shell_dollar = base0D;
+                  ui_tool = base0C;
+                  ui_ok = base0B;
+                  ui_warn = base0A;
+                  ui_error = base08;
+                  status_bar_good = base0B;
+                  status_bar_warn = base0A;
+                  status_bar_bad = base09;
+                  status_bar_critical = base08;
+                  diff_added = base0B;
+                  diff_removed = base08;
+                  diff_added_word = base0B;
+                  diff_removed_word = base08;
+                  syntax_string = base0B;
+                  syntax_number = base09;
+                  syntax_keyword = base0E;
+                };
+              }
+            );
+        services.hermes-agent.settings = {
+          desktop.font_family = activeTheme.fonts.sansSerif.name;
+          display.skin = "stylix";
+        };
       };
     };
     desktopApps = {
