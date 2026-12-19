@@ -620,6 +620,12 @@ in
     };
   };
 
+  herdr = _: {
+    home = _: {
+      home.packages = [ pkgs.herdr ];
+    };
+  };
+
   fzf = _: {
     home = _: {
       programs.fzf = {
