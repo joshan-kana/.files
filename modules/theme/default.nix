@@ -765,6 +765,11 @@ in
           };
       };
     };
+    serverApps = {
+      hermesAgent = {
+        services.hermes-agent.settings.desktop.font_family = activeTheme.fonts.sansSerif.name;
+      };
+    };
     desktopApps = {
       chromium = lib.optionalAttrs isLinux {
         programs.chromium.initialPrefs.extensions.theme.system_theme = 2; # Qt
