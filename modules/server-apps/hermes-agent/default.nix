@@ -113,6 +113,11 @@ in
         default = "deepseek-v4.1-flash";
       };
       toolsets = [ "all" ];
+      display = {
+        show_reasoning = true;
+        tool_progress = "all";
+        memory_notifications = "on";
+      };
       webapp = {
         enabled = true;
         host = "0.0.0.0";
