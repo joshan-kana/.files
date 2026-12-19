@@ -118,6 +118,13 @@ in
 
   environment.systemPackages = [ hermesCli ];
 
+  # Hermes rejects a group-writable HERMES_HOME when the owning group is
+  # shared. Keep the control home group-readable but not group-writable while
+  # the workspace remains shared through the app-data group.
+  systemd.tmpfiles.settings."10-hermes-home"."${server.storage.appData.root}/hermes/.hermes".a = {
+    argument = "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---";
+  };
+
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ webappPort ];
 
   security.polkit.extraConfig = ''

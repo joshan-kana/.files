@@ -20,5 +20,6 @@ in
   agentMail = import ./agent-mail;
   chatgptSharedTools = import ./chatgpt-shared-tools;
   chatgptShellAccess = import ./chatgpt-shell-access;
+  workspaces = import ./workspaces;
   mcpGateway = import ./mcp-gateway;
 }

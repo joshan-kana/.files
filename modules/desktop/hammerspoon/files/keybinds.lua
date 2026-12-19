@@ -123,6 +123,15 @@ local bindings = {
 	},
 	{
 		mods = "meh",
+		key = "v",
+		fn = function()
+			app_switcher.open("Hermes")
+		end,
+		section = "APPS",
+		desc = "Hermes Desktop",
+	},
+	{
+		mods = "meh",
 		key = "s",
 		fn = function()
 			app_switcher.open("Spotify")
