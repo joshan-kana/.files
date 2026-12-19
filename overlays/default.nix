@@ -54,6 +54,7 @@ _: {
     ./qmk-toolbox
     ./quickshell
     ./reaper
+    ./waifuland
     ./squirreldisk
     ./spicetify
     ./seerr
