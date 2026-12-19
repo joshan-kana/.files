@@ -100,6 +100,7 @@ in
     ];
 
     settings = {
+      agent.reasoning_effort = "high";
       model = {
         provider = "opencode-go";
         default = "deepseek-v4.1-flash";
