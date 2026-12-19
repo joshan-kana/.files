@@ -64,6 +64,7 @@ _: {
     ./vlc
     ./dropbox
     ./hermes-agent
+    ./hermes-desktop
     ./matrix-bridges
     ./neodisk
     ./nowcaption
