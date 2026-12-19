@@ -55,6 +55,15 @@ in
     };
   };
 
+  herdr = _: {
+    home = _: {
+      home.packages = [
+        pkgs.herdr-core
+        pkgs.herdr-desktop
+      ];
+    };
+  };
+
   bitwarden = _: {
     home = _: {
       home.packages = [ pkgs.bitwarden-desktop ];
