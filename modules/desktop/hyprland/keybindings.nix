@@ -159,6 +159,13 @@ in
         }
         {
           key = "M";
+          mods = [ "meh" ];
+          action = app "hermes-desktop";
+          section = "APPS";
+          description = "Hermes Desktop";
+        }
+        {
+          key = "M";
           id = "audio.mixer";
           action = global "desktop-shell:audio-mixer";
           section = "AUDIO & MEDIA";
