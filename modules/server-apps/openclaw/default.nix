@@ -19,6 +19,7 @@ let
   openclawPackage = pkgs.openclaw-gateway;
 
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
+  agentToolsSecret = "${server.secretsDir}/openclaw-agent-tools.env";
   primaryHome = "${primary.homeRoot}/${primary.name}";
   mappedHome = "/run/openclaw-home";
 
@@ -30,6 +31,7 @@ let
     "${server.secretsDir}/server-free-openrouter.env"
     "${server.secretsDir}/server-openai-openrouter.env"
     githubSecret
+    agentToolsSecret
   ];
 
   appDataGroup = server.storage.appData.group.name;

@@ -12,6 +12,7 @@ let
   webappPort = 9120;
   hermesSecret = "${server.secretsDir}/hermes.env";
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
+  agentToolsSecret = "${server.secretsDir}/hermes-agent-tools.env";
   primaryHome = "${primary.homeRoot}/${primary.name}";
   mappedHome = "/run/hermes-home";
 
@@ -97,7 +98,13 @@ in
     environmentFiles = [
       hermesSecret
       githubSecret
+      agentToolsSecret
     ];
+
+    mcpServers.agent-tools = {
+      url = "http://127.0.0.1:4444/mcp";
+      headers.Authorization = "Bearer \${HERMES_CLIENT_API_KEY}";
+    };
 
     settings = {
       agent.reasoning_effort = "high";
@@ -152,6 +159,7 @@ in
       AssertPathExists = [
         hermesSecret
         githubSecret
+        agentToolsSecret
       ];
       RequiresMountsFor = [ mappedHome ];
     };
