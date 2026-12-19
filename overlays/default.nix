@@ -58,6 +58,7 @@ _: {
     ./spicetify
     ./seerr
     ./vial
+    ./vela-tui
     ./determinate-nix
     ./steam
     ./vlc

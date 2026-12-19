@@ -9,6 +9,11 @@
     # Use the upstream flake and its own dependency lock.
     configarr.url = "github:raydak-labs/configarr";
 
+    vela = {
+      url = "github:joshan-kana/vela";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Generated schemas kept outside the tracked configuration tree.
     schema-artifacts = {
       url = "github:joshan-kana/.files/schema-artifacts";

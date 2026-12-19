@@ -520,6 +520,13 @@ in
     };
   };
 
+  velaTui = _: {
+    home = _: {
+      programs.vela-tui.enable = true;
+      home.shellAliases.yt = "vela-tui";
+    };
+  };
+
   gh = _: {
     home = { config, ... }: {
       home.shellAliases = {
