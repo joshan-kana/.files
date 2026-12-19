@@ -435,6 +435,12 @@ in
     };
   };
 
+  hermesDesktop = _: {
+    home = _: {
+      home.packages = [ pkgs.hermes-desktop ];
+    };
+  };
+
   bambuStudio = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.bambu-studio ];
