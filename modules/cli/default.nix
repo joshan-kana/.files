@@ -522,7 +522,7 @@ in
 
   velaTui = _: {
     home = _: {
-      programs.vela-tui = { };
+      programs.vela-tui.enable = true;
       home.shellAliases.yt = "vela-tui";
     };
   };
