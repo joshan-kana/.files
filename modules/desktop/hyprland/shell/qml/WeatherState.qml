@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "ClockFormatting.js" as ClockFormatting
-import Quickshell
 import Quickshell.Io
 import "WeatherFormatting.js" as Formatting
 

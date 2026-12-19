@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Io
-import "DesktopIcons.js" as DesktopIcons
 
 Column {
     id: panel
