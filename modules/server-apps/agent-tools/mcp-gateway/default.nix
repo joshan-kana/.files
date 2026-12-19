@@ -26,6 +26,14 @@ let
               key = "$CODEX_CLIENT_API_KEY";
               metadata.client = "codex";
             }
+            {
+              key = "$HERMES_CLIENT_API_KEY";
+              metadata.client = "hermes";
+            }
+            {
+              key = "$OPENCLAW_CLIENT_API_KEY";
+              metadata.client = "openclaw";
+            }
           ];
         };
         # ChatGPT's GitHub file reader and issue editor interrupt normal replies.
@@ -88,6 +96,8 @@ let
       {
         CHATGPT_CLIENT_API_KEY = "validation-placeholder";
         CODEX_CLIENT_API_KEY = "validation-placeholder";
+        HERMES_CLIENT_API_KEY = "validation-placeholder";
+        OPENCLAW_CLIENT_API_KEY = "validation-placeholder";
         GITHUB_AUTHORIZATION = "validation-placeholder";
         YOUTRACK_AUTHORIZATION = "validation-placeholder";
         N8N_AUTHORIZATION = "validation-placeholder";
@@ -121,6 +131,10 @@ let
     export CHATGPT_CLIENT_API_KEY="$(${pkgs.gnused}/bin/sed -n 's/^MCPGATEWAY_BEARER_TOKEN=//p' "$CREDENTIALS_DIRECTORY/chatgpt-client-env")"
     : "''${CHATGPT_CLIENT_API_KEY:?MCPGATEWAY_BEARER_TOKEN is not set}"
     export CODEX_CLIENT_API_KEY="$(cat "$CREDENTIALS_DIRECTORY/codex-client-api-key")"
+    export HERMES_CLIENT_API_KEY="$(${pkgs.gnused}/bin/sed -n 's/^HERMES_CLIENT_API_KEY=//p' "$CREDENTIALS_DIRECTORY/hermes-client-env")"
+    : "''${HERMES_CLIENT_API_KEY:?HERMES_CLIENT_API_KEY is not set}"
+    export OPENCLAW_CLIENT_API_KEY="$(${pkgs.gnused}/bin/sed -n 's/^OPENCLAW_CLIENT_API_KEY=//p' "$CREDENTIALS_DIRECTORY/openclaw-client-env")"
+    : "''${OPENCLAW_CLIENT_API_KEY:?OPENCLAW_CLIENT_API_KEY is not set}"
     export GITHUB_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/github-authorization")"
     export YOUTRACK_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/youtrack-authorization")"
     export N8N_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/n8n-authorization")"
@@ -141,6 +155,8 @@ in
       ExecStart = start;
       LoadCredential = [
         "chatgpt-client-env:${server.secretsDir}/chatgpt-shared-tools.env"
+        "hermes-client-env:${server.secretsDir}/hermes-agent-tools.env"
+        "openclaw-client-env:${server.secretsDir}/openclaw-agent-tools.env"
         "codex-client-api-key:${server.secretsDir}/agentgateway/codex-client-api-key"
         "github-authorization:${server.secretsDir}/agentgateway/github-authorization"
         "youtrack-authorization:${server.secretsDir}/agentgateway/youtrack-authorization"
