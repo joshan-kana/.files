@@ -101,8 +101,8 @@ in
 
     settings = {
       model = {
-        provider = "openai-codex";
-        default = "gpt-6-luna";
+        provider = "opencode-go";
+        default = "deepseek-v4.1-flash";
       };
       toolsets = [ "all" ];
       webapp = {
