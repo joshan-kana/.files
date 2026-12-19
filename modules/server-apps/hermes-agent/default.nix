@@ -19,6 +19,7 @@ let
   agentToolsSecret = "${server.secretsDir}/hermes-agent-tools.env";
   primaryHome = "${primary.homeRoot}/${primary.name}";
   mappedHome = "/run/hermes-home";
+  stateDir = "${server.storage.appData.root}/hermes";
 
   hermesPackage = pkgs.hermes-agent;
 
@@ -84,7 +85,7 @@ in
     createUser = true;
     user = hermesUser;
     group = server.storage.appData.group.name;
-    stateDir = "${server.storage.appData.root}/hermes";
+    inherit stateDir;
 
     extraPackages = hermesExtraPackages;
 
@@ -184,7 +185,7 @@ in
   # Hermes rejects a group-writable HERMES_HOME when the owning group is
   # shared. Keep the control home group-readable but not group-writable while
   # the workspace remains shared through the app-data group.
-  systemd.tmpfiles.settings."10-hermes-home"."${server.storage.appData.root}/hermes/.hermes".a = {
+  systemd.tmpfiles.settings."10-hermes-home"."${stateDir}/.hermes".a = {
     argument = "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---";
   };
 
