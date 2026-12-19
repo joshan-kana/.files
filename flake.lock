@@ -955,11 +955,11 @@
     "schema-artifacts": {
       "flake": false,
       "locked": {
-        "lastModified": 1796126728,
-        "narHash": "sha256-XUzf4sErVUf1XkqrjztV+GrrPhHLxOqZPS5+sWNt1dA=",
+        "lastModified": 1797687667,
+        "narHash": "sha256-5oMYUXfdUscrq4n4HdbWWRyECVs3wr8ktmCTTSPxJyM=",
         "owner": "joshan-kana",
         "repo": ".files",
-        "rev": "54e7802554ed7f6855892e7d1c433cb0d6d83762",
+        "rev": "6ca20e499d620d458eb9f9ffd36707cea7d229f4",
         "type": "github"
       },
       "original": {
