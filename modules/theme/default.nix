@@ -368,13 +368,15 @@ in
     {
       # Stylix already installs its configured fonts and sets the standard
       # fontconfig defaults. Keep only the additional symbol fallback here.
-      fonts.packages = [ nerdSymbols ];
-    }
-    // lib.optionalAttrs isLinux {
-      fonts.fontconfig.defaultFonts.monospace = lib.mkAfter [
-        "Symbols Nerd Font Mono"
-        "Symbols Nerd Font"
-      ];
+      fonts = {
+        packages = [ nerdSymbols ];
+      }
+      // lib.optionalAttrs isLinux {
+        fontconfig.defaultFonts.monospace = lib.mkAfter [
+          "Symbols Nerd Font Mono"
+          "Symbols Nerd Font"
+        ];
+      };
     };
 
   home =
