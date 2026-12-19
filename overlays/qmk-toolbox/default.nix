@@ -11,7 +11,7 @@ _: {
             {
               release = {
                 version = "0.5.0";
-                hash = "sha256-CgUUltkU1YinVu5L4u6KoD3J1dMoczAS5vBv6k9CXQg=";
+                hash = "sha256-Qd8FDSnh66MZGvrwCru9bNjM3FFxEe7YCGDI6nKvgkY=";
               };
               pname = "qmk-toolbox";
               appName = "QMK Toolbox.app";
@@ -23,7 +23,8 @@ _: {
                 updateGithubReleases = true;
                 updateFilename = "overlays/qmk-toolbox/default.nix";
               };
-              url = r: "https://github.com/qmk/qmk_toolbox/releases/download/${r.version}/QMK.Toolbox.app.zip";
+              url =
+                r: "https://github.com/qmk/qmk_toolbox/releases/download/${r.version}/qmk_toolbox-macOS.app.zip";
               unpacker = prev.unzip;
             };
       }

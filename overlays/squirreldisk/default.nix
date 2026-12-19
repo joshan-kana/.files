@@ -18,14 +18,16 @@ _: {
         squirreldisk = import ../../lib/mac-app.nix { inherit prev; } {
           release = {
             inherit version;
-            hash = "sha256-Os8bv1mumQL9FEPaWf1+LVV4GJG6599xn2lUaPNMT04=";
+            hash = "sha256-J6HxEOOHmV2AgFZpNmYXXKFuLmBDwrzO8wfkd1yBMUI=";
           };
           inherit pname;
           appName = "SquirrelDisk.app";
           inherit homepage license;
           inherit passthru;
+          unpacker = prev.unzip;
           url =
-            _: "https://github.com/adileo/squirreldisk/releases/download/v${version}/SquirrelDisk-macOS.dmg";
+            _:
+            "https://github.com/adileo/squirreldisk/releases/download/v${version}/SquirrelDisk-macOS-app.zip";
         };
       }
       // prev.lib.optionalAttrs (prev.stdenv.hostPlatform.system == "aarch64-linux") {
@@ -37,7 +39,7 @@ _: {
             rev = "v${version}";
             hash = "sha256-FYs5TZTroggFWxbBh4EDLziGapJ2Vj7iGCFsjD/zcOM=";
           };
-          cargoHash = "sha256-A4xRYpxjl2dF3PGag21hAKOZtJQjI9cLsCLnhSvTGUE=";
+          cargoHash = "sha256-V0iZO38t5MWpD+yNYsg42u12eEBw/5iBpfFrqgawOFs=";
           nativeBuildInputs = with prev; [
             pkg-config
             makeWrapper
