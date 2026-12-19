@@ -128,6 +128,8 @@ in
   };
 
   services.nginx = {
+    enable = true;
+    recommendedProxySettings = true;
     virtualHosts."hermes-webapp" = {
       serverName = webappHost;
       onlySSL = true;
@@ -161,10 +163,16 @@ in
     };
   };
 
-  systemd.services.nginx.serviceConfig.LoadCredential = [
-    "${webappHost}.crt:${hermesTlsCert}"
-    "${webappHost}.key:${hermesTlsKey}"
-  ];
+  systemd.services.nginx = {
+    unitConfig.AssertPathExists = [
+      hermesTlsCert
+      hermesTlsKey
+    ];
+    serviceConfig.LoadCredential = [
+      "${webappHost}.crt:${hermesTlsCert}"
+      "${webappHost}.key:${hermesTlsKey}"
+    ];
+  };
 
   systemd.services.hermes-agent.path = lib.mkAfter [ "/run/current-system/sw" ];
 
@@ -177,10 +185,7 @@ in
     argument = "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---";
   };
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [
-    webappPort
-    443
-  ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
 
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {
