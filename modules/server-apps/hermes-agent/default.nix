@@ -118,6 +118,9 @@ in
         default = "deepseek-v4.1-flash";
       };
       toolsets = [ "all" ];
+      web = {
+        extract_backend = "exa";
+      };
       webapp = {
         enabled = true;
         host = "127.0.0.1";
