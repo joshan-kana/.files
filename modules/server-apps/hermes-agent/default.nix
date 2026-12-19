@@ -10,6 +10,10 @@ let
   inherit (config.my.users) primary;
   hermesUser = "hermes";
   webappPort = 9120;
+  webappHost = "nixos-server.home";
+  internalTlsDir = "${server.secretsDir}/internal-tls";
+  hermesTlsCert = "${internalTlsDir}/${webappHost}.crt";
+  hermesTlsKey = "${internalTlsDir}/${webappHost}.key";
   hermesSecret = "${server.secretsDir}/hermes.env";
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
   agentToolsSecret = "${server.secretsDir}/hermes-agent-tools.env";
@@ -116,10 +120,58 @@ in
       toolsets = [ "all" ];
       webapp = {
         enabled = true;
-        host = "0.0.0.0";
+        host = "127.0.0.1";
         port = webappPort;
+        public_url = "https://${webappHost}";
       };
     };
+  };
+
+  services.nginx = {
+    enable = true;
+    recommendedProxySettings = true;
+    virtualHosts."hermes-webapp" = {
+      serverName = webappHost;
+      onlySSL = true;
+      listen = [
+        {
+          addr = "127.0.0.1";
+          port = 443;
+          ssl = true;
+        }
+        {
+          addr = server.lan.serverIp;
+          port = 443;
+          ssl = true;
+        }
+      ];
+      sslCertificate = "/run/credentials/nginx.service/${webappHost}.crt";
+      sslCertificateKey = "/run/credentials/nginx.service/${webappHost}.key";
+      extraConfig = ''
+        client_max_body_size 512m;
+      '';
+      locations."/" = {
+        proxyPass = "http://127.0.0.1:${toString webappPort}";
+        proxyWebsockets = true;
+        extraConfig = ''
+          proxy_buffering off;
+          proxy_request_buffering off;
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+        '';
+      };
+    };
+  };
+
+  systemd.services.nginx = {
+    unitConfig.AssertPathExists = [
+      hermesTlsCert
+      hermesTlsKey
+    ];
+    serviceConfig.LoadCredential = [
+      "${webappHost}.crt:${hermesTlsCert}"
+      "${webappHost}.key:${hermesTlsKey}"
+    ];
   };
 
   systemd.services.hermes-agent.path = lib.mkAfter [ "/run/current-system/sw" ];
@@ -133,7 +185,7 @@ in
     argument = "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---";
   };
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ webappPort ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
 
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {
