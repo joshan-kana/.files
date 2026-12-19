@@ -10,7 +10,7 @@ _: {
             }
             {
               release = {
-                version = "0.3.4";
+                version = "0.5.0";
                 hash = "sha256-CgUUltkU1YinVu5L4u6KoD3J1dMoczAS5vBv6k9CXQg=";
               };
               pname = "qmk-toolbox";
