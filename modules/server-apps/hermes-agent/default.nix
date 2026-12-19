@@ -17,9 +17,19 @@ let
   hermesSecret = "${server.secretsDir}/hermes.env";
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
   agentToolsSecret = "${server.secretsDir}/hermes-agent-tools.env";
+  sshKeySecret = "${server.secretsDir}/hermes-ssh-ed25519";
   primaryHome = "${primary.homeRoot}/${primary.name}";
   mappedHome = "/run/hermes-home";
   stateDir = "${server.storage.appData.root}/hermes";
+  sshCredentialName = "hermes-ssh-identity";
+  sshCredential = "/run/credentials/hermes-agent.service/${sshCredentialName}";
+
+  hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
+    Host mac.home nixos-arm-parallels.home
+      IdentityFile ${sshCredential}
+      IdentitiesOnly yes
+      StrictHostKeyChecking accept-new
+  '';
 
   hermesPackage = pkgs.hermes-agent;
 
@@ -189,6 +199,11 @@ in
     argument = "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---";
   };
 
+  systemd.tmpfiles.rules = [
+    "d ${stateDir}/.ssh 0700 ${hermesUser} ${server.storage.appData.group.name} -"
+    "L+ ${stateDir}/.ssh/config - - - - ${hermesSshConfig}"
+  ];
+
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
 
   security.polkit.extraConfig = ''
@@ -217,12 +232,14 @@ in
         hermesSecret
         githubSecret
         agentToolsSecret
+        sshKeySecret
       ];
       RequiresMountsFor = [ mappedHome ];
     };
 
     serviceConfig = {
       BindPaths = [ "${mappedHome}:${primaryHome}" ];
+      LoadCredential = [ "${sshCredentialName}:${sshKeySecret}" ];
       NoNewPrivileges = lib.mkForce false;
       ProtectSystem = lib.mkForce false;
     };
