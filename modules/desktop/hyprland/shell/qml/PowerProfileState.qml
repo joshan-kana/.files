@@ -6,7 +6,7 @@ QtObject {
     id: root
 
     property bool active: false
-    readonly property bool onBattery: UPower.onBattery
+    readonly property bool runningOnBattery: UPower.onBattery
     readonly property UPowerDevice battery: UPower.displayDevice
     readonly property bool batteryAvailable: battery !== null && battery.ready && battery.isLaptopBattery && battery.isPresent
     readonly property var physicalBatteries: UPower.devices ? UPower.devices.values.filter(device => device.ready && device.isLaptopBattery && device.isPresent) : []

@@ -5,8 +5,8 @@ _: {
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
         raycast = import ../../lib/mac-app.nix { inherit prev; } {
           release = {
-            version = "2.16.2.0";
-            hash = "sha256-cI/bn/9Aj51puzta+9HPc3i195uplwHoZDKMVSC07kg=";
+            version = "2.18.1.0";
+            hash = "sha256-jG2LjgPTtmufHK2b2ctKueFoRuw+F92xJVdiwrqTNp0=";
           };
           pname = "raycast";
           appName = "Raycast.app";

@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "DesktopIcons.js" as DesktopIcons
-import Quickshell
 import Quickshell.Bluetooth
 
 Item {

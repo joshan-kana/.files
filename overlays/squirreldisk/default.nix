@@ -4,7 +4,7 @@ _: {
       _final: prev:
       let
         pname = "squirreldisk";
-        version = "2.6.1";
+        version = "2.7.0";
         homepage = "https://www.squirreldisk.com";
         license = prev.lib.licenses.agpl3Only;
         passthru = {
@@ -18,14 +18,16 @@ _: {
         squirreldisk = import ../../lib/mac-app.nix { inherit prev; } {
           release = {
             inherit version;
-            hash = "sha256-E84YnLYNGzx8KYPFqWGNbJoOoJeIyKTQUCkO9Z+Jfgo=";
+            hash = "sha256-J6HxEOOHmV2AgFZpNmYXXKFuLmBDwrzO8wfkd1yBMUI=";
           };
           inherit pname;
           appName = "SquirrelDisk.app";
           inherit homepage license;
           inherit passthru;
+          unpacker = prev.unzip;
           url =
-            _: "https://github.com/adileo/squirreldisk/releases/download/v${version}/SquirrelDisk-macOS.dmg";
+            _:
+            "https://github.com/adileo/squirreldisk/releases/download/v${version}/SquirrelDisk-macOS-app.zip";
         };
       }
       // prev.lib.optionalAttrs (prev.stdenv.hostPlatform.system == "aarch64-linux") {
@@ -35,9 +37,9 @@ _: {
             owner = "adileo";
             repo = "squirreldisk";
             rev = "v${version}";
-            hash = "sha256-SyPxZPZso6gnu0xesD70FtFtDP9hrJk8DdtDzLzg6ys=";
+            hash = "sha256-FYs5TZTroggFWxbBh4EDLziGapJ2Vj7iGCFsjD/zcOM=";
           };
-          cargoHash = "sha256-A4xRYpxjl2dF3PGag21hAKOZtJQjI9cLsCLnhSvTGUE=";
+          cargoHash = "sha256-V0iZO38t5MWpD+yNYsg42u12eEBw/5iBpfFrqgawOFs=";
           nativeBuildInputs = with prev; [
             pkg-config
             makeWrapper
@@ -77,7 +79,7 @@ _: {
           inherit pname version;
           src = prev.fetchurl {
             url = "https://github.com/adileo/squirreldisk/releases/download/v${version}/SquirrelDisk-Linux-x86_64.tar.gz";
-            hash = "sha256-RcDrnc1m9QXVuqRsmUhyd7zlG2J766oOeHfOqqahvH0=";
+            hash = "sha256-qjzbl+HtoYanNy3vVQrmi8PA6TqhSkXiHLF08E08u7U=";
           };
           nativeBuildInputs = with prev; [
             autoPatchelfHook

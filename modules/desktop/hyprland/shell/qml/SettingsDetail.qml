@@ -2104,7 +2104,7 @@ Item {
                                     width: parent.width
                                     runtime: panel.runtime
                                     theme: panel.theme
-                                    text: panel.powerProfile.batteryAvailable ? panel.powerProfile.onBattery ? "Battery power · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToEmpty) + " remaining" : "External power" + (panel.powerProfile.battery.timeToFull > 0 ? " · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToFull) + " to full" : "") : ""
+                                    text: panel.powerProfile.batteryAvailable ? panel.powerProfile.runningOnBattery ? "Battery power · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToEmpty) + " remaining" : "External power" + (panel.powerProfile.battery.timeToFull > 0 ? " · " + panel.powerProfile.duration(panel.powerProfile.battery.timeToFull) + " to full" : "") : ""
                                     textRole: ShellText.Supporting
                                     wrapMode: Text.WordWrap
                                 }
