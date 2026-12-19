@@ -1,0 +1,23 @@
+--- a/build-remote/build-remote.cc
++++ b/build-remote/build-remote.cc
+@@ -295,7 +295,9 @@
+ 
+         assert(sshStore);
+ 
+-        std::cerr << "# accept\n" << storeUri << "\n";
++        /* Import the results under the store's own output locks, rather
++           than holding the caller's locks while waiting for the builder. */
++        std::cerr << "# accept-unlocked\n" << storeUri << "\n";
+ 
+         auto inputs = readStrings<StringSet>(source);
+         auto wantedOutputs = readStrings<StringSet>(source);
+@@ -419,9 +421,6 @@
+ 
+         if (!missingPaths.empty()) {
+             Activity act(*logger, lvlTalkative, actUnknown, fmt("copying outputs from '%s'", storeUri));
+-            if (auto localStore = store.dynamic_pointer_cast<LocalStore>())
+-                for (auto & path : missingPaths)
+-                    localStore->locksHeld.insert(store->printStorePath(path)); /* FIXME: ugly */
+             copyPaths(*sshStore, *store, missingPaths, NoRepair, NoCheckSigs, NoSubstitute);
+         }
+         // XXX: Should be done as part of `copyPaths`

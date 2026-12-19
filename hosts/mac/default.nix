@@ -10,16 +10,32 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
   my.users.primary.homeRoot = "/Users";
 
   nix = editScope moduleRegistry.nix {
-    builders = { inherited, ... }: {
-      # OrbStack runs on this Mac, so use its local SSH port.
-      nix.buildMachines = map (
-        builder:
-        if builder.hostName == "mac.home:32223" then
-          builder // { hostName = "127.0.0.1:32223"; }
-        else
+    builders =
+      {
+        config,
+        inherited,
+        lib,
+        system,
+        ...
+      }:
+      {
+        my.nix.builder = {
+          hostName = "${config.networking.hostName}.home";
+          publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
+          inherit system;
+        };
+
+        # Use the local SSH ports for builders hosted by this Mac.
+        nix.buildMachines = map (
+          builder:
           builder
-      ) inherited.nix.buildMachines;
-    };
+          // {
+            hostName =
+              lib.replaceStrings [ "${config.networking.hostName}.home:" ] [ "127.0.0.1:" ]
+                builder.hostName;
+          }
+        ) inherited.nix.buildMachines;
+      };
   };
 
   networking = editScope moduleRegistry.networking {

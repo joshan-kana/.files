@@ -2,6 +2,7 @@
   configurationName,
   config,
   lib,
+  options,
   system,
   ...
 }:
@@ -63,6 +64,24 @@ in
       type = types.str;
       default = configurationName;
       description = "Configuration name for this host.";
+    };
+
+    nix.builder = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options =
+            builtins.removeAttrs (options.nix.buildMachines.type.nestedTypes.elemType.getSubOptions [ ])
+              [
+                "_module"
+                "protocol"
+                "sshUser"
+                "sshKey"
+              ];
+          config.maxJobs = lib.mkDefault 12;
+        }
+      );
+      default = null;
+      description = "Remote build capacity offered by this host.";
     };
 
     secretsDir = mkOption {

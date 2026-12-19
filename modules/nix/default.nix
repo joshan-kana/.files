@@ -1,5 +1,7 @@
 {
   config,
+  configurationName,
+  inputs,
   pkgs,
   lib,
   system,
@@ -48,45 +50,36 @@ in
     inherit settings;
   };
 
-  builders = _: {
-    nix = {
-      distributedBuilds = true;
-      buildMachines =
-        lib.optional isLinux {
-          hostName = "mac.home";
+  builders =
+    _:
+    let
+      builders = lib.filterAttrs (
+        name: host: name != configurationName && host.config.my.nix.builder != null
+      ) (inputs.self.nixosConfigurations // inputs.self.darwinConfigurations);
+      remoteProgram = "/run/current-system/sw/bin/nix-daemon --option builders @/dev/null";
+      machines = lib.mapAttrsToList (
+        _: host:
+        host.config.my.nix.builder
+        // {
+          hostName = "${host.config.my.nix.builder.hostName}?remote-program=${lib.escapeURL remoteProgram}";
           protocol = "ssh-ng";
-          sshUser = config.my.users.primary.name;
+          sshUser = host.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
-          publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
-          system = "aarch64-darwin";
-          maxJobs = 12;
         }
-        ++ [
-          {
-            hostName = "mac.home:32223";
-            protocol = "ssh-ng";
-            sshUser = config.my.users.primary.name;
-            sshKey = nixBuilderSecret;
-            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
-            system = "aarch64-linux";
-            maxJobs = 12;
-            speedFactor = 2;
-          }
-          {
-            hostName = "nixos-server.home";
-            protocol = "ssh-ng";
-            sshUser = config.my.users.primary.name;
-            sshKey = nixBuilderSecret;
-            publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
-            systems = [
-              "x86_64-linux"
-              "aarch64-linux"
-            ];
-            maxJobs = 12;
-          }
+      ) builders;
+    in
+    {
+      nix = {
+        distributedBuilds = machines != [ ];
+        buildMachines = machines;
+      };
+
+      config = lib.mkIf (config.my.nix.builder != null) {
+        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
+          ''restrict,command="${remoteProgram} --stdio" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder''
         ];
+      };
     };
-  };
 
   home = _: {
     programs.attic-client = {

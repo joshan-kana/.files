@@ -49,18 +49,17 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     builders =
       {
         config,
-        inherited,
         lib,
+        system,
         ...
       }:
       {
-        nix.buildMachines = lib.filter (
-          builder: builder.hostName != "mac.home:32223"
-        ) inherited.nix.buildMachines;
-
-        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-        ];
+        my.nix.builder = {
+          hostName = "mac.home:${toString (lib.head config.services.openssh.ports)}";
+          publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
+          inherit system;
+          speedFactor = 2;
+        };
       };
   };
 

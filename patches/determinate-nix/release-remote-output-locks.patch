@@ -1,0 +1,39 @@
+--- a/unix/include/nix/store/build/hook-instance.hh
++++ b/unix/include/nix/store/build/hook-instance.hh
+@@ -48,6 +48,12 @@
+      */
+     std::string machineName;
+ 
++    /**
++     * Legacy hooks rely on the parent holding the destination output locks.
++     * Hooks that import using normal store locking can opt out.
++     */
++    bool needsOutputLocks = true;
++
+     FdSink sink;
+ 
+     std::map<ActivityId, Activity> activities;
+--- a/build/derivation-building-goal.cc
++++ b/build/derivation-building-goal.cc
+@@ -661,6 +661,12 @@
+         e.addTrace({}, "while reading the machine name from the build hook");
+         throw;
+     }
++
++    /* A remote build may need the same output lock on another store that
++       is independently delegating to us. Release our actual output locks
++       before sending the build request when the hook can lock its imports. */
++    if (!hook->needsOutputLocks)
++        outputLocks.unlock();
+ 
+     CommonProto::WriteConn conn{hook->sink};
+ 
+@@ -1265,6 +1271,8 @@
+             return rpDecline;
+         } else if (reply == "postpone")
+             return rpPostpone;
++        else if (reply == "accept-unlocked")
++            worker.hook->needsOutputLocks = false;
+         else if (reply != "accept")
+             throw Error("bad hook reply '%s'", reply);
+ 
