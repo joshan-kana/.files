@@ -60,6 +60,7 @@ _: {
     ./vial
     ./vela-tui
     ./determinate-nix
+    ./domovushka
     ./steam
     ./vlc
     ./dropbox
