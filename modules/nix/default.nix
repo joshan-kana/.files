@@ -121,4 +121,9 @@ in
 // lib.optionalAttrs isLinux {
   environment.systemPackages = [ pkgs.determinate-nix-manpages ];
   programs.nix-ld.enable = true;
+  programs.nix-ld.libraries = with pkgs; [
+    libx11
+    libxi
+    libxkbcommon
+  ];
 }
