@@ -73,4 +73,13 @@ in
       system.nssModules = [ pkgs.nssmdns ];
       system.nssDatabases.hosts = lib.mkBefore [ "mdns4_minimal [NOTFOUND=return]" ];
     };
+
+  /**
+    Trust the Home Network internal root CA for services behind the local certificate.
+  */
+  internalRootCa =
+    _:
+    lib.optionalAttrs isLinux {
+      security.pki.certificates = [ (builtins.readFile ./internal-root-ca.pem) ];
+    };
 }
