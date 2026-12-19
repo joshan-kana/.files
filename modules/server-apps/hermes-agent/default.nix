@@ -68,7 +68,8 @@ let
   '';
 
   hermesCli = pkgs.writeShellScriptBin "hermes" ''
-    exec ${pkgs.systemd}/bin/run0 ${hermesLauncher}/bin/hermes-launcher "$@"
+    # Keep the user's terminal colors; run0 otherwise tints the background red.
+    exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
 in
 {
