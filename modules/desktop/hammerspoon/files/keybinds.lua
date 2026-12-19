@@ -123,7 +123,7 @@ local bindings = {
 	},
 	{
 		mods = "meh",
-		key = "m",
+		key = "v",
 		fn = function()
 			app_switcher.open("Hermes")
 		end,
