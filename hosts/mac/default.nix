@@ -23,7 +23,15 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
   };
 
   networking = editScope moduleRegistry.networking {
-    ssh = _: {
+    ssh = { config, ... }: {
+      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMH4QV+csFGZ4ccwm01LuS0OFD/7sG3u4jBGhmEHCxGj gateway"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqf7hcoFxTJEuZCTFycusxHqXRYvlm/j1A2+P2WNOKg openclaw-to-joshan@Joshans-MacBook-Pro.local"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHgLTjmo6ZPfUNMxnT2/Yp0ZHJTon28vCVDmbxjMRNuS chatgpt-shell@nixos-server"
+        "restrict,command=\"/run/current-system/sw/bin/nix-daemon --option builders @/dev/null --stdio\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG8zj5nCZ+5bBGYao1fSq9jKVYElfzlCr8klXeS0eMU4 iphone-a-shell"
+      ];
       home = _: {
         programs.ssh = {
           enableDefaultConfig = false;
