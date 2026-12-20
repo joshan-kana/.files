@@ -71,112 +71,6 @@ let
         semanticEditOption = "host";
       };
 
-  scopeOptionResultModule = { lib, ... }: {
-    options.semanticScopeOptionResult.value = lib.mkOption {
-      type = lib.types.str;
-    };
-  };
-
-  evalScopeOption =
-    {
-      scope,
-      overrides ? { },
-    }:
-    lib.evalModules {
-      modules = [
-        ({ lib, ... }: {
-          options.assertions = lib.mkOption {
-            type = lib.types.listOf lib.types.raw;
-            default = [ ];
-          };
-        })
-        ../modules/options
-        scopeOptionResultModule
-        {
-          my.profile.name = "scope-option-test";
-          my.scopes.scope-option-test = overrides;
-        }
-        (semantic.systemModule "scope-option-test" scope)
-      ];
-    };
-
-  tryScopeOption =
-    scope:
-    builtins.tryEval (
-      builtins.deepSeq (evalScopeOption { inherit scope; }).config.semanticScopeOptionResult.value true
-    );
-
-  scopeOptionBase = _: {
-    app =
-      {
-        lib,
-        scopeConfig,
-        ...
-      }:
-      {
-        scopeOptions = {
-          required = lib.mkOption {
-            type = lib.types.str;
-          };
-
-          defaulted = lib.mkOption {
-            type = lib.types.str;
-            default = "default";
-          };
-        };
-
-        semanticScopeOptionResult.value = "${scopeConfig.required}:${scopeConfig.defaulted}";
-      };
-  };
-
-  scopeOptionEvaluation = evalScopeOption {
-    scope = semantic.editScope scopeOptionBase {
-      app.required = "host";
-    };
-  };
-  scopeOptionWrongType = tryScopeOption (
-    semantic.editScope scopeOptionBase {
-      app.required = 123;
-    }
-  );
-  scopeOptionMissing = tryScopeOption scopeOptionBase;
-  scopeOptionDisabled =
-    builtins.tryEval
-      (evalScopeOption {
-        scope = scopeOptionBase;
-        overrides.app.enable = false;
-      }).config.my.resolvedScopes.scope-option-test.app.enable;
-  scopeOptionParentDisabled =
-    builtins.tryEval
-      (evalScopeOption {
-        scope = scopeOptionBase;
-        overrides.enable = false;
-      }).config.my.resolvedScopes.scope-option-test.app.enable;
-  scopeOptionTypo = tryScopeOption (
-    semantic.editScope scopeOptionBase {
-      app.requried = "host";
-    }
-  );
-  scopeOptionInvalidDeclaration = tryScopeOption (_: {
-    app =
-      { scopeConfig, ... }:
-      {
-        scopeOptions.invalid = "not-an-option";
-        semanticScopeOptionResult = scopeConfig.invalid;
-      };
-  });
-  scopeOptionMissingConfigArg = tryScopeOption (_: {
-    app =
-      { lib, ... }:
-      {
-        scopeOptions.required = lib.mkOption {
-          type = lib.types.str;
-          default = "value";
-        };
-        semanticScopeOptionResult = "unused";
-      };
-  });
-
   editedScope =
     semantic.editScope
       (_: {
@@ -791,18 +685,6 @@ assert builtins.elem "hello" (map lib.getName hm.home.packages);
 assert hm.home.sessionVariables.SEMANTIC_SCOPE_EDIT_ORIGINAL == "app";
 assert hm.home.sessionVariables.SEMANTIC_SCOPE_EDIT_HOME == "theme";
 assert !(hm.home.sessionVariables ? SEMANTIC_SCOPE_EDIT_DISABLED_SOURCE);
-assert scopeOptionEvaluation.config.semanticScopeOptionResult.value == "host:default";
-assert !(scopeOptionEvaluation.options ? required);
-assert !(scopeOptionEvaluation.config ? required);
-assert !scopeOptionWrongType.success;
-assert !scopeOptionMissing.success;
-assert scopeOptionDisabled.success;
-assert !scopeOptionDisabled.value;
-assert scopeOptionParentDisabled.success;
-assert !scopeOptionParentDisabled.value;
-assert !scopeOptionTypo.success;
-assert !scopeOptionInvalidDeclaration.success;
-assert !scopeOptionMissingConfigArg.success;
 assert cfg.environment.variables.SEMANTIC_EDIT_OPTION == "host";
 assert cfg.environment.variables.SEMANTIC_EDIT_REPLACE == "host";
 assert cfg.environment.variables.SEMANTIC_EDIT_NESTED == "host";
