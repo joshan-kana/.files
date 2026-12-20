@@ -59,7 +59,6 @@ let
       openssh
       rsync
       systemd
-      uv
     ]
     ++ [ hermesGh ];
 
