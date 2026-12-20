@@ -1,4 +1,11 @@
-_: {
+{
+  config,
+  lib,
+  ...
+}:
+{
+  options.my.server = import ./server-options.nix { inherit config lib; };
+
   /**
     Controlled agent tooling exposed from the server.
   */
