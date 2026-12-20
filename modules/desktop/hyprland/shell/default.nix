@@ -520,16 +520,27 @@ in
     type = lib.types.listOf (
       lib.types.submodule {
         options = {
-          name = lib.mkOption { type = lib.types.str; };
-          alias = lib.mkOption { type = lib.types.str; };
-          url = lib.mkOption { type = lib.types.str; };
+          name = lib.mkOption {
+            type = lib.types.str;
+            description = "Display name of the search provider.";
+          };
+          alias = lib.mkOption {
+            type = lib.types.str;
+            description = "Short command-palette abbreviation that activates the provider.";
+          };
+          url = lib.mkOption {
+            type = lib.types.str;
+            description = "URL template with a {query} placeholder.";
+          };
           keywords = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];
+            description = "Additional search terms for the provider.";
           };
           browser = lib.mkOption {
             type = lib.types.str;
             default = "";
+            description = "Preferred browser identifier; empty uses the default browser.";
           };
         };
       }
@@ -812,11 +823,18 @@ in
     type = lib.types.listOf (
       lib.types.submodule {
         options = {
-          name = lib.mkOption { type = lib.types.str; };
-          text = lib.mkOption { type = lib.types.str; };
+          name = lib.mkOption {
+            type = lib.types.str;
+            description = "Display name of the snippet.";
+          };
+          text = lib.mkOption {
+            type = lib.types.str;
+            description = "Text inserted when the snippet is selected.";
+          };
           keywords = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];
+            description = "Additional search terms for the snippet.";
           };
         };
       }
@@ -886,22 +904,27 @@ in
               sensitivity = lib.mkOption {
                 type = lib.types.numbers.between constraints.appearance.musicReactiveSensitivity.min constraints.appearance.musicReactiveSensitivity.max;
                 default = 1.0;
+                description = "Sensitivity of the wallpaper atmosphere audio response.";
               };
               attack = lib.mkOption {
                 type = lib.types.numbers.between constraints.appearance.musicReactiveAttack.min constraints.appearance.musicReactiveAttack.max;
                 default = 1.0;
+                description = "Multiplier for how strongly wallpaper beat transients respond.";
               };
               release = lib.mkOption {
                 type = lib.types.numbers.between constraints.appearance.musicReactiveRelease.min constraints.appearance.musicReactiveRelease.max;
                 default = 1.0;
+                description = "Speed of the wallpaper reactive beat-pulse release.";
               };
               smoothing = lib.mkOption {
                 type = lib.types.numbers.between constraints.appearance.musicReactiveSmoothing.min constraints.appearance.musicReactiveSmoothing.max;
                 default = 0.0;
+                description = "Smoothing coefficient for the wallpaper reactive envelope; zero preserves direct response.";
               };
               emphasis = lib.mkOption {
                 type = lib.types.enum constraints.appearance.musicReactiveEmphasis.values;
                 default = "balanced";
+                description = "Frequency region emphasized by the wallpaper audio response.";
               };
             };
           };
@@ -1101,6 +1124,7 @@ in
                     ) parameters;
                   };
                   default = { };
+                  description = "Independent ${mode} screen effect parameters.";
                 }
               ) constraints.appearance.screenFxTuning);
           };
@@ -1329,38 +1353,47 @@ in
         mode = lib.mkOption {
           type = lib.types.enum constraints.wallpaperRotation.mode.values;
           default = "off";
+          description = "Wallpaper rotation mode.";
         };
         target = lib.mkOption {
           type = lib.types.str;
           default = "all";
+          description = "Display target for rotated wallpapers; \"all\" targets every display.";
         };
         intervalMinutes = lib.mkOption {
           type = lib.types.ints.between constraints.wallpaperRotation.intervalMinutes.min constraints.wallpaperRotation.intervalMinutes.max;
           default = 60;
+          description = "Minutes between scheduled wallpaper changes.";
         };
         favoritesOnly = lib.mkOption {
           type = lib.types.bool;
           default = false;
+          description = "Rotate only wallpapers marked as favourites.";
         };
         collection = lib.mkOption {
           type = lib.types.str;
           default = "";
+          description = "Wallpaper collection name to draw from; empty uses the full library.";
         };
         dayStart = lib.mkOption {
           type = lib.types.ints.between constraints.wallpaperRotation.dayStart.min constraints.wallpaperRotation.dayStart.max;
           default = 420;
+          description = "Local minute of day when the daytime wallpaper becomes active.";
         };
         nightStart = lib.mkOption {
           type = lib.types.ints.between constraints.wallpaperRotation.nightStart.min constraints.wallpaperRotation.nightStart.max;
           default = 1140;
+          description = "Local minute of day when the nighttime wallpaper becomes active.";
         };
         dayWallpaper = lib.mkOption {
           type = lib.types.str;
           default = "";
+          description = "Daytime wallpaper path or name; empty disables a separate daytime wallpaper.";
         };
         nightWallpaper = lib.mkOption {
           type = lib.types.str;
           default = "";
+          description = "Nighttime wallpaper path or name; empty disables a separate nighttime wallpaper.";
         };
       };
     };
@@ -1399,38 +1432,47 @@ in
         imageFormat = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.imageFormat.values;
           default = "png";
+          description = "Default screenshot image format.";
         };
         jpegQuality = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.jpegQuality.values;
           default = 95;
+          description = "JPEG quality for screenshots when imageFormat is jpeg.";
         };
         cursor = lib.mkOption {
           type = lib.types.bool;
           default = false;
+          description = "Include the pointer cursor in captures by default.";
         };
         videoFormat = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.videoFormat.values;
           default = "mp4";
+          description = "Default screen recording container format.";
         };
         codec = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.codec.values;
           default = "libx264";
+          description = "Default screen recording video codec.";
         };
         frameRate = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.frameRate.values;
           default = 0;
+          description = "Default recording frame rate; zero selects automatic frame rate.";
         };
         videoQuality = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.videoQuality.values;
           default = 23;
+          description = "Default recording quality parameter.";
         };
         countdown = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.countdown.values;
           default = 0;
+          description = "Default countdown in seconds before recording starts.";
         };
         audio = lib.mkOption {
           type = lib.types.enum constraints.captureEncoding.audio.values;
           default = "none";
+          description = "Default audio source for screen recordings.";
         };
       };
     };
@@ -1619,10 +1661,12 @@ in
         intervalSeconds = lib.mkOption {
           type = lib.types.ints.between constraints.resourceSampling.intervalSeconds.min constraints.resourceSampling.intervalSeconds.max;
           default = 2;
+          description = "Seconds between resource dashboard samples.";
         };
         historyLength = lib.mkOption {
           type = lib.types.ints.between constraints.resourceSampling.historyLength.min constraints.resourceSampling.historyLength.max;
           default = 30;
+          description = "Number of resource dashboard samples retained.";
         };
       };
     };
