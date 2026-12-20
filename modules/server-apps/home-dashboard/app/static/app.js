@@ -435,55 +435,8 @@ function quickTiles(all = false) {
 function empty(text, icon = "spark") {
   return '<div class="empty">' + svg(icon) + esc(text) + "</div>";
 }
-function entitiesBy(domain) {
-  return (state.entities || [])
-    .filter((e) => e.entity_id.startsWith(domain + "."))
-    .sort((a, b) => label(a).localeCompare(label(b)));
-}
 function label(e) {
   return String(e.attributes?.friendly_name || e.entity_id.replace(/_/g, " "));
-}
-function queues() {
-  return ["sonarr", "radarr"].flatMap((service) =>
-    (state.arr[service]?.records || []).map((r) => ({ ...r, service })),
-  );
-}
-function queueSummary(max = 5) {
-  if (!has("media")) return empty("Media access is not enabled.", "lock");
-  if (!state.me.credentials.sonarr && !state.me.credentials.radarr)
-    return empty(
-      "Connect Sonarr or Radarr in Settings to view downloads.",
-      "download",
-    );
-  const rows = queues().slice(0, max);
-  return rows.length
-    ? rows
-        .map(
-          (r) =>
-            '<div class="table-row"><div style="min-width:0;flex:1"><div class="table-title">' +
-            esc(r.title || r.service + " item") +
-            '</div><div class="table-sub">' +
-            esc(r.service === "sonarr" ? "Sonarr · TV" : "Radarr · Movie") +
-            " · " +
-            esc(r.status || "Queued") +
-            (r.timeleft ? " · " + esc(r.timeleft) : "") +
-            "</div>" +
-            (r.size > 0
-              ? '<div class="meter"><div class="meter-fill" style="width:' +
-                Math.min(
-                  100,
-                  Math.max(0, (1 - r.sizeleft / r.size) * 100),
-                ).toFixed(0) +
-                '%"></div></div>'
-              : "") +
-            '</div><span class="chip">' +
-            esc(r.status || "Queued") +
-            "</span></div>",
-        )
-        .join("")
-    : state.arrError
-      ? empty(state.arrError, "activity")
-      : empty("Nothing in the download queue right now.", "check");
 }
 function overview() {
   const accessibleHome =
@@ -574,17 +527,6 @@ function overview() {
   </section>`
       : ""
   }`;
-}
-function controllable(e) {
-  return [
-    "light",
-    "switch",
-    "fan",
-    "input_boolean",
-    "cover",
-    "climate",
-    "scene",
-  ].includes(e.entity_id.split(".")[0]);
 }
 function hiddenHomeEntities() {
   const current = state.entities || [];
@@ -698,9 +640,6 @@ function deviceKind(d) {
       ? "media"
       : primary
     : "other";
-}
-function homeRoom(d) {
-  return d.room;
 }
 function homeRooms(devices = null) {
   return [
@@ -829,15 +768,6 @@ function deviceState(e) {
       : "On";
   if (e.state === "off") return "Off";
   return e.state;
-}
-function deviceSummaryLine(d) {
-  const primary = d.primary;
-  if (d.controls.length === 1 && !d.readings.length)
-    return deviceState(primary);
-  const parts = [];
-  if (d.controls.length) parts.push(`${d.controls.length} controls`);
-  if (d.readings.length) parts.push(`${d.readings.length} readings`);
-  return parts.join(" · ") || deviceState(primary);
 }
 function cardPower(e) {
   const active = e.state === "on";
