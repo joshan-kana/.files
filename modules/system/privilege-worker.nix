@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   system,
   ...
@@ -37,6 +38,10 @@ in
       };
 
       security.sudo.extraConfig = "${workerUser} ALL=(root) NOPASSWD: ALL";
+      services.openssh.allowUsers = [
+        config.my.users.primary.name
+        workerUser
+      ];
     })
   ];
 }
