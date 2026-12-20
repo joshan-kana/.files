@@ -34,7 +34,8 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
       users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMZdbT05P/naiv07J32DxHDOR5A1z8F9jijeBrDkXWV joshankana@gmail.com"
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJsiQZEG5WB92zEubOX4InNHN4ev8byz2KBwzGLzMWPA chatgpt-shell-nixos-arm-parallels"
-      ];
+      ]
+      ++ import ../../modules/networking/agent-ssh-keys.nix;
     };
   };
 
