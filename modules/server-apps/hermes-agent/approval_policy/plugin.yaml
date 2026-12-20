@@ -1,5 +1,5 @@
 name: agent-approval-policy
 version: "1.0.0"
-description: Require human approval for configured command patterns.
+description: Require manual approval for configured command patterns.
 provides_hooks:
   - pre_tool_call

@@ -1,7 +1,7 @@
 {
   "id": "agent-approval-policy",
   "name": "Agent approval policy",
-  "description": "Require human approval for configured command patterns.",
+  "description": "Require manual approval for configured command patterns.",
   "activation": {
     "onStartup": true
   },

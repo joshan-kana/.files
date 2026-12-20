@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 
-const rules = JSON.parse(
+const patterns = JSON.parse(
   readFileSync(new URL("./patterns.json", import.meta.url), "utf8"),
-).map(({ reason, patterns }) => [
-  reason,
-  patterns.map((pattern) => new RegExp(pattern)),
-]);
+).map((pattern) => new RegExp(pattern));
 
 export default function register(api) {
   api.on(
@@ -13,14 +10,11 @@ export default function register(api) {
     (event) => {
       const command = event.params.command;
       if (typeof command !== "string") return;
-      const match = rules.find(([, patterns]) =>
-        patterns.some((pattern) => pattern.test(command)),
-      );
-      if (!match) return;
+      if (!patterns.some((pattern) => pattern.test(command))) return;
 
       return {
         requireApproval: {
-          title: match[0],
+          title: "Command requires manual approval",
           description: command,
           allowedDecisions: ["allow-once", "deny"],
         },

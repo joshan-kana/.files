@@ -46,9 +46,7 @@ let
 
   appDataGroup = server.storage.appData.group.name;
   approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON (
-      lib.mapAttrsToList (reason: patterns: { inherit reason patterns; }) server.agentApproval.rules
-    )
+    builtins.toJSON (lib.concatLists (lib.attrValues config.my.openclaw.approvalRules))
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"

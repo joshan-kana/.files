@@ -9,6 +9,15 @@
 let
   inherit (lib) mkOption types;
 
+  approvalRulesOption =
+    defaultRules:
+    mkOption {
+      type = types.attrsOf (types.listOf types.str);
+      default = { };
+      apply = userRules: lib.recursiveUpdate defaultRules userRules;
+      description = "Command approval rules keyed by a label; values are regular expressions matching commands that require explicit manual approval.";
+    };
+
   semanticScopes = import ./semantic-scopes.nix { inherit lib; };
 
   unknownScopePaths =
@@ -185,6 +194,24 @@ in
       type = types.str;
       default = "zen-beta";
       description = "Default browser executable used by desktop integrations.";
+    };
+
+    hermesAgent.approvalRules = approvalRulesOption {
+      "Remote elevation" = [
+        "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+      ];
+      "Merge GitHub pull request" = [
+        "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+    };
+
+    openclaw.approvalRules = approvalRulesOption {
+      "Remote elevation" = [
+        "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+      ];
+      "Merge GitHub pull request" = [
+        "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
     };
 
     services.ollama.url = mkOption {
