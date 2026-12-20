@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Discover a vendor release using evaluated package update metadata."""
+"""Discover a vendor release or branch-pinned source using evaluated package update metadata."""
 
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 VALUE = re.compile(r"[0-9][A-Za-z0-9.+_-]*")
+GITHUB_REPOSITORY = re.compile(r"^https?://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 
 def release_values(contents, regex, *, latest=False):
@@ -66,6 +69,51 @@ def replace_release_fields(source, fields):
     return source
 
 
+def github_repository(url):
+    """Return the owner and repository names of a GitHub repository URL."""
+    match = GITHUB_REPOSITORY.fullmatch(url)
+    if match is None:
+        raise ValueError(f"Not a GitHub repository URL: {url}")
+    return match.group("owner"), match.group("repo")
+
+
+def github_api_request(url):
+    """Build a GitHub API request, authenticated when a token is available."""
+    headers = {"User-Agent": "nix-update", "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return Request(url, headers=headers)
+
+
+def version_file_fields(package):
+    """Discover the branch commit and any release fields declared in its version file."""
+    if not package.get("updateRegex"):
+        raise ValueError("updateRegex is required to read the version file")
+    branch = package.get("updateBranch")
+    if not branch:
+        raise ValueError("updateBranch is required to read the version file")
+    owner, repo = github_repository(package["updateUrl"])
+    url = f"https://api.github.com/repos/{owner}/{repo}/commits/{quote(branch, safe='/')}"
+    with urlopen(github_api_request(url), timeout=30) as response:
+        rev = json.loads(response.read().decode())["sha"]
+    path = package["updateVersionFile"].lstrip("/")
+    url = f"https://raw.githubusercontent.com/{owner}/{repo}/{rev}/{quote(path)}"
+    with urlopen(Request(url, headers={"User-Agent": "nix-update"}), timeout=30) as response:
+        contents = response.read().decode()
+    version, fields = release_values(contents, package["updateRegex"], latest=package.get("latest", False))
+    fields["rev"] = rev
+    return version, fields
+
+
+def discover(package):
+    """Return the discovered version and fields to write to the package source."""
+    if package.get("updateVersionFile"):
+        return version_file_fields(package)
+    with urlopen(Request(package["updateUrl"], headers={"User-Agent": "nix-update"}), timeout=30) as response:
+        return release_values(response.read().decode(), package["updateRegex"], latest=package["latest"])
+
+
 def package_metadata(filename, system):
     """Identify the package that owns the declared updater file."""
     expression = (
@@ -77,6 +125,8 @@ def package_metadata(filename, system):
         + " f.lib.updateablePackages; in "
         + "map (name: { inherit name; version = packages.${name}.version; "
         + "inherit (packages.${name}.passthru) updateUrl updateRegex; "
+        + "updateBranch = packages.${name}.passthru.updateBranch or null; "
+        + "updateVersionFile = packages.${name}.passthru.updateVersionFile or null; "
         + "latest = packages.${name}.passthru.updateSelectLatest or false; }) "
         + "(builtins.filter (name: (packages.${name}.passthru.updateFilename or null) == "
         + json.dumps(filename)
@@ -94,8 +144,7 @@ def main():
         sys.exit("Usage: update-version FILENAME SYSTEM")
     filename, system = sys.argv[1:]
     package = package_metadata(filename, system)
-    with urlopen(Request(package["updateUrl"], headers={"User-Agent": "nix-update"}), timeout=30) as response:
-        version, fields = release_values(response.read().decode(), package["updateRegex"], latest=package["latest"])
+    version, fields = discover(package)
 
     path = Path(filename)
     previous = path.read_text()
