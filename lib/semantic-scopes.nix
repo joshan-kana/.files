@@ -41,8 +41,6 @@ let
     "disabledModules"
     "imports"
     "options"
-    "scopeOptions"
-    "__scopeOptionOverrides"
     "scopeEdits"
   ];
 
@@ -69,35 +67,8 @@ let
     let
       expected = lib.functionArgs scopeModule;
       supplied = lib.filterAttrs (name: _: builtins.hasAttr name expected) args;
-      scope = scopeModule (
-        supplied
-        // lib.optionalAttrs (expected ? scopeConfig) {
-          scopeConfig = args.scopeConfig or resolvedScopeConfig;
-        }
-      );
-      rawDeclarations = scope.scopeOptions or { };
-      declarations =
-        if builtins.isAttrs rawDeclarations then
-          rawDeclarations
-        else
-          throw "scopeOptions must be an attribute set of lib.mkOption declarations.";
-      invalid = builtins.attrNames (lib.filterAttrs (_: option: !lib.isOption option) declarations);
-      resolvedScopeConfig =
-        (lib.evalModules {
-          modules = [
-            {
-              options = declarations;
-              config = scope.__scopeOptionOverrides or { };
-            }
-          ];
-        }).config;
     in
-    if invalid != [ ] then
-      throw "scopeOptions entries must be lib.mkOption declarations: ${lib.concatStringsSep ", " invalid}"
-    else if declarations != { } && !(expected ? scopeConfig) then
-      throw "Semantic scopes declaring scopeOptions must accept the scopeConfig argument."
-    else
-      scope;
+    scopeModule supplied;
 
   hasHomeBranch = scope: builtins.hasAttr "home" scope && lib.isFunction scope.home;
 
@@ -131,7 +102,7 @@ let
     else
       lib.attrByPath (path ++ suffix) null hostConfig.my.scopes;
 
-  scopeConfig =
+  scopeModuleConfig =
     context: projectHomeBranches: parentEnabled: parentChildEnabled: path: scopeModule: args: edits:
     let
       scope = validateScope path (callScope scopeModule args);
@@ -253,22 +224,23 @@ let
           };
       childConfigs = lib.mapAttrsToList (
         childName: child:
-        scopeConfig context projectHomeBranches enabled childEnabled (path ++ [ childName ]) child args (
-          lib.concatMap (
-            edit:
-            lib.optional (builtins.hasAttr childName edit.node) {
-              node = edit.node.${childName};
-              inherit (edit) sourceEnabled;
-            }
-          ) checkedEdits
-        )
+        scopeModuleConfig context projectHomeBranches enabled childEnabled (path ++ [ childName ]) child
+          args
+          (
+            lib.concatMap (
+              edit:
+              lib.optional (builtins.hasAttr childName edit.node) {
+                node = edit.node.${childName};
+                inherit (edit) sourceEnabled;
+              }
+            ) checkedEdits
+          )
       ) children;
       stateConfig =
         lib.optionalAttrs (path != [ ] && lib.hasAttrByPath [ "my" "resolvedScopes" ] args.options)
           {
             my.resolvedScopes = lib.setAttrByPath path {
               enable = enabled;
-              scopeOptions = scope.scopeOptions or { };
             };
           };
     in
@@ -341,15 +313,11 @@ let
           # Option collection runs before the host schema exists, so especially
           # skip edit targets that would query args.options.
           collectingOptions = args.__semanticCollectingOptions or false;
-          localOptions = inherited.scopeOptions or { };
-          localOptionNames = builtins.attrNames localOptions;
-          localEdits = lib.filterAttrs (name: _: builtins.elem name localOptionNames) edits;
-          structuralEdits = builtins.removeAttrs edits localOptionNames;
           effectiveEdits =
             if collectingOptions then
-              lib.filterAttrs (name: _: builtins.hasAttr name inherited) structuralEdits
+              lib.filterAttrs (name: _: builtins.hasAttr name inherited) edits
             else
-              structuralEdits;
+              edits;
         in
         inherited
         // builtins.mapAttrs (
@@ -407,9 +375,6 @@ let
           else
             throw "Semantic scope edit '${name}' must be a nested scope set or editor function."
         ) effectiveEdits
-        // lib.optionalAttrs (localEdits != { }) {
-          __scopeOptionOverrides = (inherited.__scopeOptionOverrides or { }) // localEdits;
-        }
       )
       (
         (lib.functionArgs scope)
@@ -424,10 +389,7 @@ let
     let
       expected = lib.functionArgs scopeModule;
       wrapperArgs =
-        builtins.removeAttrs expected [
-          "scopeConfig"
-          "__semanticCollectingOptions"
-        ]
+        builtins.removeAttrs expected [ "__semanticCollectingOptions" ]
         // commonArgs.${context}
         // {
           lib = false;
@@ -448,7 +410,7 @@ let
             ++ collectNativeOptionModules context projectHomeBranches path collectionScope args;
           options = contextScope.options or { };
           disabledModules = contextScope.disabledModules or [ ];
-          config = scopeConfig context projectHomeBranches parentEnabled true path scopeModule args [ ];
+          config = scopeModuleConfig context projectHomeBranches parentEnabled true path scopeModule args [ ];
         }
         // lib.optionalAttrs (scope ? _file) { inherit (scope) _file; };
     in

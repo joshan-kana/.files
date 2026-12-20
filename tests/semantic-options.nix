@@ -33,22 +33,22 @@ let
     lib.subtractLists expected actual == [ ] && lib.subtractLists actual expected == [ ];
 
   validateScope =
-    scopeTree: scopeOption:
+    scopeTree: scopeSchema:
     let
       childScopes = semanticChildren scopeTree;
       controls = if childScopes == { } then leafControlOptions else controlOptions;
-      scopeOptions = visibleOptions (scopeOption.type.getSubOptions [ ]);
+      subOptions = visibleOptions (scopeSchema.type.getSubOptions [ ]);
       expectedNames = builtins.attrNames controls ++ builtins.attrNames childScopes;
       controlTypesMatch = builtins.all (
         name:
         sameNames (builtins.attrNames (visibleOptions (controls.${name}.type.getSubOptions [ ]))) (
-          builtins.attrNames (visibleOptions (scopeOptions.${name}.type.getSubOptions [ ]))
+          builtins.attrNames (visibleOptions (subOptions.${name}.type.getSubOptions [ ]))
         )
       ) (builtins.attrNames controls);
     in
-    sameNames expectedNames (builtins.attrNames scopeOptions)
+    sameNames expectedNames (builtins.attrNames subOptions)
     && controlTypesMatch
-    && builtins.all (name: validateScope childScopes.${name} scopeOptions.${name}) (
+    && builtins.all (name: validateScope childScopes.${name} subOptions.${name}) (
       builtins.attrNames childScopes
     );
 
@@ -92,19 +92,14 @@ let
     options = { };
     config.my.resolvedScopes.root = {
       enable = true;
-      scopeOptions = { };
       app = {
         enable = true;
-        scopeOptions.token = lib.mkOption {
-          type = lib.types.str;
-        };
       };
     };
   };
   privateHostOptions = semanticScopeOptions.nixdHostOptions { } privateHost;
 in
 assert hosts != [ ];
-assert privateHostOptions.app.token.type.name == "str";
 assert builtins.hasAttr "root" privateHostOptions.scopeEdits;
 assert builtins.hasAttr "app" privateHostOptions.scopeEdits.root;
 assert privateHostOptions.scopeEdits.root.app.home.type.name == "raw";

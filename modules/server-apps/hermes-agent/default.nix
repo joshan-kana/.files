@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  scopeConfig,
   ...
 }:
 
@@ -90,7 +89,7 @@ let
     exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
   approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON (lib.concatLists (lib.attrValues scopeConfig.approvalRules))
+    builtins.toJSON (lib.concatLists (lib.attrValues config.my.serverApps.hermesAgent.approvalRules))
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
@@ -99,7 +98,7 @@ let
   '';
 in
 {
-  scopeOptions.approvalRules = lib.mkOption {
+  options.my.serverApps.hermesAgent.approvalRules = lib.mkOption {
     type = lib.types.attrsOf (lib.types.listOf lib.types.str);
     default = {
       "Remote elevation" = [

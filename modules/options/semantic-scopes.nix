@@ -39,12 +39,6 @@ let
       type = types.bool;
       internal = true;
     };
-
-    scopeOptions = mkOption {
-      type = types.raw;
-      default = { };
-      internal = true;
-    };
   };
 
   resolvedScopeControlNames = builtins.attrNames resolvedScopeOptions;
@@ -128,14 +122,6 @@ let
 
   nixdOptions = configurations: nixdOptionsForTree (scopeTree configurations);
 
-  nixdEditOptionsForTree =
-    tree:
-    let
-      childOptions = builtins.mapAttrs (_: nixdEditOptionsForTree) (semanticChildren tree);
-      nonEmptyChildren = lib.filterAttrs (_: value: builtins.attrNames value != [ ]) childOptions;
-    in
-    (tree.scopeOptions or { }) // nonEmptyChildren;
-
   nixdScopeEditsForTree =
     tree:
     builtins.mapAttrs (_: nixdScopeEditsForTree) (semanticChildren tree)
@@ -155,15 +141,11 @@ let
     let
       resolved = host.config.my.resolvedScopes;
       available = if configurations == { } then resolved else scopeTree configurations;
-      # nixd drops the outer `name = editScope ...` binding when completing the edit attrset.
-      editOptions = lib.foldl' lib.recursiveUpdate { } (
-        lib.mapAttrsToList (_: nixdEditOptionsForTree) (semanticChildren resolved)
-      );
       scopeEditOptions = {
         scopeEdits = builtins.mapAttrs (_: nixdScopeEditsForTree) (semanticChildren available);
       };
     in
-    lib.recursiveUpdate (lib.recursiveUpdate (lib.recursiveUpdate host.options (nixdOptionsForTree resolved)) editOptions) scopeEditOptions;
+    lib.recursiveUpdate (lib.recursiveUpdate host.options (nixdOptionsForTree resolved)) scopeEditOptions;
 in
 {
   inherit

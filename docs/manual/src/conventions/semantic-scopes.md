@@ -10,7 +10,7 @@ Use the `home = _: { ... };` boundary for Home Manager configuration within the 
 
 ## Composition and profiles
 
-Profiles in `profiles/` compose shared capabilities and their defaults. Hosts select profiles and supply hardware and local differences. Use `editScope` for existing scopes and their declared policy, and `extendScope` for new children. Edits merge inherited attribute sets and Home Manager module contributions. Replacing a list replaces its inherited contents; merge lists explicitly when adding elements.
+Profiles in `profiles/` compose shared capabilities and their defaults. Hosts select profiles and supply hardware and local differences. Use `editScope` for existing scopes and their child scopes, and `extendScope` for new children. Edits merge inherited attribute sets and Home Manager module contributions. Replacing a list replaces its inherited contents; merge lists explicitly when adding elements.
 
 Register upstream module schemas through the shared native module interface for the applicable evaluator. Keep schema availability independent of optional functionality that refers to those options. Enable functionality in its semantic scope.
 
@@ -20,4 +20,4 @@ Distinguish three responsibilities: the **policy owner** chooses a value, the **
 
 Declare `scopeEdits` at the policy owner and target the existing consumer scope. Disabling an optional policy scope must not disable unrelated consumers or leave references to configuration artifacts that policy no longer generates.
 
-Use `scopeOptions` for typed policy owned by a scope and `my.*` for durable inputs shared across scopes. Prefer native options for implementation details and host-local overrides for individual host exceptions.
+Declare typed policy as native module options on the scope that owns it. Keep those declarations in the owning scope module rather than in a shared options file.
