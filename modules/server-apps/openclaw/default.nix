@@ -45,14 +45,15 @@ let
   ];
 
   appDataGroup = server.storage.appData.group.name;
-  approvalPatterns = import ./approval-patterns.nix;
-  approvalPatternsJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON approvalPatterns
+  approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
+    builtins.toJSON (
+      lib.mapAttrsToList (reason: patterns: { inherit reason patterns; }) server.agentApproval.rules
+    )
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
     cp -r ${./approval-policy}/. "$out/"
-    cp ${approvalPatternsJson} "$out/patterns.json"
+    cp ${approvalRulesJson} "$out/patterns.json"
   '';
 in
 {

@@ -5,7 +5,13 @@ import json
 import re
 from pathlib import Path
 
-PATTERNS = {reason: re.compile(pattern) for reason, pattern in json.loads((Path(__file__).parent / "patterns.json").read_text()).items()}
+RULES = [
+    (
+        rule["reason"],
+        [re.compile(pattern) for pattern in rule["patterns"]],
+    )
+    for rule in json.loads((Path(__file__).parent / "patterns.json").read_text())
+]
 
 
 def approve(tool_name, args, **kwargs):
@@ -15,8 +21,8 @@ def approve(tool_name, args, **kwargs):
     command = args.get("command")
     if not isinstance(command, str):
         return None
-    for reason, pattern in PATTERNS.items():
-        if pattern.search(command):
+    for reason, patterns in RULES:
+        if any(pattern.search(command) for pattern in patterns):
             rule = hashlib.sha256(f"{reason}\0{command}".encode()).hexdigest()[:16]
             return {
                 "action": "approve",

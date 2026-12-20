@@ -2,6 +2,15 @@
 
 let
   inherit (lib) mkOption types;
+
+  defaultApprovalRules = {
+    "Remote elevation" = [
+      "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+    ];
+    "Merge GitHub pull request" = [
+      "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+    ];
+  };
 in
 {
   options.my.server = {
@@ -110,6 +119,18 @@ in
           description = "Fallback DNS servers for the NixOS host when the local DNS service is unavailable.";
         };
       };
+    };
+
+    agentApproval.rules = mkOption {
+      type = types.attrsOf (types.listOf types.str);
+      default = { };
+      example = lib.literalExpression ''
+        {
+          "Production deployment" = [ "systemctl restart production" ];
+        }
+      '';
+      description = "Command approval rules keyed by approval prompt title; values are regular expressions matching commands that require explicit human approval in the Hermes and OpenClaw agent gateways.";
+      apply = userRules: lib.recursiveUpdate defaultApprovalRules userRules;
     };
   };
 }
