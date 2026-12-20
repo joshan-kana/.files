@@ -118,16 +118,6 @@ in
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ gatewayPort ];
 
-  # The worker was already root-equivalent; retain that authority through
-  # run0 rather than a passwordless sudoers exception.
-  security.polkit.extraConfig = ''
-    polkit.addRule(function(action, subject) {
-      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${openclawUser}") {
-        return polkit.Result.YES;
-      }
-    });
-  '';
-
   # bindfs maps OpenClaw writes back to the primary user to preserve ownership.
   fileSystems.${mappedHome} = {
     device = primaryHome;

@@ -212,14 +212,6 @@ in
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
 
-  security.polkit.extraConfig = ''
-    polkit.addRule(function(action, subject) {
-      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${hermesUser}") {
-        return polkit.Result.YES;
-      }
-    });
-  '';
-
   fileSystems.${mappedHome} = {
     device = primaryHome;
     fsType = "fuse.bindfs";
