@@ -513,7 +513,31 @@ let
     '';
   };
 
-  desktopShell = config.my.desktop.hyprland.shell;
+  inherit (config.my.desktop.hyprland.shell)
+    quicklinks
+    fileSearchRoots
+    snippets
+    appearance
+    wallpaperRotation
+    captureLocations
+    captureFreezeEnabled
+    captureEncoding
+    notificationApplications
+    notificationsSilent
+    notificationQuietHours
+    notificationsPresentation
+    notificationsHistoryEnabled
+    nightLight
+    weatherUnits
+    weatherLocation
+    animationsEnabled
+    shellMotionSpeed
+    adjustmentSteps
+    resourceSampling
+    restoreWindowsOnExit
+    textScale
+    videoWallpaper
+    ;
 in
 {
   options.my.desktop.hyprland.shell.quicklinks = lib.mkOption {
@@ -1698,7 +1722,7 @@ in
 
   assertions = [
     {
-      assertion = desktopShell.videoWallpaper == null || lib.hasPrefix "/" desktopShell.videoWallpaper;
+      assertion = videoWallpaper == null || lib.hasPrefix "/" videoWallpaper;
       message = "desktop.hyprland.shell.videoWallpaper must be an absolute path";
     }
   ];
@@ -1788,7 +1812,7 @@ in
         ];
         text = ''
           export DESKTOP_WALLPAPER_LIBRARY=${lib.escapeShellArg (lib.getExe wallpaperLibrary)}
-          export DESKTOP_WALLPAPER_POLICY_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.wallpaperRotation)}
+          export DESKTOP_WALLPAPER_POLICY_DEFAULTS=${lib.escapeShellArg (builtins.toJSON wallpaperRotation)}
           export DESKTOP_WALLPAPER_POLICY_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.wallpaperRotation)}
           exec python3 ${./scripts/wallpaper-policy.py} "$@"
         '';
@@ -1952,11 +1976,11 @@ in
           osConfig.programs.hyprland.package
         ];
         text = ''
-          export DESKTOP_VHS_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.appearance)}
+          export DESKTOP_VHS_DEFAULTS=${lib.escapeShellArg (builtins.toJSON appearance)}
           export DESKTOP_VHS_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.appearance)}
           export SCREEN_COMPOSITOR_GENERATOR=${lib.escapeShellArg "${./scripts/compose-screen-effects.py}"}
           export SCREEN_VHS_SOURCE=${lib.escapeShellArg "${./shaders/vhs.frag}"}
-          export SCREEN_EFFECT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.appearance.screenEffectTuning)}
+          export SCREEN_EFFECT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON appearance.screenEffectTuning)}
           export SCREEN_EFFECT_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.appearance.screenEffectTuning)}
           export SCREEN_CRT_SOURCE=${lib.escapeShellArg "${./shaders/crt.frag}"}
           export SCREEN_GLITCH_SOURCE=${lib.escapeShellArg "${./shaders/glitch.frag}"}
@@ -2006,7 +2030,7 @@ in
             };
           };
         };
-        wallpaperVideoDefault = desktopShell.videoWallpaper;
+        wallpaperVideoDefault = videoWallpaper;
         inputDefaults = {
           inherit (config.wayland.windowManager.hyprland.settings.config) input;
           gestures = config.wayland.windowManager.hyprland.settings.config.gestures or { };
@@ -2016,20 +2040,20 @@ in
           editor = osConfig.my.defaults.editor;
         };
 
-        accessibility.textScale = desktopShell.textScale;
-        motion.animationsEnabled = desktopShell.animationsEnabled;
-        motion.durationMultiplier = desktopShell.shellMotionSpeed;
-        inherit (desktopShell)
+        accessibility.textScale = textScale;
+        motion.animationsEnabled = animationsEnabled;
+        motion.durationMultiplier = shellMotionSpeed;
+        inherit
           adjustmentSteps
           resourceSampling
           nightLight
           wallpaperRotation
           ;
-        session.restoreWindowsOnExit = desktopShell.restoreWindowsOnExit;
+        session.restoreWindowsOnExit = restoreWindowsOnExit;
         palette = {
-          inherit (desktopShell) quicklinks;
-          inherit (desktopShell) snippets;
-          fileRoots = desktopShell.fileSearchRoots;
+          inherit quicklinks;
+          inherit snippets;
+          fileRoots = fileSearchRoots;
           integrations = map (
             entry:
             (builtins.removeAttrs entry [
@@ -2044,22 +2068,22 @@ in
         };
         # Compositor blur is declared by Hyprland itself. The shell only
         # receives evaluated defaults for its transient/persistent user overrides.
-        appearance = desktopShell.appearance // {
-          inherit (desktopShell) textScale;
+        appearance = appearance // {
+          inherit textScale;
           blurEnabled = config.wayland.windowManager.hyprland.settings.config.decoration.blur.enabled;
           blurSize = config.wayland.windowManager.hyprland.settings.config.decoration.blur.size;
         };
-        capture.freezeEnabled = desktopShell.captureFreezeEnabled;
-        capture.encoding = desktopShell.captureEncoding;
+        capture.freezeEnabled = captureFreezeEnabled;
+        capture.encoding = captureEncoding;
         notifications = {
-          silent = desktopShell.notificationsSilent;
-          presentation = desktopShell.notificationsPresentation;
-          historyEnabled = desktopShell.notificationsHistoryEnabled;
-          quietHours = desktopShell.notificationQuietHours;
-          applications = desktopShell.notificationApplications;
+          silent = notificationsSilent;
+          presentation = notificationsPresentation;
+          historyEnabled = notificationsHistoryEnabled;
+          quietHours = notificationQuietHours;
+          applications = notificationApplications;
         };
-        weather.location = desktopShell.weatherLocation;
-        weather.units = desktopShell.weatherUnits;
+        weather.location = weatherLocation;
+        weather.units = weatherUnits;
         keybindings = cheatsheetBindings;
         shortcutHints = {
           launcherSlots = launcherSlotsHint;
@@ -2133,7 +2157,7 @@ in
           wallpaperPolicy = lib.getExe wallpaperPolicy;
           recordingToggle = lib.getExe recordingToggle;
           recordingLibrary = lib.getExe recordingLibrary;
-          captureLocations = lib.getExe captureLocations;
+          captureLocations = lib.getExe captureLocationsCommand;
           resetAvailability = lib.getExe resetAvailability;
           frozenCapture = lib.getExe frozenCapture;
           colourPicker = lib.getExe colourPicker;
@@ -2213,7 +2237,7 @@ in
           (pkgs.python3.withPackages (ps: [ ps.astral ]))
         ];
         text = ''
-          export DESKTOP_NIGHT_LIGHT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.nightLight)}
+          export DESKTOP_NIGHT_LIGHT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON nightLight)}
           export DESKTOP_NIGHT_LIGHT_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.nightLight)}
           exec python3 ${./scripts/night-light.py} "$@"
         '';
@@ -2239,7 +2263,7 @@ in
         '';
       };
 
-      captureLocations = pkgs.writeShellApplication {
+      captureLocationsCommand = pkgs.writeShellApplication {
         name = "desktop-shell-capture-locations";
         runtimeInputs = [
           pkgs.python3
@@ -2247,14 +2271,14 @@ in
           pkgs.kdePackages.kdialog
         ];
         text = ''
-          export DESKTOP_SHELL_SCREENSHOT_DIR=${lib.escapeShellArg desktopShell.captureLocations.screenshots}
-          export DESKTOP_SHELL_RECORDING_DIR=${lib.escapeShellArg desktopShell.captureLocations.recordings}
+          export DESKTOP_SHELL_SCREENSHOT_DIR=${lib.escapeShellArg captureLocations.screenshots}
+          export DESKTOP_SHELL_RECORDING_DIR=${lib.escapeShellArg captureLocations.recordings}
           exec python3 ${./scripts/capture-locations.py} "$@"
         '';
       };
 
       captureEncodingEnvironment = ''
-        export DESKTOP_CAPTURE_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.captureEncoding)}
+        export DESKTOP_CAPTURE_DEFAULTS=${lib.escapeShellArg (builtins.toJSON captureEncoding)}
         export DESKTOP_CAPTURE_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.captureEncoding)}
         ${builtins.readFile ./scripts/capture-encoding.sh}
       '';
@@ -2263,7 +2287,7 @@ in
         name = "desktop-shell-record-region";
         runtimeInputs = [
           pkgs.jq
-          captureLocations
+          captureLocationsCommand
           pkgs.coreutils
           pkgs.slurp
           pkgs.wf-recorder
@@ -2275,7 +2299,7 @@ in
       imageMarkup = pkgs.writeShellApplication {
         name = "desktop-shell-markup";
         runtimeInputs = [
-          captureLocations
+          captureLocationsCommand
           pkgs.coreutils
           pkgs.file
           pkgs.kdePackages.kdialog
@@ -2288,7 +2312,7 @@ in
         name = "desktop-shell-frozen-capture";
         runtimeInputs = [
           pkgs.jq
-          captureLocations
+          captureLocationsCommand
           captureNotify
           imageMarkup
           pkgs.grim
@@ -2315,7 +2339,7 @@ in
       notificationOpen = pkgs.writeShellApplication {
         name = "desktop-shell-open-capture";
         runtimeInputs = [
-          captureLocations
+          captureLocationsCommand
           imageMarkup
           pkgs.quickshell
           pkgs.xdg-utils
@@ -2341,7 +2365,7 @@ in
       recordingLibrary = pkgs.writeShellApplication {
         name = "desktop-shell-recordings";
         runtimeInputs = [
-          captureLocations
+          captureLocationsCommand
           pkgs.tesseract
           pkgs.zbar
           imageMarkup
