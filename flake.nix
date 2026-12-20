@@ -626,11 +626,7 @@
                   value = mkHost configurationName (
                     hostSpec
                     // {
-                      moduleRegistryInput = moduleRegistry // {
-                        theme = semantic.editScope moduleRegistry.theme {
-                          name = themeName;
-                        };
-                      };
+                      extraModules = [ { my.theme.name = themeName; } ];
                       configurationOutputName = outputName;
                       configurationFlakeSubdirectory = "modules/theme";
                     }

@@ -4,14 +4,14 @@
   inputs,
   lib,
   pkgs,
-  scopeConfig,
   system,
   ...
 }:
 
 let
   themeRegistry = import ./registry.nix { inherit lib pkgs; };
-  activeTheme = themeRegistry.resolve scopeConfig.name;
+  themeName = config.my.theme.name;
+  activeTheme = themeRegistry.resolve themeName;
   activeAssets = activeTheme.assets;
   inherit (lib.systems.elaborate system) isDarwin isLinux;
   browserFontPolicy."browser.display.use_document_fonts" = {
@@ -331,13 +331,13 @@ in
       };
     };
 
-  scopeOptions.name = lib.mkOption {
+  options.my.theme.name = lib.mkOption {
     type = lib.types.enum (builtins.attrNames themeRegistry.variants);
     inherit (themeRegistry) default;
     description = "Selected visual theme.";
   };
 
-  stylix = {
+  config.stylix = {
     enable = true;
     image = activeAssets.wallpaper;
 
@@ -394,7 +394,7 @@ in
           inherit lib pkgs configurationName;
           inherit (osConfig.my.paths) repoPath;
           nixPackage = osConfig.nix.package;
-          configuredTheme = scopeConfig.name;
+          configuredTheme = themeName;
           expectedUser = osConfig.my.users.primary.name;
         })
       ];

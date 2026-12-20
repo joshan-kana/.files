@@ -2,7 +2,6 @@
   lib,
   pkgs,
   config,
-  scopeConfig,
   ...
 }:
 
@@ -514,9 +513,10 @@ let
     '';
   };
 
+  desktopShell = config.my.desktop.hyprland.shell;
 in
 {
-  scopeOptions.quicklinks = lib.mkOption {
+  options.my.desktop.hyprland.shell.quicklinks = lib.mkOption {
     type = lib.types.listOf (
       lib.types.submodule {
         options = {
@@ -794,7 +794,7 @@ in
     ];
   };
 
-  scopeOptions.fileSearchRoots = lib.mkOption {
+  options.my.desktop.hyprland.shell.fileSearchRoots = lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default = [
       "Documents"
@@ -808,7 +808,7 @@ in
     description = "Search roots relative to the home directory, or absolute paths, for the private palette index.";
   };
 
-  scopeOptions.snippets = lib.mkOption {
+  options.my.desktop.hyprland.shell.snippets = lib.mkOption {
     type = lib.types.listOf (
       lib.types.submodule {
         options = {
@@ -825,7 +825,7 @@ in
     description = "Default snippets. Entries in snippets.json take precedence.";
   };
 
-  scopeOptions.appearance = lib.mkOption {
+  options.my.desktop.hyprland.shell.appearance = lib.mkOption {
     type = lib.types.submodule {
       options = {
         showActionNames = lib.mkOption {
@@ -1323,7 +1323,7 @@ in
     description = "Desktop appearance defaults. Saved preferences take precedence until reset.";
   };
 
-  scopeOptions.wallpaperRotation = lib.mkOption {
+  options.my.desktop.hyprland.shell.wallpaperRotation = lib.mkOption {
     type = lib.types.submodule {
       options = {
         mode = lib.mkOption {
@@ -1368,7 +1368,7 @@ in
     description = "Wallpaper rotation schedule. Paths and collections are relative to the wallpaper library.";
   };
 
-  scopeOptions.captureLocations = lib.mkOption {
+  options.my.desktop.hyprland.shell.captureLocations = lib.mkOption {
     type = lib.types.submodule {
       options = {
         screenshots = lib.mkOption {
@@ -1387,13 +1387,13 @@ in
     description = "Default screenshot and recording destinations.";
   };
 
-  scopeOptions.captureFreezeEnabled = lib.mkOption {
+  options.my.desktop.hyprland.shell.captureFreezeEnabled = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = "Default frozen screenshot capture mode.";
   };
 
-  scopeOptions.captureEncoding = lib.mkOption {
+  options.my.desktop.hyprland.shell.captureEncoding = lib.mkOption {
     type = lib.types.submodule {
       options = {
         imageFormat = lib.mkOption {
@@ -1438,7 +1438,7 @@ in
     description = "Capture encoding and recording defaults; user capture preferences override individual fields.";
   };
 
-  scopeOptions.notificationApplications = lib.mkOption {
+  options.my.desktop.hyprland.shell.notificationApplications = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
         options = {
@@ -1474,13 +1474,13 @@ in
     description = "Application notification defaults keyed by desktop:<desktop-entry> or name:<application-name>, in lowercase.";
   };
 
-  scopeOptions.notificationsSilent = lib.mkOption {
+  options.my.desktop.hyprland.shell.notificationsSilent = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = "Default quiet notifications mode.";
   };
 
-  scopeOptions.notificationQuietHours = lib.mkOption {
+  options.my.desktop.hyprland.shell.notificationQuietHours = lib.mkOption {
     type = lib.types.submodule {
       options = {
         enabled = lib.mkOption {
@@ -1509,19 +1509,19 @@ in
     description = "Default notification quiet hours and days.";
   };
 
-  scopeOptions.notificationsPresentation = lib.mkOption {
+  options.my.desktop.hyprland.shell.notificationsPresentation = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = "Default notification presentation mode (hide popups, retain Activity history).";
   };
 
-  scopeOptions.notificationsHistoryEnabled = lib.mkOption {
+  options.my.desktop.hyprland.shell.notificationsHistoryEnabled = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = "Default notification history retention preference.";
   };
 
-  scopeOptions.nightLight = lib.mkOption {
+  options.my.desktop.hyprland.shell.nightLight = lib.mkOption {
     type = lib.types.submodule {
       options = {
         mode = lib.mkOption {
@@ -1570,31 +1570,31 @@ in
     description = "Night Light defaults.";
   };
 
-  scopeOptions.weatherUnits = lib.mkOption {
+  options.my.desktop.hyprland.shell.weatherUnits = lib.mkOption {
     type = lib.types.enum constraints.weather.units.values;
     default = "metric";
     description = "Default weather units.";
   };
 
-  scopeOptions.weatherLocation = lib.mkOption {
+  options.my.desktop.hyprland.shell.weatherLocation = lib.mkOption {
     type = lib.types.str;
     default = "";
     description = "Optional weather city or latitude,longitude. Empty uses IP-based approximate lookup.";
   };
 
-  scopeOptions.animationsEnabled = lib.mkOption {
+  options.my.desktop.hyprland.shell.animationsEnabled = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = "Enable motion and animated transitions in the Hyprland desktop shell.";
   };
 
-  scopeOptions.shellMotionSpeed = lib.mkOption {
+  options.my.desktop.hyprland.shell.shellMotionSpeed = lib.mkOption {
     type = lib.types.numbers.between constraints.motion.durationMultiplier.min constraints.motion.durationMultiplier.max;
     default = 1.0;
     description = "Duration multiplier for shell transitions.";
   };
 
-  scopeOptions.adjustmentSteps = lib.mkOption {
+  options.my.desktop.hyprland.shell.adjustmentSteps = lib.mkOption {
     type = lib.types.submodule {
       options = {
         volumePercent = lib.mkOption {
@@ -1613,7 +1613,7 @@ in
     description = "Relative desktop audio and brightness adjustment increments.";
   };
 
-  scopeOptions.resourceSampling = lib.mkOption {
+  options.my.desktop.hyprland.shell.resourceSampling = lib.mkOption {
     type = lib.types.submodule {
       options = {
         intervalSeconds = lib.mkOption {
@@ -1630,19 +1630,19 @@ in
     description = "Visible resource dashboard sampling interval and bounded history length.";
   };
 
-  scopeOptions.restoreWindowsOnExit = lib.mkOption {
+  options.my.desktop.hyprland.shell.restoreWindowsOnExit = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = "Default to restoring windows after logout, reboot or poweroff from the desktop session panel.";
   };
 
-  scopeOptions.textScale = lib.mkOption {
+  options.my.desktop.hyprland.shell.textScale = lib.mkOption {
     type = lib.types.numbers.between constraints.appearance.textScale.min constraints.appearance.textScale.max;
     default = 1.0;
     description = "Scale text in the Hyprland desktop shell.";
   };
 
-  scopeOptions.videoWallpaper = lib.mkOption {
+  options.my.desktop.hyprland.shell.videoWallpaper = lib.mkOption {
     type = lib.types.nullOr lib.types.str;
     default = null;
     description = "Absolute path to a video wallpaper, played by mpvpaper over the Stylix background.";
@@ -1654,7 +1654,7 @@ in
 
   assertions = [
     {
-      assertion = scopeConfig.videoWallpaper == null || lib.hasPrefix "/" scopeConfig.videoWallpaper;
+      assertion = desktopShell.videoWallpaper == null || lib.hasPrefix "/" desktopShell.videoWallpaper;
       message = "desktop.hyprland.shell.videoWallpaper must be an absolute path";
     }
   ];
@@ -1744,7 +1744,7 @@ in
         ];
         text = ''
           export DESKTOP_WALLPAPER_LIBRARY=${lib.escapeShellArg (lib.getExe wallpaperLibrary)}
-          export DESKTOP_WALLPAPER_POLICY_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.wallpaperRotation)}
+          export DESKTOP_WALLPAPER_POLICY_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.wallpaperRotation)}
           export DESKTOP_WALLPAPER_POLICY_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.wallpaperRotation)}
           exec python3 ${./scripts/wallpaper-policy.py} "$@"
         '';
@@ -1908,11 +1908,11 @@ in
           osConfig.programs.hyprland.package
         ];
         text = ''
-          export DESKTOP_VHS_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.appearance)}
+          export DESKTOP_VHS_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.appearance)}
           export DESKTOP_VHS_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.appearance)}
           export SCREEN_COMPOSITOR_GENERATOR=${lib.escapeShellArg "${./scripts/compose-screen-effects.py}"}
           export SCREEN_VHS_SOURCE=${lib.escapeShellArg "${./shaders/vhs.frag}"}
-          export SCREEN_EFFECT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.appearance.screenEffectTuning)}
+          export SCREEN_EFFECT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.appearance.screenEffectTuning)}
           export SCREEN_EFFECT_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.appearance.screenEffectTuning)}
           export SCREEN_CRT_SOURCE=${lib.escapeShellArg "${./shaders/crt.frag}"}
           export SCREEN_GLITCH_SOURCE=${lib.escapeShellArg "${./shaders/glitch.frag}"}
@@ -1962,7 +1962,7 @@ in
             };
           };
         };
-        wallpaperVideoDefault = scopeConfig.videoWallpaper;
+        wallpaperVideoDefault = desktopShell.videoWallpaper;
         inputDefaults = {
           inherit (config.wayland.windowManager.hyprland.settings.config) input;
           gestures = config.wayland.windowManager.hyprland.settings.config.gestures or { };
@@ -1972,20 +1972,20 @@ in
           editor = osConfig.my.defaults.editor;
         };
 
-        accessibility.textScale = scopeConfig.textScale;
-        motion.animationsEnabled = scopeConfig.animationsEnabled;
-        motion.durationMultiplier = scopeConfig.shellMotionSpeed;
-        inherit (scopeConfig)
+        accessibility.textScale = desktopShell.textScale;
+        motion.animationsEnabled = desktopShell.animationsEnabled;
+        motion.durationMultiplier = desktopShell.shellMotionSpeed;
+        inherit (desktopShell)
           adjustmentSteps
           resourceSampling
           nightLight
           wallpaperRotation
           ;
-        session.restoreWindowsOnExit = scopeConfig.restoreWindowsOnExit;
+        session.restoreWindowsOnExit = desktopShell.restoreWindowsOnExit;
         palette = {
-          inherit (scopeConfig) quicklinks;
-          inherit (scopeConfig) snippets;
-          fileRoots = scopeConfig.fileSearchRoots;
+          inherit (desktopShell) quicklinks;
+          inherit (desktopShell) snippets;
+          fileRoots = desktopShell.fileSearchRoots;
           integrations = map (
             entry:
             (builtins.removeAttrs entry [
@@ -2000,22 +2000,22 @@ in
         };
         # Compositor blur is declared by Hyprland itself. The shell only
         # receives evaluated defaults for its transient/persistent user overrides.
-        appearance = scopeConfig.appearance // {
-          inherit (scopeConfig) textScale;
+        appearance = desktopShell.appearance // {
+          inherit (desktopShell) textScale;
           blurEnabled = config.wayland.windowManager.hyprland.settings.config.decoration.blur.enabled;
           blurSize = config.wayland.windowManager.hyprland.settings.config.decoration.blur.size;
         };
-        capture.freezeEnabled = scopeConfig.captureFreezeEnabled;
-        capture.encoding = scopeConfig.captureEncoding;
+        capture.freezeEnabled = desktopShell.captureFreezeEnabled;
+        capture.encoding = desktopShell.captureEncoding;
         notifications = {
-          silent = scopeConfig.notificationsSilent;
-          presentation = scopeConfig.notificationsPresentation;
-          historyEnabled = scopeConfig.notificationsHistoryEnabled;
-          quietHours = scopeConfig.notificationQuietHours;
-          applications = scopeConfig.notificationApplications;
+          silent = desktopShell.notificationsSilent;
+          presentation = desktopShell.notificationsPresentation;
+          historyEnabled = desktopShell.notificationsHistoryEnabled;
+          quietHours = desktopShell.notificationQuietHours;
+          applications = desktopShell.notificationApplications;
         };
-        weather.location = scopeConfig.weatherLocation;
-        weather.units = scopeConfig.weatherUnits;
+        weather.location = desktopShell.weatherLocation;
+        weather.units = desktopShell.weatherUnits;
         keybindings = cheatsheetBindings;
         shortcutHints = {
           launcherSlots = launcherSlotsHint;
@@ -2169,7 +2169,7 @@ in
           (pkgs.python3.withPackages (ps: [ ps.astral ]))
         ];
         text = ''
-          export DESKTOP_NIGHT_LIGHT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.nightLight)}
+          export DESKTOP_NIGHT_LIGHT_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.nightLight)}
           export DESKTOP_NIGHT_LIGHT_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.nightLight)}
           exec python3 ${./scripts/night-light.py} "$@"
         '';
@@ -2203,14 +2203,14 @@ in
           pkgs.kdePackages.kdialog
         ];
         text = ''
-          export DESKTOP_SHELL_SCREENSHOT_DIR=${lib.escapeShellArg scopeConfig.captureLocations.screenshots}
-          export DESKTOP_SHELL_RECORDING_DIR=${lib.escapeShellArg scopeConfig.captureLocations.recordings}
+          export DESKTOP_SHELL_SCREENSHOT_DIR=${lib.escapeShellArg desktopShell.captureLocations.screenshots}
+          export DESKTOP_SHELL_RECORDING_DIR=${lib.escapeShellArg desktopShell.captureLocations.recordings}
           exec python3 ${./scripts/capture-locations.py} "$@"
         '';
       };
 
       captureEncodingEnvironment = ''
-        export DESKTOP_CAPTURE_DEFAULTS=${lib.escapeShellArg (builtins.toJSON scopeConfig.captureEncoding)}
+        export DESKTOP_CAPTURE_DEFAULTS=${lib.escapeShellArg (builtins.toJSON desktopShell.captureEncoding)}
         export DESKTOP_CAPTURE_CONSTRAINTS=${lib.escapeShellArg (builtins.toJSON constraints.captureEncoding)}
         ${builtins.readFile ./scripts/capture-encoding.sh}
       '';

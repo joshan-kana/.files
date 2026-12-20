@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  scopeConfig,
   ...
 }:
 
@@ -47,7 +46,7 @@ let
 
   appDataGroup = server.storage.appData.group.name;
   approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON (lib.concatLists (lib.attrValues scopeConfig.approvalRules))
+    builtins.toJSON (lib.concatLists (lib.attrValues config.my.serverApps.openclaw.approvalRules))
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
@@ -56,7 +55,7 @@ let
   '';
 in
 {
-  scopeOptions.approvalRules = lib.mkOption {
+  options.my.serverApps.openclaw.approvalRules = lib.mkOption {
     type = lib.types.attrsOf (lib.types.listOf lib.types.str);
     default = {
       "Remote elevation" = [
