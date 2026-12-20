@@ -9,7 +9,7 @@ let
 
   service = {
     ip = server.lan.serverIp;
-    port = 2586;
+    port = config.my.serverApps.ntfy.port;
     stateDir = "${server.storage.appData.root}/ntfy";
   };
 in
@@ -18,7 +18,7 @@ in
     enable = true;
 
     settings = {
-      "base-url" = config.my.services.ntfy.url;
+      "base-url" = config.my.serverApps.ntfy.url;
       "listen-http" = "${service.ip}:${toString service.port}";
       "auth-file" = "${service.stateDir}/user.db";
       "auth-default-access" = "deny-all";

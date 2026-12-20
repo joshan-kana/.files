@@ -88,7 +88,7 @@ in
     _:
 
     let
-      topic = "${config.my.services.ntfy.url}/comin";
+      topic = "${config.my.serverApps.ntfy.url}/comin";
     in
     lib.optionalAttrs isLinux {
       systemd.services.comin-event-listener = {

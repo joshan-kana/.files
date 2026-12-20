@@ -560,6 +560,7 @@
           };
           modules = [
             ./modules/options
+            ./modules/service-endpoints
             stylix.${nativeModules}.stylix
             home-manager.${nativeModules}.home-manager
             ({ config, ... }: {

@@ -8,7 +8,6 @@ let
   inherit (config.my) server;
   inherit (server.storage) appData;
 
-  openWebuiPort = 8081;
   openWebuiStateDir = "${appData.root}/open-webui";
   openWebuiSecret = "${server.secretsDir}/open-webui.env";
   searxPort = 8888;
@@ -25,10 +24,10 @@ in
     enable = true;
     stateDir = openWebuiStateDir;
     host = server.lan.serverIp;
-    port = openWebuiPort;
+    port = lib.mkDefault 8081;
     environmentFile = openWebuiSecret;
     environment = {
-      WEBUI_URL = "http://${server.lan.serverIp}:${toString openWebuiPort}";
+      WEBUI_URL = "http://${config.my.networking.serverHost}:${toString config.services.open-webui.port}";
       ENABLE_USER_WEBHOOKS = "True";
       ENABLE_SUBAGENTS = "True";
       ENABLE_TOOL_PERMISSIONS = "True";
@@ -57,7 +56,9 @@ in
     "Z ${openWebuiStateDir} - open-webui ${appData.group.name} - -"
   ];
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ openWebuiPort ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [
+    config.services.open-webui.port
+  ];
 
   computer =
     {

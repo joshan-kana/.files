@@ -7,7 +7,7 @@
 
 let
   githubWebhookSecret = "${config.my.server.secretsDir}/comin-webhook-secret";
-  topic = "${config.my.services.ntfy.url}/comin";
+  topic = "${config.my.serverApps.ntfy.url}/comin";
 in
 {
   # ntfy is private to LAN/Tailscale, and this topic only triggers a safe fetch.
