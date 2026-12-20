@@ -25,9 +25,10 @@ let
   sshCredential = "/run/credentials/hermes-agent.service/${sshCredentialName}";
 
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
-    Host mac.home nixos-arm-parallels.home
+    Host * !github.com !ssh.github.com
       IdentityFile ${sshCredential}
       IdentitiesOnly yes
+      ForwardAgent no
       StrictHostKeyChecking accept-new
   '';
 
@@ -105,11 +106,15 @@ in
       MATRIX_SESSION_SCOPE = "room";
       MATRIX_E2EE_MODE = "off";
 
-      GIT_CONFIG_COUNT = "2";
+      GIT_CONFIG_COUNT = "4";
       GIT_CONFIG_KEY_0 = "url.https://github.com/.insteadOf";
       GIT_CONFIG_VALUE_0 = "git@github.com:";
       GIT_CONFIG_KEY_1 = "credential.https://github.com.helper";
       GIT_CONFIG_VALUE_1 = "!${hermesGh}/bin/gh auth git-credential";
+      GIT_CONFIG_KEY_2 = "user.name";
+      GIT_CONFIG_VALUE_2 = primary.fullName;
+      GIT_CONFIG_KEY_3 = "user.email";
+      GIT_CONFIG_VALUE_3 = primary.email;
     };
     environmentFiles = [
       hermesSecret
