@@ -100,17 +100,14 @@ in
 {
   scopeOptions.approvalRules = lib.mkOption {
     type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-    default = { };
-    apply =
-      userRules:
-      lib.recursiveUpdate {
-        "Remote elevation" = [
-          "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
-        ];
-        "Merge GitHub pull request" = [
-          "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
-        ];
-      } userRules;
+    default = {
+      "Remote elevation" = [
+        "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+      ];
+      "Merge GitHub pull request" = [
+        "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+    };
     description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
   };
 
