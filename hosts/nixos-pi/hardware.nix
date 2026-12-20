@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  options,
   pkgs,
   ...
 }:
@@ -69,10 +68,4 @@ in
   };
 
   nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
-}
-// lib.optionalAttrs (options ? sdImage) {
-  sdImage = {
-    rootVolumeLabel = lib.removePrefix "/dev/disk/by-label/" fileSystems."/".device;
-    firmwarePartitionName = lib.removePrefix "/dev/disk/by-label/" fileSystems."/boot".device;
-  };
 }
