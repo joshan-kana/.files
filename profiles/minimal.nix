@@ -23,7 +23,10 @@
       esptool.enable = lib.mkDefault false;
       tio.enable = lib.mkDefault false;
     };
-    system.boot.splash.enable = lib.mkDefault false;
+    system = {
+      boot.splash.enable = lib.mkDefault false;
+      privilegeWorker.enable = lib.mkDefault false;
+    };
     virtualisation.children.enable = lib.mkDefault false;
   };
 }

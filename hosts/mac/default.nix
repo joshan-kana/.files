@@ -6,8 +6,8 @@
   ...
 }:
 
-lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
-  imports = [ ../../modules/system/privilege-automation.nix ];
+lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleRegistry; }) {
+  imports = [ ../../profiles/privilege-worker.nix ];
   my.users.primary.homeRoot = "/Users";
 
   nix = editScope moduleRegistry.nix {
@@ -79,6 +79,9 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
       (editScope moduleRegistry.system {
         privilege = _: {
           security.pam.services.sudo_local.touchIdAuth = true;
+        };
+        privilegeWorker = _: {
+          users.users.automation.uid = 503;
         };
         autoDeploy = _: {
           # OrbStack occupies port 4243 on this Mac.

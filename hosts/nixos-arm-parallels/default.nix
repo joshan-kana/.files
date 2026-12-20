@@ -7,8 +7,8 @@
   ...
 }:
 
-lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
-  imports = [ ../../modules/system/privilege-automation.nix ];
+lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleRegistry; }) {
+  imports = [ ../../profiles/privilege-worker.nix ];
   hardware = import ./hardware.nix;
 
   system =

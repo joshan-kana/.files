@@ -8,6 +8,7 @@
 
 lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegistry; }) {
   imports = [
+    ../../profiles/privilege-worker.nix
     ./options.nix
     ./hardware.nix
     (import ../../modules/virtualisation/containers/image-locking.nix {

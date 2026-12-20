@@ -36,7 +36,6 @@ in
     (lib.optionalAttrs isDarwin {
       users.knownUsers = [ "automation" ];
       users.users.automation = {
-        uid = 503;
         description = "Remote automation";
         home = "/Users/automation";
         createHome = true;
