@@ -148,7 +148,6 @@ in
     };
 
     settings = {
-      approvals.mode = "smart";
       agent.reasoning_effort = "high";
       model = {
         provider = "opencode-go";
@@ -252,6 +251,9 @@ in
 
   systemd.services.hermes-agent = {
     restartTriggers = [ (builtins.toJSON config.services.hermes-agent.settings.webapp) ];
+
+    # Keep runtime settings writes (including the approval mode) editable from the app.
+    environment.HERMES_MANAGED = lib.mkForce "false";
 
     unitConfig = {
       AssertPathExists = [
