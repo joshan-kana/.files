@@ -129,6 +129,10 @@ in
         default = "deepseek-v4.1-flash";
       };
       toolsets = [ "all" ];
+      memory = {
+        memory_char_limit = 20000;
+        user_char_limit = 20000;
+      };
       web = {
         extract_backend = "exa";
       };
