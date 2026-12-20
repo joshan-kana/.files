@@ -16,7 +16,7 @@ Prefer declarative service users/groups, systemd-managed directories, and tmpfil
 
 ## Shared values and endpoints
 
-Give each shared value one canonical declaration. Derive listen addresses, firewall rules, generated URLs, topics, and consumer settings from that option instead of repeating host names, ports, or URL strings. When the service owns the concept, declare a typed native option in the owning module; when an existing upstream option already owns the semantic value, derive the dependent values from that option instead of introducing a second port. Upstream options are opportunistic, not a requirement of the convention.
+Give each shared value one canonical declaration. When a service value belongs to a semantic scope's public policy, declare a typed native option in the owning module and map it into the upstream service option where one exists; derive listen addresses, firewall rules, generated URLs, topics, and consumer settings from that owner option instead of repeating host names, ports, or URL strings. When an upstream option already owns the value and no owner-scoped policy or override is needed, derive dependent values directly from that upstream option. Upstream options are opportunistic, not a requirement of the convention.
 
 Derive URLs from the scheme, shared host identity, and canonical port. Keep a full URL option as an explicit override for a proxy or external address that genuinely differs from the listener. A host assignment to a shared option is a deliberate local divergence; fleet-wide changes belong in shared configuration and do not propagate backward through host overrides.
 

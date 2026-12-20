@@ -11,6 +11,12 @@ in
       description = "Port used by the ntfy service for listening and client endpoints.";
     };
 
+    cominTopic = mkOption {
+      type = types.str;
+      default = "comin";
+      description = "Shared ntfy topic for Comin deployment events.";
+    };
+
     url = mkOption {
       type = types.str;
       default = "http://${config.my.networking.serverHost}:${toString config.my.serverApps.ntfy.port}";

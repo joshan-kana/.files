@@ -13,6 +13,12 @@ let
   searxPort = 8888;
 in
 {
+  options.my.serverApps.openWebui.port = lib.mkOption {
+    type = lib.types.port;
+    default = 8081;
+    description = "Port used by Open WebUI for listening and client endpoints.";
+  };
+
   virtualisation.vmVariant.my.scopes.serverApps.openWebui.enable = lib.mkForce false;
 
   users.users.open-webui = {
@@ -24,10 +30,10 @@ in
     enable = true;
     stateDir = openWebuiStateDir;
     host = server.lan.serverIp;
-    port = lib.mkDefault 8081;
+    port = config.my.serverApps.openWebui.port;
     environmentFile = openWebuiSecret;
     environment = {
-      WEBUI_URL = "http://${config.my.networking.serverHost}:${toString config.services.open-webui.port}";
+      WEBUI_URL = "http://${config.my.networking.serverHost}:${toString config.my.serverApps.openWebui.port}";
       ENABLE_USER_WEBHOOKS = "True";
       ENABLE_SUBAGENTS = "True";
       ENABLE_TOOL_PERMISSIONS = "True";
@@ -57,7 +63,7 @@ in
   ];
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [
-    config.services.open-webui.port
+    config.my.serverApps.openWebui.port
   ];
 
   computer =
