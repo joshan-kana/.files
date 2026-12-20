@@ -87,6 +87,11 @@ let
     # Keep the user's terminal colors; run0 otherwise tints the background red.
     exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
+  approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
+    mkdir -p "$out"
+    cp -r ${./approval_policy}/. "$out/"
+    cp ${../agent-approval-patterns.json} "$out/patterns.json"
+  '';
 in
 {
   services.hermes-agent = {
@@ -99,6 +104,7 @@ in
     inherit stateDir;
 
     extraPackages = hermesExtraPackages;
+    extraPlugins = [ approvalPlugin ];
 
     environment = {
       MATRIX_HOMESERVER = "https://matrix.org";
@@ -125,11 +131,16 @@ in
     };
 
     settings = {
+      approvals.mode = "smart";
       agent.reasoning_effort = "high";
       model = {
         provider = "opencode-go";
         default = "deepseek-v4.1-flash";
       };
+      plugins.enabled = [
+        "agent-approval-policy"
+        "hermes-mobile-app-connector"
+      ];
       toolsets = [ "all" ];
       memory = {
         memory_char_limit = 20000;
@@ -211,14 +222,6 @@ in
   ];
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
-
-  security.polkit.extraConfig = ''
-    polkit.addRule(function(action, subject) {
-      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${hermesUser}") {
-        return polkit.Result.YES;
-      }
-    });
-  '';
 
   fileSystems.${mappedHome} = {
     device = primaryHome;

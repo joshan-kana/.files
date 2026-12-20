@@ -1,0 +1,13 @@
+{
+  "id": "agent-approval-policy",
+  "name": "Agent approval policy",
+  "description": "Require human approval for remote elevation and pull request merges.",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
