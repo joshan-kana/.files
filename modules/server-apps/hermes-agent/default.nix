@@ -123,6 +123,7 @@ in
     extraPackages = hermesExtraPackages;
     extraPlugins = [
       approvalPlugin
+      pkgs.hermes-conduit-notifier
       pkgs.hermes-mobile-app-connector
     ];
 
@@ -165,6 +166,7 @@ in
       plugins.enabled = [
         "agent-approval-policy"
         "blender"
+        "conduit_push"
         "hermes-mobile-app-connector"
       ];
       toolsets = [ "all" ];

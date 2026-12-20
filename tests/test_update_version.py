@@ -1,9 +1,11 @@
 """Regression tests for metadata-driven release discovery."""
 
 import importlib.util
+import json
 import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(os.environ.get("UPDATE_VERSION_SCRIPT", Path(__file__).resolve().parents[1] / "scripts" / "update-version.py"))
 SPEC = importlib.util.spec_from_file_location("update_version", SCRIPT)
@@ -134,6 +136,98 @@ class ReleaseMetadataTests(unittest.TestCase):
         """Fail when an extra named field is unmatched."""
         with self.assertRaisesRegex(ValueError, "Invalid release field"):
             update_version.release_values("v1.0", r"v(?P<version>[0-9.]+)(?:-(?P<build>[0-9]+))?")
+
+
+class BranchPinnedSourceTests(unittest.TestCase):
+    """Cover a commit-pinned GitHub source whose version lives in a repository file."""
+
+    def test_github_repository_url(self):
+        """Return the repository slug from ordinary and .git URLs."""
+        self.assertEqual(
+            update_version.github_repository("https://github.com/example/project"),
+            ("example", "project"),
+        )
+        self.assertEqual(
+            update_version.github_repository("https://github.com/example/project.git"),
+            ("example", "project"),
+        )
+
+    def test_github_repository_rejects_other_urls(self):
+        """Do not treat a raw file URL as the repository."""
+        with self.assertRaisesRegex(ValueError, "Not a GitHub repository"):
+            update_version.github_repository("https://raw.githubusercontent.com/example/project/main/metadata.yml")
+
+    def test_branch_head_discovery(self):
+        """Read the branch head and the version file at that commit."""
+        payloads = [json.dumps({"sha": "abc123"}).encode(), b"version: 1.2.3\n"]
+        requests = []
+
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return self.body
+
+        def fake_urlopen(request, timeout=None):
+            requests.append(request)
+            return Response(payloads.pop(0))
+
+        with mock.patch.object(update_version, "urlopen", side_effect=fake_urlopen):
+            version, fields = update_version.discover(
+                {
+                    "updateUrl": "https://github.com/example/project",
+                    "updateRegex": r"(?m)^version: (?P<version>[0-9.]+)$",
+                    "updateBranch": "release",
+                    "updateVersionFile": "metadata/version.yml",
+                    "latest": False,
+                }
+            )
+        self.assertEqual(version, "1.2.3")
+        self.assertEqual(fields, {"rev": "abc123"})
+        self.assertEqual(
+            [request.full_url for request in requests],
+            [
+                "https://api.github.com/repos/example/project/commits/release",
+                "https://raw.githubusercontent.com/example/project/abc123/metadata/version.yml",
+            ],
+        )
+
+    def test_branch_pin_replaces_revision(self):
+        """Write the commit pin without touching the version declaration."""
+        source = 'version = "1.2.3";\nrev = "oldsource";\n'
+        self.assertEqual(
+            update_version.replace_release_fields(source, {"rev": "abc123"}),
+            'version = "1.2.3";\nrev = "abc123";\n',
+        )
+
+    def test_branch_pin_requires_regex(self):
+        """Require an explicit extraction pattern for the version file."""
+        with self.assertRaisesRegex(ValueError, "updateRegex"):
+            update_version.version_file_fields(
+                {
+                    "updateUrl": "https://github.com/example/project",
+                    "updateBranch": "main",
+                    "updateVersionFile": "metadata.yml",
+                }
+            )
+
+    def test_branch_pin_requires_branch(self):
+        """Require the branch to read from rather than assume a default."""
+        with self.assertRaisesRegex(ValueError, "updateBranch"):
+            update_version.version_file_fields(
+                {
+                    "updateUrl": "https://github.com/example/project",
+                    "updateRegex": r"(?m)^version: (?P<version>[0-9.]+)$",
+                    "updateVersionFile": "metadata.yml",
+                }
+            )
 
 
 if __name__ == "__main__":
