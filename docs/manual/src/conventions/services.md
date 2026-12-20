@@ -14,6 +14,14 @@ Keep scheduling and dependency supervision in the native service manager when av
 
 Prefer declarative service users/groups, systemd-managed directories, and tmpfiles to repeated imperative startup repairs. Use named service identities for persistent host data. Retain numeric IDs where required by an external runtime or image. Account for persistent identity databases in recovery when identities depend on them.
 
-Reuse configurable values where several service settings must agree. Retain independent upstream defaults.
+## Shared values and endpoints
+
+Give each shared value one canonical declaration. Derive listen addresses, firewall rules, generated URLs, topics, and consumer settings from that option instead of repeating host names, ports, or URL strings. When the service owns the concept, declare a typed native option in the owning module; when an existing upstream option already owns the semantic value, derive the dependent values from that option instead of introducing a second port. Upstream options are opportunistic, not a requirement of the convention.
+
+Derive URLs from the scheme, shared host identity, and canonical port. Keep a full URL option as an explicit override for a proxy or external address that genuinely differs from the listener. A host assignment to a shared option is a deliberate local divergence; fleet-wide changes belong in shared configuration and do not propagate backward through host overrides.
+
+Consumers on the same evaluator read the owning native option directly. A consumer host that does not evaluate the owning scope needs a concrete shared declaration module imported by every participating host; keep the owner-mirrored option path and leave service implementation in the owning scope. Do not move app-specific options into the shared options module or import a service scope on a client solely to obtain its schema. Use `scopeEdits` when a policy owner must translate a value into heterogeneous consumer interfaces rather than expose one shared scalar.
+
+System and integrated Home Manager consumers read system values through `osConfig`; standalone Home Manager needs its own shared declaration or explicit input. Keep service-internal constants local when no other scope, host, or policy needs them, and avoid a generic endpoint registry or helper until repeated concrete services justify it.
 
 Keep mutable application records and business state in the application's supported interface instead of reproducing them as Nix configuration.
