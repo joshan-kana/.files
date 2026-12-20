@@ -1,5 +1,5 @@
 name: agent-approval-policy
 version: "1.0.0"
-description: Require human approval for remote elevation and pull request merges.
+description: Require human approval for configured command patterns.
 provides_hooks:
   - pre_tool_call

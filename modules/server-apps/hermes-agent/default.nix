@@ -87,10 +87,14 @@ let
     # Keep the user's terminal colors; run0 otherwise tints the background red.
     exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
+  approvalPatterns = import ./approval-patterns.nix;
+  approvalPatternsJson = pkgs.writeText "agent-approval-patterns.json" (
+    builtins.toJSON approvalPatterns
+  );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
     cp -r ${./approval_policy}/. "$out/"
-    cp ${../agent-approval-patterns.json} "$out/patterns.json"
+    cp ${approvalPatternsJson} "$out/patterns.json"
   '';
 in
 {
@@ -222,6 +226,14 @@ in
   ];
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
+
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+      if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${hermesUser}") {
+        return polkit.Result.YES;
+      }
+    });
+  '';
 
   fileSystems.${mappedHome} = {
     device = primaryHome;
