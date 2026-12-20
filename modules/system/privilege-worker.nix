@@ -1,12 +1,10 @@
 {
-  config,
   lib,
   system,
   ...
 }:
 
 let
-  inherit (config.my.users) primary;
   inherit (lib.systems.elaborate system) isDarwin isLinux;
   workerUser = "automation";
   keys = import ../networking/agent-ssh-keys.nix;
@@ -38,10 +36,6 @@ in
         shell = "/bin/bash";
       };
 
-      services.openssh.allowUsers = [
-        primary.name
-        workerUser
-      ];
       security.sudo.extraConfig = "${workerUser} ALL=(root) NOPASSWD: ALL";
     })
   ];

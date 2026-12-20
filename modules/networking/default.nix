@@ -34,6 +34,11 @@ in
     Key-only OpenSSH server access with the firewall opening owned by the service.
   */
   ssh = _: {
+    agentAccess = { config, ... }: {
+      config.users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys =
+        import ./agent-ssh-keys.nix;
+    };
+
     services.openssh = {
       enable = true;
     }

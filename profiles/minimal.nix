@@ -11,6 +11,7 @@
     ;
 
   my.scopes = {
+    networking.ssh.agentAccess.enable = lib.mkDefault false;
     cli = {
       mpv.enable = lib.mkDefault false;
       xytz.enable = lib.mkDefault false;

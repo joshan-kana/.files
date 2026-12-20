@@ -58,15 +58,12 @@ in
 
     environment = {
       OPENCLAW_NIX_MODE = "0";
-      GIT_CONFIG_COUNT = "4";
+      GIT_CONFIG_SYSTEM = import ../agent-git-config.nix { inherit config lib pkgs; };
+      GIT_CONFIG_COUNT = "2";
       GIT_CONFIG_KEY_0 = "url.https://github.com/.insteadOf";
       GIT_CONFIG_VALUE_0 = "git@github.com:";
       GIT_CONFIG_KEY_1 = "credential.https://github.com.helper";
       GIT_CONFIG_VALUE_1 = "!${pkgs.gh}/bin/gh auth git-credential";
-      GIT_CONFIG_KEY_2 = "user.name";
-      GIT_CONFIG_VALUE_2 = primary.fullName;
-      GIT_CONFIG_KEY_3 = "user.email";
-      GIT_CONFIG_VALUE_3 = primary.email;
 
       # Config writes replace symlinks, so use the app-owned file directly.
       OPENCLAW_CONFIG_PATH = openclawConfigFile;
