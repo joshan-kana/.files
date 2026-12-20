@@ -2,6 +2,7 @@
 # Add a package's overlay here rather than importing it from a host or feature module.
 _: {
   imports = [
+    ./blender
     ./bottles
     ./brave
     ./breeze-icons
