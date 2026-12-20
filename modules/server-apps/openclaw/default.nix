@@ -20,6 +20,16 @@ let
 
   githubSecret = "${server.secretsDir}/github-self-hosted-agents.env";
   agentToolsSecret = "${server.secretsDir}/openclaw-agent-tools.env";
+  sshKeySecret = "${server.secretsDir}/openclaw-ssh-ed25519";
+  sshCredentialName = "openclaw-ssh-identity";
+  sshCredential = "/run/credentials/openclaw-gateway.service/${sshCredentialName}";
+  openclawSshConfig = pkgs.writeText "openclaw-ssh-config" ''
+    Host * !github.com !ssh.github.com
+      IdentityFile ${sshCredential}
+      IdentitiesOnly yes
+      ForwardAgent no
+      StrictHostKeyChecking accept-new
+  '';
   primaryHome = "${primary.homeRoot}/${primary.name}";
   mappedHome = "/run/openclaw-home";
 
@@ -48,6 +58,7 @@ in
 
     environment = {
       OPENCLAW_NIX_MODE = "0";
+      GIT_CONFIG_SYSTEM = import ../agent-git-config.nix { inherit config lib pkgs; };
       GIT_CONFIG_COUNT = "2";
       GIT_CONFIG_KEY_0 = "url.https://github.com/.insteadOf";
       GIT_CONFIG_VALUE_0 = "git@github.com:";
@@ -82,6 +93,7 @@ in
     path = lib.mkAfter [ "/run/current-system/sw" ];
     unitConfig = {
       AssertPathExists = openclawSecrets ++ [
+        sshKeySecret
         openclawConfigFile
         openclawTlsCert
         openclawTlsKey
@@ -91,12 +103,18 @@ in
     serviceConfig = {
       BindPaths = [ "${mappedHome}:${primaryHome}" ];
       LoadCredential = [
+        "${sshCredentialName}:${sshKeySecret}"
         "nixos-server.home.crt:${openclawTlsCert}"
         "nixos-server.home.key:${openclawTlsKey}"
       ];
       UMask = "0077";
     };
   };
+
+  systemd.tmpfiles.rules = [
+    "d ${openclawStateDir}/.ssh 0700 ${openclawUser} ${appDataGroup} -"
+    "L+ ${openclawStateDir}/.ssh/config - - - - ${openclawSshConfig}"
+  ];
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ gatewayPort ];
 

@@ -6,7 +6,8 @@
   ...
 }:
 
-lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegistry; }) {
+lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleRegistry; }) {
+  imports = [ (import ../../profiles/agent-access.nix { elevation = true; }) ];
   my.users.primary.homeRoot = "/Users";
 
   nix = editScope moduleRegistry.nix {
@@ -31,7 +32,6 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHgLTjmo6ZPfUNMxnT2/Yp0ZHJTon28vCVDmbxjMRNuS chatgpt-shell@nixos-server"
         "restrict,command=\"/run/current-system/sw/bin/nix-daemon --option builders @/dev/null --stdio\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG8zj5nCZ+5bBGYao1fSq9jKVYElfzlCr8klXeS0eMU4 iphone-a-shell"
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM01v4DRaKsAivpDi0NstPodbDNbnKzI22jzKIlp3X4X hermes@nixos-server"
       ];
       home = _: {
         programs.ssh = {
@@ -79,6 +79,9 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit moduleRegis
       (editScope moduleRegistry.system {
         privilege = _: {
           security.pam.services.sudo_local.touchIdAuth = true;
+        };
+        privilegeWorker = _: {
+          users.users.automation.uid = 503;
         };
         autoDeploy = _: {
           # OrbStack occupies port 4243 on this Mac.

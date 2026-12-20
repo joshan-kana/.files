@@ -8,6 +8,7 @@
 
 lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegistry; }) {
   imports = [
+    (import ../../profiles/agent-access.nix { elevation = true; })
     ./options.nix
     ./hardware.nix
     (import ../../modules/virtualisation/containers/image-locking.nix {

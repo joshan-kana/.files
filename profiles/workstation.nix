@@ -1,4 +1,4 @@
-{ moduleRegistry }:
+{ lib, moduleRegistry }:
 {
   inherit (moduleRegistry)
     system
@@ -13,5 +13,9 @@
     desktopApps
     backups
     ;
-  my.scopes.desktop.gnome.enable = false;
+  my.scopes = {
+    networking.ssh.agentAccess.enable = lib.mkDefault false;
+    desktop.gnome.enable = false;
+    system.privilegeWorker.enable = lib.mkDefault false;
+  };
 }
