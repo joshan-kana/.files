@@ -66,6 +66,7 @@ _: {
     ./dropbox
     ./hermes-agent
     ./hermes-desktop
+    ./hermes-mobile-app-connector
     ./matrix-bridges
     ./neodisk
     ./nowcaption
