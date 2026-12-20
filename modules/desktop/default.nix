@@ -82,6 +82,7 @@ in
     lib.optionalAttrs isDarwin {
       home = _: {
         home.packages = [ pkgs.raycast ];
+        targets.darwin.defaults."com.raycast.macos".DisableAutomaticUpdates = true;
       };
     };
 
