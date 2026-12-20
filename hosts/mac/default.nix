@@ -206,5 +206,11 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
     parsec = _: {
       homebrew.casks = [ "parsec" ];
     };
+
+    blender = { pkgs, ... }: {
+      home = _: {
+        home.packages = [ pkgs.blender ];
+      };
+    };
   };
 }
