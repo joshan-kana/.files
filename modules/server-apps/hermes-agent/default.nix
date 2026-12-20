@@ -59,6 +59,7 @@ let
       openssh
       rsync
       systemd
+      uv
     ]
     ++ [ hermesGh ];
 
@@ -160,6 +161,7 @@ in
       };
       plugins.enabled = [
         "agent-approval-policy"
+        "blender"
         "hermes-mobile-app-connector"
       ];
       toolsets = [ "all" ];
