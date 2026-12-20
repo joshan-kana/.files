@@ -7,11 +7,13 @@
 
 let
   githubWebhookSecret = "${config.my.server.secretsDir}/comin-webhook-secret";
-  topic = "${config.my.services.ntfy.url}/comin";
+  topic = "${config.my.services.ntfy.url}/${config.my.services.ntfy.cominTopic}";
 in
 {
   # ntfy is private to LAN/Tailscale, and this topic only triggers a safe fetch.
-  services.ntfy-sh.settings."auth-access" = [ "*:comin:read-write" ];
+  services.ntfy-sh.settings."auth-access" = [
+    "*:${config.my.services.ntfy.cominTopic}:read-write"
+  ];
 
   services.webhook.hooksTemplated.comin = ''
     {

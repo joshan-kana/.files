@@ -65,6 +65,12 @@ in
       description = "Configuration name for this host.";
     };
 
+    networking.serverHost = mkOption {
+      type = types.str;
+      default = "nixos-server.home";
+      description = "Client-facing DNS host name used to reach services hosted on the always-on server.";
+    };
+
     secretsDir = mkOption {
       type = types.str;
       default = "${config.my.users.primary.homeRoot}/${config.my.users.primary.name}/.secrets";
@@ -193,10 +199,24 @@ in
       description = "OpenAI-compatible Ollama endpoint used by local tools.";
     };
 
-    services.ntfy.url = mkOption {
-      type = types.str;
-      default = "http://nixos-server.home:2586";
-      description = "Private ntfy endpoint used by infrastructure clients.";
+    services.ntfy = {
+      port = mkOption {
+        type = types.port;
+        default = 2586;
+        description = "Port used by the ntfy service for listening and client endpoints.";
+      };
+
+      cominTopic = mkOption {
+        type = types.str;
+        default = "comin";
+        description = "Shared ntfy topic for Comin deployment events.";
+      };
+
+      url = mkOption {
+        type = types.str;
+        default = "http://${config.my.networking.serverHost}:${toString config.my.services.ntfy.port}";
+        description = "Client-facing ntfy endpoint used by infrastructure consumers; override only when a proxy or external address differs.";
+      };
     };
 
     scopes = mkOption {
