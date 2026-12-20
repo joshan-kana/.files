@@ -11,6 +11,7 @@ let
   inherit (config.my.users) primary;
   hermesUser = "hermes";
   webappPort = 9120;
+  webhookPort = 8644;
   webappHost = "nixos-server.home";
   internalTlsDir = "${server.secretsDir}/internal-tls";
   hermesTlsCert = "${internalTlsDir}/${webappHost}.crt";
@@ -154,6 +155,10 @@ in
         provider = "opencode-go";
         default = "deepseek-v4.1-flash";
       };
+      platforms.webhook = {
+        enabled = true;
+        extra.port = webhookPort;
+      };
       plugins.enabled = [
         "agent-approval-policy"
         "hermes-mobile-app-connector"
@@ -238,7 +243,10 @@ in
     "L+ ${stateDir}/.ssh/config - - - - ${hermesSshConfig}"
   ];
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 443 ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [
+    443
+    webhookPort
+  ];
 
   fileSystems.${mappedHome} = {
     device = primaryHome;
@@ -251,7 +259,10 @@ in
   };
 
   systemd.services.hermes-agent = {
-    restartTriggers = [ (builtins.toJSON config.services.hermes-agent.settings.webapp) ];
+    restartTriggers = [
+      (builtins.toJSON config.services.hermes-agent.settings.webapp)
+      (builtins.toJSON config.services.hermes-agent.settings.platforms)
+    ];
 
     unitConfig = {
       AssertPathExists = [
