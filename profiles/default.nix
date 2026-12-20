@@ -1,4 +1,7 @@
-{ lib, moduleRegistry }:
+{
+  lib,
+  moduleRegistry,
+}:
 {
   inherit (moduleRegistry)
     system

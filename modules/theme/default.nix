@@ -766,7 +766,7 @@ in
           };
       };
     };
-    serverApps = {
+    serverApps = lib.optionalAttrs isLinux {
       hermesAgent = {
         services.hermes-agent.hermesHomeFiles."skins/stylix.yaml" =
           (pkgs.formats.yaml { }).generate "hermes-stylix-skin.yaml"

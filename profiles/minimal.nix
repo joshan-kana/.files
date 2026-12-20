@@ -1,4 +1,7 @@
-{ lib, moduleRegistry }:
+{
+  lib,
+  moduleRegistry,
+}:
 lib.recursiveUpdate (import ./default.nix { inherit lib moduleRegistry; }) {
   my.scopes = {
     cli = {

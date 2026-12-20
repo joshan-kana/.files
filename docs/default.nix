@@ -216,8 +216,12 @@ let
         tcpPortRanges = interface.allowedTCPPortRanges;
         udpPortRanges = interface.allowedUDPPortRanges;
       }) firewall.interfaces;
-      hasServerLan = lib.hasAttrByPath [ "my" "server" "lan" ] config;
-      hasServerStorage = lib.hasAttrByPath [ "my" "server" "storage" ] config;
+      hasServerLan =
+        lib.attrByPath [ "my" "resolvedScopes" "serverApps" "enable" ] false config
+        && lib.hasAttrByPath [ "my" "server" "lan" ] config;
+      hasServerStorage =
+        lib.attrByPath [ "my" "resolvedScopes" "serverApps" "enable" ] false config
+        && lib.hasAttrByPath [ "my" "server" "storage" ] config;
       systemPackages = packageNames config.environment.systemPackages;
       homePackages = packageNames config.home-manager.users.${primaryUser.name}.home.packages;
     in

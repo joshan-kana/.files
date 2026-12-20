@@ -1,9 +1,13 @@
 {
   config,
   lib,
+  system,
   ...
 }:
-{
+let
+  inherit (lib.systems.elaborate system) isLinux;
+in
+lib.optionalAttrs isLinux {
   options.my.server = import ./server-options.nix { inherit config lib; };
 
   /**

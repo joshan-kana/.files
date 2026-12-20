@@ -20,4 +20,4 @@ Distinguish three responsibilities: the **policy owner** chooses a value, the **
 
 Declare `scopeEdits` at the policy owner and target the existing consumer scope. Disabling an optional policy scope must not disable unrelated consumers or leave references to configuration artifacts that policy no longer generates.
 
-Declare typed policy as native module options on the scope that owns it. Keep those declarations in the owning scope module rather than in a shared options file.
+Declare typed policy as native module options on the scope that owns it. Keep those declarations in the owning scope module rather than in a shared options file. Profiles inherit a common scope tree and disable optional capabilities by default; scopes that target one operating system use platform guards so hosts on other platforms do not evaluate them.
