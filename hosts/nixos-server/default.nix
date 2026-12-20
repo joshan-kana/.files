@@ -17,6 +17,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
 
   my = {
     scopes.networking.tailscaleClient.enable = false;
+    scopes.serverApps.enable = true;
     scopes.virtualisation = {
       containers.enable = true;
       vm.enable = true;
