@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  scopeConfig,
   ...
 }:
 
@@ -87,8 +88,29 @@ let
     # Keep the user's terminal colors; run0 otherwise tints the background red.
     exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
+  approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
+    builtins.toJSON (lib.concatLists (lib.attrValues scopeConfig.approvalRules))
+  );
+  approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
+    mkdir -p "$out"
+    cp -r ${./approval_policy}/. "$out/"
+    cp ${approvalRulesJson} "$out/patterns.json"
+  '';
 in
 {
+  scopeOptions.approvalRules = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+    default = {
+      "Remote elevation" = [
+        "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+      ];
+      "Merge GitHub pull request" = [
+        "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+    };
+    description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
+  };
+
   services.hermes-agent = {
     enable = true;
     package = hermesPackage;
@@ -99,6 +121,7 @@ in
     inherit stateDir;
 
     extraPackages = hermesExtraPackages;
+    extraPlugins = [ approvalPlugin ];
 
     environment = {
       MATRIX_HOMESERVER = "https://matrix.org";
@@ -125,11 +148,16 @@ in
     };
 
     settings = {
+      approvals.mode = "smart";
       agent.reasoning_effort = "high";
       model = {
         provider = "opencode-go";
         default = "deepseek-v4.1-flash";
       };
+      plugins.enabled = [
+        "agent-approval-policy"
+        "hermes-mobile-app-connector"
+      ];
       toolsets = [ "all" ];
       memory = {
         memory_char_limit = 20000;

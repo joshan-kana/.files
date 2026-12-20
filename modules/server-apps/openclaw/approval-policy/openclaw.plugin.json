@@ -1,0 +1,13 @@
+{
+  "id": "agent-approval-policy",
+  "name": "Agent approval policy",
+  "description": "Require manual approval for configured command patterns.",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

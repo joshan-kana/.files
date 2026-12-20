@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  scopeConfig,
   ...
 }:
 
@@ -45,8 +46,29 @@ let
   ];
 
   appDataGroup = server.storage.appData.group.name;
+  approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
+    builtins.toJSON (lib.concatLists (lib.attrValues scopeConfig.approvalRules))
+  );
+  approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
+    mkdir -p "$out"
+    cp -r ${./approval-policy}/. "$out/"
+    cp ${approvalRulesJson} "$out/patterns.json"
+  '';
 in
 {
+  scopeOptions.approvalRules = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+    default = {
+      "Remote elevation" = [
+        "(?:\\bautomation@|(?:^|\\s)-l\\s*['\"]?automation\\b|\\bUser\\s*[= ]\\s*automation\\b)"
+      ];
+      "Merge GitHub pull request" = [
+        "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+    };
+    description = "Command approval rules keyed by a label; values are regular expressions matching exec commands that require explicit manual approval.";
+  };
+
   services.openclaw-gateway = {
     enable = true;
     package = openclawPackage;
@@ -114,6 +136,7 @@ in
   systemd.tmpfiles.rules = [
     "d ${openclawStateDir}/.ssh 0700 ${openclawUser} ${appDataGroup} -"
     "L+ ${openclawStateDir}/.ssh/config - - - - ${openclawSshConfig}"
+    "L+ ${openclawStateDir}/approval-policy - - - - ${approvalPlugin}"
   ];
 
   networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ gatewayPort ];
