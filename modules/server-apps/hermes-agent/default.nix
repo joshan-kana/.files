@@ -121,7 +121,10 @@ in
     inherit stateDir;
 
     extraPackages = hermesExtraPackages;
-    extraPlugins = [ approvalPlugin ];
+    extraPlugins = [
+      approvalPlugin
+      pkgs.hermes-mobile-app-connector
+    ];
 
     environment = {
       MATRIX_HOMESERVER = "https://matrix.org";
@@ -158,6 +161,7 @@ in
         enabled = true;
         extra.port = webhookPort;
       };
+      platforms.push.quiet_prompts_while_active = true;
       plugins.enabled = [
         "agent-approval-policy"
         "blender"

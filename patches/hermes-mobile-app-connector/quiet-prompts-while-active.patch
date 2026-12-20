@@ -1,0 +1,257 @@
+diff --git a/hermes-mobile-app-connector/README.md b/hermes-mobile-app-connector/README.md
+index 27a9a3c..340979e 100644
+--- a/hermes-mobile-app-connector/README.md
++++ b/hermes-mobile-app-connector/README.md
+@@ -103,6 +103,16 @@ platforms:
+ 
+ Approvals, questions, password/secret prompts, failed turns, cron and webhook deliveries, subagent completions, and gateway notices are never held back. Edits to `active_seconds` and `quiet_while_active` in `config.yaml` are reloaded automatically, and each reply push decision (including `quiet_while_active` suppressions) is logged at `INFO` without message text, secrets, or device names.
+ 
++Prompt pushes can also be held back while the user is at the computer:
++
++```yaml
++platforms:
++  push:
++    quiet_prompts_while_active: false  # true: hold back approval, question and password pushes while a Desktop or Webapp is active
++```
++
++With it on, approval, question, password and password-manager pushes are skipped while a Desktop or Webapp reported as present saw input less than `active_seconds` ago and can get the user's attention itself; the Live Activity still shows the wait. The suppression is logged at `INFO` without prompt text or names. The risk: a computer counts as active for the whole `active_seconds` window after its last input, so touching the desktop and walking away can silence the phone for a prompt that then times out unanswered.
++
+ ## Known gaps
+ 
+ - **Prompt pushes for `hermes serve` sidecar sessions.** Approval, question, password, secret and password-manager prompts in a gateway app session notify through `on_session_prompt`, which Hermes core fires from `gateway/session_server_requests.py` and `gateway/session_authority.py` (checked against v0.23.6 and current `main`). Sessions served by the `hermes serve` sidecar (Desktop and TUI through `tui_gateway`) open their prompts with `tui_gateway/server_requests.py`'s `send()` (sudo, secret, vault, clarify), which does not call `gateway.session_prompt_hooks`, so those prompts send no push until core fires the hook there as well. The plugin no longer polls the sidecar's private request registry to fill the gap.
+diff --git a/hermes-mobile-app-connector/push/adapter.py b/hermes-mobile-app-connector/push/adapter.py
+index bc99634..b0a81dc 100644
+--- a/hermes-mobile-app-connector/push/adapter.py
++++ b/hermes-mobile-app-connector/push/adapter.py
+@@ -387,7 +387,7 @@ _MAX_LOGGED_CLIENTS = 16
+ DEFAULT_ACTIVE_SECONDS = 300
+ # The push platform's own settings the hooks read (``platforms.push`` in config.yaml, its
+ # ``extra``), by the Hermes home whose adapter was configured with them: the hooks run without it.
+-_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active")
++_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active", "quiet_prompts_while_active")
+ _platform_settings = {}
+ _platform_settings_stat = {}
+ _platform_settings_explicit = {}
+@@ -581,15 +581,25 @@ def _active_seconds(settings=None):
+     return DEFAULT_ACTIVE_SECONDS
+ 
+ 
+-def _quiet_while_active(settings=None):
+-    """``quiet_while_active``: whether a reply the user is at the computer to see is not pushed at all."""
+-    value = (_presence_settings() if settings is None else settings).get("quiet_while_active")
++def _switch_on(settings, key):
++    """Whether the config value *key* in *settings* is on: true, the integer 1 or the string \"1\"."""
++    value = settings.get(key)
+     if isinstance(value, str):
+         return value.strip().lower() in {"true", "yes", "on", "1"}
+     # The integer 1 is on, as the string "1" is; any other number is off, as "2" or "1.0" is.
+     return value is True or (type(value) is int and value == 1)
+ 
+ 
++def _quiet_while_active(settings=None):
++    """``quiet_while_active``: whether a reply the user is at the computer to see is not pushed at all."""
++    return _switch_on(_presence_settings() if settings is None else settings, "quiet_while_active")
++
++
++def _quiet_prompts_while_active(settings=None):
++    """``quiet_prompts_while_active``: whether a wait on the user a computer is showing is not pushed."""
++    return _switch_on(_presence_settings() if settings is None else settings, "quiet_prompts_while_active")
++
++
+ def _active_at_computer(viewer, active_seconds):
+     """Whether *viewer* (one of ``active_clients()`` or ``session_viewers()``) is a computer
+     whose user gave input less than *active_seconds* ago and that can get the user's attention
+@@ -1541,6 +1551,8 @@ def _on_approval_request(*args, **kwargs):
+     if surface.lower() == "smart":
+         return
+     _report_activity("attention", str(fields.get("session_id") or ""), True)
++    if _prompt_push_quieted("approval"):
++        return
+     session_key = str(fields.get("session_key") or "")
+     description = _approval_preview(fields)
+     session_id = str(fields.get("session_id") or "") or _session_env("HERMES_SESSION_ID")
+@@ -1795,6 +1807,28 @@ def _prompt_watch(session_id):
+     return watch
+ 
+ 
++def _prompt_push_quieted(kind):
++    """Whether the prompt push for a wait on the user (*kind*) is held back because the user is at
++    the computer that can show it: only while ``quiet_prompts_while_active`` is on and a Desktop
++    or Webapp reported as present saw input less than ``active_seconds`` ago and can get the user's
++    attention itself (``_active_at_computer``). Logs the decision without prompts or names."""
++    settings = _presence_settings()
++    if not _quiet_prompts_while_active(settings):
++        return False
++    present, presence_source = _turn_presence_with_source()
++    if present is _UNKNOWN:
++        return False
++    active_seconds = _active_seconds(settings)
++    if not any(_active_at_computer(viewer, active_seconds) for viewer in present):
++        return False
++    logger.info(
++        "Push prompt suppressed by quiet_prompts_while_active: kind=%s presence_source=%s clients=%s active_s=%g",
++        _safe_log_token(str(kind), frozenset(_HUMAN_REQUESTS)), presence_source,
++        _format_clients_summary((None, present)), active_seconds,
++    )
++    return True
++
++
+ def _on_session_prompt(*args, **kwargs):
+     """``on_session_prompt``: the gateway opened a prompt a person answers, where its id answers it.
+ 
+@@ -1831,6 +1865,8 @@ def _on_session_prompt(*args, **kwargs):
+     _report_activity("attention", activity_id, True)
+     if kind == "approval":
+         params = {**params, "request_id": prompt_id}  # What answers it on the gateway (``approval.respond``).
++    if _prompt_push_quieted(kind):
++        return
+     _deliver_in_background(_server_request_payload(kind, prompt_id, params, origin), relay=relay)
+ 
+ 
+@@ -1875,6 +1911,8 @@ def _on_human_input_request(*args, **kwargs):
+         return
+     kind, session_id = request
+     _report_activity("attention", session_id, True)
++    if _prompt_push_quieted(kind):
++        return
+     # Hermes force-redacts the prompt: the command, or the question's text. The
+     # notification opens the chat; the request id here answers nothing the app can.
+     prompt = str(fields.get("prompt") or "").strip()
+diff --git a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
+index 7294a4e..632e214 100644
+--- a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
++++ b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
+@@ -914,6 +914,15 @@ class PresenceSettingsTests(PresenceTestCase):
+                 self.configure(**({} if value is None else {"quiet_while_active": value}))
+                 self.assertIs(self.adapter._quiet_while_active(), quiet)
+ 
++    def test_quiet_prompts_while_active_is_off_unless_switched_on(self):
++        for value, quiet in [(None, False), (False, False), (True, True), ("true", True), (" Yes ", True),
++                             ("on", True), ("1", True), ("false", False), (1, True), (0, False),
++                             (2, False), (-1, False), (1.0, False), ("0", False), ([True], False),
++                             ({"on": True}, False), (10**400, False)]:
++            with self.subTest(value=value):
++                self.configure(**({} if value is None else {"quiet_prompts_while_active": value}))
++                self.assertIs(self.adapter._quiet_prompts_while_active(), quiet)
++
+     def test_an_unusable_active_seconds_still_lets_the_reply_go(self):
+         self.client, self.viewers = DESKTOP, [viewer(idle_seconds=12)]
+         for value in [10**400, "1e400", -1, "soon", True]:
+@@ -1101,6 +1110,101 @@ class QuietWhileActiveTests(PresenceTestCase):
+         self.assertEqual([p["kind"] for p in self.sent], ["approval", "clarify", "reply"])
+ 
+ 
++class QuietPromptsWhileActiveTests(PresenceTestCase):
++    """``quiet_prompts_while_active: true``: no prompt push for a wait on the user while a Desktop or
++    Webapp reported as present is active; the wait is still on the Live Activity and every other
++    push stays as it is."""
++
++    def setUp(self):
++        super().setUp()
++        self.viewers = [viewer(idle_seconds=5)]
++        self.adapter.PushAdapter(types.SimpleNamespace(extra={"quiet_prompts_while_active": True}))
++
++    def approval(self, kind="approval"):
++        before = len(self.sent), len(self.reported)
++        prompts = {"approval": "rm -rf build", "clarify": "Which format?", "sudo": "sudo systemctl restart hermes"}
++        self.adapter._on_human_input_request(kind=kind, request_id="r-" + kind, session_id="local-1",
++                                             session_key="route", platform="local", prompt=prompts[kind])
++        return self.sent[before[0]:], self.reported[before[1]:]
++
++    def test_a_wait_the_computer_shows_stays_quiet(self):
++        for kind in ["approval", "clarify", "sudo"]:
++            with self.subTest(kind=kind):
++                pushes, reported = self.approval(kind)
++                self.assertEqual(pushes, [])
++                # The wait is still reported to the Live Activity.
++                self.assertEqual(reported, [("attention", "local-1", True)])
++
++    def test_waits_the_user_is_not_at_the_computer_for_still_go(self):
++        cases = [("idle", lambda: setattr(self, "viewers", [viewer(idle_seconds=301)])),
++                 ("no viewers", lambda: setattr(self, "viewers", [])),
++                 ("phone only", lambda: setattr(self, "viewers", [viewer(kind="mobile", idle_seconds=1)])),
++                 ("cannot alert", lambda: setattr(self, "viewers", [viewer(can_alert=False)])),
++                 ("viewer of another shape", lambda: setattr(self, "viewers", [{"kind": {}}])),
++                 ("accessor failed", lambda: self.failing.add("session_viewers"))]
++        for name, change in cases:
++            with self.subTest(name):
++                self.viewers, self.failing = [viewer(idle_seconds=5)], set()
++                change()
++                pushes, _ = self.approval()
++                self.assertEqual([p["kind"] for p in pushes], ["approval"])
++        self.failing = set()
++
++    def test_off_by_default_and_when_switched_off(self):
++        for extra in [{}, {"quiet_prompts_while_active": False}]:
++            with self.subTest(extra=extra):
++                self.adapter.PushAdapter(types.SimpleNamespace(extra=extra))
++                pushes, _ = self.approval()
++                self.assertEqual([p["kind"] for p in pushes], ["approval"])
++
++    def test_the_threshold_is_the_platforms_active_seconds(self):
++        self.adapter.PushAdapter(types.SimpleNamespace(extra={"quiet_prompts_while_active": True, "active_seconds": 60}))
++        for idle, sent in [(59.9, []), (60, ["approval"]), (100, ["approval"])]:
++            with self.subTest(idle=idle):
++                self.viewers = [viewer(idle_seconds=idle)]
++                pushes, _ = self.approval()
++                self.assertEqual([p["kind"] for p in pushes], sent)
++
++    def test_a_gateway_session_prompt_is_held_back_too(self):
++        self.adapter._on_session_prompt(session_id="local-1", kind="approval", prompt_id="appr-q1",
++                                        params={"command": "rm -rf build", "description": "Delete the build"},
++                                        execution_generation=3)
++        self.adapter._on_session_prompt(session_id="local-1", kind="secret", prompt_id="sec-q1",
++                                        params={"prompt": "API token"})
++        self.assertEqual(self.sent, [])
++        self.assertEqual(self.reported, [("attention", "local-1", True), ("attention", "local-1", True)])
++        self.adapter._on_session_prompt_settled(prompt_id="appr-q1", kind="approval", session_id="local-1",
++                                                execution_generation=None, reason="settled")
++        self.adapter._on_session_prompt_settled(prompt_id="sec-q1", kind="secret", session_id="local-1",
++                                                execution_generation=None, reason="settled")
++        self.assertEqual(self.reported, [("attention", "local-1", True), ("attention", "local-1", True),
++                                         ("attention", "local-1", False)])
++        self.viewers = []
++        self.adapter._on_session_prompt(session_id="local-1", kind="approval", prompt_id="appr-q2",
++                                        params={"command": "ls", "description": "List"}, execution_generation=3)
++        self.assertEqual([p["kind"] for p in self.sent], ["approval"])
++
++    def test_the_legacy_approval_observer_is_held_back_too(self):
++        self.adapter._HUMAN_INPUT_HOOKS = False
++        self.adapter._on_approval_request(session_id="local-1", session_key="route", surface="cli",
++                                          command="rm -rf build", description="Delete the build")
++        self.assertEqual(self.sent, [])
++        self.viewers = []
++        self.adapter._on_approval_request(session_id="local-1", session_key="route", surface="cli",
++                                          command="rm -rf build", description="Delete the build")
++        self.assertEqual([p["kind"] for p in self.sent], ["approval"])
++
++    def test_suppression_logs_an_info_summary_without_the_prompt(self):
++        with self.assertLogs(self.adapter.logger, "INFO") as logs:
++            self.approval()
++        [record] = [r for r in logs.records if "quiet_prompts_while_active" in r.getMessage()]
++        message = record.getMessage()
++        self.assertIn("kind=approval", message)
++        self.assertIn("presence_source=session_viewers", message)
++        self.assertNotIn("rm -rf build", message)
++        self.assertNotIn("local-1", message)
++
++
+ @unittest.skipUnless(_hermes_presence_accessors() and callable(getattr(_hermes_presence_accessors(), "active_clients", None)),
+                      "needs a Hermes checkout with plugin_session.active_clients on PYTHONPATH")
+ class HermesActiveClientsAccessorTests(unittest.TestCase):
+@@ -1753,6 +1857,15 @@ class PresenceNormalizationAndConfigReloadTests(PresenceTestCase):
+                 os.utime(config, ns=(st.st_atime_ns, st.st_mtime_ns + idx * 2_000_000_000))
+                 self.assertEqual((self.adapter._active_seconds(), self.adapter._quiet_while_active()), expected)
+ 
++    def test_quiet_prompts_while_active_reads_from_config_yaml_and_reloads(self):
++        config = self.home / "config.yaml"
++        config.write_text("platforms:\n  push:\n    quiet_prompts_while_active: true\n", encoding="utf-8")
++        self.assertIs(self.adapter._quiet_prompts_while_active(), True)
++        config.write_text("platforms:\n  push:\n    quiet_prompts_while_active: false\n", encoding="utf-8")
++        st = config.stat()
++        os.utime(config, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
++        self.assertIs(self.adapter._quiet_prompts_while_active(), False)
++
+     def test_plugin_version_is_2_0_4_across_all_manifests(self):
+         self.assertEqual(load_yaml(PLUGIN_ROOT / "plugin.yaml")["version"], "2.0.4")
+         with (PLUGIN_ROOT / "pyproject.toml").open("rb") as fh:
