@@ -626,7 +626,7 @@
                   value = mkHost configurationName (
                     hostSpec
                     // {
-                      extraModules = [ { my.theme.name = themeName; } ];
+                      extraModules = [ { my.theme.name = lib.mkForce themeName; } ];
                       configurationOutputName = outputName;
                       configurationFlakeSubdirectory = "modules/theme";
                     }
