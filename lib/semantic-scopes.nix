@@ -438,11 +438,14 @@ let
         let
           scope = validateScope path (callScope scopeModule args);
           contextScope = scopeForContext context projectHomeBranches path scope args;
+          collectionScope = validateScope path (
+            callScope scopeModule (args // { __semanticCollectingOptions = true; })
+          );
         in
         {
           imports =
             (contextScope.imports or [ ])
-            ++ collectNativeOptionModules context projectHomeBranches path scope args;
+            ++ collectNativeOptionModules context projectHomeBranches path collectionScope args;
           options = contextScope.options or { };
           disabledModules = contextScope.disabledModules or [ ];
           config = scopeConfig context projectHomeBranches parentEnabled true path scopeModule args [ ];
