@@ -27,6 +27,8 @@
   sdImage = {
     compressImage = false;
     firmwareSize = 512;
+    rootVolumeLabel = "ROOT";
+    firmwarePartitionName = "FIRMWARE";
     # The pinned fakeroot lacks nftw() ownership emulation used by mkfs.btrfs.
     rootFilesystemImage = pkgs.callPackage (modulesPath + "/../lib/make-btrfs-fs.nix") {
       inherit (config.sdImage) storePaths compressImage;
