@@ -101,6 +101,12 @@ let
 
   hasHomeBranch = scope: builtins.hasAttr "home" scope && lib.isFunction scope.home;
 
+  scopeChildren =
+    scope:
+    lib.filterAttrs (_: value: lib.isFunction value) (
+      builtins.removeAttrs scope (moduleKeys ++ [ "enable" ] ++ lib.optional (hasHomeBranch scope) "home")
+    );
+
   scopeForContext =
     context: projectHomeBranches: path: scope: args:
     if context == "home" && projectHomeBranches then
@@ -138,10 +144,7 @@ let
       childEnabled = if configuredChildEnable != null then configuredChildEnable else true;
       name = if path == [ ] then null else lib.last path;
       homeBranch = hasHomeBranch scope;
-      candidates = builtins.removeAttrs scope (
-        moduleKeys ++ [ "enable" ] ++ lib.optional homeBranch "home"
-      );
-      children = lib.filterAttrs (_: value: lib.isFunction value) candidates;
+      children = scopeChildren scope;
       activeEdits =
         if path == [ ] then
           lib.mapAttrsToList (
@@ -287,6 +290,27 @@ let
       ++ childConfigs
     );
 
+  collectNativeOptionModules =
+    context: projectHomeBranches: path: scope: args:
+    let
+      collectArgs = args // {
+        __semanticCollectingOptions = true;
+      };
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        childName: child:
+        let
+          childPath = path ++ [ childName ];
+          childScope = validateScope childPath (callScope child collectArgs);
+          childContext = scopeForContext context projectHomeBranches childPath childScope collectArgs;
+          ownOptions = childContext.options or { };
+        in
+        lib.optional (builtins.attrNames ownOptions != [ ]) { options = ownOptions; }
+        ++ collectNativeOptionModules context projectHomeBranches childPath childScope collectArgs
+      ) (scopeChildren scope)
+    );
+
   extendScope =
     scope: additions:
     let
@@ -309,79 +333,101 @@ let
 
   editScope =
     scope: edits:
-    lib.setFunctionArgs (
-      args:
-      let
-        inherited = callScope scope args;
-        localOptions = inherited.scopeOptions or { };
-        localOptionNames = builtins.attrNames localOptions;
-        localEdits = lib.filterAttrs (name: _: builtins.elem name localOptionNames) edits;
-        structuralEdits = builtins.removeAttrs edits localOptionNames;
-      in
-      inherited
-      // builtins.mapAttrs (
-        name: edit:
+    lib.setFunctionArgs
+      (
+        args:
         let
-          hasChild = builtins.hasAttr name inherited;
-          child = inherited.${name} or null;
-          isDeclaredOption =
-            !hasChild && builtins.hasAttr name (args.options or { }) && lib.isOption args.options.${name};
+          inherited = callScope scope args;
+          # Option collection runs before the host schema exists, so especially
+          # skip edit targets that would query args.options.
+          collectingOptions = args.__semanticCollectingOptions or false;
+          localOptions = inherited.scopeOptions or { };
+          localOptionNames = builtins.attrNames localOptions;
+          localEdits = lib.filterAttrs (name: _: builtins.elem name localOptionNames) edits;
+          structuralEdits = builtins.removeAttrs edits localOptionNames;
+          effectiveEdits =
+            if collectingOptions then
+              lib.filterAttrs (name: _: builtins.hasAttr name inherited) structuralEdits
+            else
+              structuralEdits;
         in
-        if isDeclaredOption then
-          edit
-        else if !hasChild then
-          throw "Unknown semantic scope edit target '${name}'."
-        else if !lib.isFunction child then
-          throw "Semantic scope edit target '${name}' is not a child scope or declared option."
-        else if builtins.isAttrs edit then
-          editScope child edit
-        else if lib.isFunction edit then
-          lib.setFunctionArgs
-            (
-              childArgs:
-              let
-                previous = callScope child childArgs;
+        inherited
+        // builtins.mapAttrs (
+          name: edit:
+          let
+            hasChild = builtins.hasAttr name inherited;
+            child = inherited.${name} or null;
+            isDeclaredOption =
+              !hasChild && builtins.hasAttr name (args.options or { }) && lib.isOption args.options.${name};
+          in
+          if isDeclaredOption then
+            edit
+          else if !hasChild then
+            throw "Unknown semantic scope edit target '${name}'."
+          else if !lib.isFunction child then
+            throw "Semantic scope edit target '${name}' is not a child scope or declared option."
+          else if builtins.isAttrs edit then
+            editScope child edit
+          else if lib.isFunction edit then
+            lib.setFunctionArgs
+              (
+                childArgs:
+                let
+                  previous = callScope child childArgs;
 
-                changes = callScope edit (
-                  childArgs
-                  // {
-                    inherited = previous;
-                    inherit lib;
-                  }
-                );
-              in
-              lib.recursiveUpdate previous changes
-              # Merge Home Manager modules as modules, rather than replacing the inherited function.
-              // lib.optionalAttrs (hasHomeBranch previous && hasHomeBranch changes) {
-                home = _: {
-                  imports = [
-                    previous.home
-                    changes.home
-                  ];
-                };
-              }
-            )
-            (
-              (lib.functionArgs child)
-              // builtins.removeAttrs (lib.functionArgs edit) [
-                "inherited"
-                "lib"
-              ]
-            )
-        else
-          throw "Semantic scope edit '${name}' must be a nested scope set or editor function."
-      ) structuralEdits
-      // lib.optionalAttrs (localEdits != { }) {
-        __scopeOptionOverrides = (inherited.__scopeOptionOverrides or { }) // localEdits;
-      }
-    ) ((lib.functionArgs scope) // { options = false; });
+                  changes = callScope edit (
+                    childArgs
+                    // {
+                      inherited = previous;
+                      inherit lib;
+                    }
+                  );
+                in
+                lib.recursiveUpdate previous changes
+                # Merge Home Manager modules as modules, rather than replacing the inherited function.
+                // lib.optionalAttrs (hasHomeBranch previous && hasHomeBranch changes) {
+                  home = _: {
+                    imports = [
+                      previous.home
+                      changes.home
+                    ];
+                  };
+                }
+              )
+              (
+                (lib.functionArgs child)
+                // builtins.removeAttrs (lib.functionArgs edit) [
+                  "inherited"
+                  "lib"
+                ]
+                // {
+                  __semanticCollectingOptions = false;
+                }
+              )
+          else
+            throw "Semantic scope edit '${name}' must be a nested scope set or editor function."
+        ) effectiveEdits
+        // lib.optionalAttrs (localEdits != { }) {
+          __scopeOptionOverrides = (inherited.__scopeOptionOverrides or { }) // localEdits;
+        }
+      )
+      (
+        (lib.functionArgs scope)
+        // {
+          options = false;
+          __semanticCollectingOptions = false;
+        }
+      );
 
   mkScopeModule =
     context: projectHomeBranches: parentEnabled: path: scopeModule:
     let
       expected = lib.functionArgs scopeModule;
       wrapperArgs =
-        builtins.removeAttrs expected [ "scopeConfig" ]
+        builtins.removeAttrs expected [
+          "scopeConfig"
+          "__semanticCollectingOptions"
+        ]
         // commonArgs.${context}
         // {
           lib = false;
@@ -392,9 +438,14 @@ let
         let
           scope = validateScope path (callScope scopeModule args);
           contextScope = scopeForContext context projectHomeBranches path scope args;
+          collectionScope = validateScope path (
+            callScope scopeModule (args // { __semanticCollectingOptions = true; })
+          );
         in
         {
-          imports = contextScope.imports or [ ];
+          imports =
+            (contextScope.imports or [ ])
+            ++ collectNativeOptionModules context projectHomeBranches path collectionScope args;
           options = contextScope.options or { };
           disabledModules = contextScope.disabledModules or [ ];
           config = scopeConfig context projectHomeBranches parentEnabled true path scopeModule args [ ];
