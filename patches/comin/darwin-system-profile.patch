@@ -1,0 +1,50 @@
+--- a/internal/profile/profile.go
++++ b/internal/profile/profile.go
+@@ -5,6 +5,7 @@
+ 	"os"
+ 	"os/exec"
+ 	"path"
++	"runtime"
+ 	"slices"
+ 
+ 	"github.com/nlewo/comin/internal/utils"
+@@ -108,10 +109,39 @@
+ 			profilePath = path.Join(systemProfiles, dst)
+ 			logrus.Infof("nix: the profile %s has been created", profilePath)
+ 		}
++		if runtime.GOOS == "darwin" {
++			if err := setSystemProfile("/nix/var/nix/profiles/system", operation, outPath, dryRun); err != nil {
++				return profilePath, err
++			}
++		}
+ 	}
+ 	return
+ }
+ 
++func setSystemProfile(profilePath, operation, outPath string, dryRun bool) error {
++	if operation != "switch" && operation != "boot" {
++		return nil
++	}
++	profileDir := path.Dir(profilePath)
++	if err := os.MkdirAll(profileDir, 0755); err != nil && !os.IsExist(err) {
++		return fmt.Errorf("nix: failed to create the profile directory: %s", profileDir)
++	}
++	cmdStr := fmt.Sprintf("nix-env --profile %s --set %s", profilePath, outPath)
++	logrus.Infof("nix: running '%s'", cmdStr)
++	cmd := exec.Command("nix-env", "--profile", profilePath, "--set", outPath)
++	cmd.Stdout = os.Stdout
++	cmd.Stderr = os.Stderr
++	if dryRun {
++		logrus.Infof("nix: dry-run enabled: '%s' has not been executed", cmdStr)
++		return nil
++	}
++	if err := cmd.Run(); err != nil {
++		return fmt.Errorf("nix: command '%s' fails with %s", cmdStr, err)
++	}
++	logrus.Infof("nix: command '%s' succeeded", cmdStr)
++	return nil
++}
++
+ // RemoveProfilePath removes a profile path.
+ func RemoveProfilePath(profilePath string) (err error) {
+ 	logrus.Infof("Removing profile path %s", profilePath)
