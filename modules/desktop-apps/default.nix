@@ -439,7 +439,7 @@ in
     home = _: {
       home.packages = [ pkgs.hermes-desktop ];
       home.file.".hermes/desktop-plugins/conduit_push/plugin.js".source =
-        ./hermes-desktop/files/conduit_push/plugin.js;
+        ./hermes-desktop/conduit_push/plugin.js;
     };
   };
 
