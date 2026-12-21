@@ -1,0 +1,11 @@
+--- a/src/platform/mpris/dbus/controls.rs
++++ b/src/platform/mpris/dbus/controls.rs
+@@ -272,7 +272,7 @@
+             )
+             .ok();
+         }
+-        conn.process(Duration::from_millis(1000))?;
++        conn.process(Duration::from_millis(50))?;
+     }
+ 
+     Ok(())
