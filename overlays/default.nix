@@ -65,6 +65,7 @@ _: {
     ./vlc
     ./dropbox
     ./hermes-agent
+    ./hermes-conduit-desktop
     ./hermes-conduit-notifier
     ./hermes-desktop
     ./hermes-mobile-app-connector
