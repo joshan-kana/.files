@@ -1,6 +1,17 @@
 --- a/spotify_player/src/client/mod.rs
 +++ b/spotify_player/src/client/mod.rs
-@@ -511,7 +511,24 @@
+@@ -242,7 +242,9 @@
+                                 }
+                             }
+                             // upon new connection, reset the buffered playback
+-                            state.player.write().buffered_playback = None;
++                            let mut player = state.player.write();
++                            player.buffered_playback = None;
++                            player.local_playback_change = None;
+                             client.update_playback_non_blocking(&state);
+                             break;
+                         }
+@@ -511,7 +513,24 @@
              ClientRequest::Player(request) => {
                  let playback = state.player.read().buffered_playback.clone();
                  let playback = self.handle_player_request(request, playback).await?;
@@ -26,7 +37,7 @@
                  self.update_playback_non_blocking(state);
              }
              ClientRequest::GetCurrentPlayback => {
-@@ -1669,7 +1686,7 @@
+@@ -1669,7 +1688,7 @@
      ) -> Result<()> {
          let new_playback = {
              // update the playback state
@@ -35,31 +46,56 @@
              let mut player = state.player.write();
  
              let prev_item = player.currently_playing();
-@@ -1680,6 +1697,25 @@
+@@ -1680,8 +1699,49 @@
                  Some(rspotify::model::PlayableItem::Unknown(_)) | None => String::new(),
              };
  
-+            let server_playing = playback.as_ref().map(|current| current.is_playing);
-+            let preserve_local = match (player.local_playback_change, server_playing) {
-+                (Some((local_playing, at)), Some(server_playing)) => {
-+                    local_playing != server_playing
-+                        && at.elapsed() < std::time::Duration::from_secs(5)
-+                }
-+                (Some((_, at)), None) => at.elapsed() < std::time::Duration::from_secs(5),
++            let same_track = match (
++                prev_item,
++                playback.as_ref().and_then(|current| current.item.as_ref()),
++            ) {
++                (
++                    Some(rspotify::model::PlayableItem::Track(old)),
++                    Some(rspotify::model::PlayableItem::Track(new)),
++                ) => old.name == new.name && old.album.name == new.album.name,
++                (
++                    Some(rspotify::model::PlayableItem::Episode(old)),
++                    Some(rspotify::model::PlayableItem::Episode(new)),
++                ) => old.name == new.name,
 +                _ => false,
 +            };
++
++            let server_playing = playback.as_ref().map(|current| current.is_playing);
++            let preserve_local = player.buffered_playback.is_some()
++                && same_track
++                && match (player.local_playback_change, server_playing) {
++                    (Some((local_playing, at)), Some(server_playing)) => {
++                        local_playing != server_playing
++                            && at.elapsed() < std::time::Duration::from_secs(5)
++                    }
++                    (Some((_, at)), None) => at.elapsed() < std::time::Duration::from_secs(5),
++                    _ => false,
++                };
++            let mut preserved_local = false;
 +            if preserve_local {
 +                if let (Some(current), Some(existing)) =
 +                    (playback.as_mut(), player.playback.as_ref())
 +                {
 +                    current.progress = existing.progress;
 +                    current.is_playing = existing.is_playing;
++                    preserved_local = true;
 +                }
-+            } else if player.local_playback_change.is_some() {
++            }
++            if !preserved_local && player.local_playback_change.is_some() {
 +                player.local_playback_change = None;
 +            }
              player.playback = playback;
-             player.playback_last_updated_time = Some(std::time::Instant::now());
+-            player.playback_last_updated_time = Some(std::time::Instant::now());
++            if !preserved_local {
++                player.playback_last_updated_time = Some(std::time::Instant::now());
++            }
+ 
+             let curr_item = player.currently_playing();
  
 --- a/spotify_player/src/media_control.rs
 +++ b/spotify_player/src/media_control.rs
