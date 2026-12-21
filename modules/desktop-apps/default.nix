@@ -441,6 +441,12 @@ in
     };
   };
 
+  conduitDesktop = _: {
+    home = _: {
+      home.packages = [ pkgs.hermes-conduit-desktop ];
+    };
+  };
+
   bambuStudio = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.bambu-studio ];
