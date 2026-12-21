@@ -18,15 +18,143 @@ function vocalLines(lines) {
   return Array.isArray(lines) ? lines.filter((line) => !!line.text) : [];
 }
 
-// MPRIS already extrapolates playback position. Only suppress tiny backwards
-// timestamp corrections while the reported clock is advancing; never run an
-// independent lyric clock or smooth over a seek or a stalled source.
-function followPosition(previous, source, lastSource) {
-  if (!Number.isFinite(source)) return Number.isFinite(previous) ? previous : 0;
-  if (!Number.isFinite(previous) || !Number.isFinite(lastSource)) return source;
-  if (source !== lastSource && previous > source && previous - source <= 0.12)
-    return previous;
-  return source;
+// Quickshell extrapolates the reported MPRIS position, but re-anchors that
+// extrapolation on every poll. A player that publishes a one-second position
+// therefore makes the reported value step backwards as stale readings arrive
+// and jump forwards when it refreshes. Advance a local clock with the rendered
+// frames instead, and converge it on the freshest reference the player showed.
+const maxFrameSeconds = 0.25;
+const settleSeconds = 1.5;
+const stallSeconds = 2;
+const snapSeconds = 1.5;
+const catchupRate = 0.25;
+const minPlaybackRate = 0.25;
+const maxPlaybackRate = 4;
+// A re-anchor pulls the reported position back by up to ~0.12 s per poll, so
+// only a larger backward jump within one frame time is a real back-seek.
+const seekSeconds = 0.22;
+const seekSecondsPerFrame = 0.2;
+
+function finiteOr(value, fallback) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function bounded(value, low, high) {
+  return Math.max(low, Math.min(high, value));
+}
+
+function playbackRate(rate) {
+  return Number.isFinite(rate) && rate > 0
+    ? bounded(rate, minPlaybackRate, maxPlaybackRate)
+    : 1;
+}
+
+// A reset (track change, pause/resume, start of rendering) adopts the reported
+// position exactly and arms a short settling window.
+function resetClock(position) {
+  const seconds = Number.isFinite(position) ? Math.max(0, position) : 0;
+  return {
+    position: seconds,
+    reference: seconds,
+    source: Number.isFinite(position) ? position : NaN,
+    idle: 0,
+    settle: settleSeconds,
+    stalled: false,
+  };
+}
+
+// Advance the clock by one rendered frame. `state` is the previous clock,
+// `source` the position the player reports, `frameSeconds` the rendered frame
+// time and `rate` the playback rate. Stale readings never pull the clock
+// backwards; a fresher reference is reached by a bounded catch-up.
+function followPosition(state, source, frameSeconds = 0, rate = 1) {
+  const previous =
+    state && Number.isFinite(state.position) ? state : resetClock(0);
+  const elapsed = bounded(finiteOr(frameSeconds, 0), 0, maxFrameSeconds);
+  const speed = playbackRate(rate);
+  const settle = finiteOr(previous.settle, 0);
+  const reference = finiteOr(previous.reference, previous.position);
+
+  if (!Number.isFinite(source)) {
+    // A missing reading holds the clock instead of extrapolating through it.
+    const idle = finiteOr(previous.idle, 0) + elapsed;
+    return {
+      position: previous.position,
+      reference,
+      source: previous.source,
+      idle,
+      settle: Math.max(0, settle - elapsed),
+      stalled: !!previous.stalled || idle > stallSeconds,
+    };
+  }
+  if (!Number.isFinite(previous.source)) return resetClock(source);
+
+  const moved = source - previous.source;
+  const progressing = moved > 0;
+  const idle = progressing ? 0 : finiteOr(previous.idle, 0) + elapsed;
+
+  if (previous.stalled) {
+    // A source that resumes after a stall restarts the clock from its value.
+    if (progressing) return resetClock(source);
+    return {
+      position: source,
+      reference: source,
+      source,
+      idle,
+      settle,
+      stalled: true,
+    };
+  }
+  if (!progressing && idle > stallSeconds) {
+    // No forward progress while playing: the player is buffering. Hold at the
+    // reported position until the source advances again.
+    return {
+      position: source,
+      reference: source,
+      source,
+      idle,
+      settle,
+      stalled: true,
+    };
+  }
+
+  const ahead = source - reference;
+  if (ahead > snapSeconds || ahead < -snapSeconds) {
+    // A seek or a long stall moved the reference out of range; adopt it.
+    const adopted = resetClock(source);
+    adopted.idle = idle;
+    adopted.stalled = !progressing;
+    adopted.settle = progressing ? settleSeconds : 0;
+    return adopted;
+  }
+
+  let target;
+  if (moved < -(seekSeconds + seekSecondsPerFrame * elapsed)) {
+    // A sharp backward step is a real back-seek rather than a stale reading:
+    // move the reference back while the clock catches down to it.
+    target = source;
+  } else {
+    target = Math.max(reference + elapsed * speed, source);
+  }
+
+  let position = previous.position + elapsed * speed;
+  const gap = target - position;
+  if (gap > 0)
+    position += settle > 0 ? gap : Math.min(gap, elapsed * speed * catchupRate);
+  else if (gap < 0)
+    position = Math.max(
+      previous.position,
+      position - Math.min(-gap, elapsed * speed * catchupRate),
+    );
+
+  return {
+    position,
+    reference: target,
+    source,
+    idle,
+    settle: Math.max(0, settle - elapsed),
+    stalled: false,
+  };
 }
 
 function progress(from, to, seconds) {
