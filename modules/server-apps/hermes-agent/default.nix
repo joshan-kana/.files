@@ -153,6 +153,7 @@ in
 
     settings = {
       agent.clarify_timeout = 0;
+      agent.coding_context = "off";
       agent.reasoning_effort = "high";
       model = {
         provider = "opencode-go";
