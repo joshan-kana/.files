@@ -57,6 +57,7 @@ _: {
     ./reaper
     ./squirreldisk
     ./spicetify
+    ./spotify-player
     ./seerr
     ./vial
     ./vela-tui

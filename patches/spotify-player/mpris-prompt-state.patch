@@ -1,0 +1,188 @@
+--- a/spotify_player/src/client/mod.rs
++++ b/spotify_player/src/client/mod.rs
+@@ -242,7 +242,9 @@
+                                 }
+                             }
+                             // upon new connection, reset the buffered playback
+-                            state.player.write().buffered_playback = None;
++                            let mut player = state.player.write();
++                            player.buffered_playback = None;
++                            player.local_playback_change = None;
+                             client.update_playback_non_blocking(&state);
+                             break;
+                         }
+@@ -511,7 +513,24 @@
+             ClientRequest::Player(request) => {
+                 let playback = state.player.read().buffered_playback.clone();
+                 let playback = self.handle_player_request(request, playback).await?;
+-                state.player.write().buffered_playback = playback;
++                let progress = state.player.read().playback_progress();
++                let mut player = state.player.write();
++                if let Some(buffered) = playback.as_ref() {
++                    let now = std::time::Instant::now();
++                    let mut changed = false;
++                    if let Some(current) = player.playback.as_mut() {
++                        if current.is_playing != buffered.is_playing {
++                            current.progress = progress;
++                            current.is_playing = buffered.is_playing;
++                            changed = true;
++                        }
++                    }
++                    if changed {
++                        player.playback_last_updated_time = Some(now);
++                        player.local_playback_change = Some((buffered.is_playing, now));
++                    }
++                }
++                player.buffered_playback = playback;
+                 self.update_playback_non_blocking(state);
+             }
+             ClientRequest::GetCurrentPlayback => {
+@@ -1669,7 +1688,7 @@
+     ) -> Result<()> {
+         let new_playback = {
+             // update the playback state
+-            let playback = self.current_playback2().await?;
++            let mut playback = self.current_playback2().await?;
+             let mut player = state.player.write();
+ 
+             let prev_item = player.currently_playing();
+@@ -1680,8 +1699,49 @@
+                 Some(rspotify::model::PlayableItem::Unknown(_)) | None => String::new(),
+             };
+ 
++            let same_track = match (
++                prev_item,
++                playback.as_ref().and_then(|current| current.item.as_ref()),
++            ) {
++                (
++                    Some(rspotify::model::PlayableItem::Track(old)),
++                    Some(rspotify::model::PlayableItem::Track(new)),
++                ) => old.name == new.name && old.album.name == new.album.name,
++                (
++                    Some(rspotify::model::PlayableItem::Episode(old)),
++                    Some(rspotify::model::PlayableItem::Episode(new)),
++                ) => old.name == new.name,
++                _ => false,
++            };
++
++            let server_playing = playback.as_ref().map(|current| current.is_playing);
++            let preserve_local = player.buffered_playback.is_some()
++                && same_track
++                && match (player.local_playback_change, server_playing) {
++                    (Some((local_playing, at)), Some(server_playing)) => {
++                        local_playing != server_playing
++                            && at.elapsed() < std::time::Duration::from_secs(5)
++                    }
++                    (Some((_, at)), None) => at.elapsed() < std::time::Duration::from_secs(5),
++                    _ => false,
++                };
++            let mut preserved_local = false;
++            if preserve_local {
++                if let (Some(current), Some(existing)) =
++                    (playback.as_mut(), player.playback.as_ref())
++                {
++                    current.progress = existing.progress;
++                    current.is_playing = existing.is_playing;
++                    preserved_local = true;
++                }
++            }
++            if !preserved_local && player.local_playback_change.is_some() {
++                player.local_playback_change = None;
++            }
+             player.playback = playback;
+-            player.playback_last_updated_time = Some(std::time::Instant::now());
++            if !preserved_local {
++                player.playback_last_updated_time = Some(std::time::Instant::now());
++            }
+ 
+             let curr_item = player.currently_playing();
+ 
+--- a/spotify_player/src/media_control.rs
++++ b/spotify_player/src/media_control.rs
+@@ -28,7 +28,12 @@
+                 .playback_progress()
+                 .and_then(|p| Some(MediaPosition(p.to_std().ok()?)));
+ 
+-            if player.playback.as_ref().expect("playback").is_playing {
++            if player
++                .buffered_playback
++                .as_ref()
++                .map(|playback| playback.is_playing)
++                .unwrap_or_else(|| player.playback.as_ref().expect("playback").is_playing)
++            {
+                 controls.set_playback(MediaPlayback::Playing { progress })?;
+             } else {
+                 controls.set_playback(MediaPlayback::Paused { progress })?;
+@@ -182,14 +187,26 @@
+     // for the track metadata to be shown up on the MacOS media status bar.
+     controls.set_playback(MediaPlayback::Playing { progress: None })?;
+ 
+-    // The below refresh duration should be no less than 1s to avoid **overloading** linux dbus
+-    // handler provided by the souvlaki library, which only handles an event every 1s.
+-    // [1]: https://github.com/Sinono3/souvlaki/blob/b4d47bb2797ffdd625c17192df640510466762e1/src/platform/linux/mod.rs#L450
++    // Keep the position refresh at one second, but publish playback state
++    // changes as soon as the player state reflects them.
+     let refresh_duration = std::time::Duration::from_secs(1);
++    let state_poll_duration = std::time::Duration::from_millis(50);
+     let mut info = String::new();
++    let mut last_refresh = std::time::Instant::now();
++    let mut last_playing: Option<Option<bool>> = None;
+     loop {
+-        update_control_metadata(state, &mut controls, &mut info)?;
+-        std::thread::sleep(refresh_duration);
++        let playing = {
++            let player = state.player.read();
++            player.current_playback().map(|playback| playback.is_playing)
++        };
++        if last_playing != Some(playing) || last_refresh.elapsed() >= refresh_duration {
++            if playing.is_some() {
++                update_control_metadata(state, &mut controls, &mut info)?;
++            }
++            last_playing = Some(playing);
++            last_refresh = std::time::Instant::now();
++        }
++        std::thread::sleep(state_poll_duration);
+ 
+         // this must be run repeatedly to ensure that
+         // the Windows event queue is processed by the app
+--- a/spotify_player/src/state/player.rs
++++ b/spotify_player/src/state/player.rs
+@@ -13,6 +13,8 @@
+     /// A buffered state to speedup the feedback of playback metadata update to user
+     // Related issue: https://github.com/aome510/spotify-player/issues/109
+     pub buffered_playback: Option<PlaybackMetadata>,
++    /// Local play/pause change awaiting confirmation from Spotify.
++    pub local_playback_change: Option<(bool, std::time::Instant)>,
+ 
+     pub queue: Option<rspotify::model::CurrentUserQueue>,
+ 
+@@ -35,8 +37,13 @@
+         let mut playback = self.playback.clone()?;
+ 
+         // update the playback's progress based on the `playback_last_updated_time`
++        let playing = self
++            .buffered_playback
++            .as_ref()
++            .map(|buffered| buffered.is_playing)
++            .unwrap_or(playback.is_playing);
+         playback.progress = playback.progress.map(|d| {
+-            d + if playback.is_playing {
++            d + if playing {
+                 chrono::Duration::from_std(self.playback_last_updated_time.unwrap().elapsed())
+                     .unwrap()
+             } else {
+@@ -65,8 +72,13 @@
+         match self.playback {
+             None => None,
+             Some(ref playback) => {
++                let playing = self
++                    .buffered_playback
++                    .as_ref()
++                    .map(|buffered| buffered.is_playing)
++                    .unwrap_or(playback.is_playing);
+                 let progress = playback.progress.unwrap()
+-                    + if playback.is_playing {
++                    + if playing {
+                         chrono::Duration::from_std(
+                             self.playback_last_updated_time.unwrap().elapsed(),
+                         )
