@@ -1,0 +1,185 @@
+diff --git a/__init__.py b/__init__.py
+index b8a1d5f..cd43bb2 100644
+--- a/__init__.py
++++ b/__init__.py
+@@ -1810,9 +1810,11 @@ def _turn_source(platform: Any, session_id: str = "") -> str | None:
+         return None
+     transport = reply_sources.current_transport()
+     source = reply_sources.turn_source(platform, transport)
+-    if source is None and transport is None and turn_surface.sent_from_conduit_on_authority(session_id):
++    if transport is None and turn_surface.sent_from_conduit_on_authority(session_id):
+         # The gateway's session authority binds no client to a turn; the
+         # report Conduit sent ahead of it is what says it came from Conduit.
++        # A local chat created without a source is labelled cli, which
++        # turn_source would read as the terminal; the report outranks it.
+         return "conduit"
+     if source is None and transport is None:
+         # Any other client typing into a chat the authority runs says which
+diff --git a/show_tool.py b/show_tool.py
+index ba29af5..31fba7a 100644
+--- a/show_tool.py
++++ b/show_tool.py
+@@ -76,9 +76,10 @@ SCHEMA: dict[str, Any] = {
+         "Show something on the user's phone screen in Conduit. On a voice call, use it for anything better seen "
+         "than heard: tables, charts, forecasts, recipes and other step-by-step instructions, lists, comparisons, "
+         "code, images and links, and whenever the user asks to see or show something. Never ask whether to show a "
+-        "card: show it, or answer in text. In a typed chat most answers need no card: use one only when the user "
+-        "asks to see something or it shows what prose and a short list can't (the weather or a forecast, several "
+-        "places, a plan by day, numbers to compare, a list to tick off, a diff), never for an explanation, advice, a short "
++        "card: show it, or answer in text. In a typed chat, show a card when the user "
++        "asks to see something or a visual materially improves understanding (the weather or a forecast, several "
++        "places, a plan by day, numbers to compare, a workflow, system architecture, UI states, a list to tick off, a diff). "
++        "Use visuals proactively for substantial explanations of relationships or processes; skip them for a trivial "
+         "answer or a few points. When the user has said how they want cards used, do as they say. When you do "
+         "show something, prefer cards, which Conduit draws natively: a map with pins and a route, one place in detail, several "
+         "places to swipe through, big numbers (stats), a line, bar or pie chart, a weather forecast, a comparison "
+@@ -115,13 +116,13 @@ SCHEMA: dict[str, Any] = {
+         "one, and media may be a direct https link or a local image file inside the gateway's images, screenshots or "
+         "cache folder (such as a screenshot path from a tool result). For anything else, "
+         "write Markdown: tables for data, numbered lists for steps, ![description](url) for images (direct image "
+-        "URLs you actually found) and [title](url) for links. Then say in a sentence that it's on their screen and "
++        "URLs you actually found) and [title](url) for links. On a voice call, say in a sentence that it's on their screen and "
+         "give the gist; don't read it out, and don't repeat it in your reply. In a typed chat, use it only for "
+-        "cards and write the rest in your reply: Markdown alone shows nothing there. If the answer lists "
++        "cards and write the rest in your reply at the depth the task requires: Markdown alone shows nothing there. If the answer lists "
+         f"problems, fix those cards and show the whole board again. The cards parameter lists each card field "
+         f"without its inside: before you first fill a field in this chat, call with card_fields naming it (and "
+-        f"no cards) to read its shape. For a trip plan, a comparison, a dashboard, a tracker or "
+-        f"options to choose between, load "
++        f"no cards) to read its shape. For a trip plan, a comparison, an architecture or workflow explanation, "
++        f"a dashboard, a tracker or options to choose between, load "
+         f"skill_view(\"conduit_push:{SKILL_NAME}\") first."
+     ),
+     "parameters": {
+@@ -175,7 +176,7 @@ NO_LOCAL_MEDIA_NOTE = ("This version of Conduit can't draw local host images ins
+ SHOWN_NOTE = ("On the user's screen. Say in a sentence that it's there and give the gist; don't read it out or "
+               "repeat it in your reply.")
+ IN_CHAT_NOTE = ("The cards are shown in the chat; Markdown isn't, so put anything else in your reply. Give the "
+-                "gist in a sentence or two; don't repeat the cards' details.")
++                "explanation at the depth the task requires; do not repeat the cards' details.")
+ TYPED_CHAT_NOTE = ("This turn shows in the chat, not on a call's screen, and the chat draws cards but not Markdown, "
+                    "so nothing was shown: write it in your reply instead.")
+ CHAT_NO_CARDS_NOTE = ("This version of Conduit draws no cards in a chat. Put the markdown below in your reply "
+@@ -234,12 +235,12 @@ REVIEW_ELSEWHERE_NOTE = ("cards[{index}].review: {id} belongs to {ref}, which ma
+                          "with for {ref}, and send what the user says about it to {ref} with work_send")
+ 
+ 
+-BOARD_RULE = ("[Conduit draws boards, but most answers read best as plain text: an explanation, advice, a short "
+-              "answer, a few points or a conversation get no board. Draw one only when the user asks to see "
+-              "something or the answer would be hard to read without it (the weather or a forecast, places on a map, a plan by "
+-              "day, numbers to compare across options or over time, a list to tick off, changes to code or a "
+-              "config as a diff): show it with conduit_show as cards (through tool_search and tool_call when it's "
+-              "deferred), with next for the obvious follow-ups, and keep your reply to the gist. Draw a second "
++BOARD_RULE = ("[Conduit draws boards. Draw a board proactively when a visual "
++              "materially improves understanding, even without an explicit request (the weather or a forecast, places on a map, "
++              "a plan by day, numbers to compare, system architecture, multi-stage workflows, UI states, a list to tick off, "
++              "changes to code or a config as a diff). For an explanatory visual, load the drawing-boards skill and choose a "
++              "format early; after research, show it with conduit_show as cards (through tool_search and tool_call when it's "
++              "deferred). Keep the substantive explanation in your reply alongside the board, without duplicating it. Draw a second "
+               "board in a reply only when it shows something the first doesn't. When the user has said how they want cards used, do as they say. Never draw data "
+               "as an HTML ::preview page.]")
+ TEMPLATES_RULE = "[Your saved card templates (conduit_show type template): {names}.]"
+diff --git a/skills/drawing-boards/SKILL.md b/skills/drawing-boards/SKILL.md
+index ab28635..c82cc98 100644
+--- a/skills/drawing-boards/SKILL.md
++++ b/skills/drawing-boards/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: drawing-boards
+-description: Recipes for boards in Conduit (conduit_show cards) - a trip plan, comparing options, a dashboard from the user's own data, a tracker, showing changes as a diff, options to look at and pick from (a quick pick or a design review in rounds), and composed cards with buttons and fields (an email ready to send, a day's agenda, watches, an idea to act on) and with state and code that answer on the device (calculators, scalers, planners), saved as templates - with which cards to use, in what order, and what to leave to the reply.
++description: Recipes for boards in Conduit (conduit_show cards) - a trip plan, comparing options, architecture and workflow explanations, a dashboard from the user's own data, a tracker, showing changes as a diff, options to look at and pick from (a quick pick or a design review in rounds), and composed cards with buttons and fields (an email ready to send, a day's agenda, watches, an idea to act on) and with state and code that answer on the device (calculators, scalers, planners), saved as templates - with which cards to use, in what order, and what to leave to the reply.
+ ---
+ 
+ # Drawing boards in Conduit
+@@ -26,19 +26,21 @@ shows nothing. Then call it again with the board.
+ 
+ ## Ground rules
+ 
+-- **Only when it helps.** Most answers are plain text. Draw a board when the
+-  user asks to see something or the answer would be hard to read without one
+-  (the weather or a forecast, a plan by day, places on a map, numbers to
+-  compare, a list to tick off, a diff), never for an explanation, advice, a
+-  short answer or a few bullet points. When the user has said how they want cards used, do as they say.
++- **When it helps.** Draw a board
++  proactively when a visual materially improves understanding, even without
++  an explicit request (the weather or a forecast, a plan by day, places on a
++  map, numbers to compare, system architecture, multi-stage workflows, UI
++  states, a list to tick off, a diff). Skip decorative cards for a short answer
++  or a few bullet points. When the user has said how they want cards used, do as they say.
+ - **Real data only.** Numbers, prices, ratings, forecasts and photos come
+   from a tool, a site or the user's files, and name their source. Never fill
+   a table with guesses. For a screenshot or image file you produced locally
+   (in the gateway's `images`, `screenshots` or `cache` folder), pass its path
+   or `MEDIA:<path>` on a `media` card or a `composed` card's `image` element,
+   and reuse the same `live` name to swap the frame in place as work proceeds.
+-- **Short reply.** The board carries the detail; your reply gives the gist in
+-  a sentence or two and never repeats the cards.
++- **Complement the board.** Keep the explanation at the depth the task
++  requires; use prose for reasoning, caveats and details that the visual does
++  not communicate. Do not repeat the cards.
+ - **One board is usually enough.** Draw a second board in a reply only when
+   it shows something the first doesn't. To change a board, show the whole
+   board again. A card with a `live` name replaces the earlier one of that name.
+@@ -80,6 +82,16 @@ For "compare NVDA, AAPL and MSFT this year" or "which of these laptops".
+ 
+ `next`: "Over 5 years", "Add Google", "Which is cheapest to run?".
+ 
++## Explaining systems and workflows
++
++For architecture, state transitions or a process with multiple stages, identify
++what the visual needs to communicate before researching the details. Once the
++relationships are verified, use a timeline for a sequence, composed cards for
++components and state, or supported HTML or media for a diagram that cards cannot
++express well. Keep the written explanation alongside it. A table or an ASCII
++diagram alone is not a rich visual. On clients that cannot display the selected
++format, use the supported fallback.
++
+ ## A dashboard from the user's data
+ 
+ For "read sales.csv and build me a dashboard" or "chart my open issues".
+diff --git a/tests/test_reply_sources.py b/tests/test_reply_sources.py
+index 3afc01c..e327551 100644
+--- a/tests/test_reply_sources.py
++++ b/tests/test_reply_sources.py
+@@ -199,12 +199,15 @@ def test_on_the_gateways_authority_a_turn_conduit_reported_is_conduits(tmp_path,
+     assert plugin._turn_source("local", "local-1") is None, "before its turn starts"
+     assert surfaces.note(False, "hi", session_id="local-1")
+     assert plugin._turn_source("local", "local-1") == "conduit"
++    # A local chat created without a source defaults to cli; Conduit's report still wins.
++    assert plugin._turn_source("cli", "local-1") == "conduit"
+     Store(tmp_path).set_notify("conduit", False)
+     assert plugin._source_notifies("local", "local-1") is False
+     # Another chat, and the next turn with no report (Desktop, the dashboard), stay unknown.
+     assert plugin._turn_source("local", "local-2") is None
+     surfaces.note(False, "from Desktop", session_id="local-1")
+     assert plugin._turn_source("local", "local-1") is None
++    assert plugin._turn_source("cli", "local-1") == "terminal"
+     assert plugin._source_notifies("local", "local-1") is True
+     # A turn that never reaches note() (Pulse's) doesn't keep an earlier mark.
+     surfaces.record_for_authority(surfaces.Report("local-1", surfaces.text_sha256("again"), "iphone", "typed"))
+diff --git a/tests/test_show.py b/tests/test_show.py
+index 7189072..ad2f07c 100644
+--- a/tests/test_show.py
++++ b/tests/test_show.py
+@@ -974,7 +974,9 @@ def test_the_model_draws_cards_only_when_they_help():
+     # The rule beside every turn and the description set the bar; the user's own wishes come first.
+     skill = (pathlib.Path(tool.__file__).parent / "skills" / tool.SKILL_NAME / "SKILL.md").read_text(encoding="utf-8")
+     for text in (tool.BOARD_RULE, tool.SCHEMA["description"], skill):
+-        assert "most answers" in text.lower() and "how they want cards used, do as they say" in text
++        assert "how they want cards used, do as they say" in text
++        assert "most answers" not in text.lower(), "no default-to-text framing"
++        assert "plain text" not in text.lower(), "no default-to-text framing"
+     assert "Prefer cards, which Conduit draws natively, on a call or in a typed chat" not in tool.SCHEMA["description"]
+     # Eric, 2026-11-24: nothing stops a reply drawing several boards.
+     assert "At most one board" not in tool.BOARD_RULE
+@@ -983,6 +985,10 @@ def test_the_model_draws_cards_only_when_they_help():
+     assert "second board in a reply only when" in " ".join(skill.split())
+     for text in (tool.BOARD_RULE, tool.SCHEMA["description"], skill):
+         assert "the weather" in text, "the three set the same bar"
++        assert "architecture" in text and "workflow" in text
++        assert "never for an explanation" not in text
++    assert "substantive explanation" in tool.BOARD_RULE
++    assert "depth the task requires" in tool.IN_CHAT_NOTE
+     # The user's wishes stand as their own sentence, not inside the "never" list.
+     assert "a few points. When the user has said how they want cards used" in tool.SCHEMA["description"]
+     assert "bullet points. When the user has said how they want cards used" in " ".join(skill.split())

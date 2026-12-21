@@ -5,11 +5,15 @@ _: {
       let
         version = "0.321.0";
         rev = "9de612feb71786d295d9b9805913dbe7a834f9ee";
-        src = prev.fetchFromGitHub {
-          owner = "kaishi00";
-          repo = "hermes-conduit-notifier";
-          inherit rev;
-          hash = "sha256-ckbCbgqdidi+6W9Wkc0viHyJRf77sJeW5qXrwSpwUHw=";
+        src = prev.applyPatches {
+          name = "hermes-conduit-notifier-source";
+          src = prev.fetchFromGitHub {
+            owner = "kaishi00";
+            repo = "hermes-conduit-notifier";
+            inherit rev;
+            hash = "sha256-ckbCbgqdidi+6W9Wkc0viHyJRf77sJeW5qXrwSpwUHw=";
+          };
+          patches = [ ../../patches/hermes-conduit-notifier/explanation-boards.patch ];
         };
       in
       {
@@ -19,7 +23,7 @@ _: {
               inherit src version;
               dontUnpack = true;
               passthru = rec {
-                autoUpdate = true;
+                autoUpdate = false;
                 updateUrl = "https://github.com/kaishi00/hermes-conduit-notifier";
                 updateRegex = ''(?m)^version:\s*(?P<version>[0-9.]+)$'';
                 updateBranch = "main";
