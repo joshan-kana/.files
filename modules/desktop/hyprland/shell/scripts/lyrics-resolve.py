@@ -490,13 +490,25 @@ def fetch_record(identifier):
 
 
 def fetch(title, artist, album, duration):
-    """Fetch lyrics only for the best matching metadata-search records."""
+    """Fetch only matching records until a word-synced result is found."""
     ranked = rank_metadata(search_metadata(title, artist), title, artist, album, duration)
     records = []
+    last_error = None
     for item in ranked[:3]:
         identifier = item.get("id")
-        if isinstance(identifier, int) and not isinstance(identifier, bool) and identifier > 0:
-            records.append(fetch_record(identifier))
+        if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier <= 0:
+            continue
+        try:
+            record = fetch_record(identifier)
+        except (HTTPError, URLError, TimeoutError, ValueError, TypeError, UnicodeError) as error:
+            last_error = error
+            continue
+        records.append(record)
+        lines, quality = lyric_data(record)
+        if lines and quality == "word":
+            break
+    if not records and last_error is not None:
+        raise last_error
     return records
 
 
