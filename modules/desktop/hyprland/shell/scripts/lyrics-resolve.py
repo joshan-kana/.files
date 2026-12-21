@@ -369,6 +369,9 @@ def candidate_score(item, title, artist, album, duration):
     return (10 if album_match else 0) - delta
 
 
+QUALITY_SCORES = {"word": 30, "line": 15, "plain": 1}
+
+
 def choose_result(candidates, title, artist, album, duration):
     """Rank validated matches by synchronization quality and recording identity."""
     best = None
@@ -385,7 +388,7 @@ def choose_result(candidates, title, artist, album, duration):
         lines, quality = lyric_data(item)
         if not lines:
             continue
-        score = {"word": 30, "line": 15, "plain": 1}[quality] + match_score
+        score = QUALITY_SCORES[quality] + match_score
         if best is None or score > best[0]:
             best = (score, {"status": "ready", "source": "LRCLIB", "recordId": item.get("id", 0), "quality": quality, "lines": lines})
     return (
@@ -400,8 +403,36 @@ def choose_result(candidates, title, artist, album, duration):
     )
 
 
-def search_candidates(title, artist, album, duration):
-    """Use LRCLIB v2's metadata-only search for explicit user selection."""
+def metadata_quality(record):
+    """Classify a metadata-only search result before fetching its lyrics."""
+    if record.get("instrumental") is True:
+        return "instrumental"
+    if record.get("hasWordSync"):
+        return "word"
+    if record.get("hasSyncedLyrics") or record.get("hasLyricsfile"):
+        return "line"
+    if record.get("hasPlainLyrics"):
+        return "plain"
+    return "unavailable"
+
+
+def rank_metadata(candidates, title, artist, album, duration):
+    """Order metadata-only candidates by synchronization quality and recording identity."""
+    ranked = []
+    for position, item in enumerate(candidates[:100]):
+        if not isinstance(item, dict):
+            continue
+        match_score = candidate_score(item, title, artist, album, duration)
+        if match_score is None:
+            continue
+        score = QUALITY_SCORES.get(metadata_quality(item), 0) + match_score
+        ranked.append((score, position, item))
+    ranked.sort(key=lambda entry: (-entry[0], entry[1]))
+    return [item for _, _, item in ranked]
+
+
+def search_metadata(title, artist):
+    """Query LRCLIB v2's metadata-only search with a bounded response."""
     url = "https://lrclib.net/api/v2/search?" + urlencode({"track_name": title, "artist_name": artist})
     request = Request(
         url, headers={"User-Agent": "desktop-shell/1.0 (https://github.com/joshan-kana/.files)", "Accept": "application/json"}
@@ -415,8 +446,13 @@ def search_candidates(title, artist, album, duration):
     results = json.loads(data)
     if not isinstance(results, list):
         raise TypeError("Invalid lyrics response")
+    return results
+
+
+def search_candidates(title, artist, album, duration):
+    """Use LRCLIB v2's metadata-only search for explicit user selection."""
     selected = []
-    for record in results[:100]:
+    for record in search_metadata(title, artist)[:100]:
         if not isinstance(record, dict) or candidate_score(record, title, artist, album, duration) is None:
             continue
         identifier = record.get("id")
@@ -429,15 +465,7 @@ def search_candidates(title, artist, album, duration):
                 "artist": str(record.get("artistName") or ""),
                 "album": str(record.get("albumName") or ""),
                 "duration": record.get("duration") if isinstance(record.get("duration"), (int, float)) else 0,
-                "quality": "instrumental"
-                if record.get("instrumental") is True
-                else "word"
-                if record.get("hasWordSync")
-                else "line"
-                if record.get("hasSyncedLyrics")
-                else "plain"
-                if record.get("hasPlainLyrics")
-                else "unavailable",
+                "quality": metadata_quality(record),
             }
         )
     return selected
@@ -461,21 +489,26 @@ def fetch_record(identifier):
     return record
 
 
-def fetch(title, artist):
-    """Query LRCLIB's documented search endpoint with bounded response size."""
-    url = "https://lrclib.net/api/search?" + urlencode({"track_name": title, "artist_name": artist})
-    request = Request(
-        url, headers={"User-Agent": "desktop-shell/1.0 (https://github.com/joshan-kana/.files)", "Accept": "application/json"}
-    )
-    with urlopen(request, timeout=9) as response:
-        if response.status != 200:
-            raise URLError("Unexpected lyrics response")
-        data = response.read(MAX_DOCUMENT + 1)
-    if len(data) > MAX_DOCUMENT:
-        raise ValueError("Oversized lyrics response")
-    records = json.loads(data)
-    if not isinstance(records, list):
-        raise TypeError("Invalid lyrics response")
+def fetch(title, artist, album, duration):
+    """Fetch only matching records until a word-synced result is found."""
+    ranked = rank_metadata(search_metadata(title, artist), title, artist, album, duration)
+    records = []
+    last_error = None
+    for item in ranked[:3]:
+        identifier = item.get("id")
+        if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier <= 0:
+            continue
+        try:
+            record = fetch_record(identifier)
+        except (HTTPError, URLError, TimeoutError, ValueError, TypeError, UnicodeError) as error:
+            last_error = error
+            continue
+        records.append(record)
+        lines, quality = lyric_data(record)
+        if lines and quality == "word":
+            break
+    if not records and last_error is not None:
+        raise last_error
     return records
 
 
@@ -556,7 +589,7 @@ def resolve(args):
     if not args.online:
         return {"status": "unavailable", "source": "", "quality": "", "lines": []}
     try:
-        candidates = [fetch_record(record_id)] if record_id > 0 else fetch(args.title, args.artist)
+        candidates = [fetch_record(record_id)] if record_id > 0 else fetch(args.title, args.artist, args.album, args.duration)
         response = choose_result(candidates, args.title, args.artist, args.album, args.duration)
     except (HTTPError, URLError, TimeoutError, ValueError, TypeError, UnicodeError) as error:
         return {"status": "error", "source": "", "quality": "", "lines": [], "message": type(error).__name__}
