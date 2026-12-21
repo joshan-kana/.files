@@ -19,6 +19,7 @@ QtObject {
     readonly property int selectedRecordId: Lyrics.selectedRecord(appearance.lyricsPreferredRecords, recordingKey)
     readonly property bool hasSourceOverride: selectedRecordId > 0
     readonly property bool hasTimingOverride: Object.prototype.hasOwnProperty.call(appearance.lyricsTrackOffsets, recordingKey)
+    readonly property real clockPosition: clock && Number.isFinite(clock.position) ? clock.position : 0
     readonly property real position: Math.max(0, Math.min(media.length > 0 ? media.length : Infinity, clockPosition + (appearance.lyricsTimingOffsetMs + trackOffsetMs) / 1000))
     readonly property var displayLines: Lyrics.vocalLines(lines)
     readonly property int currentIndex: quality === "plain" ? -1 : Lyrics.currentIndex(displayLines, position)
@@ -31,8 +32,7 @@ QtObject {
     property string source: ""
     property string quality: ""
     property var lines: []
-    property real clockPosition: 0
-    property real lastReportedPosition: NaN
+    property var clock: Lyrics.resetClock(0)
     property bool restartPending: false
     property bool refreshPending: false
     property bool restartingForRefresh: false
@@ -42,12 +42,11 @@ QtObject {
     property var candidates: []
     property string candidateKey: ""
 
-    // Sample Quickshell's extrapolated MPRIS position on each frame. An actual
-    // seek or a buffering correction must not spend seconds catching up.
-    function syncPosition(reset = false): void {
+    // Advance the lyric clock with each rendered frame and let it converge on
+    // Quickshell's extrapolated position; a seek or a stall is adopted outright.
+    function syncPosition(reset = false, frameSeconds = 0): void {
         const reported = media.available && media.player.positionSupported ? media.player.position : 0;
-        clockPosition = reset || !playing ? reported : Lyrics.followPosition(clockPosition, reported, lastReportedPosition);
-        lastReportedPosition = reported;
+        clock = reset || !playing ? Lyrics.resetClock(reported) : Lyrics.followPosition(clock, reported, frameSeconds, media.rate);
     }
 
     function startLookup(): void {
@@ -198,6 +197,6 @@ QtObject {
 
     property FrameAnimation frames: FrameAnimation {
         running: root.rendering && root.active && root.playing && root.hasLyrics && root.media.available && root.media.player.positionSupported
-        onTriggered: root.syncPosition()
+        onTriggered: root.syncPosition(false, frameTime)
     }
 }
