@@ -25,6 +25,7 @@ _: {
     ./nixos-options-doc
     ./technitium-roaming
     ./arc
+    ./dia-browser
     ./raycast
     ./agentgateway
     ./aldente

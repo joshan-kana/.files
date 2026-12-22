@@ -534,6 +534,14 @@ in
       };
     };
 
+  dia =
+    { pkgs, ... }:
+    lib.optionalAttrs isDarwin {
+      home = _: {
+        home.packages = [ pkgs.dia-browser ];
+      };
+    };
+
   cryptomator = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.cryptomator ];
