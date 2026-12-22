@@ -538,6 +538,7 @@ in
         gpt = "gh pr list";
         gps = "gh pr status";
         gpc = "gh pr checkout";
+        gpv = "gh pr view";
         gpw = "gh pr view --web";
         ghr = "gh run watch --interval 1";
       };
