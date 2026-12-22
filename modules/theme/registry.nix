@@ -22,14 +22,14 @@ let
 
     fonts =
       let
-        font = {
-          package = pkgs.monaspace-tuned.override {
+        font = rec {
+          package = pkgs.tuned-mono {
             texture = "Neon";
             wght = 500;
             wdth = 105;
             slnt = 0;
           };
-          name = "Monaspace Neon Tuned";
+          name = package.familyName;
         };
       in
       {
