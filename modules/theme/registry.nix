@@ -23,8 +23,13 @@ let
     fonts =
       let
         font = {
-          package = pkgs.monaspace;
-          name = "Monaspace Neon Frozen";
+          package = pkgs.monaspace-tuned.override {
+            texture = "Neon";
+            wght = 500;
+            wdth = 105;
+            slnt = 0;
+          };
+          name = "Monaspace Neon Tuned";
         };
       in
       {
