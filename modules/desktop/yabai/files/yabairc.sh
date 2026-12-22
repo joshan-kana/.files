@@ -45,19 +45,6 @@ yabai -m config mouse_drop_action swap
 # App rules
 # -----------------------------
 
-# Arc YouTube PiP / Mini Player fix
-# Your PiP showed as:
-# app="Arc", title="", subrole="AXSystemDialog", floating=true
-#
-# This keeps global mouse_follows_focus ON,
-# but disables cursor warping only for Arc PiP/system-dialog windows.
-yabai -m rule --add label="arc-pip-no-cursor-warp" \
-  app="^Arc$" \
-  title="^$" \
-  subrole="^AXSystemDialog$" \
-  manage=off \
-  mouse_follows_focus=off
-
 # Disable tiling for specific apps
 yabai -m rule --add app="^System Settings$" manage=off
 yabai -m rule --add title="^Settings$" manage=off

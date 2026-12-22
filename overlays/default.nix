@@ -24,7 +24,6 @@ _: {
     ./polkit
     ./nixos-options-doc
     ./technitium-roaming
-    ./arc
     ./dia-browser
     ./raycast
     ./agentgateway
