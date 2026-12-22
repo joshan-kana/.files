@@ -412,7 +412,7 @@ in
         home = { config, ... }: {
           home.packages = [ pkgs.tuicr ];
           home.shellAliases = {
-            tre = "tuicr -r origin/HEAD..HEAD -w";
+            tre = "tuicr -r origin/HEAD...HEAD -w";
             tp = "tuicr pr";
           };
           programs.git.settings.alias.review = "!tuicr -w";
