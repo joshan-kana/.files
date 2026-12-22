@@ -313,7 +313,7 @@ index 52e258a..4e981c5 100644
  
  func enrichIssueProjects(issues []IssueData, projectColumns ...[]ProjectColumn) error {
 diff --git a/internal/data/prapi.go b/internal/data/prapi.go
-index c1aebcb..8835803 100644
+index a4bf4fd..5544f1d 100644
 --- a/internal/data/prapi.go
 +++ b/internal/data/prapi.go
 @@ -100,7 +100,7 @@ type PullRequestData struct {
@@ -3124,7 +3124,7 @@ index a20aca2..6e75373 100644
  func findKeyByHelp(keys []key.Binding, helpDesc string) bool {
  	for _, k := range keys {
 diff --git a/internal/tui/ui.go b/internal/tui/ui.go
-index 5656f62..bd28fd3 100644
+index 9e52887..fd78481 100644
 --- a/internal/tui/ui.go
 +++ b/internal/tui/ui.go
 @@ -77,6 +77,7 @@ type Model struct {
@@ -3229,7 +3229,7 @@ index 5656f62..bd28fd3 100644
  			if msg.Err != nil {
  				m.issueSidebar.SetProjectPreviewError(msg.Err)
  			} else {
-@@ -1179,6 +1222,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -1195,6 +1238,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		m.issueSidebar, issueSidebarCmd, issueAction = m.issueSidebar.Update(msg)
  		if issueAction != nil && issueAction.Type == issueview.IssueActionRelationshipUpdated {
  			if issue, ok := m.getCurrRowData().(*data.IssueData); ok {
@@ -3237,7 +3237,7 @@ index 5656f62..bd28fd3 100644
  				issue.Parent = issueAction.Relationships.Parent
  				issue.SubIssues = issueAction.Relationships.SubIssues
  				issue.SubIssuesSummary = issueAction.Relationships.SubIssuesSummary
-@@ -1397,6 +1441,13 @@ type issueRelationshipsMsg struct {
+@@ -1413,6 +1457,13 @@ type issueRelationshipsMsg struct {
  	Err           error
  }
  
@@ -3251,7 +3251,7 @@ index 5656f62..bd28fd3 100644
  func acceptsIssueProjectPreview(
  	currentGeneration uint64,
  	currentIssue bool,
-@@ -1443,6 +1494,13 @@ func (m *Model) onViewedRowChanged() tea.Cmd {
+@@ -1459,6 +1510,13 @@ func (m *Model) onViewedRowChanged() tea.Cmd {
  	m.relationshipPreviewGeneration++
  	m.prView.SetSummaryViewLess()
  	m.prView.GoToFirstTab()
@@ -3266,7 +3266,7 @@ index 5656f62..bd28fd3 100644
  	var hasCachedPreview bool
  	if m.ctx.Config.Defaults.Layout.Projects.Enabled {
 diff --git a/internal/tui/ui_test.go b/internal/tui/ui_test.go
-index a83c967..b3487ba 100644
+index 24edf11..528f580 100644
 --- a/internal/tui/ui_test.go
 +++ b/internal/tui/ui_test.go
 @@ -2,6 +2,7 @@ package tui
@@ -3274,10 +3274,10 @@ index a83c967..b3487ba 100644
  import (
  	"bytes"
 +	"errors"
+ 	"fmt"
+ 	"io"
  	"net/http"
- 	"net/http/httptest"
- 	"strings"
-@@ -199,7 +200,7 @@ func TestIssueFetchRestartsSelectedProjectPreviewAfterInitialAndRefresh(t *testi
+@@ -280,7 +281,7 @@ func TestIssueFetchRestartsSelectedProjectPreviewAfterInitialAndRefresh(t *testi
  		time.Now(),
  		time.Now(),
  	)
@@ -3286,7 +3286,7 @@ index a83c967..b3487ba 100644
  	m := Model{
  		ctx:           ctx,
  		currSectionId: 1,
-@@ -223,7 +224,7 @@ func TestIssueFetchRestartsSelectedProjectPreviewAfterInitialAndRefresh(t *testi
+@@ -304,7 +305,7 @@ func TestIssueFetchRestartsSelectedProjectPreviewAfterInitialAndRefresh(t *testi
  	m.issueSidebar.SetProjectPreviewReady(data.ProjectItems{Nodes: []data.ProjectItem{{
  		Project: data.Project{Title: "Roadmap"},
  	}}})
@@ -3295,7 +3295,7 @@ index a83c967..b3487ba 100644
  	fetched.TaskId = "refresh"
  	fetched.Issues[0].ProjectItems = data.ProjectItems{Nodes: []data.ProjectItem{{
  		Project: data.Project{Title: "Roadmap"},
-@@ -321,12 +322,11 @@ func TestNotificationIssueProjectPreviewCachesFullItemsBeforeSidebarSync(t *test
+@@ -402,12 +403,11 @@ func TestNotificationIssueProjectPreviewCachesFullItemsBeforeSidebarSync(t *test
  	m.issueSidebar.SetRow(issue)
  	m.issueSidebar.SetProjectPreviewLoading()
  
@@ -3309,7 +3309,7 @@ index a83c967..b3487ba 100644
  
  	cached := m.notificationView.GetSubjectIssue()
  	require.NotNil(t, cached)
-@@ -1422,8 +1422,7 @@ func TestProjectEditorDefaultKeyEntersFromIssueView(t *testing.T) {
+@@ -1503,8 +1503,7 @@ func TestProjectEditorDefaultKeyEntersFromIssueView(t *testing.T) {
  	}
  	m.issueSidebar.SetRow(&issue)
  
@@ -3319,7 +3319,7 @@ index a83c967..b3487ba 100644
  	require.True(
  		t,
  		m.issueSidebar.IsTextInputBoxFocused(),
-@@ -2517,3 +2516,417 @@ func TestNotificationCommandTemplateVariables(t *testing.T) {
+@@ -2598,3 +2597,417 @@ func TestNotificationCommandTemplateVariables(t *testing.T) {
  		})
  	}
  }
