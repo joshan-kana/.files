@@ -9,6 +9,7 @@
 lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleRegistry; }) {
   imports = [ (import ../../profiles/agent-access.nix { elevation = true; }) ];
   my.users.primary.homeRoot = "/Users";
+  my.scopes.nix.builders.mac.enable = false;
 
   nix = editScope moduleRegistry.nix {
     builders = {

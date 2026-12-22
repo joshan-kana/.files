@@ -52,15 +52,17 @@ in
     nix.distributedBuilds = true;
 
     mac = _: {
-      nix.buildMachines = lib.optional isLinux {
-        hostName = "mac.home";
-        protocol = "ssh-ng";
-        sshUser = config.my.users.primary.name;
-        sshKey = nixBuilderSecret;
-        publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
-        system = "aarch64-darwin";
-        maxJobs = 12;
-      };
+      nix.buildMachines = [
+        {
+          hostName = "mac.home";
+          protocol = "ssh-ng";
+          sshUser = config.my.users.primary.name;
+          sshKey = nixBuilderSecret;
+          publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
+          system = "aarch64-darwin";
+          maxJobs = 12;
+        }
+      ];
     };
 
     orbstack = _: {
