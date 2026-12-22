@@ -8,8 +8,8 @@ _: {
           src = prev.fetchFromGitHub {
             owner = "NousResearch";
             repo = "hermes-official-plugins";
-            rev = "104633dfa7e0f3a8e9fe20462ddc7dd3f16c0060";
-            hash = "sha256-WxZpnCg/JB0vYRdTt9ApMKxvHQ6d4g6FyDLwe2CIXk8=";
+            rev = "f8af18119e300bcc4bc6afaa49058ece21fc52d2";
+            hash = "sha256-V6LdAeAgj6EB5lCLenZ4pzUrlJnXBUJDvNTmzm4h33w=";
           };
           patches = [ ../../patches/hermes-mobile-app-connector/quiet-prompts-while-active.patch ];
         };
