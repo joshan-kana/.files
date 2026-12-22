@@ -1,7 +1,8 @@
 {
   config,
-  pkgs,
+  inputs,
   lib,
+  pkgs,
   system,
   ...
 }:
@@ -56,7 +57,7 @@ in
         {
           hostName = "mac.home";
           protocol = "ssh-ng";
-          sshUser = config.my.users.primary.name;
+          sshUser = inputs.self.darwinConfigurations.mac.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
           publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
           system = "aarch64-darwin";
@@ -70,7 +71,7 @@ in
         {
           hostName = "mac.home:32223";
           protocol = "ssh-ng";
-          sshUser = config.my.users.primary.name;
+          sshUser = inputs.self.nixosConfigurations.nixos-orbstack.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
           publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUM3bFdSS3h5cXFJWXhSckJ6cU83eU9vcVBKTWQ5R2ZQSU9oUnpMMEpGVUcK";
           system = "aarch64-linux";
@@ -85,7 +86,7 @@ in
         {
           hostName = "nixos-server.home";
           protocol = "ssh-ng";
-          sshUser = config.my.users.primary.name;
+          sshUser = inputs.self.nixosConfigurations.nixos-server.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
           publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSURZUjZOYjNuRDdqcFN0QlJEb1h2MFpEaUFwR1RxK1VUb3oxYTc4QVFMVFA=";
           systems = [
