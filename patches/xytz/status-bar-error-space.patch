@@ -1,0 +1,10 @@
+--- a/internal/tui/view.go
++++ b/internal/tui/view.go
+@@ -83,6 +83,7 @@
+ 	statusBar := m.Ctx.Styles.StatusBarStyle.Height(1).Width(m.Width).Render(left)
+ 
+ 	if right != "" {
++		left = lipgloss.NewStyle().MaxWidth(max(0, m.Width-lipgloss.Width(right)-4)).Render(left)
+ 		rightSpace := m.Width - lipgloss.Width(left) - 4
+ 		if rightSpace > 0 {
+ 			color := m.Ctx.Styles.StatusErrorColor
