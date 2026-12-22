@@ -1,0 +1,215 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 588bf12..8079fbc 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -64,7 +64,7 @@ serde = { features = [ "derive" ], version = "1.0.229" }
+ serde_json = "1.0.154"
+ serial_test = "4.0.1"
+ shlex = "2.0.1"
+-subprocess = "1.2.1"
++subprocess = "1.2.2"
+ supports-hyperlinks = "3.2.0"
+ system-configuration = "0.8.0"
+ tempfile = "3.27.0"
+diff --git a/crates/nh-core/src/command.rs b/crates/nh-core/src/command.rs
+index 173b0b0..44d73db 100644
+--- a/crates/nh-core/src/command.rs
++++ b/crates/nh-core/src/command.rs
+@@ -13,7 +13,7 @@ use misstep::{OptionExt, Result, ResultExt, bail, report};
+ use nh_installable::Installable;
+ use nh_static::EnvVars;
+ pub use nix_command::{CommandKind, NixCommand};
+-use subprocess::{Exec, ExitStatus, Redirection};
++use subprocess::{Exec, ExecExt, ExitStatus, Redirection};
+ use tracing::{debug, info, warn};
+ use which::which;
+ 
+@@ -796,6 +796,50 @@ impl Command {
+     }
+   }
+ 
++  /// Replace the current process with the configured command.
++  ///
++  /// This is used for the final local elevation step so the elevation program
++  /// inherits this process's parent, which lets Polkit match a retained
++  /// authorization across invocations.
++  ///
++  /// # Errors
++  ///
++  /// Returns an error if the command cannot be built or executed.
++  pub fn exec_replace(&self) -> Result<()> {
++    let cmd = if self.elevate.is_some() {
++      self.build_sudo_cmd()?.arg(&self.command).args(&self.args)
++    } else {
++      self.apply_env_to_exec(Exec::cmd(&self.command).args(&self.args))
++    };
++
++    // Configure output redirection based on show_output setting
++    let cmd = if self.show_output {
++      cmd.stderr(Redirection::Merge)
++    } else {
++      cmd.stderr(Redirection::None).stdout(Redirection::None)
++    };
++
++    if let Some(m) = &self.message {
++      info!("{m}");
++    }
++
++    debug!(?cmd);
++
++    if self.dry {
++      return Ok(());
++    }
++
++    let msg = self
++      .message
++      .clone()
++      .unwrap_or_else(|| "Command failed".to_string());
++    let _ = std::io::stdout().flush();
++    match cmd.exec_replace() {
++      Ok(never) => match never {},
++      Err(err) => Err(err).context(msg).erase(),
++    }
++  }
++
+   /// Run the configured command and capture its output.
+   ///
+   /// # Errors
+diff --git a/crates/nh-core/src/privileged.rs b/crates/nh-core/src/privileged.rs
+index 9ffa28f..29fd83f 100644
+--- a/crates/nh-core/src/privileged.rs
++++ b/crates/nh-core/src/privileged.rs
+@@ -47,6 +47,7 @@ pub struct NixosActivation {
+ 
+ #[derive(Debug, Serialize, Deserialize)]
+ pub struct NixosRollback {
++  pub target_generation:       u64,
+   pub target_profile:          PathBuf,
+   pub previous_profile:        Option<PathBuf>,
+   pub switch_to_configuration: PathBuf,
+@@ -61,6 +62,27 @@ pub struct DarwinActivation {
+ }
+ 
+ impl PrivilegedOp {
++  fn elevated_command(self, strategy: ElevationStrategy) -> Result<Command> {
++    let request = serde_json::to_string(&PrivilegedRequest {
++      log_level: LevelFilter::current().to_string(),
++      op:        self,
++    })
++    .context("Failed to encode privileged request")?;
++    Ok(
++      Command::new(
++        env::current_exe().context("Failed to get current executable path")?,
++      )
++      .args([PRIVILEGED_SUBCOMMAND, &request])
++      .elevate(Some(strategy))
++      .preserve_envs([
++        EnvVars::NIXOS_INSTALL_BOOTLOADER,
++        EnvVars::NIXOS_NO_CHECK,
++      ])
++      .with_required_env()
++      .show_output(true),
++    )
++  }
++
+   /// Runs this operation in one elevated `nh` process.
+   ///
+   /// # Errors
+@@ -68,21 +90,24 @@ impl PrivilegedOp {
+   /// Returns an error if the request cannot be encoded or the elevated process
+   /// fails.
+   pub fn run_elevated(self, strategy: ElevationStrategy) -> Result<()> {
+-    let request = serde_json::to_string(&PrivilegedRequest {
+-      log_level: LevelFilter::current().to_string(),
+-      op:        self,
+-    })
+-    .context("Failed to encode privileged request")?;
+-    Command::new(
+-      env::current_exe().context("Failed to get current executable path")?,
+-    )
+-    .args([PRIVILEGED_SUBCOMMAND, &request])
+-    .elevate(Some(strategy))
+-    .preserve_envs([EnvVars::NIXOS_INSTALL_BOOTLOADER, EnvVars::NIXOS_NO_CHECK])
+-    .with_required_env()
+-    .show_output(true)
+-    .run()
+-    .context("Privileged steps failed")
++    self
++      .elevated_command(strategy)?
++      .run()
++      .context("Privileged steps failed")
++  }
++
++  /// Runs this operation in one elevated `nh` process, replacing the current
++  /// process with the elevation program.
++  ///
++  /// # Errors
++  ///
++  /// Returns an error if the request cannot be encoded or the elevation
++  /// program cannot be executed.
++  pub fn exec_elevated(self, strategy: ElevationStrategy) -> Result<()> {
++    self
++      .elevated_command(strategy)?
++      .exec_replace()
++      .context("Privileged steps failed")
+   }
+ }
+ 
+@@ -130,6 +155,7 @@ mod tests {
+     let request = serde_json::to_string(&PrivilegedRequest {
+       log_level: LevelFilter::DEBUG.to_string(),
+       op:        PrivilegedOp::NixosRollback(NixosRollback {
++        target_generation:       2,
+         target_profile:          PathBuf::from(
+           "/nix/var/nix/profiles/system-2-link",
+         ),
+diff --git a/crates/nh-nixos/src/nixos.rs b/crates/nh-nixos/src/nixos.rs
+index d640e69..70f8364 100644
+--- a/crates/nh-nixos/src/nixos.rs
++++ b/crates/nh-nixos/src/nixos.rs
+@@ -393,6 +393,11 @@ pub fn run_rollback_commands(rollback: &NixosRollback) -> Result<()> {
+     );
+   }
+ 
++  info!(
++    "Successfully rolled back to generation {}",
++    rollback.target_generation
++  );
++
+   Ok(())
+ }
+ 
+@@ -619,7 +624,7 @@ impl OsRebuildActivateOptions {
+         nix_args: self.rebuild.common.passthrough.generate_passthrough_args(),
+       };
+       if elevate {
+-        PrivilegedOp::NixosActivate(activation).run_elevated(elevation)?;
++        PrivilegedOp::NixosActivate(activation).exec_elevated(elevation)?;
+       } else {
+         run_activation_commands(&activation)?;
+       }
+@@ -1086,6 +1091,7 @@ impl OsRollbackOptions {
+     }
+ 
+     let rollback = NixosRollback {
++      target_generation: target_generation.number,
+       target_profile: generation_link,
+       previous_profile: selected_generation
+         .filter(|generation| generation.number > 0)
+@@ -1096,15 +1102,11 @@ impl OsRollbackOptions {
+       systemd_run: !self.no_systemd_run,
+     };
+     if elevate {
+-      PrivilegedOp::NixosRollback(rollback).run_elevated(elevation)?;
++      PrivilegedOp::NixosRollback(rollback).exec_elevated(elevation)?;
+     } else {
+       run_rollback_commands(&rollback)?;
+     }
+ 
+-    info!(
+-      "Successfully rolled back to generation {}",
+-      target_generation.number
+-    );
+     Ok(())
+   }
+ }
