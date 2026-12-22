@@ -1192,7 +1192,7 @@ in
         };
         mediaVisualizerEnabled = lib.mkOption {
           type = lib.types.bool;
-          default = true;
+          default = false;
           description = "Show the spectrum in Now Playing.";
         };
         mediaVisualizerMode = lib.mkOption {
