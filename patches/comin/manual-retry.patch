@@ -31,7 +31,7 @@ index e23ab4f..1898394 100644
  			fmt.Printf("No confirmation is required\n")
  		}
 diff --git a/internal/deployer/deployer.go b/internal/deployer/deployer.go
-index 99c1638..a80257c 100644
+index 6d5abd1..146414c 100644
 --- a/internal/deployer/deployer.go
 +++ b/internal/deployer/deployer.go
 @@ -10,6 +10,7 @@ import (
@@ -42,7 +42,7 @@ index 99c1638..a80257c 100644
  	"github.com/nlewo/comin/internal/broker"
  	"github.com/nlewo/comin/internal/store"
  	"github.com/nlewo/comin/internal/types"
-@@ -41,6 +42,14 @@ type Deployer struct {
+@@ -40,6 +41,14 @@ type Deployer struct {
  	Operation string
  	// Reason is the reason of the next deployment
  	Reason                string
@@ -57,7 +57,7 @@ index 99c1638..a80257c 100644
  	generationAvailableCh chan struct{}
  	postDeploymentCommand string
  
-@@ -141,6 +150,13 @@ func New(store *store.Store, deployFunc DeployFunc, previousDeployment *protobuf
+@@ -134,6 +143,13 @@ func New(store *store.Store, deployFunc DeployFunc, previousDeployment *protobuf
  		logrus.Infof("deployer: suspended because of %s", dState.SuspendReason)
  		deployer.isSuspended.Store(true)
  	}
@@ -71,7 +71,7 @@ index 99c1638..a80257c 100644
  
  	return deployer
  }
-@@ -189,7 +205,7 @@ func (d *Deployer) IsAlreadyDeployed(generation *protobuf.Generation, operation
+@@ -182,7 +198,7 @@ func (d *Deployer) IsAlreadyDeployed(generation *protobuf.Generation, operation
  // running, this generation will be deployed once the current
  // deployment is finished. If this generation is the same than the one
  // of the last deployment, this generation is skipped.
@@ -80,7 +80,7 @@ index 99c1638..a80257c 100644
  	forceStr := "false"
  	if force {
  		forceStr = "true"
-@@ -199,6 +215,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+@@ -192,6 +208,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
  	defer d.mu.Unlock()
  
  	if force || !d.IsAlreadyDeployed(generation, operation) {
@@ -110,7 +110,7 @@ index 99c1638..a80257c 100644
  		d.GenerationToDeploy = generation
  		d.Operation = operation
  		d.Reason = reason
-@@ -207,6 +246,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
+@@ -200,6 +239,29 @@ func (d *Deployer) Submit(generation *protobuf.Generation, operation string, for
  		default:
  		}
  	}
@@ -140,7 +140,7 @@ index 99c1638..a80257c 100644
  }
  
  func (d *Deployer) Run(ctx context.Context) {
-@@ -226,11 +288,47 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -219,11 +281,47 @@ func (d *Deployer) Run(ctx context.Context) {
  			d.mu.Lock()
  			g := d.GenerationToDeploy
  			operationSubmitted := d.Operation
@@ -188,8 +188,8 @@ index 99c1638..a80257c 100644
 +			dpl := d.store.NewDeployment(g, operationSubmitted, reason, booted, current, deploymentID)
  			operationComputed := dpl.Operation
  			d.mu.Lock()
- 			d.previousDeployment.Swap(d.Deployment())
-@@ -239,6 +337,12 @@ func (d *Deployer) Run(ctx context.Context) {
+ 			d.deployment.Store(dpl)
+@@ -231,6 +329,12 @@ func (d *Deployer) Run(ctx context.Context) {
  			d.mu.Unlock()
  			if err := d.store.DeploymentStarted(dpl.Uuid, booted, current); err != nil {
  				logrus.Errorf("deployer: could not update the deployment %s in the store", dpl.Uuid)
@@ -202,7 +202,7 @@ index 99c1638..a80257c 100644
  				continue
  			}
  			if operationComputed != types.OperationNull {
-@@ -260,8 +364,19 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -252,8 +356,19 @@ func (d *Deployer) Run(ctx context.Context) {
  			deployment.EndedAt = timestamppb.New(time.Now().UTC())
  			if err := d.store.DeploymentFinished(dpl.Uuid, err, cominNeedRestart, profilePath, booted, current); err != nil {
  				logrus.Errorf("deployer: could not update the deployment %s in the store", dpl.Uuid)
@@ -222,7 +222,7 @@ index 99c1638..a80257c 100644
  			cmd := d.postDeploymentCommand
  			if cmd != "" {
  				// TODO: we should also log these outputs
-@@ -271,6 +386,11 @@ func (d *Deployer) Run(ctx context.Context) {
+@@ -263,6 +378,11 @@ func (d *Deployer) Run(ctx context.Context) {
  				}
  			}
  
@@ -235,22 +235,12 @@ index 99c1638..a80257c 100644
  			d.deployment.Store(deployment)
  			d.DeploymentDoneCh <- d.Deployment()
 diff --git a/internal/deployer/deployer_test.go b/internal/deployer/deployer_test.go
-index 15141e7..52659c4 100644
+index 0b509da..6b5c9b8 100644
 --- a/internal/deployer/deployer_test.go
 +++ b/internal/deployer/deployer_test.go
-@@ -7,8 +7,8 @@ import (
- 	"time"
- 
- 	"github.com/nlewo/comin/internal/broker"
--	"github.com/nlewo/comin/pkg/protobuf"
- 	"github.com/nlewo/comin/internal/store"
-+	"github.com/nlewo/comin/pkg/protobuf"
- 	"github.com/stretchr/testify/assert"
- )
- 
-@@ -163,3 +163,287 @@ func TestDeployerSuspend(t *testing.T) {
- 		assert.True(t, d.IsDeploying())
- 	}, 3*time.Second, 100*time.Millisecond)
+@@ -329,3 +329,227 @@ func TestDeployAfterRestartWithRunningDeployment(t *testing.T) {
+ 		t.Fatal("timeout waiting for deployment done")
+ 	}
  }
 +
 +func TestAcceptedManualDeploymentPreservesLaterAutomaticSubmission(t *testing.T) {
@@ -409,66 +399,6 @@ index 15141e7..52659c4 100644
 +	}
 +}
 +
-+func TestIdenticalAutomaticSubmissionPreservedAcrossEarlierCompletion(t *testing.T) {
-+	bk := broker.New()
-+	bk.Start()
-+	defer bk.Stop()
-+	dir := t.TempDir()
-+	st, err := store.New(bk, dir+"/state.json", dir+"/roots", 3, 3, 3)
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	started := make(chan struct{}, 2)
-+	release := make(chan struct{}, 2)
-+	deploy := func(_ context.Context, _ string, _ string, _ []string, _ io.WriteCloser, _ io.WriteCloser) (bool, string, error) {
-+		started <- struct{}{}
-+		<-release
-+		return false, "", nil
-+	}
-+	d := New(st, deploy, nil, "", bk)
-+	gen := &protobuf.Generation{Uuid: "identical", OutPath: "/nix/store/identical", Source: &protobuf.Source{Source: &protobuf.Source_Git{Git: &protobuf.Git{SelectedCommitId: "revision"}}}}
-+	if err := d.Submit(gen, "test", false, "builder"); err != nil {
-+		t.Fatal(err)
-+	}
-+	d.Run(t.Context())
-+	select {
-+	case <-started:
-+	case <-time.After(3 * time.Second):
-+		t.Fatal("first submission not running")
-+	}
-+	firstID := st.DeployerPending().Uuid
-+	if err := d.Submit(gen, "test", false, "builder"); err != nil {
-+		t.Fatal(err)
-+	}
-+	newer := st.DeployerPending()
-+	if newer == nil || newer.Uuid == firstID {
-+		t.Fatal("second submission did not receive its own identity")
-+	}
-+	release <- struct{}{}
-+	select {
-+	case <-d.DeploymentDoneCh:
-+	case <-time.After(3 * time.Second):
-+		t.Fatal("first submission did not complete")
-+	}
-+	select {
-+	case <-started:
-+	case <-time.After(3 * time.Second):
-+		t.Fatal("newer submission did not start")
-+	}
-+	if p := st.DeployerPending(); p == nil || p.Uuid != newer.Uuid {
-+		t.Fatalf("first completion discarded newer persisted submission: %v", p)
-+	}
-+	release <- struct{}{}
-+	select {
-+	case <-d.DeploymentDoneCh:
-+	case <-time.After(3 * time.Second):
-+		t.Fatal("newer submission did not complete")
-+	}
-+	if p := st.DeployerPending(); p != nil {
-+		t.Fatalf("completed newer submission remains pending: %v", p)
-+	}
-+}
-+
 +func TestAutomaticSubmitRejectsUndurableQueue(t *testing.T) {
 +	bk := broker.New()
 +	bk.Start()
@@ -572,7 +502,7 @@ index 4ae42aa..827263a 100644
  				// Check if the commit is verified (signed when it should be)
  				verified := !rs.SelectedCommitShouldBeSigned.GetValue() || rs.SelectedCommitSigned.GetValue()
 diff --git a/internal/manager/manager.go b/internal/manager/manager.go
-index b37c200..cd59da3 100644
+index 680da0f..cd59da3 100644
 --- a/internal/manager/manager.go
 +++ b/internal/manager/manager.go
 @@ -9,6 +9,7 @@ import (
@@ -593,16 +523,7 @@ index b37c200..cd59da3 100644
  
  	prometheus      prometheus.Prometheus
  	storage         *store.Store
-@@ -54,7 +58,7 @@ type Manager struct {
- 	isSuspended bool
- 
- 	// Store the last fetched repository state to detect updates
--	lastFetchedCommitId string
-+	lastFetchedCommitId        string
- 	lastFetchedBranchIsTesting *wrapperspb.BoolValue
- 
- 	broker       *broker.Broker
-@@ -122,21 +126,97 @@ func (m *Manager) toState() *protobuf.State {
+@@ -122,16 +126,97 @@ func (m *Manager) toState() *protobuf.State {
  }
  
  func (m *Manager) DeploymentLatestSubmit(operation string) error {
@@ -620,25 +541,21 @@ index b37c200..cd59da3 100644
 +	if m.isSuspended || m.deployer.IsSuspended() {
 +		return "", fmt.Errorf("comin is suspended")
  	}
--	// If no operation is provided, use default based on branch type
  	if operation == "" {
--		if latest.Generation.Source != nil && latest.Generation.Source.GetGit() != nil && latest.Generation.Source.GetGit().SelectedBranchIsTesting != nil && latest.Generation.Source.GetGit().SelectedBranchIsTesting.Value {
--			operation = "test"
--		} else {
--			operation = "switch"
-+		operation = latest.OperationSubmitted
+ 		operation = latest.OperationSubmitted
 +		if operation == "" {
 +			operation = latest.Operation
- 		}
++		}
  	}
+-	reason := fmt.Sprintf("The latest deployment %s has been resubmitted with operation %s", latest.Uuid, operation)
+-	m.deployer.Submit(latest.Generation, operation, true, reason)
+-	return nil
 +	switch operation {
 +	case "switch", "test", "boot":
 +	default:
 +		return "", fmt.Errorf("unsupported deployment operation %q", operation)
 +	}
- 	reason := fmt.Sprintf("The latest deployment %s has been resubmitted", latest.Uuid)
--	m.deployer.Submit(latest.Generation, operation, true, reason)
--	return nil
++	reason := fmt.Sprintf("The latest deployment %s has been resubmitted", latest.Uuid)
 +	if err := m.deployer.SubmitIfIdle(latest.Generation, operation, reason); err != nil {
 +		return "", err
 +	}
@@ -709,7 +626,7 @@ index b37c200..cd59da3 100644
  }
  
  func (m *Manager) Suspend() error {
-@@ -175,10 +255,13 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
+@@ -170,6 +255,9 @@ func (m *Manager) FetchAndBuild(ctx context.Context) {
  			case e := <-m.brokerEvents:
  				if fetched := e.GetFetched(); fetched != nil {
  					rs := fetched.GetGitRepositoryStatus()
@@ -719,12 +636,7 @@ index b37c200..cd59da3 100644
  					// Check if the repository has been updated by comparing with last fetched state
  					updated := m.lastFetchedCommitId != rs.SelectedCommitId ||
  						(m.lastFetchedBranchIsTesting != nil && rs.SelectedBranchIsTesting != nil &&
--						m.lastFetchedBranchIsTesting.GetValue() != rs.SelectedBranchIsTesting.GetValue())
-+							m.lastFetchedBranchIsTesting.GetValue() != rs.SelectedBranchIsTesting.GetValue())
- 					if !updated {
- 						continue
- 					}
-@@ -266,6 +349,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
+@@ -261,6 +349,9 @@ func (m *Manager) getOperationFromConfigurationOperations(remote, branch string)
  }
  
  func (m *Manager) Run(ctx context.Context) {
@@ -1201,7 +1113,7 @@ index eed874a..aaf022b 100644
  	g.AttemptNumber++
  	s.lastBuildStarted = g
 diff --git a/internal/store/store.go b/internal/store/store.go
-index b5c3a3b..9e16224 100644
+index bf629d2..89f6b12 100644
 --- a/internal/store/store.go
 +++ b/internal/store/store.go
 @@ -1,9 +1,11 @@
@@ -1214,17 +1126,17 @@ index b5c3a3b..9e16224 100644
  	"os"
 +	"path/filepath"
  	"sync"
+ 	"time"
  
- 	"github.com/google/uuid"
-@@ -13,12 +15,15 @@ import (
+@@ -14,6 +16,7 @@ import (
  	"github.com/nlewo/comin/pkg/protobuf"
  	"github.com/sirupsen/logrus"
  	"google.golang.org/protobuf/encoding/protojson"
 +	"google.golang.org/protobuf/proto"
-+	"google.golang.org/protobuf/types/known/timestamppb"
+ 	"google.golang.org/protobuf/types/known/timestamppb"
  )
  
- type Store struct {
+@@ -21,6 +24,7 @@ type Store struct {
  	persisted          *protobuf.Store
  	mu                 sync.Mutex
  	filename           string
@@ -1232,7 +1144,7 @@ index b5c3a3b..9e16224 100644
  	generationGcRoot   string
  	bootEntryCapacity  int
  	successfulCapacity int
-@@ -90,10 +95,158 @@ func (s *Store) LastDeployment() (ok bool, d *protobuf.Deployment) {
+@@ -92,10 +96,158 @@ func (s *Store) LastDeployment() (ok bool, d *protobuf.Deployment) {
  func (s *Store) DeployerUpdate(state *protobuf.DeployerState) {
  	s.mu.Lock()
  	defer s.mu.Unlock()
@@ -1392,7 +1304,7 @@ index b5c3a3b..9e16224 100644
  func (s *Store) Load() (err error) {
  	var data protobuf.Store
  	content, err := os.ReadFile(s.filename)
-@@ -122,6 +275,20 @@ func (s *Store) Load() (err error) {
+@@ -124,6 +276,20 @@ func (s *Store) Load() (err error) {
  	if s.persisted.Deployer == nil {
  		s.persisted.Deployer = &protobuf.DeployerState{}
  	}
@@ -1411,10 +1323,10 @@ index b5c3a3b..9e16224 100644
 +		s.pending = nil
 +	}
  
- 	booted, current := utils.GetBootedAndCurrentStorepaths()
+ 	s.failInterruptedDeployments()
  
 diff --git a/internal/store/store_test.go b/internal/store/store_test.go
-index 90422be..bb668be 100644
+index 8b46bb0..dfc1447 100644
 --- a/internal/store/store_test.go
 +++ b/internal/store/store_test.go
 @@ -4,7 +4,10 @@ import (
@@ -1428,10 +1340,12 @@ index 90422be..bb668be 100644
  	"testing"
  	"time"
  
-@@ -304,3 +307,344 @@ func TestGenerationBuildErrorIsAFailure(t *testing.T) {
+@@ -351,4 +354,346 @@ func TestLoadFailsInterruptedDeployment(t *testing.T) {
  	assert.Nil(t, err)
- 	assert.Equal(t, BuildFailed.String(), got.BuildStatus)
- }
+ 	assert.Equal(t, StatusToString(Done), loaded.Status)
+ 	assert.Empty(t, loaded.ErrorMsg)
++
++}
 +
 +func TestConcurrentGenerationCreation(t *testing.T) {
 +	bkr := broker.New()
@@ -1772,7 +1686,7 @@ index 90422be..bb668be 100644
 +	if p := next.DeployerPending(); p != nil {
 +		t.Fatalf("obsolete unstarted entry took precedence over newer completed deployment: %v", p)
 +	}
-+}
+ }
 diff --git a/pkg/client/client.go b/pkg/client/client.go
 index 13de0d2..583c4e3 100644
 --- a/pkg/client/client.go
@@ -1800,7 +1714,7 @@ index 13de0d2..583c4e3 100644
  	_, err := c.cominClient.Confirm(context.Background(), &protobuf.ConfirmRequest{
  		GenerationUuid: generationUUID, For: for_})
 diff --git a/pkg/protobuf/services.pb.go b/pkg/protobuf/services.pb.go
-index 06fb5a7..beb493d 100644
+index 23c8b4b..e9de469 100644
 --- a/pkg/protobuf/services.pb.go
 +++ b/pkg/protobuf/services.pb.go
 @@ -3,8 +3,8 @@
@@ -1814,7 +1728,7 @@ index 06fb5a7..beb493d 100644
  // source: pkg/protobuf/services.proto
  
  package protobuf
-@@ -3144,15 +3144,16 @@ const file_pkg_protobuf_services_proto_rawDesc = "" +
+@@ -3135,15 +3135,16 @@ const file_pkg_protobuf_services_proto_rawDesc = "" +
  	"\x1edeployment_boot_entry_capacity\x18\t \x01(\x05R\x1bdeploymentBootEntryCapacity\x12D\n" +
  	"\x1edeployment_successful_capacity\x18\n" +
  	" \x01(\x05R\x1cdeploymentSuccessfulCapacity\x126\n" +
@@ -1834,7 +1748,7 @@ index 06fb5a7..beb493d 100644
  
  var (
  	file_pkg_protobuf_services_proto_rawDescOnce sync.Once
-@@ -3208,6 +3209,7 @@ var file_pkg_protobuf_services_proto_goTypes = []any{
+@@ -3199,6 +3200,7 @@ var file_pkg_protobuf_services_proto_goTypes = []any{
  	(*timestamppb.Timestamp)(nil),       // 37: google.protobuf.Timestamp
  	(*wrapperspb.BoolValue)(nil),        // 38: google.protobuf.BoolValue
  	(*emptypb.Empty)(nil),               // 39: google.protobuf.Empty
@@ -1842,35 +1756,35 @@ index 06fb5a7..beb493d 100644
  }
  var file_pkg_protobuf_services_proto_depIdxs = []int32{
  	17, // 0: protobuf.Event.evalStartedType:type_name -> protobuf.Event.EvalStarted
-@@ -3293,15 +3295,17 @@ var file_pkg_protobuf_services_proto_depIdxs = []int32{
- 	2,  // 80: protobuf.Comin.Confirm:input_type -> protobuf.ConfirmRequest
- 	39, // 81: protobuf.Comin.Events:input_type -> google.protobuf.Empty
- 	0,  // 82: protobuf.Comin.DeploymentLatestSubmit:input_type -> protobuf.Operation
--	7,  // 83: protobuf.Comin.GetState:output_type -> protobuf.State
--	39, // 84: protobuf.Comin.Fetch:output_type -> google.protobuf.Empty
--	39, // 85: protobuf.Comin.Suspend:output_type -> google.protobuf.Empty
--	39, // 86: protobuf.Comin.Resume:output_type -> google.protobuf.Empty
--	39, // 87: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
--	1,  // 88: protobuf.Comin.Events:output_type -> protobuf.Event
--	39, // 89: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.Empty
--	83, // [83:90] is the sub-list for method output_type
--	76, // [76:83] is the sub-list for method input_type
-+	39, // 83: protobuf.Comin.Retry:input_type -> google.protobuf.Empty
-+	7,  // 84: protobuf.Comin.GetState:output_type -> protobuf.State
-+	39, // 85: protobuf.Comin.Fetch:output_type -> google.protobuf.Empty
-+	39, // 86: protobuf.Comin.Suspend:output_type -> google.protobuf.Empty
-+	39, // 87: protobuf.Comin.Resume:output_type -> google.protobuf.Empty
-+	39, // 88: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
-+	1,  // 89: protobuf.Comin.Events:output_type -> protobuf.Event
-+	40, // 90: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.StringValue
-+	5,  // 91: protobuf.Comin.Retry:output_type -> protobuf.Generation
-+	84, // [84:92] is the sub-list for method output_type
-+	76, // [76:84] is the sub-list for method input_type
- 	76, // [76:76] is the sub-list for extension type_name
- 	76, // [76:76] is the sub-list for extension extendee
- 	0,  // [0:76] is the sub-list for field type_name
+@@ -3283,15 +3285,17 @@ var file_pkg_protobuf_services_proto_depIdxs = []int32{
+ 	2,  // 79: protobuf.Comin.Confirm:input_type -> protobuf.ConfirmRequest
+ 	39, // 80: protobuf.Comin.Events:input_type -> google.protobuf.Empty
+ 	0,  // 81: protobuf.Comin.DeploymentLatestSubmit:input_type -> protobuf.Operation
+-	7,  // 82: protobuf.Comin.GetState:output_type -> protobuf.State
+-	39, // 83: protobuf.Comin.Fetch:output_type -> google.protobuf.Empty
+-	39, // 84: protobuf.Comin.Suspend:output_type -> google.protobuf.Empty
+-	39, // 85: protobuf.Comin.Resume:output_type -> google.protobuf.Empty
+-	39, // 86: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
+-	1,  // 87: protobuf.Comin.Events:output_type -> protobuf.Event
+-	39, // 88: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.Empty
+-	82, // [82:89] is the sub-list for method output_type
+-	75, // [75:82] is the sub-list for method input_type
++	39, // 82: protobuf.Comin.Retry:input_type -> google.protobuf.Empty
++	7,  // 83: protobuf.Comin.GetState:output_type -> protobuf.State
++	39, // 84: protobuf.Comin.Fetch:output_type -> google.protobuf.Empty
++	39, // 85: protobuf.Comin.Suspend:output_type -> google.protobuf.Empty
++	39, // 86: protobuf.Comin.Resume:output_type -> google.protobuf.Empty
++	39, // 87: protobuf.Comin.Confirm:output_type -> google.protobuf.Empty
++	1,  // 88: protobuf.Comin.Events:output_type -> protobuf.Event
++	40, // 89: protobuf.Comin.DeploymentLatestSubmit:output_type -> google.protobuf.StringValue
++	5,  // 90: protobuf.Comin.Retry:output_type -> protobuf.Generation
++	83, // [83:91] is the sub-list for method output_type
++	75, // [75:83] is the sub-list for method input_type
+ 	75, // [75:75] is the sub-list for extension type_name
+ 	75, // [75:75] is the sub-list for extension extendee
+ 	0,  // [0:75] is the sub-list for field type_name
 diff --git a/pkg/protobuf/services.proto b/pkg/protobuf/services.proto
-index 91f46cd..952da17 100644
+index b6503ee..079c0c2 100644
 --- a/pkg/protobuf/services.proto
 +++ b/pkg/protobuf/services.proto
 @@ -19,7 +19,8 @@ service Comin {

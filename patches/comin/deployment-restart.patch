@@ -1,8 +1,8 @@
 diff --git a/internal/executor/utils.go b/internal/executor/utils.go
-index 08736e6..3514fa2 100644
+index 5a282ff..9da714d 100644
 --- a/internal/executor/utils.go
 +++ b/internal/executor/utils.go
-@@ -209,20 +209,19 @@ func cominUnitFileHash(systemAttr string) string {
+@@ -211,20 +211,19 @@ func cominUnitFileHash(systemAttr string) string {
  	return cominUnitFileHashLinux()
  }
  
@@ -34,18 +34,10 @@ index 08736e6..3514fa2 100644
  
  func cominUnitFileHashDarwin() string {
 diff --git a/internal/executor/utils_test.go b/internal/executor/utils_test.go
-index 7130c4f..66d9756 100644
+index 0b26888..dea4493 100644
 --- a/internal/executor/utils_test.go
 +++ b/internal/executor/utils_test.go
-@@ -4,6 +4,7 @@ import (
- 	"bytes"
- 	"context"
- 	"os"
-+	"path/filepath"
- 	"testing"
- 
- 	"github.com/stretchr/testify/assert"
-@@ -269,3 +270,18 @@ func TestDeployFunctions(t *testing.T) {
+@@ -317,3 +317,18 @@ func TestDeployFunctions(t *testing.T) {
  		})
  	}
  }

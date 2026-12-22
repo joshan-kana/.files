@@ -1,8 +1,8 @@
 diff --git a/internal/repository/git.go b/internal/repository/git.go
-index 67f31a5..cf0f196 100644
+index 1878150..e5d197a 100644
 --- a/internal/repository/git.go
 +++ b/internal/repository/git.go
-@@ -72,8 +72,10 @@ func getHeadFromRemoteAndBranch(r repository, remoteName, branchName string, isT
+@@ -75,8 +75,10 @@ func getHeadFromRemoteAndBranch(r repository, remoteName, branchName string, isT
  		currentMainHash = &c
  	}
  
