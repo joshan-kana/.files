@@ -1,3 +1,5 @@
+"""Build a static tuned Monaspace instance with baked coding ligatures."""
+
 import os
 import sys
 
