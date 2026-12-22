@@ -1,6 +1,7 @@
 {
   editScope,
   extendScope,
+  inputs,
   lib,
   moduleRegistry,
   ...
@@ -45,12 +46,14 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
             };
             nixos-server = {
               HostName = "nixos-server.home";
+              User = inputs.self.nixosConfigurations.nixos-server.config.my.users.primary.name;
               ForwardAgent = true;
               PermitLocalCommand = true;
               LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-server-sudo >/dev/null 2>&1";
             };
             nixos-arm-parallels = {
               HostName = "nixos-arm-parallels.local";
+              User = inputs.self.nixosConfigurations.nixos-arm-parallels.config.my.users.primary.name;
               ForwardAgent = true;
               PermitLocalCommand = true;
               LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-arm-parallels-sudo >/dev/null 2>&1";
