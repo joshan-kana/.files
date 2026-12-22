@@ -25,8 +25,8 @@ let
         font = rec {
           package = pkgs.tuned-mono {
             texture = "Neon";
-            wght = 500;
-            wdth = 105;
+            wght = 530;
+            wdth = 104;
             slnt = 0;
           };
           name = package.familyName;
