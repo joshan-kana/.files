@@ -36,13 +36,12 @@ let
           name = "Noto Color Emoji";
         };
       };
-
-    polarity = "dark";
   };
 
   variants = {
     carbon = {
       label = "Carbon";
+      polarity = "dark";
       colors = {
         base00 = "111111";
         base01 = "1a1a1a";
@@ -65,6 +64,7 @@ let
 
     catppuccin-mocha = {
       label = "Catppuccin Mocha";
+      polarity = "dark";
       colors = {
         base00 = "1e1e2e";
         base01 = "181825";
@@ -88,6 +88,7 @@ let
     cosmic-noir = {
       # https://github.com/atraxsrc/cosmic-noir-theme
       label = "Cosmic Noir";
+      polarity = "dark";
       assets.icons = {
         name = "Cosmic-Noir-Orange";
         package = pkgs.cosmic-noir-icons;
@@ -114,6 +115,7 @@ let
 
     dracula = {
       label = "Dracula";
+      polarity = "dark";
       colors = {
         base00 = "282a36";
         base01 = "343746";
@@ -136,6 +138,7 @@ let
 
     gruvbox-material = {
       label = "Gruvbox Material";
+      polarity = "dark";
       colors = {
         base00 = "282828";
         base01 = "32302f";
@@ -158,6 +161,7 @@ let
 
     kanagawa = {
       label = "Kanagawa";
+      polarity = "dark";
       colors = {
         base00 = "1f1f28";
         base01 = "16161d";
@@ -180,6 +184,7 @@ let
 
     macos-dark = {
       label = "macOS Dark";
+      polarity = "dark";
       colors = {
         base00 = "1c1c1e";
         base01 = "2c2c2e";
@@ -225,6 +230,7 @@ let
 
     neon = {
       label = "Neon";
+      polarity = "dark";
       colors = {
         base00 = "111111";
         base01 = "1a1a1a";
@@ -247,6 +253,7 @@ let
 
     nord = {
       label = "Nord";
+      polarity = "dark";
       colors = {
         base00 = "2e3440";
         base01 = "3b4252";
@@ -292,6 +299,7 @@ let
 
     rose-pine = {
       label = "Rosé Pine";
+      polarity = "dark";
       colors = {
         base00 = "191724";
         base01 = "1f1d2e";
@@ -314,6 +322,7 @@ let
 
     tokyo-night = {
       label = "Tokyo Night";
+      polarity = "dark";
       colors = {
         base00 = "1a1b26";
         base01 = "16161e";
@@ -336,6 +345,7 @@ let
 
     wallpaper = {
       label = "Wallpaper";
+      polarity = "dark";
     };
   };
 in
