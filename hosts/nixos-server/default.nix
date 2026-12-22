@@ -16,6 +16,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
   ];
 
   my = {
+    scopes.nix.builders.server.enable = false;
     scopes.networking.tailscaleClient.enable = false;
     scopes.serverApps.enable = true;
     scopes.virtualisation = {
@@ -110,28 +111,18 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
         ];
       };
   };
-  nix =
-    extendScope
-      (editScope moduleRegistry.nix {
-        builders = { inherited, lib, ... }: {
-          # The server is not a remote builder for itself.
-          nix.buildMachines = lib.filter (
-            builder: builder.hostName != "nixos-server.home"
-          ) inherited.nix.buildMachines;
-        };
-      })
-      {
-        server = { config, ... }: {
-          boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+  nix = extendScope moduleRegistry.nix {
+    server = { config, ... }: {
+      boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-          users.users.${config.my.users.primary.name} = {
-            openssh.authorizedKeys.keys = [
-              "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-            ];
-            linger = true;
-          };
-        };
+      users.users.${config.my.users.primary.name} = {
+        openssh.authorizedKeys.keys = [
+          "restrict,command=\"/run/current-system/sw/bin/nix-daemon --option builders @/dev/null --stdio\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
+        ];
+        linger = true;
       };
+    };
+  };
   networking =
     extendScope
       (editScope moduleRegistry.networking {

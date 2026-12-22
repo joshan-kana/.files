@@ -16,6 +16,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     paths.repoPath = "/Users/joshan/.files";
     services.ollama.url = "http://host.orb.internal:11434/v1";
     scopes = {
+      nix.builders.orbstack.enable = false;
       system.boot.loader.enable = false;
       networking = {
         mdns.enable = false;
@@ -37,31 +38,26 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
   };
 
   networking = editScope moduleRegistry.networking {
-    ssh = { lib, ... }: {
+    ssh = { config, lib, ... }: {
       services.openssh = {
         enable = lib.mkForce true;
         ports = [ 32223 ];
       };
+      users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
+        "restrict,command=\"/run/current-system/sw/bin/nix-daemon --option builders @/dev/null --stdio\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
+      ];
     };
   };
 
   nix = editScope moduleRegistry.nix {
-    builders =
-      {
-        config,
-        inherited,
-        lib,
-        ...
-      }:
-      {
-        nix.buildMachines = lib.filter (
-          builder: builder.hostName != "mac.home:32223"
+    builders = {
+      server = { inherited, lib, ... }: {
+        # OrbStack is the native arm sink; never delegate arm to the server.
+        nix.buildMachines = map (
+          builder: builder // { systems = lib.remove "aarch64-linux" builder.systems; }
         ) inherited.nix.buildMachines;
-
-        users.users.${config.my.users.primary.name}.openssh.authorizedKeys.keys = [
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
-        ];
       };
+    };
   };
 
   container = { config, ... }: {
