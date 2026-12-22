@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -22,13 +23,13 @@ let
 
   remoteTargets = {
     mac = {
-      sshTarget = "${primary.name}@${macHost}";
+      sshTarget = "${inputs.self.darwinConfigurations.mac.config.my.users.primary.name}@${macHost}";
       credential = macSshKeySecret;
       shell = "/bin/zsh";
       forwardAgent = false;
     };
     nixos-arm-parallels = {
-      sshTarget = "${primary.name}@${parallelsHost}";
+      sshTarget = "${inputs.self.nixosConfigurations.nixos-arm-parallels.config.my.users.primary.name}@${parallelsHost}";
       credential = parallelsSshKeySecret;
       shell = "/run/current-system/sw/bin/bash";
       forwardAgent = true;
