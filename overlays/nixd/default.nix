@@ -3,12 +3,12 @@ _: {
     (
       _final: prev:
       let
-        version = "2.9.4";
+        version = "2.9.5";
         src = prev.fetchFromGitHub {
           owner = "nix-community";
           repo = "nixd";
           tag = version;
-          hash = "sha256-iBoajmSfgWQ7dJGrL8I2qgK+TsS1lDTnGSTo/qwsfbc=";
+          hash = "sha256-7cq55AkDEtPomxevjrhgkjz0itKnwwcjeUAz0gI+yEY=";
         };
         pinSource = old: {
           inherit version src;
@@ -16,7 +16,9 @@ _: {
             changelog = "https://github.com/nix-community/nixd/releases/tag/${version}";
           };
         };
-        nixf = prev.nixf.overrideAttrs pinSource;
+        nixf = (prev.nixf.overrideAttrs pinSource).overrideAttrs (old: {
+          buildInputs = (old.buildInputs or [ ]) ++ [ prev.nixVersions.latest.libs.nix-flake ];
+        });
         nixt = prev.nixt.overrideAttrs pinSource;
       in
       {
