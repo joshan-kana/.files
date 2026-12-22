@@ -57,7 +57,7 @@ in
         protocol = "ssh-ng";
         sshUser = config.my.users.primary.name;
         sshKey = nixBuilderSecret;
-        publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtTdjam9ibXcrSUJ2NjdRanEK";
+        publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUltSDMwckd3cm82d0V2UTltQkhoZ1k3TExtbTdjam9ibXcrSUJ2NjdRanEK";
         system = "aarch64-darwin";
         maxJobs = 12;
       };
