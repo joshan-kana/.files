@@ -526,14 +526,6 @@ in
       };
     };
 
-  arc =
-    { pkgs, ... }:
-    lib.optionalAttrs isDarwin {
-      home = _: {
-        home.packages = [ pkgs.arc ];
-      };
-    };
-
   dia =
     { pkgs, ... }:
     lib.optionalAttrs isDarwin {
