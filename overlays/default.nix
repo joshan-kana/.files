@@ -14,6 +14,7 @@ _: {
     ./hypr-persist
     ./hyprland
     ./gimp
+    ./googlesans-flex
     ./gtksourceview
     ./x42-plugins
     ./easyeffects
@@ -70,6 +71,7 @@ _: {
     ./hermes-conduit-notifier
     ./hermes-desktop
     ./hermes-mobile-app-connector
+    ./tuned-mono
     ./matrix-bridges
     ./neodisk
     ./nowcaption

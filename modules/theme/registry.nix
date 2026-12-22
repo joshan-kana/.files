@@ -20,22 +20,29 @@ let
       };
     };
 
-    fonts =
-      let
-        font = {
-          package = pkgs.monaspace;
-          name = "Monaspace Neon Frozen";
-        };
-      in
-      {
-        serif = font;
-        sansSerif = font;
-        monospace = font;
-        emoji = {
-          package = pkgs.noto-fonts-color-emoji;
-          name = "Noto Color Emoji";
-        };
+    fonts = {
+      serif = {
+        package = pkgs.literata;
+        name = "Literata";
       };
+      sansSerif = {
+        package = pkgs.googlesans-flex;
+        name = "Google Sans Flex";
+      };
+      monospace = rec {
+        package = pkgs.tuned-mono {
+          texture = "Neon";
+          wght = 500;
+          wdth = 105;
+          slnt = 0;
+        };
+        name = package.familyName;
+      };
+      emoji = {
+        package = pkgs.noto-fonts-color-emoji;
+        name = "Noto Color Emoji";
+      };
+    };
   };
 
   variants = {
