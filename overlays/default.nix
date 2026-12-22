@@ -70,7 +70,7 @@ _: {
     ./hermes-conduit-notifier
     ./hermes-desktop
     ./hermes-mobile-app-connector
-    ./monaspace-tuned
+    ./tuned-mono
     ./matrix-bridges
     ./neodisk
     ./nowcaption
