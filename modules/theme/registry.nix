@@ -22,9 +22,14 @@ let
 
     fonts =
       let
-        font = {
-          package = pkgs.monaspace;
-          name = "Monaspace Neon Frozen";
+        font = rec {
+          package = pkgs.tuned-mono {
+            texture = "Neon";
+            wght = 530;
+            wdth = 104;
+            slnt = 0;
+          };
+          name = package.familyName;
         };
       in
       {
