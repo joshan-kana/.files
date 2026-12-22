@@ -1,0 +1,41 @@
+--- a/spotify_player/src/media_control.rs
++++ b/spotify_player/src/media_control.rs
+@@ -4,6 +4,7 @@
+     AlbumId, EpisodeId, Offset, PlayContextId, PlayableId, PlaylistId, ShowId, TrackId,
+ };
+ use souvlaki::MediaPosition;
++use souvlaki::SeekDirection;
+ use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+ 
+ use crate::state::{ContextId, Playback};
+@@ -102,6 +103,7 @@
+         hwnd,
+     };
+     let mut controls = MediaControls::new(config)?;
++    let seek_state = state.clone();
+ 
+     controls.attach(move |e| {
+         tracing::info!("Got a media control event: {e:?}");
+@@ -128,6 +130,22 @@
+                         .unwrap_or_default();
+                 }
+             }
++            MediaControlEvent::SeekBy(direction, duration) => {
++                let progress = seek_state.player.read().playback_progress();
++                if let (Some(progress), Ok(offset)) =
++                    (progress, chrono::Duration::from_std(duration))
++                {
++                    let target = match direction {
++                        SeekDirection::Forward => progress + offset,
++                        SeekDirection::Backward => {
++                            std::cmp::max(chrono::Duration::zero(), progress - offset)
++                        }
++                    };
++                    client_pub
++                        .send(ClientRequest::Player(PlayerRequest::SeekTrack(target)))
++                        .unwrap_or_default();
++                }
++            }
+             MediaControlEvent::Next => {
+                 client_pub
+                     .send(ClientRequest::Player(PlayerRequest::NextTrack))
