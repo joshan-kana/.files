@@ -1109,7 +1109,17 @@ in
                         lib.mkOption {
                           type = lib.types.numbers.between bounds.min bounds.max;
                           default =
-                            if mode == "glitch" && parameter == "intensity" then
+                            if mode == "monochrome" then
+                              lib.getAttr parameter {
+                                intensity = 1.0;
+                                shape = 0.0;
+                                color = 0.0;
+                                texture = 0.0;
+                                lines = 0.0;
+                                speed = 1.0;
+                                artifacts = 0.0;
+                              }
+                            else if mode == "glitch" && parameter == "intensity" then
                               0.25
                             else if mode == "glitch" && parameter == "shape" then
                               0.1
