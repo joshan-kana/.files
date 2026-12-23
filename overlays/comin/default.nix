@@ -8,7 +8,8 @@
 
 let
   inherit (lib.systems.elaborate system) isDarwin isLinux;
-  upstream = builtins.getFlake "github:nlewo/comin/51e20d80b237b405009ddeb8c19a648eb95737e0";
+  upstream = builtins.getFlake "github:nlewo/comin/fdc631cb98a9416440f9571205e1a3ce70178c4b";
+  version = "0.15.0";
   cominConfig = import "${upstream.outPath}/nix/comin-config.nix" { inherit config pkgs lib; };
 in
 {
@@ -28,9 +29,9 @@ in
     nixpkgs.overlays = [
       (final: _prev: {
         comin = upstream.packages.${final.stdenv.hostPlatform.system}.comin.overrideAttrs (old: {
-          version = "${old.version}-patched";
+          version = "${version}-patched";
           __intentionallyOverridingVersion = true;
-          ldflags = [ "-X github.com/nlewo/comin/cmd.version=${old.version}-patched" ];
+          ldflags = [ "-X github.com/nlewo/comin/cmd.version=${version}-patched" ];
 
           patches = (old.patches or [ ]) ++ [
             ../../patches/comin/allow-force-push.patch
@@ -45,7 +46,6 @@ in
           };
         });
       })
-      (import ./temporary.nix)
     ];
   }
   // lib.optionalAttrs isLinux {
