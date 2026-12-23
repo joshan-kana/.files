@@ -144,7 +144,7 @@ in
 
   options.my.serverApps.hermesAgent.approvalFamilyRules = lib.mkOption {
     type = lib.types.listOf lib.types.str;
-    default = [ "Merge GitHub pull request" ];
+    default = [ ];
     description = "Approval rule labels eligible for reusable approval within a working directory. Other rules retain exact-call approval.";
   };
 

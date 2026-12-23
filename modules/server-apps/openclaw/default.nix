@@ -98,7 +98,7 @@ in
 
   options.my.serverApps.openclaw.approvalFamilyRules = lib.mkOption {
     type = lib.types.listOf lib.types.str;
-    default = [ "Merge GitHub pull request" ];
+    default = [ ];
     description = "Approval rule labels eligible for reusable session approval within a working directory.";
   };
 
