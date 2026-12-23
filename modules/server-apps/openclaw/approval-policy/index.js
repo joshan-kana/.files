@@ -29,8 +29,44 @@ const PATH_FIELDS = {
 
 const COMMAND_FIELDS = {
   exec: ["command", "workdir"],
-  bash: ["command", "workdir"],
 };
+
+const MAX_SNAPSHOTS = 4096;
+const fullRunStarts = new Map();
+const preparedRuns = new Set();
+
+function bound(mapOrSet, limit) {
+  while (mapOrSet.size > limit) {
+    const first = mapOrSet.keys().next().value;
+    if (first === undefined) break;
+    mapOrSet.delete(first);
+  }
+}
+
+function sessionSnapshotKey(ctx) {
+  if (typeof ctx?.sessionKey === "string" && ctx.sessionKey) {
+    const agentId = typeof ctx?.agentId === "string" ? ctx.agentId : "";
+    return `session:${agentId}:${ctx.sessionKey}`;
+  }
+  if (typeof ctx?.sessionId === "string" && ctx.sessionId) {
+    return `sessionid:${ctx.sessionId}`;
+  }
+  return "";
+}
+
+function turnStartSnapshotKey(ctx) {
+  if (typeof ctx?.runId === "string" && ctx.runId) return `run:${ctx.runId}`;
+  return sessionSnapshotKey(ctx);
+}
+
+function isFullAtTurnStart(ctx) {
+  if (typeof ctx?.runId === "string" && ctx.runId) {
+    const runKey = `run:${ctx.runId}`;
+    if (fullRunStarts.has(runKey)) return fullRunStarts.get(runKey) === true;
+  }
+  const key = sessionSnapshotKey(ctx);
+  return key ? fullRunStarts.get(key) === true : false;
+}
 
 function collectStrings(value, output) {
   if (typeof value === "string") {
@@ -99,7 +135,7 @@ async function sessionPermissionMode(api, ctx) {
   const getSessionEntry = api?.runtime?.agent?.session?.getSessionEntryAsync;
   if (!sessionKey || typeof getSessionEntry !== "function") return undefined;
   try {
-    const lookup = { sessionKey };
+    const lookup = { sessionKey, readConsistency: "latest" };
     if (typeof ctx?.agentId === "string" && ctx.agentId) {
       lookup.agentId = ctx.agentId;
     }
@@ -115,6 +151,24 @@ async function sessionPermissionMode(api, ctx) {
 }
 
 export default function register(api) {
+  api.on("agent_turn_prepare", async (_event, ctx) => {
+    const runId = typeof ctx?.runId === "string" ? ctx.runId : "";
+    if (runId) {
+      if (preparedRuns.has(runId)) return;
+      preparedRuns.add(runId);
+      bound(preparedRuns, MAX_SNAPSHOTS);
+    }
+    const key = turnStartSnapshotKey(ctx);
+    if (!key) return;
+    const mode = await sessionPermissionMode(api, ctx);
+    fullRunStarts.set(key, mode === "full");
+    const sessionKey = sessionSnapshotKey(ctx);
+    if (sessionKey && sessionKey !== key) {
+      fullRunStarts.set(sessionKey, mode === "full");
+    }
+    bound(fullRunStarts, MAX_SNAPSHOTS);
+  });
+
   api.on(
     "before_tool_call",
     async (event, ctx) => {
@@ -130,10 +184,13 @@ export default function register(api) {
       const text = values.join("\n");
       if (!patterns.some((pattern) => pattern.test(text))) return;
 
-      // The session's recorded permission mode is authoritative. Explicit
-      // full access opts out of this custom policy; other modes, missing
-      // context, and unresolved session rows retain the configured approvals.
-      if ((await sessionPermissionMode(api, ctx)) === "full") return;
+      // A saved "full" mode removes this custom approval only when the run
+      // started full and the session is still full. Codex/CLI active turns
+      // retain old permissions until the next turn, so a mid-turn change must
+      // not broaden the current turn; leaving full restores approvals at once.
+      const startedFull = isFullAtTurnStart(ctx);
+      const mode = await sessionPermissionMode(api, ctx);
+      if (mode === "full" && startedFull) return;
 
       return {
         requireApproval: {

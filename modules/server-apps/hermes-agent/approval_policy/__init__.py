@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shlex
+from collections.abc import Mapping
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -33,149 +34,187 @@ PATH_FIELDS = {
 
 PERMISSION_MODES = ("read-only", "read-write")
 DEFAULT_MODE = "read-write"
-# Fail-closed allowlist for strict read-only sessions. Everything else,
-# including shell execution, file mutation, process control, browser
-# automation, untrusted MCP/plugin tools, and delegation, is blocked unless
-# Hermes' native trusted readOnlyHint metadata permits a specific MCP tool.
-READ_ONLY_TOOLS = frozenset(
-    {
-        "clarify",
-        "desktop_preview",
-        "kanban_attachments",
-        "kanban_list",
-        "kanban_show",
-        "read_file",
-        "read_terminal",
-        "read_window_below",
-        "search_files",
-        "session_search",
-        "skill_view",
-        "skills_list",
-        "video_analyze",
-        "vision_analyze",
-        "web_extract",
-        "web_search",
-        "x_search",
-    }
-)
+MODE_KEY = "agent_permission_mode"
+
+
+def _open_store():
+    from persistence_assembly import open_persistence, profile_scope
+
+    return open_persistence(profile_scope())
+
+
+def _resolve_identity(store, session_id):
+    """Return ``(conversation_id, problem)`` using the native prompt-cache scope rule.
+
+    Compression lineage root, then the tool-source rotation root when the session
+    is its own compression root. Lookup failures are uncertainty, not a new identity.
+    """
+    if not isinstance(session_id, str) or not session_id.strip():
+        return "", "session identity unavailable"
+    sid = session_id.strip()
+    try:
+        lineage = store.lineage.lineage(sid)
+    except Exception:
+        return "", "session lineage unavailable"
+    root = lineage[0] if isinstance(lineage, (list, tuple)) and lineage else None
+    if not isinstance(root, str) or not root:
+        root = None
+    if root == sid:
+        try:
+            rotated = store.lineage.tool_rotation_root(sid)
+        except Exception:
+            return "", "session rotation identity unavailable"
+        if isinstance(rotated, str) and rotated:
+            root = rotated
+    return root or sid, ""
+
+
+def _read_mode(store, conversation_id):
+    """Return ``(mode, problem)`` from the conversation root's native row."""
+    if not conversation_id:
+        return "read-only", "session identity unavailable"
+    try:
+        row = store.sessions.get(conversation_id)
+    except Exception:
+        return "read-only", "permission mode state unavailable"
+    if row is None:
+        return "read-only", "session row unavailable"
+    if getattr(row, "model_config_corrupt", False):
+        return "read-only", "permission mode state corrupt"
+    config = getattr(row, "model_config", None)
+    if not isinstance(config, Mapping):
+        return "read-only", "permission mode state unavailable"
+    value = config.get(MODE_KEY)
+    if value is None:
+        parent_id = getattr(row, "parent_session_id", None)
+        lineage_kind = getattr(row, "lineage_kind", None)
+        kind = getattr(lineage_kind, "value", lineage_kind)
+        if parent_id and (not kind or kind == "none"):
+            try:
+                parent = store.sessions.get(parent_id)
+            except Exception:
+                parent = None
+            if parent is None:
+                return "read-only", "session lineage unavailable"
+        return DEFAULT_MODE, ""
+    if isinstance(value, str) and value in PERMISSION_MODES:
+        return value, ""
+    logger.warning("unknown stored permission mode; restricting session")
+    return "read-only", "unknown stored permission mode"
+
+
+def _write_mode(store, conversation_id, mode):
+    """Persist *mode* on the conversation root row; returns an error string or None."""
+    if not conversation_id:
+        return "session identity unavailable"
+    try:
+        row = store.sessions.get(conversation_id)
+    except Exception:
+        return "permission mode state unavailable"
+    if row is None:
+        return "session row unavailable"
+    if getattr(row, "model_config_corrupt", False):
+        return "permission mode state corrupt"
+    patch = {MODE_KEY: "read-only" if mode == "read-only" else None}
+    try:
+        store.sessions.patch_model_config(conversation_id, patch)
+    except Exception as exc:
+        return str(exc)
+    actual, problem = _read_mode(store, conversation_id)
+    if problem or actual != mode:
+        return problem or "permission mode did not persist"
+    return None
+
+
+def _yolo_live(session_key="", session_id=""):
+    """Whether Hermes' native full-access bypass is active in this process."""
+    try:
+        from approval import gate
+    except Exception:
+        return False
+    try:
+        if getattr(gate, "_YOLO_MODE_FROZEN", False):
+            return True
+        for key in (session_key, session_id):
+            if isinstance(key, str) and key and gate.is_session_yolo_enabled(key):
+                return True
+        return bool(gate.is_current_session_yolo_enabled())
+    except Exception:
+        return False
+
+
+def _read_saved_yolo(store, session_id, conversation_id):
+    """Return ``(saved, problem)`` for persisted native YOLO on this session."""
+    saved = False
+    problem = ""
+    identity = conversation_id
+    if not identity and isinstance(session_id, str) and session_id.strip():
+        identity, identity_problem = _resolve_identity(store, session_id)
+        if identity_problem:
+            return False, f"persisted YOLO state unavailable ({identity_problem})"
+    if identity:
+        try:
+            tip = store.lineage.tip(identity) or identity
+            row = store.sessions.get(tip)
+        except Exception:
+            row = None
+            problem = "persisted YOLO state unavailable"
+        else:
+            config = getattr(row, "model_config", None) if row is not None else None
+            if isinstance(config, Mapping) and bool(config.get("yolo_mode")):
+                saved = True
+    if isinstance(session_id, str) and session_id.strip():
+        try:
+            entry = store.routing.routing_entry_for_session(session_id.strip())
+        except Exception:
+            entry = None
+            problem = "persisted YOLO state unavailable"
+        if isinstance(entry, Mapping):
+            toggle = entry.get("yolo_toggle")
+            if toggle is True or ("yolo_toggle" not in entry and entry.get("yolo") is True):
+                saved = True
+    return saved, problem
+
+
+def _is_read_only_tool(tool_name, args):
+    """Read-only gate: native no-effect classification plus read-only MCP hints.
+
+    This is a tool-call gate, not an OS or credential isolation boundary.
+    """
+    if tool_name == "desktop_preview":
+        # Mixed-action desktop tool: only its read action is read-only.
+        return isinstance(args, Mapping) and args.get("action") == "read"
+    if tool_name == "kanban_list":
+        # Handler runs recompute_ready, which can promote/wake tasks in the board DB.
+        return False
+    try:
+        from tools.results import tool_may_have_side_effect
+
+        if not tool_may_have_side_effect(tool_name):
+            return True
+    except Exception:
+        return False
+    return _trusted_mcp_read_only(tool_name)
 
 
 def _trusted_mcp_read_only(tool_name):
-    """Allow Hermes' native readOnlyHint only for trusted MCP servers."""
+    """Use native public retry-safety classification for trusted MCP readOnlyHint tools."""
     try:
-        from tools.mcp.models import _resolve_server_key, get_runtime_store
-        from tools.mcp.policy import _tool_is_read_only
+        from tools.mcp import get_runtime_store
+        from tools.mcp.policy import RetrySafety, classify_retry_safety
         from tools.mcp.schema import mcp_prefixed_tool_name
 
         store = get_runtime_store()
         server_name = store.tool_server_names.get(tool_name)
         if not server_name:
             return False
-        hints = store.tool_read_only_hints.get(_resolve_server_key(server_name), {})
-        return any(
-            read_only is True and mcp_prefixed_tool_name(server_name, raw_name) == tool_name and _tool_is_read_only(server_name, raw_name)
-            for raw_name, read_only in hints.items()
-        )
+        for hints in store.tool_read_only_hints.values():
+            for raw_name in hints:
+                if mcp_prefixed_tool_name(server_name, raw_name) == tool_name:
+                    return classify_retry_safety(server_name, raw_name) is RetrySafety.SAFE_READ_ONLY
+        return False
     except Exception:
         return False
-
-
-def _is_read_only_tool(tool_name):
-    """Return whether *tool_name* is allowed under strict read-only mode."""
-    return tool_name in READ_ONLY_TOOLS or _trusted_mcp_read_only(tool_name)
-
-
-def _mode_key(conversation_id):
-    """Return the plugin-state key for one compression-stable conversation."""
-    digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()
-    return f"mode:{digest}"
-
-
-def _lineage_identity(session_id):
-    """Resolve a physical session id to its conversation root.
-
-    Returns ``(conversation_id, problem)``. A missing row is a genuinely new
-    session and keeps its id; an unavailable store or lineage lookup is
-    unknown and fails closed instead of masquerading as a new conversation.
-    """
-    try:
-        from persistence_assembly import open_persistence, profile_scope
-
-        store = open_persistence(profile_scope())
-    except Exception:
-        return "", "session store unavailable"
-    try:
-        try:
-            session = store.sessions.get(session_id)
-        except Exception:
-            return "", "session identity unavailable"
-        if session is None:
-            return session_id, ""
-        try:
-            lineage = store.lineage.lineage(session_id)
-        except Exception:
-            return "", "session lineage unavailable"
-        root = lineage[0] if isinstance(lineage, (list, tuple)) and lineage else None
-        return (root if isinstance(root, str) and root else session_id), ""
-    finally:
-        store.close()
-
-
-def _resolve_conversation_id(conversation_id, session_id=""):
-    """Return ``(conversation_id, problem)`` for a hook context."""
-    if isinstance(conversation_id, str) and conversation_id.strip():
-        return conversation_id.strip(), ""
-    sid = session_id.strip() if isinstance(session_id, str) else ""
-    if not sid:
-        return "", "session identity unavailable"
-    return _lineage_identity(sid)
-
-
-def _conversation_identity(session_agent, session_id=""):
-    """Return ``(conversation_id, problem)`` for a command context."""
-    if session_agent is not None:
-        try:
-            from agent.prompt_cache_scope import conversation_id
-
-            value = conversation_id(session_agent)
-            if isinstance(value, str) and value:
-                return value, ""
-        except Exception:
-            pass
-    return _resolve_conversation_id("", session_id)
-
-
-def _native_yolo_active(session_key=""):
-    """Return whether Hermes' native full-access bypass is active."""
-    try:
-        from approval import gate
-
-        if getattr(gate, "_YOLO_MODE_FROZEN", False):
-            return True
-        if isinstance(session_key, str) and session_key:
-            return bool(gate.is_session_yolo_enabled(session_key))
-        return bool(gate.is_current_session_yolo_enabled())
-    except Exception:
-        return False
-
-
-def _stored_mode(state, conversation_id):
-    """Return ``(mode, problem)``; unavailable/unknown state restricts access."""
-    if not conversation_id:
-        return "read-only", "session identity unavailable"
-    if state is None:
-        return "read-only", "permission mode state unavailable"
-    try:
-        value = state.get(_mode_key(conversation_id))
-    except Exception as exc:
-        logger.warning("permission mode state unavailable; restricting session: %s", exc)
-        return "read-only", "permission mode state unavailable"
-    if value is None:
-        return DEFAULT_MODE, ""
-    if isinstance(value, str) and value in PERMISSION_MODES:
-        return value, ""
-    logger.warning("unknown stored permission mode; restricting session")
-    return "read-only", "unknown stored permission mode"
 
 
 def _session_cwd(kwargs):
@@ -228,126 +267,170 @@ def _resolved_paths(tool_name, args, cwd):
     return paths
 
 
-def _approve(tool_name, args, state=None, **kwargs):
+def _approve(tool_name, args, **kwargs):
     """Request approval, or block mutations under strict read-only mode."""
-    if _native_yolo_active():
-        return None
+    args = args if isinstance(args, Mapping) else {}
+    store = None
+    try:
+        try:
+            store = _open_store()
+        except Exception:
+            store = None
 
-    conversation_id, identity_problem = _resolve_conversation_id(kwargs.get("conversation_id"), kwargs.get("session_id"))
-    mode, problem = _stored_mode(state, conversation_id)
-    problem = problem or identity_problem
-    if mode == "read-only" and not _is_read_only_tool(tool_name):
-        if problem:
+        session_id = kwargs.get("session_id", "")
+        conversation_id = kwargs.get("conversation_id", "")
+        if isinstance(conversation_id, str) and conversation_id.strip():
+            conversation_id = conversation_id.strip()
+            identity_problem = ""
+        elif store is not None:
+            conversation_id, identity_problem = _resolve_identity(store, session_id)
+        else:
+            conversation_id, identity_problem = "", "session store unavailable"
+
+        saved_yolo = False
+        if store is not None and conversation_id:
+            saved_yolo, _ = _read_saved_yolo(store, session_id, conversation_id)
+        if _yolo_live(kwargs.get("session_key", ""), session_id) or saved_yolo:
+            return None
+
+        if store is None:
+            mode, problem = "read-only", "permission mode state unavailable"
+        else:
+            mode, problem = _read_mode(store, conversation_id)
+            problem = identity_problem or problem
+
+        if mode == "read-only" and not _is_read_only_tool(tool_name, args):
+            if problem:
+                return {
+                    "action": "block",
+                    "message": (
+                        f"Blocked: session permission mode could not be verified ({problem}); "
+                        f"{tool_name} is not allowed while restricted to read-only access."
+                    ),
+                }
             return {
                 "action": "block",
                 "message": (
-                    f"Blocked: session permission mode could not be verified ({problem}); "
-                    f"{tool_name} is not allowed while restricted to read-only access."
+                    f"Blocked by this session's read-only permission mode: {tool_name} is not allowed. "
+                    "Read-only investigation tools remain available; the operator can switch the session "
+                    "to read-write with /permission read-write."
                 ),
             }
-        return {
-            "action": "block",
-            "message": (
-                f"Blocked by this session's read-only permission mode: {tool_name} is not allowed. "
-                "Read-only investigation tools remain available; the operator can switch the session "
-                "to read-write with /permission read-write."
-            ),
-        }
 
-    fields = TOOL_FIELDS.get(tool_name)
-    if not fields:
+        fields = TOOL_FIELDS.get(tool_name)
+        if not fields:
+            return None
+        values = [value for field in fields if isinstance((value := args.get(field)), str)]
+        if not values:
+            return None
+        cwd = _session_cwd(kwargs)
+        if isinstance(cwd, str) and cwd:
+            for path in (cwd, *_resolved_paths(tool_name, args, cwd)):
+                if path and path not in values:
+                    values.append(path)
+        text = "\n".join(values)
+        for pattern in PATTERNS:
+            if pattern.search(text):
+                rule = hashlib.sha256(f"{tool_name}:{text}".encode()).hexdigest()[:16]
+                return {
+                    "action": "approve",
+                    "message": f"Tool call requires manual approval: {text[:2000]}",
+                    "rule_key": f"agent-approval-policy:{rule}",
+                }
         return None
-    args = args if isinstance(args, dict) else {}
-    values = [value for field in fields if isinstance((value := args.get(field)), str)]
-    if not values:
-        return None
-    cwd = _session_cwd(kwargs)
-    if isinstance(cwd, str) and cwd:
-        for path in (cwd, *_resolved_paths(tool_name, args, cwd)):
-            if path and path not in values:
-                values.append(path)
-    text = "\n".join(values)
-    for pattern in PATTERNS:
-        if pattern.search(text):
-            rule = hashlib.sha256(f"{tool_name}:{text}".encode()).hexdigest()[:16]
-            return {
-                "action": "approve",
-                "message": f"Tool call requires manual approval: {text[:2000]}",
-                "rule_key": f"agent-approval-policy:{rule}",
-            }
-    return None
+    finally:
+        if store is not None:
+            try:
+                store.close()
+            except Exception:
+                pass
 
 
-def approve(tool_name, args, **kwargs):
-    """Request approval for matching tool arguments."""
-    return _approve(tool_name, args, **kwargs)
-
-
-def _permission_command(raw_args, *, state=None, session_agent=None, session_id="", session_key="", **_kwargs):
+def _permission_command(raw_args, *, session_id="", session_key="", **_kwargs):
     arg = (raw_args or "").strip().lower()
-    conversation_id, identity_problem = _conversation_identity(session_agent, session_id)
-    if identity_problem or not conversation_id:
-        return f"Cannot verify this session's identity ({identity_problem or 'missing identity'}); nothing changed."
+    try:
+        store = _open_store()
+    except Exception:
+        return "Cannot verify this session's permission state (session store unavailable); nothing changed."
+    try:
+        conversation_id, identity_problem = _resolve_identity(store, session_id)
+        if identity_problem:
+            return f"Cannot verify this session's identity ({identity_problem}); nothing changed."
+        mode, mode_problem = _read_mode(store, conversation_id)
+        live_yolo = _yolo_live(session_key, session_id)
+        saved_yolo, yolo_problem = _read_saved_yolo(store, session_id, conversation_id)
+        yolo = live_yolo or saved_yolo
 
-    yolo = _native_yolo_active(session_key or session_id)
-    if arg in ("", "status", "show", "current"):
-        mode, problem = _stored_mode(state, conversation_id)
-        effective = "full (native YOLO)" if yolo else mode
-        parts = [f"Effective permission mode: {effective}."]
+        if arg in ("", "status"):
+            parts = []
+            if live_yolo:
+                parts.append("Effective permission mode: full (native YOLO is active).")
+            elif saved_yolo:
+                parts.append(
+                    "Full access (native YOLO) is saved for this session and will be restored "
+                    "on the next turn; use /yolo to leave full access."
+                )
+            else:
+                parts.append(f"Effective permission mode: {mode}.")
+            if mode_problem:
+                parts.append(f"Recorded permission mode could not be verified ({mode_problem}).")
+            elif yolo:
+                parts.append(f"Recorded session mode: {mode}.")
+            if yolo_problem:
+                parts.append(f"{yolo_problem}.")
+            return " ".join(parts)
+
+        if arg == "full":
+            return "Full access is controlled by the native /yolo command for this session; use /yolo to toggle it. Nothing changed."
+
+        if arg == "review":
+            return (
+                "Review & validate is not an in-session Hermes mode: it requires a separately "
+                "isolated terminal backend/profile (for example rootless Docker or a remote "
+                "sandbox backend) with disposable scratch and no forwarded production credentials; "
+                "switching to one is an operator setup decision. Nothing changed."
+            )
+
+        if arg not in ("read-only", "read-write"):
+            return "Usage: /permission [status|read-only|read-write]. Full access uses the native /yolo command."
+
+        if yolo_problem:
+            return f"Cannot verify native YOLO state ({yolo_problem}); nothing changed."
         if yolo:
-            parts.append(f"Recorded session mode: {mode}; use /yolo to leave full access.")
-        if problem:
-            parts.append(f"{problem}.")
-        return " ".join(parts)
+            return (
+                "Native YOLO full access is active or saved for this session; use /yolo to leave "
+                "full access before changing the /permission mode. Nothing changed."
+            )
+        if mode_problem:
+            return f"Cannot update this session's permission mode ({mode_problem}); nothing changed."
 
-    if yolo and arg in ("read-only", "readonly", "strict", "read-write", "readwrite", "default", "reset"):
-        return (
-            "Native YOLO full access is active for this session; use /yolo to leave full access "
-            "before changing the /permission mode. Nothing changed."
-        )
-
-    if arg in ("read-only", "readonly", "strict"):
-        if state is None:
-            return "Permission mode state is unavailable; nothing changed."
-        try:
-            state.set(_mode_key(conversation_id), "read-only")
-        except Exception as exc:
-            return f"Could not set permission mode: {exc}"
-        return (
-            "Permission mode for this session: read-only. Non-read tools and shell/process execution "
-            "are blocked until the operator switches back to read-write."
-        )
-
-    if arg in ("read-write", "readwrite", "default", "reset"):
-        if state is None:
-            return "Permission mode state is unavailable; nothing changed."
-        try:
-            state.set(_mode_key(conversation_id), None)
-        except Exception as exc:
-            return f"Could not set permission mode: {exc}"
+        write_problem = _write_mode(store, conversation_id, arg)
+        if write_problem:
+            return f"Could not set permission mode ({write_problem}); nothing changed."
+        if arg == "read-only":
+            return (
+                "Permission mode for this session: read-only. Non-read tools and shell/process execution "
+                "are blocked until the operator switches back to read-write."
+            )
         return "Permission mode for this session: read-write. Configured approval rules apply."
-
-    if arg in ("full", "yolo", "yolo-mode"):
-        return "Full access is controlled by the native /yolo command for this session; use /yolo to toggle it. Nothing changed."
-
-    if arg in ("review", "review-and-validate", "review-validate"):
-        return "Review & validate requires an isolated Hermes terminal backend/profile and is not an in-session mode; nothing changed."
-
-    return "Usage: /permission [status|read-only|read-write]. Full access uses the native /yolo command."
+    finally:
+        try:
+            store.close()
+        except Exception:
+            pass
 
 
 def register(ctx):
     """Register the native pre-tool approval hook and permission command."""
-    state = getattr(ctx, "state", None)
     ctx.register_hook(
         "pre_tool_call",
-        lambda tool_name, args, **kwargs: _approve(tool_name, args, state=state, **kwargs),
+        lambda tool_name, args, **kwargs: _approve(tool_name, args, **kwargs),
     )
     register_command = getattr(ctx, "register_command", None)
     if register_command is not None:
         register_command(
             "permission",
-            lambda raw_args, **kwargs: _permission_command(raw_args, state=state, **kwargs),
+            lambda raw_args, **kwargs: _permission_command(raw_args, **kwargs),
             description="Show or set this session's permission mode",
             args_hint="[status|read-only|read-write]",
             argument_mode="text",
