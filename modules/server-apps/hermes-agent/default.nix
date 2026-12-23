@@ -28,9 +28,9 @@ let
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
-  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
+  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|(?![A-Za-z0-9_.-]))";
   hermesStateDir = config.systemd.services.hermes-agent.environment.HERMES_HOME;
-  hermesStateDirPath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$(?:HERMES_HOME|\\{HERMES_HOME\\})|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})";
+  hermesStateDirPath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$(?:HERMES_HOME|\\{HERMES_HOME\\})|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)}|\\$(?:HOME|\\{HOME\\})/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})";
   hermesStatePath = "${hermesStateDirPath}/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
   hermesControlFile = "(?:^|[/\\s'\"=:>])(?:config\\.yaml|state\\.db)\\b";
 
@@ -125,7 +125,7 @@ in
       ];
       "Primary user secret paths" = [
         secretsPath
-        "\\.ssh/(?:agent|authorized_keys|id_)\\b"
+        "\\.ssh/(?:agent|authorized_keys2?|id_[A-Za-z0-9._-]+)(?![A-Za-z0-9._-])"
         "${hermesStateDirPath}(?:/|(?![A-Za-z0-9_.-]))"
       ];
       "Hermes control-state edits" = [
