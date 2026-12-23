@@ -117,20 +117,20 @@ def _read_mode(state, conversation_id):
 
 
 def _write_mode(state, conversation_id, mode):
-    """Persist *mode* in plugin-owned state; returns an error string or None."""
+    """Persist *mode*; returns ``(error, uncertain)``."""
     if not conversation_id:
-        return "session identity unavailable"
+        return "session identity unavailable", False
     problem = _ensure_state(state)
     if problem:
-        return problem
+        return problem, False
     try:
         state.set(_mode_key(conversation_id), "read-only" if mode == "read-only" else None)
     except Exception as exc:
-        return str(exc)
+        return str(exc), True
     actual, problem = _read_mode(state, conversation_id)
     if problem or actual != mode:
-        return problem or "permission mode did not persist"
-    return None
+        return (problem or "permission mode did not persist"), True
+    return None, False
 
 
 def _live_yolo_active_now():
@@ -345,7 +345,19 @@ def _approve(tool_name, args, state=None, **kwargs):
     return None
 
 
-def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
+def _single_principal_source(source):
+    """Gateway session contains one principal (local/CLI sources have no source)."""
+    if source is None:
+        return True
+    try:
+        from gateway.session import is_single_principal_session
+
+        return bool(is_single_principal_session(source))
+    except Exception:
+        return False
+
+
+def _permission_command(raw_args, *, state=None, session_id="", session_key="", source=None, **_kwargs):
     arg = (raw_args or "").strip().lower()
     if not isinstance(session_id, str) or not session_id.strip():
         return (
@@ -380,8 +392,9 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 state_path = getattr(state, "path", None)
                 if state_path is not None:
                     parts.append(
-                        f"Recovery: restore {state_path} or have the operator remove its plugin "
-                        "data directory to reset permission state explicitly."
+                        f"Recovery: restore {state_path} if available first. Only if a full reset is "
+                        "intended, the operator can remove its plugin data directory, which resets all "
+                        "saved session permissions to the read-write default, not only this chat."
                     )
             elif live_yolo or saved_yolo:
                 parts.append(f"Recorded session mode: {mode}.")
@@ -413,11 +426,23 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         if mode_problem:
             return (
                 f"Cannot update this session's permission mode ({mode_problem}); nothing changed. "
-                "Restore the plugin state file or have the operator reset it explicitly."
+                "Restore the plugin state file first; only if a full reset is intended may the operator "
+                "remove its data directory, which resets all saved session permissions to read-write defaults."
             )
 
-        write_problem = _write_mode(state, conversation_id, arg)
+        if arg == "read-write" and mode == "read-only" and not _single_principal_source(source):
+            return (
+                "Cannot switch to read-write in a shared session; widening is limited to single-principal "
+                "sessions. Nothing changed."
+            )
+
+        write_problem, uncertain = _write_mode(state, conversation_id, arg)
         if write_problem:
+            if uncertain:
+                return (
+                    f"Could not confirm permission mode change ({write_problem}); the change may have been "
+                    "saved. Check /permission status before retrying."
+                )
             return f"Could not set permission mode ({write_problem}); nothing changed."
         if arg == "read-only":
             return (
