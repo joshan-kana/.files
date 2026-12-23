@@ -15,6 +15,7 @@ let
   openclawUser = "openclaw";
   openclawStateDir = "${server.storage.appData.root}/openclaw";
   openclawConfigFile = "${openclawStateDir}/openclaw.json";
+  openclawStateDirPath = "(?:${lib.strings.escapeRegex openclawStateDir}|~/${lib.strings.escapeRegex (baseNameOf openclawStateDir)})";
   secretsName = lib.strings.escapeRegex (baseNameOf config.my.secretsDir);
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
@@ -78,6 +79,7 @@ in
       "Primary user secret paths" = [
         secretsPath
         "\\.ssh/(?:agent|authorized_keys|id_)\\b"
+        "${openclawStateDirPath}(?:/|\\b)"
       ];
     };
     description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";

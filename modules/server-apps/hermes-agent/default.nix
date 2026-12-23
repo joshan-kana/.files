@@ -30,7 +30,8 @@ let
 
   secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
   hermesStateDir = config.systemd.services.hermes-agent.environment.HERMES_HOME;
-  hermesStatePath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$HERMES_HOME|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
+  hermesStateDirPath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$HERMES_HOME|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})";
+  hermesStatePath = "${hermesStateDirPath}/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
 
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
     Host * !github.com !ssh.github.com
@@ -124,6 +125,7 @@ in
       "Primary user secret paths" = [
         secretsPath
         "\\.ssh/(?:agent|authorized_keys|id_)\\b"
+        "${hermesStateDirPath}(?:/|\\b)"
       ];
       "Hermes control-state edits" = [
         "\\bapprovals\\b"
