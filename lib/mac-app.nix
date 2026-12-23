@@ -4,6 +4,7 @@
   release,
   url,
   appName,
+  installName ? appName,
   homepage,
   license,
   unpacker ? prev.undmg,
@@ -28,9 +29,9 @@ prev.stdenvNoCC.mkDerivation (
       mkdir -p "$out/Applications"
       app="$(find . -type d -name '${appName}' -print -quit)"
       test -n "$app"
-      cp -R "$app" "$out/Applications/"
+      cp -R "$app" "$out/Applications/${installName}"
       mkdir -p "$out/bin"
-      printf '#!/bin/sh\nexec /usr/bin/open -a "%s/Applications/${appName}" --args "$@"\n' "$out" > "$out/bin/${pname}"
+      printf '#!/bin/sh\nexec /usr/bin/open -a "%s/Applications/${installName}" --args "$@"\n' "$out" > "$out/bin/${pname}"
       chmod +x "$out/bin/${pname}"
       runHook postInstall
     '';

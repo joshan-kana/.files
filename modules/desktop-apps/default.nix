@@ -443,11 +443,19 @@ in
     };
   };
 
-  conduitDesktop = _: {
+  hermesConduit = _: {
     home = _: {
       home.packages = [ pkgs.hermes-conduit-desktop ];
     };
   };
+
+  conduitDesktop =
+    _:
+    lib.optionalAttrs (isDarwin || (isLinux && isx86_64)) {
+      home = _: {
+        home.packages = [ pkgs.conduit-desktop ];
+      };
+    };
 
   bambuStudio = { pkgs, ... }: {
     home = _: {
