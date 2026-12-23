@@ -35,7 +35,8 @@ PERMISSION_MODES = ("read-only", "read-write")
 DEFAULT_MODE = "read-write"
 # Fail-closed allowlist for strict read-only sessions. Everything else,
 # including shell execution, file mutation, process control, browser
-# automation, MCP/plugin tools, and delegation, is blocked.
+# automation, untrusted MCP/plugin tools, and delegation, is blocked unless
+# Hermes' native trusted readOnlyHint metadata permits a specific MCP tool.
 READ_ONLY_TOOLS = frozenset(
     {
         "clarify",
