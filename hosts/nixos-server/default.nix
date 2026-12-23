@@ -16,6 +16,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
   ];
 
   my = {
+    users.primary.name = "ops";
     scopes.nix.builders.server.enable = false;
     scopes.networking.tailscaleClient.enable = false;
     scopes.serverApps.enable = true;
