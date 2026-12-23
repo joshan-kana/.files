@@ -125,8 +125,8 @@ in
       ];
       "Primary user secret paths" = [
         secretsPath
-        "\\.ssh/(?:agent|authorized_keys2?|id_[A-Za-z0-9._-]+)(?![A-Za-z0-9._-])"
-        "${hermesStateDirPath}(?:/|(?![A-Za-z0-9_.-]))"
+        "\\.ssh/(?:config|agent|authorized_keys2?|id_[A-Za-z0-9._-]+)(?![A-Za-z0-9._-])"
+        "${hermesStateDirPath}(?!/(?:cache|logs)(?:/|$))(?:/|(?![A-Za-z0-9_.-]))"
       ];
       "Hermes control-state edits" = [
         "\\bapprovals\\b"
