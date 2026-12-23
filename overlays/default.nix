@@ -33,6 +33,7 @@ _: {
     ./chatgpt
     ./chatgpt-shell-mcp
     ./bambu-studio
+    ./clawcontrol
     ./cryptomator
     ./hammerspoon
     ./karabiner-elements
