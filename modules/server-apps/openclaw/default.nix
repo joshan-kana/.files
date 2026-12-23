@@ -15,13 +15,13 @@ let
   openclawUser = "openclaw";
   openclawStateDir = "${server.storage.appData.root}/openclaw";
   openclawConfigFile = "${openclawStateDir}/openclaw.json";
-  openclawStateDirPath = "(?:${lib.strings.escapeRegex openclawStateDir}|\\$(?:OPENCLAW_STATE_DIR|\\{OPENCLAW_STATE_DIR\\}))";
+  openclawStateDirPath = "(?:${lib.strings.escapeRegex openclawStateDir}|\\$(?:OPENCLAW_STATE_DIR|\\{OPENCLAW_STATE_DIR\\})|~|\\$(?:HOME|\\{HOME\\}))";
   secretsName = lib.strings.escapeRegex (baseNameOf config.my.secretsDir);
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
-  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
+  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|(?![A-Za-z0-9_.-]))";
   openclawConfigName = lib.strings.escapeRegex (baseNameOf openclawConfigFile);
-  openclawConfigPath = "(?:${lib.strings.escapeRegex openclawConfigFile}|~/${openclawConfigName}|\\$(?:OPENCLAW_CONFIG_PATH|\\{OPENCLAW_CONFIG_PATH\\}))(?![A-Za-z0-9_.-])";
+  openclawConfigPath = "(?:${lib.strings.escapeRegex openclawConfigFile}|~/${openclawConfigName}|\\$(?:HOME|\\{HOME\\})/${openclawConfigName}|\\$(?:OPENCLAW_CONFIG_PATH|\\{OPENCLAW_CONFIG_PATH\\}))(?![A-Za-z0-9_.-])";
   openclawControlFile = "(?:^|[/\\s'\"=:>])${openclawConfigName}\\b";
 
   openclawPackage = pkgs.openclaw-gateway;
@@ -81,7 +81,7 @@ in
       ];
       "Primary user secret paths" = [
         secretsPath
-        "\\.ssh/(?:agent|authorized_keys|id_)\\b"
+        "\\.ssh/(?:agent|authorized_keys2?|id_[A-Za-z0-9._-]+)(?![A-Za-z0-9._-])"
         "${openclawStateDirPath}(?:/|(?![A-Za-z0-9_.-]))"
       ];
       "OpenClaw control-state edits" = [
