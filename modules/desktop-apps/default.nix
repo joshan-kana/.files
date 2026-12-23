@@ -584,6 +584,14 @@ in
     };
   };
 
+  scarf =
+    _:
+    lib.optionalAttrs isDarwin {
+      home = _: {
+        home.packages = [ pkgs.scarf ];
+      };
+    };
+
   openclaw =
     _:
     lib.optionalAttrs isDarwin {
