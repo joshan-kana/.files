@@ -3,14 +3,19 @@ _: {
     (final: prev: {
       gh-dash = prev.gh-dash.overrideAttrs (
         finalAttrs: old: {
-          version = "4.27.0";
+          version = "4.28.0";
           src = final.fetchFromGitHub {
             owner = "dlvhdr";
             repo = "gh-dash";
             rev = "v${finalAttrs.version}";
-            hash = "sha256-1P0QuGBrOqdgFDZYrcEH4vxOB5lPt5aWP7pXUaJbsgk=";
+            hash = "sha256-Vn3zV6N6HN7cBiTCf5gqaL6wr8mxEJKAMMBjbZTammc=";
           };
-          vendorHash = "sha256-edFzZpM1DIwFnMLQlOuh5c8CFzYm3X2YheGFDgOLZ0I=";
+          vendorHash = "sha256-KtX46koRoAJxhCRWO93BYW3CirpV4BJFATM03CAB83Y=";
+          # The UI tests infer the repository name from the checkout directory.
+          postUnpack = (old.postUnpack or "") + ''
+            mv source gh-dash
+            sourceRoot=gh-dash
+          '';
           passthru = (old.passthru or { }) // {
             autoUpdate = false;
           };

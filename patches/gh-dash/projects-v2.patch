@@ -1,5 +1,5 @@
 diff --git a/internal/config/parser.go b/internal/config/parser.go
-index f8b1cc5..c4de2c5 100644
+index 2b6e3bc..7a5d963 100644
 --- a/internal/config/parser.go
 +++ b/internal/config/parser.go
 @@ -148,6 +148,19 @@ type ColumnConfig struct {
@@ -22,7 +22,7 @@ index f8b1cc5..c4de2c5 100644
  type PrsLayoutConfig struct {
  	UpdatedAt    ColumnConfig `yaml:"updatedAt,omitempty"`
  	CreatedAt    ColumnConfig `yaml:"createdAt,omitempty"`
-@@ -182,8 +195,9 @@ type IssuesLayoutConfig struct {
+@@ -183,8 +196,9 @@ type IssuesLayoutConfig struct {
  }
  
  type LayoutConfig struct {
@@ -389,7 +389,7 @@ index 0000000..3179532
 +	}
 +}
 diff --git a/internal/data/prapi.go b/internal/data/prapi.go
-index c77c62a..c1aebcb 100644
+index 6439b4a..a4bf4fd 100644
 --- a/internal/data/prapi.go
 +++ b/internal/data/prapi.go
 @@ -27,6 +27,7 @@ type SuggestedReviewer struct {
@@ -493,9 +493,9 @@ index c77c62a..c1aebcb 100644
 +}
 +
  type LastCommitStatus struct {
- 	Nodes []struct {
- 		Commit struct {
-@@ -472,6 +547,7 @@ func (data PullRequestData) GetCreatedAt() time.Time {
+ 	// TotalCount is the number of commits in the PR.
+ 	TotalCount int
+@@ -474,6 +549,7 @@ func (data PullRequestData) GetCreatedAt() time.Time {
  // This is useful when we fetch a single PR and need basic PR fields
  func (e EnrichedPullRequestData) ToPullRequestData() PullRequestData {
  	return PullRequestData{
@@ -503,7 +503,7 @@ index c77c62a..c1aebcb 100644
  		Number:            e.Number,
  		Title:             e.Title,
  		Author:            e.Author,
-@@ -513,6 +589,10 @@ var (
+@@ -515,6 +591,10 @@ var (
  	cachedClient *gh.GraphQLClient
  )
  
@@ -514,7 +514,7 @@ index c77c62a..c1aebcb 100644
  func SetClient(c *gh.GraphQLClient) {
  	client = c
  	cachedClient = c
-@@ -522,6 +602,7 @@ func SetClient(c *gh.GraphQLClient) {
+@@ -524,6 +604,7 @@ func SetClient(c *gh.GraphQLClient) {
  // enriched PR/Issue data. Call this when refreshing to ensure fresh data.
  func ClearEnrichmentCache() {
  	cachedClient = nil
@@ -522,7 +522,7 @@ index c77c62a..c1aebcb 100644
  }
  
  // IsEnrichmentCacheCleared returns true if the enrichment cache is cleared.
-@@ -530,7 +611,15 @@ func IsEnrichmentCacheCleared() bool {
+@@ -532,7 +613,15 @@ func IsEnrichmentCacheCleared() bool {
  	return cachedClient == nil
  }
  
@@ -539,7 +539,7 @@ index c77c62a..c1aebcb 100644
  	var err error
  	if client == nil {
  		if config.IsFeatureEnabled(config.FF_MOCK_DATA) {
-@@ -561,7 +650,7 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -563,7 +652,7 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  	var queryResult struct {
  		Search struct {
  			Nodes []struct {
@@ -548,7 +548,7 @@ index c77c62a..c1aebcb 100644
  			}
  			IssueCount int
  			PageInfo   PageInfo
-@@ -582,12 +671,31 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -585,12 +674,31 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  		return PullRequestsResponse{}, err
  	}
  	log.Info("Successfully fetched PRs", "count", queryResult.Search.IssueCount)
@@ -583,7 +583,7 @@ index c77c62a..c1aebcb 100644
  	return PullRequestsResponse{
  		Prs:        prs,
  		TotalCount: queryResult.Search.IssueCount,
-@@ -595,6 +703,30 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
+@@ -598,6 +706,30 @@ func FetchPullRequests(query string, limit int, pageInfo *PageInfo) (PullRequest
  	}, nil
  }
  
@@ -614,12 +614,12 @@ index c77c62a..c1aebcb 100644
  func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
  	var err error
  	if client == nil {
-@@ -617,7 +749,7 @@ func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
+@@ -620,7 +752,7 @@ func FetchPullRequest(prUrl string) (EnrichedPullRequestData, error) {
  		"url": githubv4.URI{URL: parsedUrl},
  	}
  	log.Debug("Fetching PR", "url", prUrl)
--	err = client.Query("FetchPullRequest", &queryResult, variables)
-+	err = queryGraphQL(client, "FetchPullRequest", &queryResult, variables)
+-	err = client.Query("FetchEnrichedPullRequest", &queryResult, variables)
++	err = queryGraphQL(client, "FetchEnrichedPullRequest", &queryResult, variables)
  	if err != nil {
  		return EnrichedPullRequestData{}, err
  	}
@@ -6519,7 +6519,7 @@ index 6996626..3cc5bc0 100644
 +	return true
 +}
 diff --git a/internal/tui/components/notificationssection/notificationssection.go b/internal/tui/components/notificationssection/notificationssection.go
-index e6e8e41..3d9612a 100644
+index e8517ed..ad13d84 100644
 --- a/internal/tui/components/notificationssection/notificationssection.go
 +++ b/internal/tui/components/notificationssection/notificationssection.go
 @@ -28,6 +28,11 @@ const SectionType = "notification"
@@ -6534,7 +6534,7 @@ index e6e8e41..3d9612a 100644
  // stateFilterRegex matches "is:unread", "is:read", "is:done", "is:all" patterns
  var stateFilterRegex = regexp.MustCompile(`is:(unread|read|done|all)`)
  
-@@ -958,7 +963,7 @@ func (m *Model) fetchCommentCountsForNotifications(notifications []notificationr
+@@ -946,7 +951,7 @@ func (m *Model) fetchCommentCountsForNotifications(notifications []notificationr
  			id, url, readAt, commentUrl := notifId, subjectUrl, lastReadAt, latestCommentUrl
  			cmds = append(cmds, func() tea.Msg {
  				log.Debug("Fetching PR for comment count", "url", url)
@@ -6543,7 +6543,7 @@ index e6e8e41..3d9612a 100644
  				if err != nil {
  					log.Error("Failed to fetch PR for comment count", "url", url, "err", err)
  					return nil
-@@ -992,7 +997,7 @@ func (m *Model) fetchCommentCountsForNotifications(notifications []notificationr
+@@ -980,7 +985,7 @@ func (m *Model) fetchCommentCountsForNotifications(notifications []notificationr
  			id, url, readAt, commentUrl := notifId, subjectUrl, lastReadAt, latestCommentUrl
  			cmds = append(cmds, func() tea.Msg {
  				log.Debug("Fetching Issue for comment count", "url", url)
@@ -7523,7 +7523,7 @@ index 0000000..474fafe
 +	require.LessOrEqual(t, lipgloss.Width(row), m.width)
 +}
 diff --git a/internal/tui/components/prrow/prrow.go b/internal/tui/components/prrow/prrow.go
-index 4a583ad..3f6342f 100644
+index a4bf7cc..d6bdd45 100644
 --- a/internal/tui/components/prrow/prrow.go
 +++ b/internal/tui/components/prrow/prrow.go
 @@ -9,6 +9,7 @@ import (
@@ -7534,7 +7534,7 @@ index 4a583ad..3f6342f 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/git"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/common"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components"
-@@ -442,8 +443,9 @@ func (pr *PullRequest) RenderMergeStateStatus() string {
+@@ -452,8 +453,9 @@ func (pr *PullRequest) RenderMergeStateStatus() string {
  }
  
  func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
@@ -7545,7 +7545,7 @@ index 4a583ad..3f6342f 100644
  			pr.renderState(),
  			pr.renderExtendedTitle(isSelected),
  			pr.renderLabels(isSelected),
-@@ -458,23 +460,35 @@ func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
+@@ -469,24 +471,36 @@ func (pr *PullRequest) ToTableRow(isSelected bool) table.Row {
  			pr.renderUpdateAt(),
  			pr.renderCreatedAt(),
  		}
@@ -7563,6 +7563,7 @@ index 4a583ad..3f6342f 100644
 +			pr.renderReviewStatus(),
 +			pr.renderCiStatus(),
 +			pr.renderConflicts(),
++			pr.renderCommits(),
 +			pr.RenderLines(isSelected),
 +			pr.renderUpdateAt(),
 +			pr.renderCreatedAt(),
@@ -7582,6 +7583,7 @@ index 4a583ad..3f6342f 100644
 -		pr.renderReviewStatus(),
 -		pr.renderCiStatus(),
 -		pr.renderConflicts(),
+-		pr.renderCommits(),
 -		pr.RenderLines(isSelected),
 -		pr.renderUpdateAt(),
 -		pr.renderCreatedAt(),
@@ -7599,7 +7601,7 @@ index 4a583ad..3f6342f 100644
 +	return row
  }
 diff --git a/internal/tui/components/prssection/prssection.go b/internal/tui/components/prssection/prssection.go
-index 4c33ff9..ae5574f 100644
+index cc229ae..afd5b41 100644
 --- a/internal/tui/components/prssection/prssection.go
 +++ b/internal/tui/components/prssection/prssection.go
 @@ -11,6 +11,8 @@ import (
@@ -7713,8 +7715,8 @@ index 4c33ff9..ae5574f 100644
  	}
  
  	search, searchCmd := m.SearchBar.Update(msg)
-@@ -280,7 +349,7 @@ func GetSectionColumns(
- 	conflictsLayout := config.MergeColumnConfigs(dLayout.Conflicts, sLayout.Conflicts)
+@@ -281,7 +350,7 @@ func GetSectionColumns(
+ 	commitsLayout := config.MergeColumnConfigs(dLayout.Commits, sLayout.Commits)
  
  	if !ctx.Config.Theme.Ui.Table.Compact {
 -		return []table.Column{
@@ -7722,7 +7724,7 @@ index 4c33ff9..ae5574f 100644
  			{
  				Title:  "",
  				Width:  new(glyphColumnWidth),
-@@ -347,10 +416,10 @@ func GetSectionColumns(
+@@ -353,10 +422,10 @@ func GetSectionColumns(
  				Width:  createdAtLayout.Width,
  				Hidden: createdAtLayout.Hidden,
  			},
@@ -7735,7 +7737,7 @@ index 4c33ff9..ae5574f 100644
  		{
  			Title:  "",
  			Width:  new(glyphColumnWidth),
-@@ -427,7 +496,23 @@ func GetSectionColumns(
+@@ -438,7 +507,23 @@ func GetSectionColumns(
  			Width:  createdAtLayout.Width,
  			Hidden: createdAtLayout.Hidden,
  		},
@@ -7759,7 +7761,7 @@ index 4c33ff9..ae5574f 100644
  }
  
  func (m Model) BuildRows() []table.Row {
-@@ -463,6 +548,15 @@ type SectionPullRequestsFetchedMsg struct {
+@@ -474,6 +559,15 @@ type SectionPullRequestsFetchedMsg struct {
  	TaskId     string
  }
  
@@ -7775,7 +7777,7 @@ index 4c33ff9..ae5574f 100644
  func (m *Model) GetCurrRow() data.RowData {
  	idx := m.Table.GetCurrItem()
  	if idx < 0 || idx >= len(m.Prs) {
-@@ -510,7 +604,13 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -521,7 +615,13 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  			limit = &m.Ctx.Config.Defaults.PrsLimit
  		}
  
@@ -7790,7 +7792,7 @@ index 4c33ff9..ae5574f 100644
  		if err != nil {
  			return constants.TaskFinishedMsg{
  				SectionId:   m.Id,
-@@ -543,6 +643,36 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
+@@ -554,6 +654,36 @@ func (m *Model) FetchNextPageSectionRows() []tea.Cmd {
  	return cmds
  }
  
@@ -7951,7 +7953,7 @@ index 0000000..f8060e6
 +	return value
 +}
 diff --git a/internal/tui/components/prview/prview.go b/internal/tui/components/prview/prview.go
-index b374321..ae6102b 100644
+index b374321..131df62 100644
 --- a/internal/tui/components/prview/prview.go
 +++ b/internal/tui/components/prview/prview.go
 @@ -5,6 +5,7 @@ import (
@@ -7970,7 +7972,7 @@ index b374321..ae6102b 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prssection"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/tasks"
-@@ -34,15 +36,28 @@ var (
+@@ -34,14 +36,27 @@ var (
  )
  
  type Model struct {
@@ -7981,6 +7983,7 @@ index b374321..ae6102b 100644
 -	carousel        carousel.Model
 -	editor          cmpcontroller.Controller
 -	summaryViewMore bool
+-}
 +	ctx              *context.ProgramContext
 +	sectionId        int
 +	pr               *prrow.PullRequest
@@ -7992,8 +7995,8 @@ index b374321..ae6102b 100644
 +	enrichGeneration uint64
 +	projectState     projectPreviewState
 +	projectErr       error
- }
- 
++}
++
 +type projectPreviewState uint8
 +
 +const (
@@ -8002,30 +8005,13 @@ index b374321..ae6102b 100644
 +	projectPreviewReady
 +	projectPreviewError
 +)
-+
+ 
  var tabs = []string{" Overview", " Activity", " Commits", " Checks", " Files Changed"}
  
- func NewModel(ctx *context.ProgramContext) Model {
-@@ -63,6 +78,27 @@ func NewModel(ctx *context.ProgramContext) Model {
+@@ -63,6 +78,11 @@ func NewModel(ctx *context.ProgramContext) Model {
  }
  
  func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
-+	if request, ok := msg.(enrichPrRequestMsg); ok {
-+		if request.Generation != m.enrichGeneration || m.pr == nil || m.pr.Data.Primary == nil ||
-+			m.pr.Data.Primary.Url != request.URL {
-+			return m, nil
-+		}
-+		return m, func() tea.Msg {
-+			d, err := data.FetchPullRequest(request.URL)
-+			return EnrichedPrMsg{
-+				Id:         m.sectionId,
-+				Type:       prssection.SectionType,
-+				Data:       d,
-+				Err:        err,
-+				Generation: request.Generation,
-+			}
-+		}
-+	}
 +	if m.projectEditor.Active() {
 +		var cmd tea.Cmd
 +		m.projectEditor, cmd = m.projectEditor.Update(msg)
@@ -8034,7 +8020,7 @@ index b374321..ae6102b 100644
  	cmd, handled := m.editor.Update(msg)
  
  	if msg, ok := msg.(tea.KeyMsg); ok && msg.String() == "ctrl+d" {
-@@ -132,6 +168,14 @@ func (m Model) View() string {
+@@ -132,6 +152,14 @@ func (m Model) View() string {
  	if !m.hasData() {
  		return ""
  	}
@@ -8049,7 +8035,7 @@ index b374321..ae6102b 100644
  
  	body := strings.Builder{}
  	switch m.carousel.SelectedItem() {
-@@ -190,6 +234,11 @@ func (m *Model) viewOverviewTab() string {
+@@ -190,6 +218,11 @@ func (m *Model) viewOverviewTab() string {
  		body.WriteString(labels)
  		body.WriteString("\n\n")
  	}
@@ -8061,7 +8047,7 @@ index b374321..ae6102b 100644
  
  	body.WriteString(m.renderSummary())
  	body.WriteString("\n\n")
-@@ -208,7 +257,6 @@ func (m *Model) viewOverviewTab() string {
+@@ -208,7 +241,6 @@ func (m *Model) viewOverviewTab() string {
  	if m.editor.Mode() != cmpcontroller.ModeNone {
  		body.WriteString(m.ctx.Styles.Sidebar.InputBox.Render(m.editor.View()))
  	}
@@ -8069,7 +8055,7 @@ index b374321..ae6102b 100644
  	return body.String()
  }
  
-@@ -610,32 +658,110 @@ func (m *Model) SetSectionId(id int) {
+@@ -610,32 +642,112 @@ func (m *Model) SetSectionId(id int) {
  func (m *Model) SetRow(d *prrow.Data) {
  	if d == nil {
  		m.pr = nil
@@ -8130,11 +8116,6 @@ index b374321..ae6102b 100644
 +	Generation uint64
 +}
 +
-+type enrichPrRequestMsg struct {
-+	Generation uint64
-+	URL        string
-+}
-+
 +type ProjectPreviewRequestMsg struct {
 +	ContentID  string
 +	Generation uint64
@@ -8168,16 +8149,23 @@ index b374321..ae6102b 100644
 +	generation := m.enrichGeneration
 +	cmds := make([]tea.Cmd, 0, 2)
 +	if !m.pr.Data.IsEnriched {
-+		cmds = append(cmds, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
-+			return enrichPrRequestMsg{Generation: generation, URL: url}
-+		}))
- 	}
++		cmds = append(cmds, func() tea.Msg {
++			d, err := data.FetchPullRequest(url)
++			return EnrichedPrMsg{
++				Id:         m.sectionId,
++				Type:       prssection.SectionType,
++				Data:       d,
++				Err:        err,
++				Generation: generation,
++			}
++		})
++	}
 +	if m.ctx.Config.Defaults.Layout.Projects.Enabled && m.pr.Data.Primary.ID != "" {
 +		contentID := m.pr.Data.Primary.ID
 +		cmds = append(cmds, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg {
 +			return ProjectPreviewRequestMsg{ContentID: contentID, Generation: generation}
 +		}))
-+	}
+ 	}
 +	return tea.Batch(cmds...)
 +}
 +
@@ -8193,7 +8181,7 @@ index b374321..ae6102b 100644
  }
  
  func (m *Model) SetWidth(width int) {
-@@ -644,15 +770,36 @@ func (m *Model) SetWidth(width int) {
+@@ -644,15 +756,36 @@ func (m *Model) SetWidth(width int) {
  	m.editor.SetWidth(
  		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
  	)
@@ -8339,7 +8327,7 @@ index 88c244f..06c9d27 100644
  			key = &PRKeys.SummaryViewMore
  		default:
 diff --git a/internal/tui/ui.go b/internal/tui/ui.go
-index 5a7270a..5656f62 100644
+index 11006bb..9e52887 100644
 --- a/internal/tui/ui.go
 +++ b/internal/tui/ui.go
 @@ -35,6 +35,7 @@ import (
@@ -8721,7 +8709,7 @@ index 5a7270a..5656f62 100644
  	case notificationssection.UpdateNotificationReadStateMsg:
  		m.updateNotificationSections(msg)
  
-@@ -912,7 +1175,36 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -928,7 +1191,36 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  	}
  
  	if m.issueSidebar.IsTextInputBoxFocused() {
@@ -8759,7 +8747,7 @@ index 5a7270a..5656f62 100644
  		m.syncSidebar()
  	}
  
-@@ -1059,6 +1351,68 @@ type notificationIssueFetchedMsg struct {
+@@ -1075,6 +1367,68 @@ type notificationIssueFetchedMsg struct {
  	Err              error
  }
  
@@ -8828,7 +8816,7 @@ index 5a7270a..5656f62 100644
  func (m *Model) setCurrSectionId(newSectionId int) {
  	m.currSectionId = newSectionId
  	m.tabs.SetCurrSectionId(newSectionId)
-@@ -1085,14 +1439,66 @@ func (m *Model) markNotificationAsRead(notificationId string) {
+@@ -1101,14 +1455,66 @@ func (m *Model) markNotificationAsRead(notificationId string) {
  }
  
  func (m *Model) onViewedRowChanged() tea.Cmd {
@@ -8897,7 +8885,7 @@ index 5a7270a..5656f62 100644
  }
  
  func (m *Model) onWindowSizeChanged(msg tea.WindowSizeMsg) {
-@@ -1144,8 +1550,9 @@ func (m *Model) updateSection(id int, sType string, msg tea.Msg) (cmd tea.Cmd) {
+@@ -1160,8 +1566,9 @@ func (m *Model) updateSection(id int, sType string, msg tea.Msg) (cmd tea.Cmd) {
  
  	currSection := m.getCurrSection()
  	if currSection != nil && id == currSection.GetId() {
@@ -8910,10 +8898,10 @@ index 5a7270a..5656f62 100644
  	}
  
 diff --git a/internal/tui/ui_test.go b/internal/tui/ui_test.go
-index b724bd6..a83c967 100644
+index 142cf6b..24edf11 100644
 --- a/internal/tui/ui_test.go
 +++ b/internal/tui/ui_test.go
-@@ -21,6 +21,7 @@ import (
+@@ -26,6 +26,7 @@ import (
  	"github.com/dlvhdr/gh-dash/v4/internal/data"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/branchsidebar"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/footer"
@@ -8921,7 +8909,7 @@ index b724bd6..a83c967 100644
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/issueview"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationrow"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/notificationssection"
-@@ -168,6 +169,203 @@ func TestGetCurrentViewSections_RepoViewWithNilRepo(t *testing.T) {
+@@ -249,6 +250,203 @@ func TestGetCurrentViewSections_RepoViewWithNilRepo(t *testing.T) {
  	require.Empty(t, sections, "sections should be empty when repo is nil")
  }
  
@@ -9125,7 +9113,7 @@ index b724bd6..a83c967 100644
  func TestPromptConfirmation_NilSection(t *testing.T) {
  	// promptConfirmation should return nil when currSection is nil
  	m := Model{}
-@@ -1189,6 +1387,50 @@ func TestTogglePreviewPosition_NoOpWhenSidebarClosed(t *testing.T) {
+@@ -1270,6 +1468,50 @@ func TestTogglePreviewPosition_NoOpWhenSidebarClosed(t *testing.T) {
  		"positionOverride should remain empty when sidebar is closed")
  }
  
@@ -9176,7 +9164,7 @@ index b724bd6..a83c967 100644
  func TestTogglePreviewPosition_TogglesWhenSidebarOpen(t *testing.T) {
  	cfg, err := config.ParseConfig(config.Location{
  		ConfigFlag:       "../config/testdata/test-config.yml",
-@@ -1730,6 +1972,29 @@ func TestRefreshAll_ClearsEnrichmentCache(t *testing.T) {
+@@ -1811,6 +2053,29 @@ func TestRefreshAll_ClearsEnrichmentCache(t *testing.T) {
  		"cache should be cleared after refresh all key press")
  }
  
