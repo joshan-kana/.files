@@ -65,7 +65,7 @@ in
         "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
       ];
     };
-    description = "Command approval rules keyed by a label; values are regular expressions matching exec commands that require explicit manual approval.";
+    description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";
   };
 
   services.openclaw-gateway = {

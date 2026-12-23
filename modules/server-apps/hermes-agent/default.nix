@@ -135,7 +135,7 @@ in
         "\\bhermes(?:-service-cli)?\\s+config\\s+set\\b"
       ];
     };
-    description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
+    description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";
   };
 
   services.hermes-agent = {

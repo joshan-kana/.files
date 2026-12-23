@@ -8,7 +8,7 @@ from pathlib import Path
 PATTERNS = [re.compile(pattern) for pattern in json.loads((Path(__file__).parent / "patterns.json").read_text())]
 
 TOOL_FIELDS = {
-    "terminal": ("command",),
+    "terminal": ("command", "workdir"),
     "process_manage": ("data",),
     "computer_use": ("text",),
     "execute_code": ("code",),
