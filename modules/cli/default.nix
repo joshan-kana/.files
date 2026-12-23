@@ -9,7 +9,7 @@
 }:
 
 let
-  inherit (lib.systems.elaborate system) isDarwin isLinux;
+  inherit (lib.systems.elaborate system) isDarwin isLinux isx86_64;
   inherit (config) my;
   inherit (my.defaults) editor;
   inherit (my.users) primary;
@@ -889,6 +889,14 @@ in
       home.packages = [ pkgs.xytz ];
     };
   };
+
+  openclaw =
+    _:
+    lib.optionalAttrs (isDarwin || (isLinux && isx86_64)) {
+      home = _: {
+        home.packages = [ pkgs.openclaw ];
+      };
+    };
 
   ytDlp = _: {
     home = _: {
