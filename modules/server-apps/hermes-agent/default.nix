@@ -24,6 +24,9 @@ let
   stateDir = "${server.storage.appData.root}/hermes";
   sshCredentialName = "hermes-ssh-identity";
   sshCredential = "/run/credentials/hermes-agent.service/${sshCredentialName}";
+  secretsName = lib.strings.escapeRegex (baseNameOf config.my.secretsDir);
+  secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
+  elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
     Host * !github.com !ssh.github.com
@@ -106,6 +109,16 @@ in
       ];
       "Merge GitHub pull request" = [
         "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+      "Elevation helpers and credential keys" = [
+        "(?:^|[\\s;&|(])run0\\b"
+        "(?:^|[\\s;&|(])sudo\\b"
+        "(?:^|[\\s;&|(])systemd-run\\b"
+        "(?:^|[\\s;&|(])ssh-add\\b"
+        "\\bSSH_AUTH_SOCK\\s*="
+        "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|\\bForwardAgent\\b)"
+        elevationKeyName
+        secretsSshPath
       ];
     };
     description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
