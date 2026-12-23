@@ -90,17 +90,24 @@ def _ensure_state(state):
 
 
 def _read_mode(state, conversation_id):
-    """Return ``(mode, problem)`` from plugin-owned state for the native identity."""
+    """Return ``(mode, problem)`` from schema-validated plugin-owned state."""
     if not conversation_id:
         return "read-only", "session identity unavailable"
     problem = _ensure_state(state)
     if problem:
         return "read-only", problem
     try:
-        value = state.get(_mode_key(conversation_id))
+        with open(state.path, encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return "read-only", "permission mode state missing"
     except Exception as exc:
         logger.warning("permission mode state unavailable; restricting session: %s", exc)
         return "read-only", "permission mode state unavailable"
+    schema = data.get("schema") if isinstance(data, dict) else None
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema != 1:
+        return "read-only", "permission mode state schema invalid"
+    value = data.get(_mode_key(conversation_id))
     if value is None:
         return DEFAULT_MODE, ""
     if isinstance(value, str) and value in PERMISSION_MODES:
@@ -127,11 +134,19 @@ def _write_mode(state, conversation_id, mode):
 
 
 def _live_yolo_active_now():
-    """Canonical active approval gate for the current pre-tool-call context."""
-    try:
-        from approval.gate import is_approval_bypass_active
+    """Native process/session YOLO for the active pre-tool-call context.
 
-        return bool(is_approval_bypass_active())
+    Deliberately excludes the profile-wide ``approvals.mode: off`` bypass: that
+    is a separate native approval policy and must not remove a session's strict
+    read-only block or be reported as session YOLO.
+    """
+    try:
+        from approval import gate
+
+        return bool(
+            getattr(gate, "_YOLO_MODE_FROZEN", False)
+            or gate.is_current_session_yolo_enabled()
+        )
     except Exception:
         return False
 
@@ -140,12 +155,12 @@ def _live_yolo_for_command(session_key="", session_id=""):
     key = session_key.strip() if isinstance(session_key, str) and session_key.strip() else ""
     if not key and isinstance(session_id, str) and session_id.strip():
         key = session_id.strip()
-    if not key:
-        return False
     try:
-        from approval.gate import is_approval_bypass_active_for_session
+        from approval import gate
 
-        return bool(is_approval_bypass_active_for_session(key))
+        if getattr(gate, "_YOLO_MODE_FROZEN", False):
+            return True
+        return bool(key and gate.is_session_yolo_enabled(key))
     except Exception:
         return False
 
@@ -332,6 +347,11 @@ def _approve(tool_name, args, state=None, **kwargs):
 
 def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
     arg = (raw_args or "").strip().lower()
+    if not isinstance(session_id, str) or not session_id.strip():
+        return (
+            "This chat has no session yet. Run /status (or /context) to create the "
+            "session route without starting a model turn, then run /permission read-only."
+        )
     try:
         store = _open_store()
     except Exception:
@@ -357,6 +377,12 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     )
             if mode_problem:
                 parts.append(f"Recorded permission mode could not be verified ({mode_problem}).")
+                state_path = getattr(state, "path", None)
+                if state_path is not None:
+                    parts.append(
+                        f"Recovery: restore {state_path} or have the operator remove its plugin "
+                        "data directory to reset permission state explicitly."
+                    )
             elif live_yolo or saved_yolo:
                 parts.append(f"Recorded session mode: {mode}.")
             if yolo_problem:
@@ -385,7 +411,10 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         if yolo_problem:
             return f"Cannot verify native YOLO state ({yolo_problem}); nothing changed."
         if mode_problem:
-            return f"Cannot update this session's permission mode ({mode_problem}); nothing changed."
+            return (
+                f"Cannot update this session's permission mode ({mode_problem}); nothing changed. "
+                "Restore the plugin state file or have the operator reset it explicitly."
+            )
 
         write_problem = _write_mode(state, conversation_id, arg)
         if write_problem:
