@@ -345,19 +345,7 @@ def _approve(tool_name, args, state=None, **kwargs):
     return None
 
 
-def _single_principal_source(source):
-    """Gateway session contains one principal (local/CLI sources have no source)."""
-    if source is None:
-        return True
-    try:
-        from gateway.session import is_single_principal_session
-
-        return bool(is_single_principal_session(source))
-    except Exception:
-        return False
-
-
-def _permission_command(raw_args, *, state=None, session_id="", session_key="", source=None, **_kwargs):
+def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
     arg = (raw_args or "").strip().lower()
     if not isinstance(session_id, str) or not session_id.strip():
         return (
@@ -428,12 +416,6 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 f"Cannot update this session's permission mode ({mode_problem}); nothing changed. "
                 "Restore the plugin state file first; only if a full reset is intended may the operator "
                 "remove its data directory, which resets all saved session permissions to read-write defaults."
-            )
-
-        if arg == "read-write" and mode == "read-only" and not _single_principal_source(source):
-            return (
-                "Cannot switch to read-write in a shared session; widening is limited to single-principal "
-                "sessions. Nothing changed."
             )
 
         write_problem, uncertain = _write_mode(state, conversation_id, arg)
