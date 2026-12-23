@@ -3,15 +3,15 @@ _: {
     (
       _final: prev:
       let
-        version = "0.328.1";
-        rev = "0772ffb134ea2dcfe02d270e26dc6d5061989ffe";
+        version = "0.329.9";
+        rev = "77cddca736d012fed40ca6ec56accc72c4db8722";
         src = prev.applyPatches {
           name = "hermes-conduit-notifier-source";
           src = prev.fetchFromGitHub {
             owner = "kaishi00";
             repo = "hermes-conduit-notifier";
             inherit rev;
-            hash = "sha256-qClXWlK05OHzJvT3bvkzAkKeEMHx3MWEvdqMjx4LRKo=";
+            hash = "sha256-Oz+zhzVyXYiN/F2p14L+GyyU2qhaArrNmyEMZV+WN9M=";
           };
           patches = [ ../../patches/hermes-conduit-notifier/explanation-boards.patch ];
         };
