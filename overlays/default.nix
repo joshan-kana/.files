@@ -81,5 +81,6 @@ _: {
     ./parallels-tools
     ./zen-browser
     ./yabai
+    ./lucinate
   ];
 }

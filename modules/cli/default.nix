@@ -1046,4 +1046,10 @@ in
       home.packages = [ pkgs.crush ];
     };
   };
+
+  lucinate = { pkgs, ... }: {
+    home = _: {
+      home.packages = [ pkgs.lucinate ];
+    };
+  };
 }

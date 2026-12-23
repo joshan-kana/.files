@@ -1,0 +1,787 @@
+diff --git a/app/app.go b/app/app.go
+index 1b764da..98475fb 100644
+--- a/app/app.go
++++ b/app/app.go
+@@ -30,6 +30,7 @@ import (
+ 	openclawBackend "github.com/lucinate-ai/lucinate/internal/backend/openclaw"
+ 	"github.com/lucinate-ai/lucinate/internal/client"
+ 	"github.com/lucinate-ai/lucinate/internal/config"
++	"github.com/lucinate-ai/lucinate/internal/herdr"
+ 	"github.com/lucinate-ai/lucinate/internal/tui"
+ )
+ 
+@@ -254,18 +255,19 @@ type RunOptions struct {
+ // connection driver controls. It is safe to call Resize, Quit, and
+ // TriggerAction from goroutines other than the one running Run.
+ type Program struct {
+-	tp        *tea.Program
+-	mode      programMode
+-	backend   backend.Backend      // legacy mode only
+-	backendCh chan backend.Backend // managed mode: TUI publishes the active backend here
+-	store     *config.Connections
++	tp            *tea.Program
++	mode          programMode
++	backend       backend.Backend      // legacy mode only
++	backendCh     chan backend.Backend // managed mode: TUI publishes the active backend here
++	store         *config.Connections
++	herdrReporter *herdr.Reporter
+ }
+ 
+ type programMode int
+ 
+ const (
+-	modeLegacy programMode = iota // pre-connected Backend; lifecycle owned by caller
+-	modeManaged                   // Store + factory; lifecycle owned by the program
++	modeLegacy  programMode = iota // pre-connected Backend; lifecycle owned by caller
++	modeManaged                    // Store + factory; lifecycle owned by the program
+ )
+ 
+ // resolveLegacyBackend reconciles the deprecated Client field with the
+@@ -343,6 +345,10 @@ func New(opts RunOptions) (*Program, error) {
+ 		BackendFactory:        opts.BackendFactory,
+ 		OnConnectionsChanged:  opts.OnConnectionsChanged,
+ 	}
++	herdrReporter := herdr.FromEnv()
++	if herdrReporter != nil {
++		tuiOpts.OnHerdrChanged = herdrReporter.Update
++	}
+ 	if mode == modeManaged {
+ 		// Blocking send is fine: OnBackendChanged is invoked from a
+ 		// tea.Cmd goroutine, and the driver drains promptly except
+@@ -356,11 +362,12 @@ func New(opts RunOptions) (*Program, error) {
+ 	model := tui.NewApp(legacyBackend, tuiOpts)
+ 	tp := tea.NewProgram(model, teaOpts...)
+ 	return &Program{
+-		tp:        tp,
+-		mode:      mode,
+-		backend:   legacyBackend,
+-		backendCh: backendCh,
+-		store:     opts.Store,
++		tp:            tp,
++		mode:          mode,
++		backend:       legacyBackend,
++		backendCh:     backendCh,
++		store:         opts.Store,
++		herdrReporter: herdrReporter,
+ 	}, nil
+ }
+ 
+@@ -380,6 +387,9 @@ func New(opts RunOptions) (*Program, error) {
+ func (p *Program) Run(ctx context.Context) error {
+ 	runCtx, cancel := context.WithCancel(ctx)
+ 	defer cancel()
++	if p.herdrReporter != nil {
++		defer p.herdrReporter.Close()
++	}
+ 
+ 	driverDone := make(chan struct{})
+ 	go p.runDriver(runCtx, driverDone)
+diff --git a/internal/herdr/reporter.go b/internal/herdr/reporter.go
+new file mode 100644
+index 0000000..9062b24
+--- /dev/null
++++ b/internal/herdr/reporter.go
+@@ -0,0 +1,210 @@
++// Package herdr reports Lucinate's agent state to Herdr.
++package herdr
++
++import (
++	"context"
++	"os"
++	"os/exec"
++	"strconv"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	Source = "lucinate"
++	Agent  = "lucinate"
++
++	reportTimeout = 2 * time.Second
++)
++
++// Snapshot is the pane state Lucinate reports to Herdr.
++type Snapshot struct {
++	State     string
++	Message   string
++	SessionID string
++	Resume    []string
++}
++
++// Equal reports whether two snapshots would produce the same report.
++func (s Snapshot) Equal(other Snapshot) bool {
++	if s.State != other.State || s.Message != other.Message || s.SessionID != other.SessionID {
++		return false
++	}
++	if len(s.Resume) != len(other.Resume) {
++		return false
++	}
++	for i := range s.Resume {
++		if s.Resume[i] != other.Resume[i] {
++			return false
++		}
++	}
++	return true
++}
++
++type Config struct {
++	BinPath string
++	PaneID  string
++	Source  string
++	Agent   string
++}
++
++type runner func(context.Context, string, ...string) error
++
++type Reporter struct {
++	config    Config
++	updates   chan Snapshot
++	stop      chan struct{}
++	done      chan struct{}
++	closeOnce sync.Once
++	seq       atomic.Int64
++	run       runner
++}
++
++// Enabled reports whether Lucinate is running inside a Herdr pane.
++func Enabled() bool {
++	return os.Getenv("HERDR_ENV") == "1"
++}
++
++// FromEnv returns a reporter when Lucinate is running in a Herdr pane.
++// Outside Herdr it returns nil so callers pay no goroutine or reporting cost.
++func FromEnv() *Reporter {
++	if !Enabled() {
++		return nil
++	}
++	bin := strings.TrimSpace(os.Getenv("HERDR_BIN_PATH"))
++	pane := strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
++	if bin == "" || pane == "" {
++		return nil
++	}
++	source := Source
++	agent := Agent
++	return newReporter(Config{BinPath: bin, PaneID: pane, Source: source, Agent: agent}, runCommand)
++}
++
++func newReporter(config Config, run runner) *Reporter {
++	if config.Source == "" {
++		config.Source = Source
++	}
++	if config.Agent == "" {
++		config.Agent = Agent
++	}
++	r := &Reporter{
++		config:  config,
++		updates: make(chan Snapshot, 1),
++		stop:    make(chan struct{}),
++		done:    make(chan struct{}),
++		run:     run,
++	}
++	go r.loop()
++	return r
++}
++
++func runCommand(ctx context.Context, name string, args ...string) error {
++	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, name, args...)
++	cmd.Stdin = nil
++	cmd.Stdout = nil
++	cmd.Stderr = nil
++	return cmd.Run()
++}
++
++// Update queues the latest snapshot. Bursts coalesce to the newest snapshot and
++// never block the UI.
++func (r *Reporter) Update(snapshot Snapshot) {
++	if r == nil {
++		return
++	}
++	if snapshot.State == "" {
++		snapshot.State = "idle"
++	}
++	select {
++	case <-r.stop:
++		return
++	default:
++	}
++	select {
++	case r.updates <- snapshot:
++	default:
++		select {
++		case <-r.updates:
++		default:
++		}
++		select {
++		case r.updates <- snapshot:
++		default:
++		}
++	}
++}
++
++func (r *Reporter) loop() {
++	defer close(r.done)
++	var last Snapshot
++	haveLast := false
++	for {
++		select {
++		case <-r.stop:
++			return
++		case snapshot := <-r.updates:
++			if haveLast && snapshot.Equal(last) {
++				continue
++			}
++			r.report(snapshot)
++			last = snapshot
++			haveLast = true
++		}
++	}
++}
++
++func (r *Reporter) report(snapshot Snapshot) {
++	args := []string{
++		"pane", "report-agent", r.config.PaneID,
++		"--source", r.config.Source,
++		"--agent", r.config.Agent,
++		"--state", snapshot.State,
++		"--seq", strconv.FormatInt(r.nextSeq(), 10),
++	}
++	if snapshot.Message != "" {
++		args = append(args, "--message", snapshot.Message)
++	}
++	if snapshot.SessionID != "" && len(snapshot.Resume) > 0 {
++		args = append(args, "--agent-session-id", snapshot.SessionID, "--")
++		args = append(args, snapshot.Resume...)
++	}
++	_ = r.run(context.Background(), r.config.BinPath, args...)
++}
++
++// Close stops the reporter and releases the pane. It is safe to call once on
++// process exit; Herdr uses the release to clear the agent immediately.
++func (r *Reporter) Close() {
++	if r == nil {
++		return
++	}
++	r.closeOnce.Do(func() {
++		close(r.stop)
++		<-r.done
++		args := []string{
++			"pane", "release-agent", r.config.PaneID,
++			"--source", r.config.Source,
++			"--agent", r.config.Agent,
++			"--seq", strconv.FormatInt(r.nextSeq(), 10),
++		}
++		_ = r.run(context.Background(), r.config.BinPath, args...)
++	})
++}
++
++func (r *Reporter) nextSeq() int64 {
++	now := time.Now().UnixMilli()
++	for {
++		previous := r.seq.Load()
++		next := now
++		if next <= previous {
++			next = previous + 1
++		}
++		if r.seq.CompareAndSwap(previous, next) {
++			return next
++		}
++	}
++}
+diff --git a/internal/herdr/reporter_test.go b/internal/herdr/reporter_test.go
+new file mode 100644
+index 0000000..11e4488
+--- /dev/null
++++ b/internal/herdr/reporter_test.go
+@@ -0,0 +1,118 @@
++package herdr
++
++import (
++	"context"
++	"errors"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++)
++
++type recordingRunner struct {
++	mu    sync.Mutex
++	calls [][]string
++	done  chan struct{}
++}
++
++func (r *recordingRunner) run(_ context.Context, name string, args ...string) error {
++	r.mu.Lock()
++	call := append([]string{name}, args...)
++	r.calls = append(r.calls, call)
++	r.mu.Unlock()
++	if r.done != nil {
++		r.done <- struct{}{}
++	}
++	return nil
++}
++
++func (r *recordingRunner) snapshot() [][]string {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	out := make([][]string, len(r.calls))
++	for i, call := range r.calls {
++		out[i] = append([]string(nil), call...)
++	}
++	return out
++}
++
++func waitForCall(t *testing.T, done <-chan struct{}) {
++	t.Helper()
++	select {
++	case <-done:
++	case <-time.After(2 * time.Second):
++		t.Fatal("timed out waiting for report")
++	}
++}
++
++func TestReporterReportsStateAndResume(t *testing.T) {
++	runner := &recordingRunner{done: make(chan struct{}, 4)}
++	reporter := newReporter(Config{BinPath: "herdr", PaneID: "pane-1"}, runner.run)
++	defer reporter.Close()
++
++	reporter.Update(Snapshot{
++		State:     "working",
++		Message:   "",
++		SessionID: "session-1",
++		Resume:    []string{"lucinate", "chat", "--connection", "conn", "--session", "main"},
++	})
++	waitForCall(t, runner.done)
++
++	calls := runner.snapshot()
++	if len(calls) != 1 {
++		t.Fatalf("got %d calls, want 1", len(calls))
++	}
++	got := strings.Join(calls[0], " ")
++	for _, want := range []string{
++		"pane report-agent pane-1",
++		"--source lucinate --agent lucinate",
++		"--state working",
++		"--agent-session-id session-1 -- lucinate chat --connection conn --session main",
++	} {
++		if !strings.Contains(got, want) {
++			t.Errorf("report %q missing %q", got, want)
++		}
++	}
++}
++
++func TestReporterCoalescesAndDeduplicates(t *testing.T) {
++	runner := &recordingRunner{done: make(chan struct{}, 4)}
++	reporter := newReporter(Config{BinPath: "herdr", PaneID: "pane-1"}, runner.run)
++	defer reporter.Close()
++
++	reporter.Update(Snapshot{State: "working"})
++	waitForCall(t, runner.done)
++	reporter.Update(Snapshot{State: "working"})
++	time.Sleep(50 * time.Millisecond)
++	if got := len(runner.snapshot()); got != 1 {
++		t.Fatalf("duplicate state produced %d calls, want 1", got)
++	}
++}
++
++func TestReporterCloseReleasesPaneAndIncreasesSeq(t *testing.T) {
++	runner := &recordingRunner{done: make(chan struct{}, 4)}
++	reporter := newReporter(Config{BinPath: "herdr", PaneID: "pane-1"}, runner.run)
++	reporter.Update(Snapshot{State: "idle"})
++	waitForCall(t, runner.done)
++	reporter.Close()
++
++	calls := runner.snapshot()
++	if len(calls) != 2 {
++		t.Fatalf("got %d calls, want report + release", len(calls))
++	}
++	release := strings.Join(calls[1], " ")
++	if !strings.HasPrefix(release, "herdr pane release-agent pane-1 ") {
++		t.Fatalf("release command = %q", release)
++	}
++	if !strings.Contains(release, "--seq ") {
++		t.Fatalf("release missing seq: %q", release)
++	}
++}
++
++func TestReporterIgnoresRunnerFailures(t *testing.T) {
++	failing := func(context.Context, string, ...string) error { return errors.New("not running") }
++	reporter := newReporter(Config{BinPath: "herdr", PaneID: "pane-1"}, failing)
++	reporter.Update(Snapshot{State: "working"})
++	reporter.Update(Snapshot{State: "idle"})
++	reporter.Close()
++}
+diff --git a/internal/tui/app.go b/internal/tui/app.go
+index 9e9a614..55dfb32 100644
+--- a/internal/tui/app.go
++++ b/internal/tui/app.go
+@@ -11,6 +11,7 @@ import (
+ 
+ 	"github.com/lucinate-ai/lucinate/internal/backend"
+ 	"github.com/lucinate-ai/lucinate/internal/config"
++	"github.com/lucinate-ai/lucinate/internal/herdr"
+ )
+ 
+ type viewState int
+@@ -115,6 +116,10 @@ type AppOptions struct {
+ 	// surface (a native-platform host's text field, say) can hydrate
+ 	// it to match. See app.RunOptions for the full rationale.
+ 	OnFocusedFieldChanged func(value string)
++
++	// OnHerdrChanged, if non-nil, receives Lucinate's Herdr-visible state
++	// and resumable session whenever they change.
++	OnHerdrChanged func(herdr.Snapshot)
+ }
+ 
+ // AppModel is the root bubbletea model.
+@@ -197,6 +202,10 @@ type AppModel struct {
+ 	lastFocusedFieldKey   string
+ 	focusedFieldReported  bool
+ 
++	onHerdrChanged func(herdr.Snapshot)
++	herdrReported  bool
++	lastHerdr      herdr.Snapshot
++
+ 	// Update-check state. Populated when the daily startup check
+ 	// finds a release the user hasn't yet seen.
+ 	updateAvailable bool
+@@ -240,6 +249,7 @@ func NewApp(b backend.Backend, opts AppOptions) AppModel {
+ 		onInputFocusChanged:   opts.OnInputFocusChanged,
+ 		onActionsChanged:      opts.OnActionsChanged,
+ 		onFocusedFieldChanged: opts.OnFocusedFieldChanged,
++		onHerdrChanged:        opts.OnHerdrChanged,
+ 		initialAgent:          opts.InitialAgent,
+ 		initialSession:        opts.InitialSession,
+ 		initialMessage:        opts.InitialMessage,
+@@ -278,6 +288,7 @@ func (m AppModel) Init() tea.Cmd {
+ 	if upd := updateCheckCmd(m.prefs); upd != nil {
+ 		cmd = tea.Batch(cmd, upd)
+ 	}
++	m.reportHerdr()
+ 	return cmd
+ }
+ 
+@@ -309,7 +320,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 	next = nextModel.(AppModel)
+ 	nextModel, cmd = next.maybeNotifyActions(cmd)
+ 	next = nextModel.(AppModel)
+-	return next.maybeNotifyFocusedField(cmd)
++	final, cmd := next.maybeNotifyFocusedField(cmd)
++	next = final.(AppModel)
++	next.reportHerdr()
++	return next, cmd
+ }
+ 
+ // Actions returns the discoverable, view-level commands the active
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index ad16130..e00bf9a 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -11,6 +11,7 @@ import (
+ 	"github.com/a3tai/openclaw-go/protocol"
+ 
+ 	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/herdr"
+ )
+ 
+ // chatContentBlock is the {type, text} shape of one entry in the
+@@ -468,7 +469,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ // has switched away, so a focused terminal suppresses it even when the pref
+ // is on.
+ func (m *chatModel) shouldRingBell() bool {
+-	return m.prefs.CompletionBell && !m.terminalFocused
++	return m.prefs.CompletionBell && !m.terminalFocused && !herdr.Enabled()
+ }
+ 
+ // bellCmd returns a command that writes a BEL character to the terminal.
+diff --git a/internal/tui/herdr.go b/internal/tui/herdr.go
+new file mode 100644
+index 0000000..edb8afe
+--- /dev/null
++++ b/internal/tui/herdr.go
+@@ -0,0 +1,152 @@
++package tui
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++	"fmt"
++	"strings"
++	"unicode/utf8"
++
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/herdr"
++)
++
++// herdrSnapshot derives Herdr's pane state from the current chat and
++// connection state. It is only called while the Herdr callback is installed.
++func (m AppModel) herdrSnapshot() herdr.Snapshot {
++	snapshot := herdr.Snapshot{State: "idle"}
++	if m.managed && m.activeConn == nil {
++		return snapshot
++	}
++	chat := m.chatModel
++	snapshot.SessionID, snapshot.Resume = m.herdrResume(chat)
++
++	switch {
++	case chat.ask != nil:
++		snapshot.State = "blocked"
++		snapshot.Message = herdrAskMessage(chat)
++	case chat.connState.Status == client.StatusAuthFailed:
++		snapshot.State = "blocked"
++		snapshot.Message = "Authentication failed — restart Lucinate"
++	case chat.sending || len(chat.pendingMessages) > 0 || chat.hasStreamingMessage():
++		snapshot.State = "working"
++	}
++	return snapshot
++}
++
++func (m AppModel) herdrResume(chat chatModel) (string, []string) {
++	if chat.transcript || chat.sessionKey == "" {
++		return "", nil
++	}
++	var connection string
++	if m.activeConn != nil {
++		connection = m.activeConn.ID
++		if connection == "" {
++			connection = m.activeConn.Name
++		}
++	}
++	if connection == "" && !m.managed {
++		connection = strings.TrimSpace(chat.connName)
++	}
++	agent := chat.agentID
++	if agent == "" {
++		agent = chat.agentName
++	}
++	session := chat.sessionKey
++	if connection == "" || agent == "" || session == "" {
++		return "", nil
++	}
++
++	argv := []string{
++		"lucinate", "chat",
++		"--connection", connection,
++		"--agent", agent,
++		"--session", session,
++	}
++	if !validHerdrResume(argv) {
++		return "", nil
++	}
++
++	id := connection + ":" + agent + ":" + session
++	if len(id) > 180 || hasHerdrDisallowed(id) {
++		sum := sha256.Sum256([]byte(id))
++		id = "lucinate-" + hex.EncodeToString(sum[:])
++	}
++	return id, argv
++}
++
++func validHerdrResume(argv []string) bool {
++	if len(argv) == 0 || len(argv) > 64 || argv[0] != "lucinate" {
++		return false
++	}
++	total := 0
++	for _, arg := range argv {
++		if hasHerdrDisallowed(arg) {
++			return false
++		}
++		total += len(arg)
++		if total > 8*1024 {
++			return false
++		}
++	}
++	return true
++}
++
++func hasHerdrDisallowed(value string) bool {
++	if strings.ContainsRune(value, '\'') {
++		return true
++	}
++	return strings.IndexFunc(value, func(r rune) bool {
++		return r < 0x20 || r == 0x7f
++	}) >= 0
++}
++
++func herdrAskMessage(chat chatModel) string {
++	if chat.ask == nil {
++		return ""
++	}
++	var line string
++	if chat.ask.kind == "approval" {
++		switch {
++		case chat.ask.command != "":
++			line = fmt.Sprintf("%s asks to run %s", chat.askerName(), chat.ask.command)
++			if chat.ask.cwd != "" {
++				line += " in " + chat.ask.cwd
++			}
++		case chat.ask.question != "":
++			line = fmt.Sprintf("%s asks: %s", chat.askerName(), chat.ask.question)
++		case chat.ask.description != "":
++			line = chat.ask.description
++		default:
++			line = chat.askerName() + " asks to run a command"
++		}
++	} else {
++		line = chat.ask.question
++		if line == "" {
++			line = chat.askerName() + " asks a question"
++		}
++	}
++	return sanitizeHerdrMessage(line)
++}
++
++func sanitizeHerdrMessage(value string) string {
++	value = strings.Join(strings.Fields(value), " ")
++	if value == "" || utf8.RuneCountInString(value) <= 240 {
++		return value
++	}
++	runes := []rune(value)
++	return string(runes[:239]) + "…"
++}
++
++func (m *AppModel) reportHerdr() {
++	if m.onHerdrChanged == nil {
++		return
++	}
++	snapshot := m.herdrSnapshot()
++	if m.herdrReported && snapshot.Equal(m.lastHerdr) {
++		return
++	}
++	m.herdrReported = true
++	m.lastHerdr = snapshot
++	m.onHerdrChanged(snapshot)
++}
+diff --git a/internal/tui/herdr_test.go b/internal/tui/herdr_test.go
+new file mode 100644
+index 0000000..8f00a3f
+--- /dev/null
++++ b/internal/tui/herdr_test.go
+@@ -0,0 +1,122 @@
++package tui
++
++import (
++	"slices"
++	"testing"
++
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/config"
++	"github.com/lucinate-ai/lucinate/internal/herdr"
++)
++
++func TestHerdrSnapshotIdleWorkingBlocked(t *testing.T) {
++	base := newChatModel(newFakeBackend(), "session-1", "agent-1", "Scout", "", config.DefaultPreferences(), false, "", "", false)
++	model := AppModel{
++		managed:    true,
++		activeConn: &config.Connection{ID: "conn-1", Name: "Hermes"},
++		chatModel:  base,
++	}
++	if got := model.herdrSnapshot(); got.State != "idle" {
++		t.Fatalf("idle snapshot = %+v", got)
++	}
++
++	model.chatModel.sending = true
++	if got := model.herdrSnapshot(); got.State != "working" {
++		t.Fatalf("sending snapshot = %+v", got)
++	}
++
++	model.chatModel.sending = false
++	model.chatModel.pendingMessages = []string{"queued"}
++	if got := model.herdrSnapshot(); got.State != "working" {
++		t.Fatalf("queued snapshot = %+v", got)
++	}
++
++	model.chatModel.pendingMessages = nil
++	model.chatModel.ask = &pendingAsk{kind: "approval", command: "rm -rf /tmp/x", cwd: "/tmp"}
++	got := model.herdrSnapshot()
++	if got.State != "blocked" || got.Message == "" {
++		t.Fatalf("blocked snapshot = %+v", got)
++	}
++}
++
++func TestHerdrSnapshotAuthFailureIsBlocked(t *testing.T) {
++	m := AppModel{
++		managed:    true,
++		activeConn: &config.Connection{ID: "conn-1"},
++		chatModel:  chatModel{connState: ConnStateMsg{Status: client.StatusAuthFailed}},
++	}
++	got := m.herdrSnapshot()
++	if got.State != "blocked" {
++		t.Fatalf("auth failure snapshot = %+v", got)
++	}
++}
++
++func TestHerdrResumeCommandAndSessionID(t *testing.T) {
++	m := AppModel{
++		managed:    true,
++		activeConn: &config.Connection{ID: "conn-1", Name: "Hermes"},
++		chatModel: newChatModel(
++			newFakeBackend(), "review-211", "main", "Scout", "",
++			config.DefaultPreferences(), false, "Hermes", "", false,
++		),
++	}
++	got := m.herdrSnapshot()
++	if got.SessionID != "conn-1:main:review-211" {
++		t.Fatalf("session id = %q", got.SessionID)
++	}
++	want := []string{"lucinate", "chat", "--connection", "conn-1", "--agent", "main", "--session", "review-211"}
++	if !slices.Equal(got.Resume, want) {
++		t.Fatalf("resume = %q, want %q", got.Resume, want)
++	}
++}
++
++func TestHerdrResumeSkipsUnsafeValuesAndTranscripts(t *testing.T) {
++	model := AppModel{
++		managed:    true,
++		activeConn: &config.Connection{ID: "conn-1"},
++		chatModel: newChatModel(
++			newFakeBackend(), "session'one", "main", "Scout", "",
++			config.DefaultPreferences(), false, "Hermes", "", false,
++		),
++	}
++	if got := model.herdrSnapshot(); got.SessionID != "" || len(got.Resume) != 0 {
++		t.Fatalf("unsafe resume accepted: %+v", got)
++	}
++
++	model.chatModel.sessionKey = "review-211"
++	model.chatModel.transcript = true
++	if got := model.herdrSnapshot(); got.SessionID != "" || len(got.Resume) != 0 {
++		t.Fatalf("transcript resume accepted: %+v", got)
++	}
++}
++
++func TestHerdrSuppressesCompletionBell(t *testing.T) {
++	t.Setenv("HERDR_ENV", "1")
++	m := chatModel{prefs: config.DefaultPreferences()}
++	m.prefs.CompletionBell = true
++	if m.shouldRingBell() {
++		t.Fatal("shouldRingBell() fired inside Herdr")
++	}
++}
++
++func TestReportHerdrDeduplicates(t *testing.T) {
++	var got []herdr.Snapshot
++	m := AppModel{
++		managed:    true,
++		activeConn: &config.Connection{ID: "conn-1"},
++		chatModel:  newChatModel(newFakeBackend(), "session-1", "agent-1", "Scout", "", config.DefaultPreferences(), false, "", "", false),
++		onHerdrChanged: func(snapshot herdr.Snapshot) {
++			got = append(got, snapshot)
++		},
++	}
++	m.reportHerdr()
++	m.reportHerdr()
++	if len(got) != 1 {
++		t.Fatalf("duplicate reports = %d, want 1", len(got))
++	}
++	m.chatModel.sending = true
++	m.reportHerdr()
++	if len(got) != 2 || got[1].State != "working" {
++		t.Fatalf("reports = %+v", got)
++	}
++}
