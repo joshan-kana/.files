@@ -1,5 +1,5 @@
 name: agent-approval-policy
 version: "1.0.0"
-description: Require manual approval for configured command patterns.
+description: Require manual approval for configured command patterns and support per-session permission modes.
 provides_hooks:
   - pre_tool_call

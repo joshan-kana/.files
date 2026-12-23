@@ -54,7 +54,10 @@ let
 
   appDataGroup = server.storage.appData.group.name;
   approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON (lib.concatLists (lib.attrValues config.my.serverApps.openclaw.approvalRules))
+    builtins.toJSON {
+      rules = config.my.serverApps.openclaw.approvalRules;
+      families = config.my.serverApps.openclaw.approvalFamilyRules;
+    }
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
@@ -91,6 +94,12 @@ in
       ];
     };
     description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";
+  };
+
+  options.my.serverApps.openclaw.approvalFamilyRules = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    description = "Approval rule labels eligible for reusable session approval within a working directory.";
   };
 
   services.openclaw-gateway = {
