@@ -79,6 +79,9 @@ def main():
     """Exercise default, read-only, YOLO, and fail-closed behavior."""
     module, ctx, temp = make_plugin()
     try:
+        # Unit tests supply the session identity directly; the runtime identity
+        # path is exercised against the packaged Hermes modules separately.
+        module._conversation_identity = lambda session_agent=None, session_id="": (session_id, "")
         hook = ctx.hooks["pre_tool_call"]
         command = ctx.commands["permission"]
 
@@ -124,8 +127,29 @@ def main():
         finally:
             second_temp.cleanup()
 
-        # Resolution falls back to the physical session id when conversation_id is absent.
-        assert hook("write_file", {"path": "x"}, session_id="conv-1")["action"] == "block"
+        # Missing identity and unavailable state fail closed rather than granting
+        # default write access.
+        missing_identity = hook("write_file", {"path": "x"})
+        assert missing_identity["action"] == "block"
+        unavailable_state = module._approve(
+            "write_file",
+            {"path": "x"},
+            state=None,
+            conversation_id="conv-default",
+        )
+        assert unavailable_state["action"] == "block"
+        assert "Effective permission mode: read-only" in module._permission_command("status", state=None, session_id="conv-default")
+        assert (
+            module._approve(
+                "read_file",
+                {"path": "x"},
+                state=None,
+                conversation_id="conv-default",
+            )
+            is None
+        )
+        missing_identity_status = command("status")
+        assert "Cannot verify this session's identity" in missing_identity_status
 
         # Native full access (YOLO) overrides the custom policy; removing it restores restrictions.
         original_yolo = module._native_yolo_active
@@ -135,10 +159,15 @@ def main():
             assert hook("terminal", {"command": "gh pr merge 42"}, conversation_id="conv-1") is None
             status = command("status", session_id="conv-1")
             assert "Effective permission mode: full (native YOLO)" in status
+            before = dict(ctx.state.values)
             result = command("read-only", session_id="conv-1")
-            assert "Native YOLO full access is still active" in result
+            assert "use /yolo to leave full access before changing" in result
+            assert ctx.state.values == before
         finally:
             module._native_yolo_active = original_yolo
+
+        # A restriction stored before entering YOLO returns when YOLO is left.
+        assert hook("write_file", {"path": "x"}, conversation_id="conv-1")["action"] == "block"
 
         # Switching back to read-write clears the restriction.
         result = command("read-write", session_id="conv-1")

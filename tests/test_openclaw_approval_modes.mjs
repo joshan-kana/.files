@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -186,3 +193,42 @@ test("non-matching calls do not require session lookup", async () => {
   );
   assert.equal(calls.length, 0);
 });
+
+test("hook matcher uses canonical OpenClaw tool ids", async () => {
+  const { matcher } = install({});
+  assert.ok(matcher.includes("exec"));
+  assert.ok(!matcher.includes("bash"));
+  for (const forbidden of [
+    "exec_command",
+    "apply-patch",
+    "Write",
+    "Edit",
+    "agent",
+    "*",
+  ]) {
+    assert.ok(!matcher.includes(forbidden), forbidden);
+  }
+});
+
+if (process.env.OPENCLAW_RUNTIME_DIST) {
+  test("hook matcher is accepted by the packaged OpenClaw runtime", async () => {
+    const dist = process.env.OPENCLAW_RUNTIME_DIST;
+    const hooksFile = readdirSync(dist).find(
+      (name) =>
+        name.startsWith("hooks-") &&
+        name.endsWith(".mjs") &&
+        readFileSync(path.join(dist, name), "utf8").includes(
+          "canonical OpenClaw tool ids",
+        ),
+    );
+    assert.ok(hooksFile, "runtime hooks module not found");
+    const runtimeHooks = await import(
+      pathToFileURL(path.join(dist, hooksFile)).href
+    );
+    const normalize = runtimeHooks.p;
+    assert.equal(typeof normalize, "function");
+    const { matcher } = install({});
+    assert.doesNotThrow(() => normalize(matcher));
+    assert.ok(normalize(matcher).includes("exec"));
+  });
+}

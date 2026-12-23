@@ -8,7 +8,6 @@ const patterns = JSON.parse(
 
 const TOOL_FIELDS = {
   exec: ["command", "workdir"],
-  bash: ["command", "workdir"],
   process: ["data"],
   read: ["path"],
   write: ["path", "content"],

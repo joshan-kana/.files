@@ -1017,12 +1017,31 @@
                 ];
                 HERMES_APPROVAL_POLICY_DIR = ./modules/server-apps/hermes-agent/approval_policy;
                 OPENCLAW_APPROVAL_POLICY_DIR = ./modules/server-apps/openclaw/approval-policy;
+                OPENCLAW_RUNTIME_DIST = "${
+                  inputs.nix-openclaw.packages.${system}.openclaw-gateway
+                }/lib/node_modules/openclaw/dist";
               }
               ''
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
                 python3 -B ${./tests/test_agent_approval_modes.py}
                 node --test ${./tests/test_openclaw_approval_modes.mjs}
+                touch "$out"
+              '';
+          agent-approval-policy-runtime-tests =
+            let
+              hermesAgent = inputs.llm-agents.packages.${system}.hermes-agent;
+            in
+            pkgs.runCommand "agent-approval-policy-runtime-tests"
+              {
+                nativeBuildInputs = [ hermesAgent.pythonEnv ];
+                HERMES_APPROVAL_POLICY_DIR = ./modules/server-apps/hermes-agent/approval_policy;
+                HERMES_AGENT_SITE_PACKAGES = "${hermesAgent.unwrapped}/${hermesAgent.unwrapped.python.sitePackages}";
+              }
+              ''
+                export HOME="$TMPDIR/home"
+                mkdir -p "$HOME"
+                python3 -B ${./tests/test_hermes_approval_runtime.py}
                 touch "$out"
               '';
           roaming-dns-build =

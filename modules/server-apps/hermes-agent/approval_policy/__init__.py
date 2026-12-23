@@ -59,52 +59,86 @@ READ_ONLY_TOOLS = frozenset(
 )
 
 
+def _trusted_mcp_read_only(tool_name):
+    """Allow Hermes' native readOnlyHint only for trusted MCP servers."""
+    try:
+        from tools.mcp.models import _resolve_server_key, get_runtime_store
+        from tools.mcp.policy import _tool_is_read_only
+        from tools.mcp.schema import mcp_prefixed_tool_name
+
+        store = get_runtime_store()
+        server_name = store.tool_server_names.get(tool_name)
+        if not server_name:
+            return False
+        hints = store.tool_read_only_hints.get(_resolve_server_key(server_name), {})
+        return any(
+            read_only is True and mcp_prefixed_tool_name(server_name, raw_name) == tool_name and _tool_is_read_only(server_name, raw_name)
+            for raw_name, read_only in hints.items()
+        )
+    except Exception:
+        return False
+
+
+def _is_read_only_tool(tool_name):
+    """Return whether *tool_name* is allowed under strict read-only mode."""
+    return tool_name in READ_ONLY_TOOLS or _trusted_mcp_read_only(tool_name)
+
+
 def _mode_key(conversation_id):
     """Return the plugin-state key for one compression-stable conversation."""
     digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()
     return f"mode:{digest}"
 
 
-def _lineage_root(session_id):
-    """Resolve a compressed session id back to its conversation root."""
+def _lineage_identity(session_id):
+    """Resolve a physical session id to its conversation root.
+
+    Returns ``(conversation_id, problem)``. A missing row is a genuinely new
+    session and keeps its id; an unavailable store or lineage lookup is
+    unknown and fails closed instead of masquerading as a new conversation.
+    """
     try:
         from persistence_assembly import open_persistence, profile_scope
 
         store = open_persistence(profile_scope())
+    except Exception:
+        return "", "session store unavailable"
+    try:
+        try:
+            session = store.sessions.get(session_id)
+        except Exception:
+            return "", "session identity unavailable"
+        if session is None:
+            return session_id, ""
         try:
             lineage = store.lineage.lineage(session_id)
-            root = lineage[0] if isinstance(lineage, (list, tuple)) and lineage else None
-            if isinstance(root, str) and root == session_id:
-                try:
-                    rotated = store.lineage.tool_rotation_root(session_id)
-                    if isinstance(rotated, str) and rotated:
-                        root = rotated
-                except Exception:
-                    pass
-            return root if isinstance(root, str) and root else ""
-        finally:
-            store.close()
-    except Exception:
-        return ""
+        except Exception:
+            return "", "session lineage unavailable"
+        root = lineage[0] if isinstance(lineage, (list, tuple)) and lineage else None
+        return (root if isinstance(root, str) and root else session_id), ""
+    finally:
+        store.close()
 
 
 def _resolve_conversation_id(conversation_id, session_id=""):
+    """Return ``(conversation_id, problem)`` for a hook context."""
     if isinstance(conversation_id, str) and conversation_id.strip():
-        return conversation_id.strip()
+        return conversation_id.strip(), ""
     sid = session_id.strip() if isinstance(session_id, str) else ""
     if not sid:
-        return ""
-    return _lineage_root(sid) or sid
+        return "", "session identity unavailable"
+    return _lineage_identity(sid)
 
 
 def _conversation_identity(session_agent, session_id=""):
+    """Return ``(conversation_id, problem)`` for a command context."""
     if session_agent is not None:
         try:
             from agent.prompt_cache_scope import conversation_id
 
             value = conversation_id(session_agent)
             if isinstance(value, str) and value:
-                return value
+                return value, ""
         except Exception:
             pass
     return _resolve_conversation_id("", session_id)
@@ -126,8 +160,10 @@ def _native_yolo_active(session_key=""):
 
 def _stored_mode(state, conversation_id):
     """Return ``(mode, problem)``; unavailable/unknown state restricts access."""
-    if state is None or not conversation_id:
-        return DEFAULT_MODE, ""
+    if not conversation_id:
+        return "read-only", "session identity unavailable"
+    if state is None:
+        return "read-only", "permission mode state unavailable"
     try:
         value = state.get(_mode_key(conversation_id))
     except Exception as exc:
@@ -196,9 +232,10 @@ def _approve(tool_name, args, state=None, **kwargs):
     if _native_yolo_active():
         return None
 
-    conversation_id = _resolve_conversation_id(kwargs.get("conversation_id"), kwargs.get("session_id"))
+    conversation_id, identity_problem = _resolve_conversation_id(kwargs.get("conversation_id"), kwargs.get("session_id"))
     mode, problem = _stored_mode(state, conversation_id)
-    if mode == "read-only" and tool_name not in READ_ONLY_TOOLS:
+    problem = problem or identity_problem
+    if mode == "read-only" and not _is_read_only_tool(tool_name):
         if problem:
             return {
                 "action": "block",
@@ -247,9 +284,9 @@ def approve(tool_name, args, **kwargs):
 
 def _permission_command(raw_args, *, state=None, session_agent=None, session_id="", session_key="", **_kwargs):
     arg = (raw_args or "").strip().lower()
-    conversation_id = _conversation_identity(session_agent, session_id)
-    if not conversation_id:
-        return "This command needs an active session."
+    conversation_id, identity_problem = _conversation_identity(session_agent, session_id)
+    if identity_problem or not conversation_id:
+        return f"Cannot verify this session's identity ({identity_problem or 'missing identity'}); nothing changed."
 
     yolo = _native_yolo_active(session_key or session_id)
     if arg in ("", "status", "show", "current"):
@@ -262,6 +299,12 @@ def _permission_command(raw_args, *, state=None, session_agent=None, session_id=
             parts.append(f"{problem}.")
         return " ".join(parts)
 
+    if yolo and arg in ("read-only", "readonly", "strict", "read-write", "readwrite", "default", "reset"):
+        return (
+            "Native YOLO full access is active for this session; use /yolo to leave full access "
+            "before changing the /permission mode. Nothing changed."
+        )
+
     if arg in ("read-only", "readonly", "strict"):
         if state is None:
             return "Permission mode state is unavailable; nothing changed."
@@ -269,11 +312,6 @@ def _permission_command(raw_args, *, state=None, session_agent=None, session_id=
             state.set(_mode_key(conversation_id), "read-only")
         except Exception as exc:
             return f"Could not set permission mode: {exc}"
-        if yolo:
-            return (
-                "Recorded session mode: read-only. Native YOLO full access is still active; "
-                "use /yolo to leave full access for the restriction to apply."
-            )
         return (
             "Permission mode for this session: read-only. Non-read tools and shell/process execution "
             "are blocked until the operator switches back to read-write."
@@ -286,8 +324,6 @@ def _permission_command(raw_args, *, state=None, session_agent=None, session_id=
             state.set(_mode_key(conversation_id), None)
         except Exception as exc:
             return f"Could not set permission mode: {exc}"
-        if yolo:
-            return "Recorded session mode: read-write. Native YOLO full access is still active; use /yolo to leave full access."
         return "Permission mode for this session: read-write. Configured approval rules apply."
 
     if arg in ("full", "yolo", "yolo-mode"):
