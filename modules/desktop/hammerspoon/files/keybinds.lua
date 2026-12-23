@@ -123,6 +123,15 @@ local bindings = {
 	},
 	{
 		mods = "meh",
+		key = "z",
+		fn = function()
+			app_switcher.open("OpenClaw")
+		end,
+		section = "APPS",
+		desc = "OpenClaw",
+	},
+	{
+		mods = "meh",
 		key = "v",
 		fn = function()
 			app_switcher.open("Hermes")
