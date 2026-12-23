@@ -95,10 +95,30 @@ function resolvedPaths(event, cwd) {
   return output;
 }
 
+async function sessionPermissionMode(api, ctx) {
+  const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+  const getSessionEntry = api?.runtime?.agent?.session?.getSessionEntryAsync;
+  if (!sessionKey || typeof getSessionEntry !== "function") return undefined;
+  try {
+    const lookup = { sessionKey };
+    if (typeof ctx?.agentId === "string" && ctx.agentId) {
+      lookup.agentId = ctx.agentId;
+    }
+    const entry = await getSessionEntry(lookup);
+    return typeof entry?.permissionMode === "string"
+      ? entry.permissionMode
+      : undefined;
+  } catch {
+    // Keep the existing approval policy when the authoritative mode cannot
+    // be resolved; only an established full-access session bypasses it.
+    return undefined;
+  }
+}
+
 export default function register(api) {
   api.on(
     "before_tool_call",
-    (event) => {
+    async (event, ctx) => {
       const fields = TOOL_FIELDS[event.toolName];
       if (!fields) return;
       const values = [];
@@ -110,6 +130,11 @@ export default function register(api) {
       }
       const text = values.join("\n");
       if (!patterns.some((pattern) => pattern.test(text))) return;
+
+      // The session's recorded permission mode is authoritative. Explicit
+      // full access opts out of this custom policy; other modes, missing
+      // context, and unresolved session rows retain the configured approvals.
+      if ((await sessionPermissionMode(api, ctx)) === "full") return;
 
       return {
         requireApproval: {
