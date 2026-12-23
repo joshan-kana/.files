@@ -77,6 +77,7 @@ _: {
     ./ncmpcpp
     ./xytz
     ./openclaw
+    ./clawclientx
     ./openai-tunnel-client
     ./parallels-tools
     ./zen-browser

@@ -534,6 +534,14 @@ in
       };
     };
 
+  clawClientX =
+    _:
+    lib.optionalAttrs isDarwin {
+      home = _: {
+        home.packages = [ pkgs.clawclientx ];
+      };
+    };
+
   cryptomator = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.cryptomator ];
