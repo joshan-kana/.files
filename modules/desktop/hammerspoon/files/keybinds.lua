@@ -132,6 +132,15 @@ local bindings = {
 	},
 	{
 		mods = "meh",
+		key = "x",
+		fn = function()
+			app_switcher.open("Herdr")
+		end,
+		section = "APPS",
+		desc = "Herdr",
+	},
+	{
+		mods = "meh",
 		key = "s",
 		fn = function()
 			app_switcher.open("Spotify")
