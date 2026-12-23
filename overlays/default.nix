@@ -81,6 +81,7 @@ _: {
     ./openclaw
     ./openai-tunnel-client
     ./parallels-tools
+    ./pincer
     ./zen-browser
     ./yabai
   ];

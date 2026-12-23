@@ -606,6 +606,14 @@ in
       homebrew.casks = [ "openclaw" ];
     };
 
+  pincer =
+    _:
+    lib.optionalAttrs isDarwin {
+      home = _: {
+        home.packages = [ pkgs.pincer ];
+      };
+    };
+
   orcaSlicerNightly =
     _:
     lib.optionalAttrs isDarwin {

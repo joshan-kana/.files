@@ -1,0 +1,156 @@
+--- a/Sources/PincerUI/ChatPaneHeader.swift
++++ b/Sources/PincerUI/ChatPaneHeader.swift
+@@ -8,7 +8,7 @@
+ 
+ extension FocusedValues {
+     /// The split view side that has focus, so the split view can follow it (#404).
+-    @Entry var chatPane: ChatPane?
++    @Entry var chatPane: ChatPane? = nil
+ }
+ 
+ extension EnvironmentValues {
+@@ -18,13 +18,13 @@
+     /// False for the split view side without focus, whose chat doesn't answer menu commands (#404).
+     @Entry var chatPaneIsActive = true
+     /// Where a chat in a split view side leaves its Find and export state for that side's header.
+-    @Entry var chatPaneHandles: ChatPaneHandles?
++    @Entry var chatPaneHandles: ChatPaneHandles? = nil
+     /// The window's Runs panel and Tools & Policy sheet, for the split view headers.
+-    @Entry var chatChromeActions: ChatChromeActions?
++    @Entry var chatChromeActions: ChatChromeActions? = nil
+     /// Stable identity of the window that owns a composer and its command palette.
+-    @Entry var dictationSceneID: UUID?
++    @Entry var dictationSceneID: UUID? = nil
+     /// The selected chat row cached by its window's chrome while a session refresh is in flight.
+-    @Entry var chatChromeSessionRow: SessionRow?
++    @Entry var chatChromeSessionRow: SessionRow? = nil
+ }
+ 
+ /// A split view side's Find and export state, filled in by its `ChatView`, so the side's own menu
+--- a/Sources/PincerUI/ChatView+Support.swift
++++ b/Sources/PincerUI/ChatView+Support.swift
+@@ -61,8 +61,8 @@
+ }
+ 
+ extension FocusedValues {
+-    @Entry var replyToLast: ReplyToLast?
+-    @Entry var transcriptNavigator: TranscriptNavigator?
++    @Entry var replyToLast: ReplyToLast? = nil
++    @Entry var transcriptNavigator: TranscriptNavigator? = nil
+ }
+ 
+ /// Placeholder rows shown while a chat's history loads, laid out like real transcript rows: an
+--- a/Sources/PincerUI/ChatWindow.swift
++++ b/Sources/PincerUI/ChatWindow.swift
+@@ -17,7 +17,7 @@
+     @Entry var openChatWindow = ChatWindowOpener()
+     /// The chat a chat window shows. Chat chrome reads it instead of the gateway's selection, which
+     /// belongs to the main window.
+-    @Entry var chatWindowKey: String?
++    @Entry var chatWindowKey: String? = nil
+     @Entry var isDetachedChatScene = false
+ }
+ 
+@@ -28,7 +28,7 @@
+ }
+ 
+ extension EnvironmentValues {
+-    @Entry var miniChat: MiniChatContext?
++    @Entry var miniChat: MiniChatContext? = nil
+ }
+ 
+ extension ChatWindowOpener {
+--- a/Sources/PincerUI/CommandPaletteView.swift
++++ b/Sources/PincerUI/CommandPaletteView.swift
+@@ -839,9 +839,9 @@
+ 
+ extension FocusedValues {
+     /// The key window's command palette, so ⌘K only opens it there.
+-    @Entry var commandPalette: Binding<Bool>?
++    @Entry var commandPalette: Binding<Bool>? = nil
+     /// Opens the key window's palette on message search (⇧⌘F); nil without a Gateway.
+-    @Entry var searchMessages: SearchMessagesAction?
++    @Entry var searchMessages: SearchMessagesAction? = nil
+ }
+ 
+ /// Go menu: palette, back/forward, and ⌘1–⌘9 for the selected Gateway's pinned chats.
+@@ -902,7 +902,7 @@
+ 
+ #if DEBUG
+ extension EnvironmentValues {
+-    @Entry var paletteSearchProbe: PaletteSearchProbe?
+-    @Entry var paletteRankedIDsObserver: (([String]) -> Void)?
++    @Entry var paletteSearchProbe: PaletteSearchProbe? = nil
++    @Entry var paletteRankedIDsObserver: (([String]) -> Void)? = nil
+ }
+ #endif
+--- a/Sources/PincerUI/ExportSheet.swift
++++ b/Sources/PincerUI/ExportSheet.swift
+@@ -10,7 +10,7 @@
+ }
+ 
+ extension FocusedValues {
+-    @Entry var chatExport: ChatExportState?
++    @Entry var chatExport: ChatExportState? = nil
+ }
+ 
+ /// Export Chat…: format, what to include, then a save panel (macOS) or Files/share (iOS).
+--- a/Sources/PincerUI/FirstRunView.swift
++++ b/Sources/PincerUI/FirstRunView.swift
+@@ -28,7 +28,7 @@
+ }
+ 
+ extension EnvironmentValues {
+-    @Entry var firstRunAfterDismiss: FirstRunDismissQueue?
++    @Entry var firstRunAfterDismiss: FirstRunDismissQueue? = nil
+ }
+ 
+ /// iOS "Add Gateway…" over the chat list: a full-screen cover, so nothing hands off sheet to sheet (#133).
+--- a/Sources/PincerUI/GatewayLogsPage.swift
++++ b/Sources/PincerUI/GatewayLogsPage.swift
+@@ -644,5 +644,5 @@
+ 
+ extension FocusedValues {
+     /// Set by a showing Gateway Logs page; Edit ▸ Find sets it to focus the log search.
+-    @Entry var gatewayLogsSearch: Binding<Bool>?
++    @Entry var gatewayLogsSearch: Binding<Bool>? = nil
+ }
+--- a/Sources/PincerUI/ReadAloudUI.swift
++++ b/Sources/PincerUI/ReadAloudUI.swift
+@@ -353,7 +353,7 @@
+ }
+ 
+ extension FocusedValues {
+-    @Entry var readAloud: ReadAloudChatState?
++    @Entry var readAloud: ReadAloudChatState? = nil
+ }
+ 
+ enum ReadAloudSupport {
+--- a/Sources/PincerUI/SidebarToggle.swift
++++ b/Sources/PincerUI/SidebarToggle.swift
+@@ -31,12 +31,12 @@
+ extension EnvironmentValues {
+     /// The main window's sidebar toggle; nil on macOS and on iPhone (compact), whose split view
+     /// is a stack.
+-    @Entry var sidebarToggle: SidebarToggle?
++    @Entry var sidebarToggle: SidebarToggle? = nil
+ }
+ 
+ extension FocusedValues {
+     /// The key window's sidebar toggle, for ⌃⌘S on iPad.
+-    @Entry var sidebarToggle: SidebarToggle?
++    @Entry var sidebarToggle: SidebarToggle? = nil
+ }
+ 
+ #if os(iOS)
+--- a/Sources/PincerUI/TranscriptFind.swift
++++ b/Sources/PincerUI/TranscriptFind.swift
+@@ -266,7 +266,7 @@
+ 
+ extension FocusedValues {
+     /// Find in the chat that has focus, for the Find menu commands.
+-    @Entry var transcriptFind: TranscriptFind?
++    @Entry var transcriptFind: TranscriptFind? = nil
+ }
+ 
+ /// Floating find bar at the top of a chat.
