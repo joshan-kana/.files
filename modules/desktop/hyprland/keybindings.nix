@@ -165,6 +165,13 @@ in
           description = "Hermes Desktop";
         }
         {
+          key = "P";
+          mods = [ "meh" ];
+          action = app "herdr-app";
+          section = "APPS";
+          description = "Herdr";
+        }
+        {
           key = "M";
           id = "audio.mixer";
           action = global "desktop-shell:audio-mixer";
