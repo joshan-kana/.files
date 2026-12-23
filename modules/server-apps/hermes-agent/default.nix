@@ -98,7 +98,10 @@ let
     exec ${pkgs.systemd}/bin/run0 --background= ${hermesLauncher}/bin/hermes-launcher "$@"
   '';
   approvalRulesJson = pkgs.writeText "agent-approval-patterns.json" (
-    builtins.toJSON (lib.concatLists (lib.attrValues config.my.serverApps.hermesAgent.approvalRules))
+    builtins.toJSON {
+      rules = config.my.serverApps.hermesAgent.approvalRules;
+      families = config.my.serverApps.hermesAgent.approvalFamilyRules;
+    }
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
     mkdir -p "$out"
@@ -137,6 +140,12 @@ in
       ];
     };
     description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";
+  };
+
+  options.my.serverApps.hermesAgent.approvalFamilyRules = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ "Merge GitHub pull request" ];
+    description = "Approval rule labels eligible for reusable approval within a working directory. Other rules retain exact-call approval.";
   };
 
   services.hermes-agent = {

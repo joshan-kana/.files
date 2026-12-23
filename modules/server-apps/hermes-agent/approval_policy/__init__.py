@@ -11,7 +11,9 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-PATTERNS = [re.compile(pattern) for pattern in json.loads((Path(__file__).parent / "patterns.json").read_text())]
+RULE_CONFIG = json.loads((Path(__file__).parent / "patterns.json").read_text())
+RULES = {name: [re.compile(pattern) for pattern in patterns] for name, patterns in RULE_CONFIG["rules"].items()}
+FAMILY_RULES = frozenset(RULE_CONFIG["families"])
 
 TOOL_FIELDS = {
     "terminal": ("command", "workdir"),
@@ -32,7 +34,7 @@ PATH_FIELDS = {
     "search_files": ("path",),
 }
 
-PERMISSION_MODES = ("read-only", "read-write")
+PERMISSION_MODES = ("read-only", "read-only-ask", "read-write", "read-write-block")
 DEFAULT_MODE = "read-write"
 EXTRA_READ_ONLY_TOOLS = frozenset({"clarify", "video_analyze", "x_search"})
 
@@ -124,7 +126,7 @@ def _write_mode(state, conversation_id, mode):
     if problem:
         return problem, False
     try:
-        state.set(_mode_key(conversation_id), "read-only" if mode == "read-only" else None)
+        state.set(_mode_key(conversation_id), None if mode == DEFAULT_MODE else mode)
     except Exception as exc:
         return str(exc), True
     actual, problem = _read_mode(state, conversation_id)
@@ -244,9 +246,19 @@ def _session_cwd(kwargs):
     if task_id is not None and not isinstance(task_id, str):
         return None
     try:
-        from tools.terminal_tool import tool_session_cwd
+        from tools.terminal_tool import _get_env_config, resolve_task_overrides, tool_session_cwd
 
-        return tool_session_cwd(task_id or None)
+        task_id = task_id or None
+        cwd = tool_session_cwd(task_id)
+        if cwd:
+            return cwd
+        overrides = resolve_task_overrides(task_id)
+        config = _get_env_config()
+        # Before the first command, the local terminal uses its configured
+        # workspace. Do not guess a remote/container working directory.
+        if overrides.get("env_type", config["env_type"]) == "local":
+            return overrides.get("cwd") or config["cwd"]
+        return None
     except Exception:
         return None
 
@@ -288,38 +300,48 @@ def _resolved_paths(tool_name, args, cwd):
     return paths
 
 
+def _restricted_approval_available():
+    """Do not use a native approval route that can bypass restricted-mode consent."""
+    try:
+        from approval import gate
+
+        return not (gate.is_approval_bypass_active() or gate._yolo_active() or gate._unattended_contexts())
+    except Exception:
+        return False
+
+
+def _approval_key(*parts):
+    value = json.dumps(parts, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return f"agent-approval-policy:{hashlib.sha256(value.encode()).hexdigest()[:32]}"
+
+
 def _approve(tool_name, args, state=None, **kwargs):
-    """Request approval, or block mutations under strict read-only mode."""
+    """Apply the session restriction before the configured approval rules."""
     args = args if isinstance(args, Mapping) else {}
     if _live_yolo_active_now():
         return None
 
     conversation_id = kwargs.get("conversation_id", "")
-    if isinstance(conversation_id, str) and conversation_id.strip():
-        conversation_id = conversation_id.strip()
-        identity_problem = ""
-    else:
-        conversation_id = ""
-        identity_problem = "session identity unavailable"
+    conversation_id = conversation_id.strip() if isinstance(conversation_id, str) else ""
     mode, problem = _read_mode(state, conversation_id)
-    problem = identity_problem or problem
-
-    if mode == "read-only" and not _is_read_only_tool(tool_name, args):
-        if problem:
+    cwd = _session_cwd(kwargs)
+    if mode in ("read-only", "read-only-ask") and not _is_read_only_tool(tool_name, args):
+        if mode == "read-only-ask" and not problem and _restricted_approval_available():
             return {
-                "action": "block",
+                "action": "approve",
                 "message": (
-                    f"Blocked: session permission mode could not be verified ({problem}); "
-                    f"{tool_name} is not allowed while restricted to read-only access."
+                    f"Read-only exception requested: {tool_name}\n"
+                    f"Working directory: {cwd or 'unknown'}\n{json.dumps(args, ensure_ascii=False)[:2000]}\n"
+                    "Remembered approval covers this exact call in this conversation."
                 ),
+                "rule_key": _approval_key("read-only-exception", conversation_id, tool_name, cwd, args),
             }
+        reason = f" ({problem})" if problem else ""
         return {
             "action": "block",
-            "message": (
-                f"Blocked by this session's read-only permission mode: {tool_name} is not allowed. "
-                "Read-only investigation tools remain available; the operator can switch the session "
-                "to read-write with /permission read-write."
-            ),
+            "message": f"Blocked by read-only permission mode{reason}: {tool_name}. "
+            "The operator can enable exceptions with /permission exceptions ask; "
+            "exceptions require an available native human approval route.",
         }
 
     fields = TOOL_FIELDS.get(tool_name)
@@ -328,21 +350,35 @@ def _approve(tool_name, args, state=None, **kwargs):
     values = [value for field in fields if isinstance((value := args.get(field)), str)]
     if not values:
         return None
-    cwd = _session_cwd(kwargs)
     if isinstance(cwd, str) and cwd:
         for path in (cwd, *_resolved_paths(tool_name, args, cwd)):
             if path and path not in values:
                 values.append(path)
     text = "\n".join(values)
-    for pattern in PATTERNS:
-        if pattern.search(text):
-            rule = hashlib.sha256(f"{tool_name}:{text}".encode()).hexdigest()[:16]
-            return {
-                "action": "approve",
-                "message": f"Tool call requires manual approval: {text[:2000]}",
-                "rule_key": f"agent-approval-policy:{rule}",
-            }
-    return None
+    matches = sorted(name for name, patterns in RULES.items() if any(pattern.search(text) for pattern in patterns))
+    if not matches:
+        return None
+    labels = ", ".join(matches)
+    if mode == "read-write-block":
+        return {"action": "block", "message": f"Blocked by configured approval rules: {labels}."}
+    # A family grant applies only when every matching policy explicitly opts in.
+    # Keep the workdir and policy definitions in the key, so unrelated scopes
+    # and subsequent policy edits cannot reuse the grant.
+    if mode == "read-write" and tool_name == "terminal" and cwd and all(name in FAMILY_RULES for name in matches):
+        workdir = _resolve_path(args.get("workdir"), cwd) or cwd
+        key = _approval_key("family", tool_name, cwd, workdir,
+                            {name: [pattern.pattern for pattern in RULES[name]] for name in matches})
+        scope = f"Remembered approval covers the rule family ({labels}) for calls using this terminal working directory: {workdir}."
+    else:
+        key = _approval_key("exact", mode, conversation_id if mode == "read-only-ask" else "", tool_name, cwd, args, matches)
+        scope = "Remembered approval covers this exact tool call."
+    if mode == "read-only-ask" and not _restricted_approval_available():
+        return {"action": "block", "message": "Approval is unavailable in the current read-only context."}
+    return {
+        "action": "approve",
+        "message": f"Tool call requires manual approval ({labels}): {text[:2000]}\n{scope}",
+        "rule_key": key,
+    }
 
 
 def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
@@ -401,8 +437,13 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 "switching to one is an operator setup decision. Nothing changed."
             )
 
-        if arg not in ("read-only", "read-write"):
-            return "Usage: /permission [status|read-only|read-write]. Full access uses the native /yolo command."
+        if arg in ("exceptions ask", "exceptions block"):
+            read_only = mode in ("read-only", "read-only-ask")
+            arg = ("read-only-ask" if read_only else "read-write") if arg.endswith("ask") else (
+                "read-only" if read_only else "read-write-block"
+            )
+        if arg not in PERMISSION_MODES:
+            return "Usage: /permission [status|read-only|read-write|exceptions ask|exceptions block]. Full access uses /yolo."
 
         if live_yolo or saved_yolo:
             return (
@@ -426,12 +467,14 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     "saved. Check /permission status before retrying."
                 )
             return f"Could not set permission mode ({write_problem}); nothing changed."
-        if arg == "read-only":
-            return (
-                "Permission mode for this session: read-only. Non-read tools and shell/process execution "
-                "are blocked until the operator switches back to read-write."
-            )
-        return "Permission mode for this session: read-write. Configured approval rules apply."
+        messages = {
+            "read-only": "Non-read tools and shell/process execution are blocked.",
+            "read-only-ask": "Non-read tools require explicit approval; read-only tools remain available.",
+            "read-write": "Configured approval rules ask for approval.",
+            "read-write-block": "Operations matching configured approval rules are blocked.",
+        }
+        return f"Permission mode for this session: {arg}. {messages[arg]}"
+
     finally:
         try:
             store.close()
@@ -452,6 +495,6 @@ def register(ctx):
             "permission",
             lambda raw_args, **kwargs: _permission_command(raw_args, state=state, **kwargs),
             description="Show or set this session's permission mode",
-            args_hint="[status|read-only|read-write]",
+            args_hint="[status|read-only|read-write|exceptions ask|exceptions block]",
             argument_mode="text",
         )
