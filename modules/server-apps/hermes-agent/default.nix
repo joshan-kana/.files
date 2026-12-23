@@ -32,6 +32,7 @@ let
   hermesStateDir = config.systemd.services.hermes-agent.environment.HERMES_HOME;
   hermesStateDirPath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$HERMES_HOME|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})";
   hermesStatePath = "${hermesStateDirPath}/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
+  hermesControlFile = "(?:^|[/\\s'\"=:>])(?:config\\.yaml|state\\.db)\\b";
 
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
     Host * !github.com !ssh.github.com
@@ -130,6 +131,7 @@ in
       "Hermes control-state edits" = [
         "\\bapprovals\\b"
         hermesStatePath
+        hermesControlFile
         "\\bHERMES_HOME\\b[^\\n]*(?:config\\.yaml|state\\.db)\\b"
         "\\bhermes(?:-service-cli)?\\s+config\\s+set\\b"
       ];

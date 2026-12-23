@@ -20,6 +20,9 @@ let
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
   secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
+  openclawConfigName = lib.strings.escapeRegex (baseNameOf openclawConfigFile);
+  openclawConfigPath = "(?:${lib.strings.escapeRegex openclawConfigFile}|~/${openclawConfigName})\\b";
+  openclawControlFile = "(?:^|[/\\s'\"=:>])${openclawConfigName}\\b";
 
   openclawPackage = pkgs.openclaw-gateway;
 
@@ -80,6 +83,11 @@ in
         secretsPath
         "\\.ssh/(?:agent|authorized_keys|id_)\\b"
         "${openclawStateDirPath}(?:/|\\b)"
+      ];
+      "OpenClaw control-state edits" = [
+        "\\bopenclaw(?:-gateway)?\\b[^\\n;|&]*\\b(?:config\\s+set|approvals)\\b"
+        openclawConfigPath
+        openclawControlFile
       ];
     };
     description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";
