@@ -15,6 +15,9 @@ let
   openclawUser = "openclaw";
   openclawStateDir = "${server.storage.appData.root}/openclaw";
   openclawConfigFile = "${openclawStateDir}/openclaw.json";
+  secretsName = lib.strings.escapeRegex (baseNameOf config.my.secretsDir);
+  secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
+  elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
   openclawPackage = pkgs.openclaw-gateway;
 
@@ -63,6 +66,13 @@ in
       ];
       "Merge GitHub pull request" = [
         "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
+      ];
+      "Elevation helpers and credential keys" = [
+        "(?<![A-Za-z0-9_.-])(?:run0|sudo|systemd-run|ssh-add)\\b"
+        "\\bSSH_AUTH_SOCK\\s*="
+        "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|-o\\s*ForwardAgent\\s*=|ForwardAgent\\s*=|IdentityAgent\\s*=)"
+        elevationKeyName
+        secretsSshPath
       ];
     };
     description = "Command approval rules keyed by a label; values are regular expressions matching exec commands that require explicit manual approval.";

@@ -115,12 +115,9 @@ in
         "\\bgh\\b[^;|&\\n]*\\bpr\\s+merge\\b"
       ];
       "Elevation helpers and credential keys" = [
-        "(?:^|[\\s;&|(])run0\\b"
-        "(?:^|[\\s;&|(])sudo\\b"
-        "(?:^|[\\s;&|(])systemd-run\\b"
-        "(?:^|[\\s;&|(])ssh-add\\b"
+        "(?<![A-Za-z0-9_.-])(?:run0|sudo|systemd-run|ssh-add)\\b"
         "\\bSSH_AUTH_SOCK\\s*="
-        "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|\\bForwardAgent\\b)"
+        "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|-o\\s*ForwardAgent\\s*=|ForwardAgent\\s*=|IdentityAgent\\s*=)"
         elevationKeyName
         secretsSshPath
       ];
