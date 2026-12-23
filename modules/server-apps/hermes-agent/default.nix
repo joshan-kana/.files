@@ -29,6 +29,8 @@ let
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
   secretsPath = "(?:^|[/\\s=:])${secretsName}(?:/|\\b)";
+  hermesStateDir = config.systemd.services.hermes-agent.environment.HERMES_HOME;
+  hermesStatePath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$HERMES_HOME|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
 
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
     Host * !github.com !ssh.github.com
@@ -125,6 +127,12 @@ in
       "Primary user secret paths" = [
         secretsPath
         "\\.ssh/(?:agent|authorized_keys|id_)\\b"
+      ];
+      "Hermes control-state edits" = [
+        "\\bapprovals\\b"
+        hermesStatePath
+        "\\bHERMES_HOME\\b[^\\n]*(?:config\\.yaml|state\\.db)\\b"
+        "\\bhermes(?:-service-cli)?\\s+config\\s+set\\b"
       ];
     };
     description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
