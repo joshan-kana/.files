@@ -1,25 +1,8 @@
-diff --git a/__init__.py b/__init__.py
-index b8a1d5f..cd43bb2 100644
---- a/__init__.py
-+++ b/__init__.py
-@@ -1810,9 +1810,11 @@ def _turn_source(platform: Any, session_id: str = "") -> str | None:
-         return None
-     transport = reply_sources.current_transport()
-     source = reply_sources.turn_source(platform, transport)
--    if source is None and transport is None and turn_surface.sent_from_conduit_on_authority(session_id):
-+    if transport is None and turn_surface.sent_from_conduit_on_authority(session_id):
-         # The gateway's session authority binds no client to a turn; the
-         # report Conduit sent ahead of it is what says it came from Conduit.
-+        # A local chat created without a source is labelled cli, which
-+        # turn_source would read as the terminal; the report outranks it.
-         return "conduit"
-     if source is None and transport is None:
-         # Any other client typing into a chat the authority runs says which
 diff --git a/show_tool.py b/show_tool.py
-index ba29af5..31fba7a 100644
+index a562163..121014d 100644
 --- a/show_tool.py
 +++ b/show_tool.py
-@@ -76,9 +76,10 @@ SCHEMA: dict[str, Any] = {
+@@ -79,9 +79,10 @@ SCHEMA: dict[str, Any] = {
          "Show something on the user's phone screen in Conduit. On a voice call, use it for anything better seen "
          "than heard: tables, charts, forecasts, recipes and other step-by-step instructions, lists, comparisons, "
          "code, images and links, and whenever the user asks to see or show something. Never ask whether to show a "
@@ -33,7 +16,7 @@ index ba29af5..31fba7a 100644
          "answer or a few points. When the user has said how they want cards used, do as they say. When you do "
          "show something, prefer cards, which Conduit draws natively: a map with pins and a route, one place in detail, several "
          "places to swipe through, big numbers (stats), a line, bar or pie chart, a weather forecast, a comparison "
-@@ -115,13 +116,13 @@ SCHEMA: dict[str, Any] = {
+@@ -118,13 +119,13 @@ SCHEMA: dict[str, Any] = {
          "one, and media may be a direct https link or a local image file inside the gateway's images, screenshots or "
          "cache folder (such as a screenshot path from a tool result). For anything else, "
          "write Markdown: tables for data, numbered lists for steps, ![description](url) for images (direct image "
@@ -51,7 +34,7 @@ index ba29af5..31fba7a 100644
          f"skill_view(\"conduit_push:{SKILL_NAME}\") first."
      ),
      "parameters": {
-@@ -175,7 +176,7 @@ NO_LOCAL_MEDIA_NOTE = ("This version of Conduit can't draw local host images ins
+@@ -178,7 +179,7 @@ NO_LOCAL_MEDIA_NOTE = ("This version of Conduit can't draw local host images ins
  SHOWN_NOTE = ("On the user's screen. Say in a sentence that it's there and give the gist; don't read it out or "
                "repeat it in your reply.")
  IN_CHAT_NOTE = ("The cards are shown in the chat; Markdown isn't, so put anything else in your reply. Give the "
@@ -60,7 +43,7 @@ index ba29af5..31fba7a 100644
  TYPED_CHAT_NOTE = ("This turn shows in the chat, not on a call's screen, and the chat draws cards but not Markdown, "
                     "so nothing was shown: write it in your reply instead.")
  CHAT_NO_CARDS_NOTE = ("This version of Conduit draws no cards in a chat. Put the markdown below in your reply "
-@@ -234,12 +235,12 @@ REVIEW_ELSEWHERE_NOTE = ("cards[{index}].review: {id} belongs to {ref}, which ma
+@@ -237,12 +238,12 @@ REVIEW_ELSEWHERE_NOTE = ("cards[{index}].review: {id} belongs to {ref}, which ma
                           "with for {ref}, and send what the user says about it to {ref} with work_send")
  
  
@@ -137,31 +120,11 @@ index ab28635..c82cc98 100644
  ## A dashboard from the user's data
  
  For "read sales.csv and build me a dashboard" or "chart my open issues".
-diff --git a/tests/test_reply_sources.py b/tests/test_reply_sources.py
-index 3afc01c..e327551 100644
---- a/tests/test_reply_sources.py
-+++ b/tests/test_reply_sources.py
-@@ -199,12 +199,15 @@ def test_on_the_gateways_authority_a_turn_conduit_reported_is_conduits(tmp_path,
-     assert plugin._turn_source("local", "local-1") is None, "before its turn starts"
-     assert surfaces.note(False, "hi", session_id="local-1")
-     assert plugin._turn_source("local", "local-1") == "conduit"
-+    # A local chat created without a source defaults to cli; Conduit's report still wins.
-+    assert plugin._turn_source("cli", "local-1") == "conduit"
-     Store(tmp_path).set_notify("conduit", False)
-     assert plugin._source_notifies("local", "local-1") is False
-     # Another chat, and the next turn with no report (Desktop, the dashboard), stay unknown.
-     assert plugin._turn_source("local", "local-2") is None
-     surfaces.note(False, "from Desktop", session_id="local-1")
-     assert plugin._turn_source("local", "local-1") is None
-+    assert plugin._turn_source("cli", "local-1") == "terminal"
-     assert plugin._source_notifies("local", "local-1") is True
-     # A turn that never reaches note() (Pulse's) doesn't keep an earlier mark.
-     surfaces.record_for_authority(surfaces.Report("local-1", surfaces.text_sha256("again"), "iphone", "typed"))
 diff --git a/tests/test_show.py b/tests/test_show.py
-index 7189072..ad2f07c 100644
+index 1f833bb..0f54486 100644
 --- a/tests/test_show.py
 +++ b/tests/test_show.py
-@@ -974,7 +974,9 @@ def test_the_model_draws_cards_only_when_they_help():
+@@ -998,7 +998,9 @@ def test_the_model_draws_cards_only_when_they_help():
      # The rule beside every turn and the description set the bar; the user's own wishes come first.
      skill = (pathlib.Path(tool.__file__).parent / "skills" / tool.SKILL_NAME / "SKILL.md").read_text(encoding="utf-8")
      for text in (tool.BOARD_RULE, tool.SCHEMA["description"], skill):
@@ -172,7 +135,7 @@ index 7189072..ad2f07c 100644
      assert "Prefer cards, which Conduit draws natively, on a call or in a typed chat" not in tool.SCHEMA["description"]
      # Eric, 2026-11-24: nothing stops a reply drawing several boards.
      assert "At most one board" not in tool.BOARD_RULE
-@@ -983,6 +985,10 @@ def test_the_model_draws_cards_only_when_they_help():
+@@ -1007,6 +1009,10 @@ def test_the_model_draws_cards_only_when_they_help():
      assert "second board in a reply only when" in " ".join(skill.split())
      for text in (tool.BOARD_RULE, tool.SCHEMA["description"], skill):
          assert "the weather" in text, "the three set the same bar"
