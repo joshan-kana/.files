@@ -28,6 +28,8 @@ let
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
+  secretsPath = "(?:^|[/\\s=:])${secretsName}(?:/|\\b)";
+
   hermesSshConfig = pkgs.writeText "hermes-ssh-config" ''
     Host * !github.com !ssh.github.com
       IdentityFile ${sshCredential}
@@ -119,6 +121,10 @@ in
         "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|\\bForwardAgent\\b)"
         elevationKeyName
         secretsSshPath
+      ];
+      "Primary user secret paths" = [
+        secretsPath
+        "\\.ssh/(?:agent|authorized_keys|id_)\\b"
       ];
     };
     description = "Command approval rules keyed by a label; values are regular expressions matching terminal commands that require explicit manual approval.";
