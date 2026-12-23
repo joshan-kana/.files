@@ -119,7 +119,7 @@ in
       "Elevation helpers and credential keys" = [
         "(?<![A-Za-z0-9_.-])(?:run0|sudo(?:edit)?|systemd-run|ssh-add)\\b"
         "\\bSSH_AUTH_SOCK\\s*="
-        "\\bssh\\b[^\\n;|&]*(?:\\s-[A-Za-z0-9]*A[A-Za-z0-9]*\\b|-o\\s*ForwardAgent\\b|-o\\s*IdentityAgent\\b|ForwardAgent\\s*=|IdentityAgent\\s*=)"
+        "\\bssh\\b[^\\n;|&]*(?:\\s-[A-Za-z0-9]*A[A-Za-z0-9]*(?=\\s|$)|-o\\s*ForwardAgent\\b|-o\\s*IdentityAgent\\b|ForwardAgent\\s*=|IdentityAgent\\s*=)"
         elevationKeyName
         secretsSshPath
       ];
