@@ -70,6 +70,7 @@ _: {
     ./hermes-conduit-notifier
     ./hermes-desktop
     ./hermes-mobile-app-connector
+    ./scarf
     ./tuned-mono
     ./matrix-bridges
     ./neodisk
