@@ -20,6 +20,19 @@ TOOL_FIELDS = {
 }
 
 
+def _session_cwd(kwargs):
+    """Return the calling session's terminal working directory."""
+    task_id = kwargs.get("task_id")
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    try:
+        from tools.terminal_tool import tool_session_cwd
+
+        return tool_session_cwd(task_id)
+    except Exception:
+        return None
+
+
 def approve(tool_name, args, **kwargs):
     """Request approval for matching tool arguments."""
     fields = TOOL_FIELDS.get(tool_name)
@@ -28,6 +41,9 @@ def approve(tool_name, args, **kwargs):
     values = [value for field in fields if isinstance((value := args.get(field)), str)]
     if not values:
         return None
+    cwd = _session_cwd(kwargs)
+    if isinstance(cwd, str) and cwd:
+        values.append(cwd)
     text = "\n".join(values)
     for pattern in PATTERNS:
         if pattern.search(text):
