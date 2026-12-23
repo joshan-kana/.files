@@ -68,6 +68,7 @@ _: {
     ./hermes-agent
     ./hermes-conduit-desktop
     ./hermes-conduit-notifier
+    ./conduit-desktop
     ./hermes-desktop
     ./hermes-mobile-app-connector
     ./scarf
