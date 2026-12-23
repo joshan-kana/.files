@@ -18,6 +18,7 @@ let
   secretsName = lib.strings.escapeRegex (baseNameOf config.my.secretsDir);
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
+  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
 
   openclawPackage = pkgs.openclaw-gateway;
 
@@ -73,6 +74,10 @@ in
         "\\bssh\\b[^\\n;|&]*(?:\\s-A\\b|-o\\s*ForwardAgent\\s*=|ForwardAgent\\s*=|IdentityAgent\\s*=)"
         elevationKeyName
         secretsSshPath
+      ];
+      "Primary user secret paths" = [
+        secretsPath
+        "\\.ssh/(?:agent|authorized_keys|id_)\\b"
       ];
     };
     description = "Approval rules keyed by a label; values are regular expressions matching hooked tool arguments that require explicit manual approval.";

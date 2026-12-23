@@ -28,7 +28,7 @@ let
   secretsSshPath = "(?:^|[/\\s'\"=:])${secretsName}/ssh\\b";
   elevationKeyName = "[A-Za-z0-9._-]+-sudo(?:\\.pub)?\\b";
 
-  secretsPath = "(?:^|[/\\s=:])${secretsName}(?:/|\\b)";
+  secretsPath = "(?:^|[/\\s'\"=:])${secretsName}(?:/|\\b)";
   hermesStateDir = config.systemd.services.hermes-agent.environment.HERMES_HOME;
   hermesStatePath = "(?:${lib.strings.escapeRegex hermesStateDir}|\\$HERMES_HOME|~/${lib.strings.escapeRegex (baseNameOf hermesStateDir)})/(?:config\\.yaml|state\\.db|sessions|gateway)\\b";
 
