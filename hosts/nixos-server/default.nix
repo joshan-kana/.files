@@ -22,6 +22,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
     scopes.serverApps.enable = true;
     scopes.virtualisation = {
       containers.enable = true;
+      containers.userAccess.enable = false;
       vm.enable = true;
     };
     scopes.cli = {
