@@ -7,20 +7,34 @@ from pathlib import Path
 
 PATTERNS = [re.compile(pattern) for pattern in json.loads((Path(__file__).parent / "patterns.json").read_text())]
 
+TOOL_FIELDS = {
+    "terminal": ("command",),
+    "process_manage": ("data",),
+    "computer_use": ("text",),
+    "execute_code": ("code",),
+    "browser_exec": ("code",),
+    "read_file": ("path",),
+    "write_file": ("path", "content"),
+    "patch": ("path", "new_string"),
+    "search_files": ("path",),
+}
+
 
 def approve(tool_name, args, **kwargs):
-    """Request approval for matching terminal commands."""
-    if tool_name != "terminal":
+    """Request approval for matching tool arguments."""
+    fields = TOOL_FIELDS.get(tool_name)
+    if not fields:
         return None
-    command = args.get("command")
-    if not isinstance(command, str):
+    values = [value for field in fields if isinstance((value := args.get(field)), str)]
+    if not values:
         return None
+    text = "\n".join(values)
     for pattern in PATTERNS:
-        if pattern.search(command):
-            rule = hashlib.sha256(command.encode()).hexdigest()[:16]
+        if pattern.search(text):
+            rule = hashlib.sha256(f"{tool_name}:{text}".encode()).hexdigest()[:16]
             return {
                 "action": "approve",
-                "message": f"Command requires manual approval: {command}",
+                "message": f"Tool call requires manual approval: {text[:2000]}",
                 "rule_key": f"agent-approval-policy:{rule}",
             }
     return None
