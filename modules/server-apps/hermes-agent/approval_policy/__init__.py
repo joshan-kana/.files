@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shlex
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -145,10 +146,7 @@ def _live_yolo_active_now():
     try:
         from approval import gate
 
-        return bool(
-            getattr(gate, "_YOLO_MODE_FROZEN", False)
-            or gate.is_current_session_yolo_enabled()
-        )
+        return bool(getattr(gate, "_YOLO_MODE_FROZEN", False) or gate.is_current_session_yolo_enabled())
     except Exception:
         return False
 
@@ -246,7 +244,11 @@ def _session_cwd(kwargs):
     if task_id is not None and not isinstance(task_id, str):
         return None
     try:
-        from tools.terminal_tool import _get_env_config, resolve_task_overrides, tool_session_cwd
+        from tools.terminal_tool import (
+            _get_env_config,
+            resolve_task_overrides,
+            tool_session_cwd,
+        )
 
         task_id = task_id or None
         cwd = tool_session_cwd(task_id)
@@ -261,6 +263,43 @@ def _session_cwd(kwargs):
         return None
     except Exception:
         return None
+
+
+def _terminal_scope(args, kwargs, cwd):
+    """Resolve the execution target before Hermes dispatches the terminal call."""
+    device = args.get("device")
+    task_id = kwargs.get("task_id") or None
+    try:
+        from tools.terminal_tool import (
+            _get_env_config,
+            resolve_task_overrides,
+            tool_session_cwd,
+        )
+        from tools.user_device.binding import (
+            device_env_key,
+            route_for_task,
+            ssh_machine_env_key,
+        )
+        from tools.user_device.machines import find_agent_machine
+
+        if device in (None, "", "agent"):
+            config = _get_env_config() | resolve_task_overrides(task_id)
+            if config["env_type"] == "local":
+                return ("agent",), cwd
+            if config["env_type"] == "ssh":
+                return ("agent-ssh", config["ssh_host"], config["ssh_user"], config["ssh_port"]), cwd
+        elif device == "user":
+            route = route_for_task(task_id)
+            if route and (device_id := route.descriptor.get("device_id")):
+                return ("user", device_id), tool_session_cwd(device_env_key(route, task_id or "default"))
+        elif isinstance(device, str) and (machine := find_agent_machine(device)):
+            return ("ssh", device, machine["host"], machine["user"], machine["port"]), tool_session_cwd(
+                ssh_machine_env_key(device, task_id or "default")
+            )
+    except Exception as exc:
+        logger.debug("Could not resolve terminal approval target: %s", exc)
+    # An unresolved target cannot inherit a remembered approval.
+    return ("unresolved", uuid.uuid4().hex), None
 
 
 def _resolve_path(value, cwd):
@@ -325,16 +364,22 @@ def _approve(tool_name, args, state=None, **kwargs):
     conversation_id = conversation_id.strip() if isinstance(conversation_id, str) else ""
     mode, problem = _read_mode(state, conversation_id)
     cwd = _session_cwd(kwargs)
+    target, terminal_cwd = _terminal_scope(args, kwargs, cwd) if tool_name == "terminal" else (None, None)
+    scope_parts = (target, terminal_cwd) if target else ()
     if mode in ("read-only", "read-only-ask") and not _is_read_only_tool(tool_name, args):
         if mode == "read-only-ask" and not problem and _restricted_approval_available():
             return {
                 "action": "approve",
                 "message": (
                     f"Read-only exception requested: {tool_name}\n"
-                    f"Working directory: {cwd or 'unknown'}\n{json.dumps(args, ensure_ascii=False)[:2000]}\n"
-                    "Remembered approval covers this exact call in this conversation."
+                    f"Working directory: {terminal_cwd or cwd or 'unknown'}\n{json.dumps(args, ensure_ascii=False)[:2000]}\n"
+                    + (
+                        "Execution target is unresolved; approval will not be remembered."
+                        if target and target[0] == "unresolved"
+                        else "Remembered approval covers this exact call in this conversation."
+                    )
                 ),
-                "rule_key": _approval_key("read-only-exception", conversation_id, tool_name, cwd, args),
+                "rule_key": _approval_key("read-only-exception", conversation_id, tool_name, cwd, *scope_parts, args),
             }
         reason = f" ({problem})" if problem else ""
         return {
@@ -361,17 +406,47 @@ def _approve(tool_name, args, state=None, **kwargs):
     labels = ", ".join(matches)
     if mode == "read-write-block":
         return {"action": "block", "message": f"Blocked by configured approval rules: {labels}."}
-    # A family grant applies only when every matching policy explicitly opts in.
-    # Keep the workdir and policy definitions in the key, so unrelated scopes
-    # and subsequent policy edits cannot reuse the grant.
-    if mode == "read-write" and tool_name == "terminal" and cwd and all(name in FAMILY_RULES for name in matches):
-        workdir = _resolve_path(args.get("workdir"), cwd) or cwd
-        key = _approval_key("family", tool_name, cwd, workdir,
-                            {name: [pattern.pattern for pattern in RULES[name]] for name in matches})
-        scope = f"Remembered approval covers the rule family ({labels}) for calls using this terminal working directory: {workdir}."
+    # A family grant is scoped to a known target and absolute working directory.
+    workdir = args.get("workdir")
+    if isinstance(workdir, str) and os.path.isabs(workdir):
+        workdir = os.path.normpath(workdir)
+    elif terminal_cwd and os.path.isabs(terminal_cwd):
+        workdir = _resolve_path(workdir, terminal_cwd) or terminal_cwd
     else:
-        key = _approval_key("exact", mode, conversation_id if mode == "read-only-ask" else "", tool_name, cwd, args, matches)
-        scope = "Remembered approval covers this exact tool call."
+        workdir = None
+    if (
+        mode == "read-write"
+        and tool_name == "terminal"
+        and target[0] != "unresolved"
+        and workdir
+        and all(name in FAMILY_RULES for name in matches)
+    ):
+        key = _approval_key(
+            "family",
+            tool_name,
+            target,
+            terminal_cwd if target[0] in ("agent", "agent-ssh") else None,
+            workdir,
+            {name: [pattern.pattern for pattern in RULES[name]] for name in matches},
+        )
+        target_label = ":".join(map(str, target))
+        scope = f"Remembered approval covers the rule family ({labels}) on {target_label} in {workdir}."
+    else:
+        key = _approval_key(
+            "exact",
+            mode,
+            conversation_id if mode == "read-only-ask" else "",
+            tool_name,
+            cwd,
+            *scope_parts,
+            args,
+            matches,
+        )
+        scope = (
+            "Remembered approval covers this exact tool call."
+            if not target or target[0] != "unresolved"
+            else "Execution target is unresolved; approval will not be remembered."
+        )
     if mode == "read-only-ask" and not _restricted_approval_available():
         return {"action": "block", "message": "Approval is unavailable in the current read-only context."}
     return {
@@ -439,8 +514,10 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
 
         if arg in ("exceptions ask", "exceptions block"):
             read_only = mode in ("read-only", "read-only-ask")
-            arg = ("read-only-ask" if read_only else "read-write") if arg.endswith("ask") else (
-                "read-only" if read_only else "read-write-block"
+            arg = (
+                ("read-only-ask" if read_only else "read-write")
+                if arg.endswith("ask")
+                else ("read-only" if read_only else "read-write-block")
             )
         if arg not in PERMISSION_MODES:
             return "Usage: /permission [status|read-only|read-write|exceptions ask|exceptions block]. Full access uses /yolo."

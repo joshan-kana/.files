@@ -209,9 +209,24 @@ export default function register(api) {
       // Reuse only explicitly opted-in terminal rule families. Require a known
       // absolute working directory and bind the execution target and session.
       const params = event.params ?? {};
+      const config =
+        event.toolName === "exec" ? api.runtime.config.current() : {};
+      const agent = config.agents?.list?.find((a) => a.id === ctx.agentId);
+      const host =
+        params.host ??
+        entry?.execHost ??
+        agent?.tools?.exec?.host ??
+        config.tools?.exec?.host ??
+        "auto";
+      const node =
+        params.node ??
+        entry?.execNode ??
+        agent?.tools?.exec?.node ??
+        config.tools?.exec?.node;
       const familyKey =
         identity &&
         event.toolName === "exec" &&
+        (host !== "node" || Boolean(node)) &&
         typeof params.workdir === "string" &&
         path.isAbsolute(params.workdir) &&
         matches.every(([name]) => families.has(name))
@@ -219,9 +234,16 @@ export default function register(api) {
               "family",
               identity,
               path.normalize(params.workdir),
-              params.host ?? null,
-              params.node ?? null,
+              host,
+              node ?? null,
+              entry.execHost ?? null,
+              entry.execNode ?? null,
               params.elevated ?? null,
+              entry.elevatedLevel ?? null,
+              entry.sandboxMode ?? null,
+              agent?.sandbox?.mode ??
+                config.agents?.defaults?.sandbox?.mode ??
+                "off",
               matches.map(([name, patterns]) => [
                 name,
                 patterns.map((p) => p.source),
@@ -241,7 +263,7 @@ export default function register(api) {
         requireApproval: {
           title: `Tool call requires manual approval (${labels})`,
           description: familyKey
-            ? `${text}\nAllow always remembers this rule family for this session and terminal working directory: ${params.workdir}.`
+            ? `${text}\nAllow always remembers this rule family for this session, execution target (${host}${node ? `:${node}` : ""}), and terminal working directory: ${params.workdir}.`
             : text,
           allowedDecisions: familyKey
             ? ["allow-once", "allow-always", "deny"]
