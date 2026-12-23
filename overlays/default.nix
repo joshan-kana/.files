@@ -84,5 +84,6 @@ _: {
     ./pincer
     ./zen-browser
     ./yabai
+    ./lucinate
   ];
 }
