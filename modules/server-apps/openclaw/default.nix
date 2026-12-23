@@ -81,7 +81,7 @@ in
       ];
       "Primary user secret paths" = [
         secretsPath
-        "\\.ssh/(?:config|agent|authorized_keys2?|id_[A-Za-z0-9._-]+)(?![A-Za-z0-9._-])"
+        "(?<![A-Za-z0-9_.-])\\.ssh(?![A-Za-z0-9_.-])"
         "${openclawStateDirPath}(?!/(?:cache|logs|workspace)(?:/|$))(?:/|(?![A-Za-z0-9_.-]))"
       ];
       "OpenClaw control-state edits" = [
