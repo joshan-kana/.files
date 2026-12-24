@@ -1193,7 +1193,7 @@ index 0000000..3d53627
 +	}
 +}
 diff --git a/internal/tui/components/issuerow/issuerow.go b/internal/tui/components/issuerow/issuerow.go
-index d85d26b..31d306e 100644
+index 46cb42e..2f3b226 100644
 --- a/internal/tui/components/issuerow/issuerow.go
 +++ b/internal/tui/components/issuerow/issuerow.go
 @@ -87,6 +87,9 @@ func (issue *Issue) renderTitle(isSelected bool) string {
@@ -1232,10 +1232,10 @@ index 439f5ac..b607be1 100644
 +	Relationships data.IssueRelationships
  }
 diff --git a/internal/tui/components/issueview/issueview.go b/internal/tui/components/issueview/issueview.go
-index ffb55ba..87ba1d1 100644
+index 6aaeabe..61f9bb7 100644
 --- a/internal/tui/components/issueview/issueview.go
 +++ b/internal/tui/components/issueview/issueview.go
-@@ -18,6 +18,7 @@ import (
+@@ -19,6 +19,7 @@ import (
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/issuerow"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/issuessection"
  	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/projecteditor"
@@ -3026,10 +3026,10 @@ index 0000000..ef9467e
 +	return mutations
 +}
 diff --git a/internal/tui/keys/issueKeys.go b/internal/tui/keys/issueKeys.go
-index 41e14c2..d50a39f 100644
+index 64b7bf1..9d1e3a4 100644
 --- a/internal/tui/keys/issueKeys.go
 +++ b/internal/tui/keys/issueKeys.go
-@@ -20,6 +20,7 @@ type IssueKeyMap struct {
+@@ -21,6 +21,7 @@ type IssueKeyMap struct {
  	ToggleSmartFiltering key.Binding
  	ViewPRs              key.Binding
  	EditProject          key.Binding
@@ -3037,7 +3037,7 @@ index 41e14c2..d50a39f 100644
  }
  
  var IssueKeys = IssueKeyMap{
-@@ -63,6 +64,10 @@ var IssueKeys = IssueKeyMap{
+@@ -64,6 +65,10 @@ var IssueKeys = IssueKeyMap{
  		key.WithKeys("f"),
  		key.WithHelp("f", "edit Project field"),
  	),
@@ -3048,7 +3048,7 @@ index 41e14c2..d50a39f 100644
  }
  
  func IssueFullHelp() []key.Binding {
-@@ -77,6 +82,7 @@ func IssueFullHelp() []key.Binding {
+@@ -78,6 +83,7 @@ func IssueFullHelp() []key.Binding {
  		IssueKeys.ToggleSmartFiltering,
  		IssueKeys.ViewPRs,
  		IssueKeys.EditProject,
@@ -3056,7 +3056,7 @@ index 41e14c2..d50a39f 100644
  	}
  }
  
-@@ -125,6 +131,8 @@ func rebindIssueKeys(keys []config.Keybinding) error {
+@@ -126,6 +132,8 @@ func rebindIssueKeys(keys []config.Keybinding) error {
  			key = &IssueKeys.ViewPRs
  		case "editProject":
  			key = &IssueKeys.EditProject
@@ -3124,10 +3124,10 @@ index a20aca2..6e75373 100644
  func findKeyByHelp(keys []key.Binding, helpDesc string) bool {
  	for _, k := range keys {
 diff --git a/internal/tui/ui.go b/internal/tui/ui.go
-index 9e52887..fd78481 100644
+index 1618b4a..8a28a3b 100644
 --- a/internal/tui/ui.go
 +++ b/internal/tui/ui.go
-@@ -77,6 +77,7 @@ type Model struct {
+@@ -76,6 +76,7 @@ type Model struct {
  	mode             Mode
  	projectPreviewGeneration      uint64
  	relationshipPreviewGeneration uint64
@@ -3135,7 +3135,7 @@ index 9e52887..fd78481 100644
  }
  
  type Mode int
-@@ -94,10 +95,11 @@ type Repositories struct {
+@@ -93,10 +94,11 @@ type Repositories struct {
  func NewModel(location config.Location, repos Repositories) Model {
  	taskSpinner := spinner.Model{Spinner: spinner.Dot}
  	m := Model{
@@ -3151,7 +3151,7 @@ index 9e52887..fd78481 100644
  	}
  
  	version := "dev"
-@@ -718,6 +720,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -717,6 +719,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  
  					case issueview.IssueActionRelationshipUpdated:
  						if row := m.notificationView.GetSubjectIssue(); row != nil {
@@ -3159,7 +3159,7 @@ index 9e52887..fd78481 100644
  							row.Parent = action.Relationships.Parent
  							row.SubIssues = action.Relationships.SubIssues
  							row.SubIssuesSummary = action.Relationships.SubIssuesSummary
-@@ -930,15 +933,45 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -929,15 +932,45 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  				"error",
  				msg.Err,
  			)
@@ -3205,7 +3205,7 @@ index 9e52887..fd78481 100644
  			if currSection := m.getCurrSection(); currSection != nil {
  				if issues, ok := currSection.(*issuessection.Model); ok {
  					for index := range issues.Issues {
-@@ -1041,6 +1074,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -1040,6 +1073,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  			m.issueSidebar.SetSectionId(0)
  			m.issueSidebar.SetProjectPreviewLoading()
  			m.issueSidebar.SetRow(m.notificationView.GetSubjectIssue())
@@ -3217,7 +3217,7 @@ index 9e52887..fd78481 100644
  			m.issueSidebar.SetWidth(width)
  			m.sidebar.SetContent(m.issueSidebar.View())
  			// Scroll to bottom if there's a latest comment (indicates new activity)
-@@ -1079,6 +1117,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -1078,6 +1116,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  				subject.ProjectItems = msg.Items
  			}
  			m.issueSidebar.SetRow(subject)
@@ -3229,7 +3229,7 @@ index 9e52887..fd78481 100644
  			if msg.Err != nil {
  				m.issueSidebar.SetProjectPreviewError(msg.Err)
  			} else {
-@@ -1195,6 +1238,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+@@ -1189,6 +1232,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  		m.issueSidebar, issueSidebarCmd, issueAction = m.issueSidebar.Update(msg)
  		if issueAction != nil && issueAction.Type == issueview.IssueActionRelationshipUpdated {
  			if issue, ok := m.getCurrRowData().(*data.IssueData); ok {
@@ -3237,7 +3237,7 @@ index 9e52887..fd78481 100644
  				issue.Parent = issueAction.Relationships.Parent
  				issue.SubIssues = issueAction.Relationships.SubIssues
  				issue.SubIssuesSummary = issueAction.Relationships.SubIssuesSummary
-@@ -1413,6 +1457,13 @@ type issueRelationshipsMsg struct {
+@@ -1407,6 +1451,13 @@ type issueRelationshipsMsg struct {
  	Err           error
  }
  
@@ -3251,7 +3251,7 @@ index 9e52887..fd78481 100644
  func acceptsIssueProjectPreview(
  	currentGeneration uint64,
  	currentIssue bool,
-@@ -1459,6 +1510,13 @@ func (m *Model) onViewedRowChanged() tea.Cmd {
+@@ -1453,6 +1504,13 @@ func (m *Model) onViewedRowChanged() tea.Cmd {
  	m.relationshipPreviewGeneration++
  	m.prView.SetSummaryViewLess()
  	m.prView.GoToFirstTab()
