@@ -19,5 +19,6 @@
             inputs.nix-openclaw.packages.${final.stdenv.hostPlatform.system}.openclaw-gateway;
         }
     )
+    (import ./temporary.nix)
   ];
 }
