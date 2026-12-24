@@ -23,6 +23,7 @@ let
       katexRev = "212f328fb6fbcdb88367da3eee47e82afa757a46";
       katexHash = "sha256-rcV/OeZsvmer/cjF/vevbmAbSUldNfV/c5JDNK+V6rM=";
       sqliteHash = "sha256-Tqnfwfbrk4Hukv77yobA2L7rogeZyUjohHyiMx7VP7A=";
+      noticesHash = "sha256-/Nuwm6aioiT+SF7xuqt3VWJ+BGnoPHW0dGgBQpHZojE=";
       cargoHash = "sha256-mV49WAGv5dx4Jrujz9OuzXLPhRh8/sUZcEX3N+aWfGI=";
     };
   };
@@ -37,6 +38,52 @@ in
         homepage = "https://github.com/cogwheel0/conduit";
         license = prev.lib.licenses.gpl3Only;
         system = prev.stdenv.hostPlatform.system;
+        sourceInputs =
+          p:
+          let
+            package = sourcePackages.aarch64-linux;
+            src = p.fetchFromGitHub {
+              owner = "cogwheel0";
+              repo = "conduit";
+              tag = "desktop-v${release.version}";
+              hash = package.srcHash;
+            };
+            mermaid = p.fetchFromGitHub {
+              owner = package.mermaidOwner;
+              repo = package.mermaidRepo;
+              rev = package.mermaidRev;
+              hash = package.mermaidHash;
+            };
+            katex = p.fetchFromGitHub {
+              owner = package.katexOwner;
+              repo = package.katexRepo;
+              rev = package.katexRev;
+              hash = package.katexHash;
+            };
+          in
+          {
+            inherit src mermaid katex;
+            sourceWithSubmodules = p.runCommand "conduit-desktop-${release.version}-source" { } ''
+              cp -R ${src} "$out"
+              chmod -R u+w "$out"
+              mkdir -p "$out/third_party"
+              rm -rf "$out/third_party/mermaid" "$out/third_party/katex"
+              cp -R ${mermaid} "$out/third_party/mermaid"
+              cp -R ${katex} "$out/third_party/katex"
+            '';
+          };
+        cargoVendorProbeForHash =
+          hash:
+          let
+            source = sourceInputs prev;
+          in
+          prev.rustPlatform.fetchCargoVendor {
+            pname = "conduit-desktop-cargo-probe";
+            inherit (release) version;
+            src = source.sourceWithSubmodules;
+            cargoRoot = "desktop";
+            inherit hash;
+          };
         update = rec {
           autoUpdate = true;
           updateGroup = pname;
@@ -44,11 +91,11 @@ in
           updateGithubReleases = true;
           updateRegex = "desktop-v(?P<version>[0-9.]+)";
           updateFilename = "overlays/conduit-desktop/default.nix";
+          cargoVendorProbe = cargoVendorProbeForHash;
           updateScript = [
             "${prev.python3}/bin/python3"
             "${./update.py}"
             updateFilename
-            "${prev.yq-go}/bin/yq"
           ];
         };
       in
@@ -125,35 +172,15 @@ in
             conduit-desktop =
               let
                 package = sourcePackages.${system};
-                src = prev.fetchFromGitHub {
-                  owner = "cogwheel0";
-                  repo = "conduit";
-                  tag = "desktop-v${release.version}";
-                  hash = package.srcHash;
-                };
-                mermaid = prev.fetchFromGitHub {
-                  owner = package.mermaidOwner;
-                  repo = package.mermaidRepo;
-                  rev = package.mermaidRev;
-                  hash = package.mermaidHash;
-                };
-                katex = prev.fetchFromGitHub {
-                  owner = package.katexOwner;
-                  repo = package.katexRepo;
-                  rev = package.katexRev;
-                  hash = package.katexHash;
-                };
-                sourceWithSubmodules = prev.runCommand "conduit-desktop-${release.version}-source" { } ''
-                  cp -R ${src} "$out"
-                  chmod -R u+w "$out"
-                  mkdir -p "$out/third_party"
-                  rm -rf "$out/third_party/mermaid" "$out/third_party/katex"
-                  cp -R ${mermaid} "$out/third_party/mermaid"
-                  cp -R ${katex} "$out/third_party/katex"
-                '';
+                source = sourceInputs prev;
+                inherit (source) sourceWithSubmodules;
                 sqliteLibrary = prev.fetchurl {
                   url = "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-${workspaceLock.packages.sqlite3.version}/libsqlite3.arm64.linux.so";
                   hash = package.sqliteHash;
+                };
+                notices = prev.fetchurl {
+                  url = "https://github.com/cogwheel0/conduit/releases/download/desktop-v${release.version}/THIRD_PARTY_NOTICES-linux.md";
+                  hash = package.noticesHash;
                 };
                 conduitDesktopApp = prev.rustPlatform.buildRustPackage {
                   pname = "conduit-desktop-app";
@@ -311,6 +338,8 @@ in
                   cp -a ${sourceWithSubmodules}/desktop/packaging/linux/icons/. "$out/share/icons/hicolor/"
                   install -Dm644 ${sourceWithSubmodules}/desktop/packaging/linux/conduit-desktop.desktop \
                     "$out/share/applications/conduit-desktop.desktop"
+                  install -Dm644 ${notices} "$out/lib/conduit/THIRD_PARTY_NOTICES.md"
+                  install -Dm644 ${sourceWithSubmodules}/LICENSE "$out/share/doc/conduit-desktop/LICENSE"
                   substituteInPlace "$out/share/applications/conduit-desktop.desktop" \
                     --replace-fail "/usr/bin/conduit-desktop" "$out/bin/conduit-desktop"
                   ln -s ../lib/conduit/conduit-desktop "$out/bin/conduit-desktop"

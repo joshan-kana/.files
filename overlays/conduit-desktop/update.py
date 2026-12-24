@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update Conduit Desktop release, source, submodule, SQLite and Cargo pins."""
+"""Update Conduit Desktop release, source, submodule, SQLite, notices and Cargo pins."""
 
 import json
 import os
@@ -44,6 +44,14 @@ def raw_text(path, ref):
         return response.read().decode()
 
 
+def native_tool(attribute):
+    """Resolve a tool from the native Nixpkgs package set."""
+    expression = (
+        f"let f = builtins.getFlake (toString ./.); pkgs = f.lib.pkgsFor {{ system = builtins.currentSystem; }}; in pkgs.{attribute}"
+    )
+    return run(["nix", "build", "--impure", "--no-link", "--print-out-paths", "--expr", expression]).stdout.strip()
+
+
 def prefetch_github(owner, repo, ref):
     """Return the fetchFromGitHub hash for a GitHub revision."""
     output = run(["nix", "flake", "prefetch", "--json", f"github:{owner}/{repo}/{ref}"])
@@ -58,14 +66,21 @@ def prefetch_url(url):
 
 def discover_version():
     """Return the newest stable desktop-v release version."""
-    releases = github_json(f"https://api.github.com/repos/{UPSTREAM}/releases?per_page=100")
     versions = []
-    for release in releases:
-        if release.get("draft") or release.get("prerelease"):
-            continue
-        match = RELEASE.fullmatch(release.get("tag_name", ""))
-        if match:
-            versions.append(match.group("version"))
+    page = 1
+    while True:
+        releases = github_json(f"https://api.github.com/repos/{UPSTREAM}/releases?per_page=100&page={page}")
+        if not releases:
+            break
+        for release in releases:
+            if release.get("draft") or release.get("prerelease"):
+                continue
+            match = RELEASE.fullmatch(release.get("tag_name", ""))
+            if match:
+                versions.append(match.group("version"))
+        if len(releases) < 100:
+            break
+        page += 1
     if not versions:
         raise SystemExit("No desktop-v release found")
     return max(versions, key=lambda value: tuple(int(part) for part in value.split(".")))
@@ -115,11 +130,13 @@ def set_field(text, name, value, indent="      "):
     return updated
 
 
-def update_cargo_hash(filename, text):
-    """Resolve the Cargo vendor hash by probing the ARM package build."""
-    probe = set_field(text, "cargoHash", FAKE_HASH)
-    Path(filename).write_text(probe)
-    expression = "let f = builtins.getFlake (toString ./.); in f.packages.aarch64-linux.conduit-desktop"
+def update_cargo_hash(text):
+    """Resolve the Cargo vendor hash via a native-platform vendor probe."""
+    expression = (
+        "let f = builtins.getFlake (toString ./.); "
+        "pkgs = f.lib.pkgsFor { system = builtins.currentSystem; }; "
+        f'in pkgs.conduit-desktop.passthru.cargoVendorProbe "{FAKE_HASH}"'
+    )
     result = run(
         ["nix", "build", "--impure", "--no-link", "--print-out-paths", "--expr", expression],
         check=False,
@@ -136,11 +153,12 @@ def update_cargo_hash(filename, text):
 
 def main():
     """Refresh all pinned Conduit Desktop release inputs in the overlay file."""
-    if len(sys.argv) != 3:
-        raise SystemExit("Usage: update.py FILENAME YQ")
-    filename, yq = sys.argv[1:]
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: update.py FILENAME")
+    filename = sys.argv[1]
     path = Path(filename)
-    text = path.read_text()
+    original_text = path.read_text()
+    text = original_text
     version = discover_version()
     ref = f"desktop-v{version}"
     deb_revision_match = re.search(r'(?m)^  debRevision = "([^"]+)";$', text)
@@ -150,6 +168,7 @@ def main():
 
     release_hash = prefetch_url(f"https://github.com/{UPSTREAM}/releases/download/{ref}/Conduit-{version}.dmg")
     deb_hash = prefetch_url(f"https://github.com/{UPSTREAM}/releases/download/{ref}/conduit-desktop_{version}-{deb_revision}_amd64.deb")
+    notices_hash = prefetch_url(f"https://github.com/{UPSTREAM}/releases/download/{ref}/THIRD_PARTY_NOTICES-linux.md")
     source_hash = prefetch_github("cogwheel0", "conduit", ref)
     modules = submodule_refs(ref)
     try:
@@ -160,6 +179,7 @@ def main():
     mermaid_hash = prefetch_github(mermaid_owner, mermaid_repo, mermaid_rev)
     katex_hash = prefetch_github(katex_owner, katex_repo, katex_rev)
 
+    yq = native_tool("yq-go") + "/bin/yq"
     lock_yaml = raw_text("pubspec.lock", ref)
     lock_result = run([yq, "-o=json", "."], input_text=lock_yaml)
     lock_text = lock_result.stdout
@@ -184,10 +204,16 @@ def main():
     text = set_field(text, "katexRev", katex_rev)
     text = set_field(text, "katexHash", katex_hash)
     text = set_field(text, "sqliteHash", sqlite_hash)
+    text = set_field(text, "noticesHash", notices_hash)
 
-    (path.parent / "pubspec-lock.json").write_text(lock_text)
-    text = update_cargo_hash(filename, text)
     path.write_text(text)
+    try:
+        text = update_cargo_hash(text)
+    except BaseException:
+        path.write_text(original_text)
+        raise
+    path.write_text(text)
+    (path.parent / "pubspec-lock.json").write_text(lock_text)
 
 
 if __name__ == "__main__":
