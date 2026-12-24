@@ -18,6 +18,7 @@ in
         nativeCheckInputs = [ prev.git ];
         patches = [
           ../../patches/lucinate/hermes-session-authority.patch
+          ../../patches/lucinate/hermes-skill-history.patch
           ../../patches/lucinate/herdr-integration.patch
         ];
         ldflags = [
