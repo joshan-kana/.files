@@ -1,0 +1,99 @@
+diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
+index 4029b30..dfa62a8 100644
+--- a/internal/backend/hermes/backend.go
++++ b/internal/backend/hermes/backend.go
+@@ -927,10 +927,16 @@ func (b *Backend) SessionsList(ctx context.Context, agentID string) (json.RawMes
+ 	return json.Marshal(out)
+ }
+ 
+-// CreateSession opens a fresh gateway session for the selected profile and
+-// returns its live handle as the TUI session key. The stored id is tracked
+-// alongside so the session survives a reconnect (and so /status can show it).
++// CreateSession resumes an explicitly selected stored conversation, or creates
++// a fresh gateway session for the selected profile's default chat. The stored
++// id is tracked alongside the live handle to survive reconnects.
+ func (b *Backend) CreateSession(ctx context.Context, agentID, key string) (string, error) {
++	if key != "" && key != "main" && key != agentID {
++		if _, err := b.resolve(ctx, key); err != nil {
++			return "", err
++		}
++		return key, nil
++	}
+ 	cli, err := b.client()
+ 	if err != nil {
+ 		return "", err
+@@ -1084,7 +1090,7 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 	var res struct {
+ 		Status string `json:"status"`
+ 	}
+-	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text}, &res); err != nil {
++	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text, "submission_id": runID}, &res); err != nil {
+ 		return nil, err
+ 	}
+ 	return &protocol.ChatSendResult{RunID: runID, Status: res.Status}, nil
+diff --git a/internal/backend/hermes/backend_test.go b/internal/backend/hermes/backend_test.go
+index 0b96205..5e10b7f 100644
+--- a/internal/backend/hermes/backend_test.go
++++ b/internal/backend/hermes/backend_test.go
+@@ -421,6 +421,31 @@ func TestSessions_CreateAndList(t *testing.T) {
+ 	}
+ }
+ 
++// Explicit stored session keys resume the existing Hermes conversation rather
++// than silently creating a new one. Profile main keys still create fresh chats.
++func TestCreateSession_ResumesExplicitStoredKey(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	g.on("session.resume", func(id uint64, params json.RawMessage) {
++		var p struct {
++			SessionID string `json:"session_id"`
++			Profile   string `json:"profile"`
++		}
++		if err := json.Unmarshal(params, &p); err != nil || p.SessionID != "stored-one" || p.Profile != "default" {
++			t.Errorf("resume params = %s, error = %v", params, err)
++		}
++		g.respond(id, map[string]any{"session_id": "live-one", "stored_session_id": "stored-one"})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	key, err := b.CreateSession(context.Background(), "default", "default::stored-one")
++	if err != nil || key != "default::stored-one" {
++		t.Fatalf("resumed key = %q, error = %v", key, err)
++	}
++	if _, err := b.resolve(context.Background(), key); err != nil {
++		t.Fatalf("cached resumed session: %v", err)
++	}
++}
++
+ // SessionDelete addresses the stored id, not the live handle.
+ func TestSessionDelete_UsesStoredID(t *testing.T) {
+ 	g := newFakeGateway(t, "tok")
+@@ -449,14 +474,17 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+ 	onCreateSession(g)
+ 	var submittedMu sync.Mutex
+ 	var submitted []string
++	var submissionIDs []string
+ 	g.on("prompt.submit", func(id uint64, params json.RawMessage) {
+ 		var p struct {
+-			SessionID string `json:"session_id"`
+-			Text      string `json:"text"`
++			SessionID    string `json:"session_id"`
++			Text         string `json:"text"`
++			SubmissionID string `json:"submission_id"`
+ 		}
+ 		_ = json.Unmarshal(params, &p)
+ 		submittedMu.Lock()
+ 		submitted = append(submitted, p.Text)
++		submissionIDs = append(submissionIDs, p.SubmissionID)
+ 		submittedMu.Unlock()
+ 		g.respond(id, map[string]any{"status": "streaming"})
+ 		g.push(map[string]any{"type": "message.start", "session_id": p.SessionID})
+@@ -503,6 +531,9 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+ 	if len(submitted) != 2 {
+ 		t.Fatalf("submitted %d prompts", len(submitted))
+ 	}
++	if submissionIDs[0] != res.RunID || submissionIDs[1] == "" || submissionIDs[1] == submissionIDs[0] {
++		t.Fatalf("submission ids must be nonempty, stable per turn, and distinct: %q", submissionIDs)
++	}
+ 	if !strings.HasPrefix(submitted[0], "System: ") || !strings.Contains(submitted[0], "commit-message") || !strings.HasSuffix(submitted[0], "hi") {
+ 		t.Fatalf("turn 1 preamble wrong: %q", submitted[0])
+ 	}
