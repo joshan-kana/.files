@@ -220,7 +220,7 @@ export default function register(api) {
       const identity = sessionIdentity(ctx, entry);
       if (!identity) return { text: "No current session; nothing changed." };
       const key = stateKey("scratch-mode", identity);
-      const routeKey = stateKey("scratch-route", ctx.agentId ?? "", ctx.sessionKey);
+      const routeKey = stateKey("scratch-route", ctx.sessionKey);
       const arg = (ctx.args ?? "").trim();
       if (!arg || arg === "status") {
         const selection = await store.lookup(key);
@@ -327,7 +327,7 @@ export default function register(api) {
       let route;
       try {
         if (ctx.sessionKey)
-          route = await store.lookup(stateKey("scratch-route", ctx.agentId ?? "", ctx.sessionKey));
+          route = await store.lookup(stateKey("scratch-route", ctx.sessionKey));
         if (scratchIdentity)
           selection = await store.lookup(
             stateKey("scratch-mode", scratchIdentity),
