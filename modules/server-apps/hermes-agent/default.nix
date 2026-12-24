@@ -60,6 +60,7 @@ let
   hermesExtraPackages =
     with pkgs;
     [
+      claude-code
       curl
       docker
       jq
@@ -193,8 +194,8 @@ in
       agent.coding_context = "off";
       agent.reasoning_effort = "high";
       model = {
-        provider = "opencode-go";
-        default = "deepseek-v4.1-flash";
+        provider = "claude-subscription-directsdk-experimental";
+        default = "opus";
       };
       platforms.webhook = {
         enabled = true;
