@@ -130,6 +130,7 @@ in
     execStartPre = [ "${openclawPackage}/bin/openclaw config validate" ];
 
     servicePath = with pkgs; [
+      claude-code
       curl
       docker
       gh
