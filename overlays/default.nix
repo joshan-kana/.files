@@ -32,6 +32,7 @@ _: {
     ./arduino-ide
     ./chatgpt
     ./chatgpt-shell-mcp
+    ./claude-desktop
     ./bambu-studio
     ./cryptomator
     ./hammerspoon
