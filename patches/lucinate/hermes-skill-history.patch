@@ -1,5 +1,5 @@
 diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
-index 4029b30..1fd11bb 100644
+index 4029b30..1b8ac5d 100644
 --- a/internal/backend/hermes/backend.go
 +++ b/internal/backend/hermes/backend.go
 @@ -996,7 +996,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
@@ -11,17 +11,26 @@ index 4029b30..1fd11bb 100644
  	if sess.stored == "" {
  		sess.stored = stored
  	}
-@@ -1099,7 +1099,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+@@ -1097,7 +1097,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+ 		return ""
+ 	}
  	var sb strings.Builder
- 	sb.WriteString("System: The user has these local skills available; mention one when it fits the request:")
+-	sb.WriteString("System: The user has these local skills available; mention one when it fits the request:")
++	sb.WriteString("The user has these local skills available; mention one when it fits the request:")
  	for _, s := range skills {
--		sb.WriteString("\n- ")
-+		sb.WriteString("\nSystem: - ")
+ 		sb.WriteString("\n- ")
  		sb.WriteString(s.Name)
- 		if s.Description != "" {
- 			sb.WriteString(": ")
+@@ -1106,7 +1106,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+ 			sb.WriteString(s.Description)
+ 		}
+ 	}
+-	return sb.String()
++	return "System: " + strings.ReplaceAll(sb.String(), "\n", "\nSystem: ")
+ }
+ 
+ // ChatAbort interrupts the turn server-side. The gateway acknowledges
 diff --git a/internal/backend/hermes/backend_test.go b/internal/backend/hermes/backend_test.go
-index 0b96205..aa7519d 100644
+index 0b96205..3e627ba 100644
 --- a/internal/backend/hermes/backend_test.go
 +++ b/internal/backend/hermes/backend_test.go
 @@ -421,6 +421,37 @@ func TestSessions_CreateAndList(t *testing.T) {
@@ -62,12 +71,15 @@ index 0b96205..aa7519d 100644
  // SessionDelete addresses the stored id, not the live handle.
  func TestSessionDelete_UsesStoredID(t *testing.T) {
  	g := newFakeGateway(t, "tok")
-@@ -506,6 +537,9 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+@@ -506,6 +537,12 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
  	if !strings.HasPrefix(submitted[0], "System: ") || !strings.Contains(submitted[0], "commit-message") || !strings.HasSuffix(submitted[0], "hi") {
  		t.Fatalf("turn 1 preamble wrong: %q", submitted[0])
  	}
 +	if !strings.Contains(submitted[0], "\nSystem: - commit-message: conventional commits\n\nhi") {
 +		t.Fatalf("skill entries must be marked as internal context: %q", submitted[0])
++	}
++	if got := skillsPreamble([]backend.SkillCatalogEntry{{Name: "review", Description: "Review changes\nand report issues"}}); strings.Contains(got, "\nand report issues") || !strings.Contains(got, "\nSystem: and report issues") {
++		t.Fatalf("multiline skill description must be entirely hidden: %q", got)
 +	}
  	if submitted[1] != "again" {
  		t.Fatalf("turn 2 should carry no preamble: %q", submitted[1])
