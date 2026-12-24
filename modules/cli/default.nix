@@ -1050,7 +1050,7 @@ in
   lucinate = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.lucinate ];
-      home.shellAliases.lc = "luciante";
+      home.shellAliases.lc = "lucinate";
     };
   };
 
