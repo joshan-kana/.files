@@ -600,6 +600,12 @@ in
     };
   };
 
+  opencode = { pkgs, ... }: {
+    home = _: {
+      home.packages = [ pkgs.opencode-desktop ];
+    };
+  };
+
   scarf =
     _:
     lib.optionalAttrs isDarwin {

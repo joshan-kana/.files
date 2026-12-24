@@ -1052,4 +1052,10 @@ in
       home.packages = [ pkgs.lucinate ];
     };
   };
+
+  opencode = { pkgs, ... }: {
+    home = _: {
+      home.packages = [ pkgs.opencode ];
+    };
+  };
 }
