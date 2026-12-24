@@ -220,6 +220,7 @@ export default function register(api) {
       const identity = sessionIdentity(ctx, entry);
       if (!identity) return { text: "No current session; nothing changed." };
       const key = stateKey("scratch-mode", identity);
+      const routeKey = stateKey("scratch-route", ctx.agentId ?? "", ctx.sessionKey);
       const arg = (ctx.args ?? "").trim();
       if (!arg || arg === "status") {
         const selection = await store.lookup(key);
@@ -242,6 +243,7 @@ export default function register(api) {
         await store.register(key, null, {
           assertCurrent: ctx.assertOwnerCurrent,
         });
+        await store.register(routeKey, null, { assertCurrent: ctx.assertOwnerCurrent });
         return {
           text: "Scratch disabled for this chat; previous native permission restored where changed.",
         };
@@ -261,15 +263,16 @@ export default function register(api) {
       }
       const previous = await store.lookup(key);
       let restorePermission = previous?.restorePermission;
-      if (entry.permissionMode === "read-only") {
+      if (["read-only", "full"].includes(entry.permissionMode)) {
         const setMode = ctx.runtimeContext?.setPermissionModeV1;
         if (typeof setMode !== "function")
           return {
             text: "Native permission switching unavailable; Scratch not enabled.",
           };
         await setMode({ permissionMode: "workspace" });
-        restorePermission = "read-only";
+        restorePermission = entry.permissionMode;
       }
+      await store.register(routeKey, entry.sessionId, { assertCurrent: ctx.assertOwnerCurrent });
       await store.register(
         key,
         {
@@ -321,7 +324,10 @@ export default function register(api) {
       const scratchEntry = await sessionEntry(api, ctx);
       const scratchIdentity = sessionIdentity(ctx, scratchEntry);
       let selection;
+      let route;
       try {
+        if (ctx.sessionKey)
+          route = await store.lookup(stateKey("scratch-route", ctx.agentId ?? "", ctx.sessionKey));
         if (scratchIdentity)
           selection = await store.lookup(
             stateKey("scratch-mode", scratchIdentity),
@@ -329,6 +335,8 @@ export default function register(api) {
       } catch {
         return { block: true, blockReason: "Cannot verify Scratch state." };
       }
+      if (route && scratchEntry?.permissionMode !== "full" && (!scratchIdentity || route !== scratchEntry?.sessionId || !selection?.source))
+        return { block: true, blockReason: "Scratch session permissions cannot be verified." };
       if (selection?.source && scratchEntry?.permissionMode !== "full") {
         if (event.toolName === "exec") {
           if (scratchEntry.permissionMode === "read-only")
