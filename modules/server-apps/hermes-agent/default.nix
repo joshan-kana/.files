@@ -60,6 +60,7 @@ let
   hermesExtraPackages =
     with pkgs;
     [
+      claude-code
       curl
       docker
       jq
