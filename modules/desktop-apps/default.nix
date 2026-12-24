@@ -435,13 +435,11 @@ in
     };
   };
 
-  claudeDesktop =
-    _:
-    lib.optionalAttrs isDarwin {
-      home = _: {
-        home.packages = [ pkgs.claude-desktop ];
-      };
+  claudeDesktop = _: {
+    home = _: {
+      home.packages = [ pkgs.claude-desktop ];
     };
+  };
 
   hermesDesktop = _: {
     home = _: {
