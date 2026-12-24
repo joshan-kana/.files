@@ -116,10 +116,10 @@ local bindings = {
 		mods = "meh",
 		key = "p",
 		fn = function()
-			app_switcher.open("ChatGPT")
+			app_switcher.open("Claude")
 		end,
 		section = "APPS",
-		desc = "ChatGPT",
+		desc = "Claude",
 	},
 	{
 		mods = "meh",
