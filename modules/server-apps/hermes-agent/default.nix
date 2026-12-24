@@ -194,8 +194,8 @@ in
       agent.coding_context = "off";
       agent.reasoning_effort = "high";
       model = {
-        provider = "claude-subscription-directsdk-experimental";
-        default = "opus";
+        provider = "opencode-go";
+        default = "deepseek-v4.1-flash";
       };
       platforms.webhook = {
         enabled = true;
