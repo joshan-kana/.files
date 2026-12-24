@@ -1,9 +1,9 @@
 _:
 let
-  version = "1.2.25";
+  version = "1.2.28";
   hashes = {
-    aarch64-linux = "sha256-T/CRdAIW2GuNXvbtz7TgWSrxpc13hOpRMzQWIksY8z0=";
-    x86_64-linux = "sha256-rJefmq853O7GNkco0xgnEfEe/wQa7AYZxy+8+zCG6Fk=";
+    aarch64-linux = "sha256-RfwnJ6ynYe4J0fRl74q4SgLFjOnp/mIdlbR14SLNlKo=";
+    x86_64-linux = "sha256-Z0JZeosHQRLKgYCH97kRER1ePOIFhvqoM3WM+60si50=";
   };
 in
 {

@@ -1,12 +1,12 @@
 _:
 let
   release = {
-    version = "1.101.67";
-    hash = "sha256-LoL9vJ/+9vydXMR9w7fpjde3rZvnGxWoV1pfFuzKwbk=";
+    version = "1.101.68";
+    hash = "sha256-Ott8uc9265xAg6jrdjJn2y9WvAdwn6n8AiPOxhhtjak=";
   };
   linuxHashes = {
-    x86_64-linux = "sha256-LAZfkaFH3Srt2jjkXinUhaEbvx9Q9B5kQHtPQHVJajY=";
-    aarch64-linux = "sha256-lPCipQbZWgPXERcQofaCxOCc5ji7YlhYaOmOfsBARrI=";
+    x86_64-linux = "sha256-tCzUSlAAXEuul3nOY3YFEzZyLaPeBnL7UmDZxHKgyyU=";
+    aarch64-linux = "sha256-bujs+Vv76fengSdbsXp6XHgdnwcmi6wyChqm9qZA2FE=";
   };
 in
 {
