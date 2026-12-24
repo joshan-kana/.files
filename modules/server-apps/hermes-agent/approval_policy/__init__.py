@@ -1,5 +1,6 @@
 """Native approvals and per-session permission modes for human-controlled agent operations."""
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -553,10 +554,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         return f"Permission mode for this session: {arg}. {messages[arg]}"
 
     finally:
-        try:
+        with contextlib.suppress(Exception):
             store.close()
-        except Exception:
-            pass
 
 
 def register(ctx):
