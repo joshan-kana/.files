@@ -9,7 +9,21 @@
  import { messageSubagentCompletions } from "../../../../src/shared/subagent-completion.js";
  import type { GatewaySessionRow } from "../../api/types.ts";
  import type { ChatItem, MessageGroup } from "../../lib/chat/chat-types.ts";
-@@ -176,35 +174,7 @@ function isFinalReplyGroup(item: TurnRenderItem): item is MessageGroup {
+@@ -12,6 +10,7 @@ import {
+   normalizeRoleForGrouping,
+   resolveMessageRole,
+ } from "../../lib/chat/message-normalizer.ts";
++import { resolveMessageVisibleContent } from "../../lib/chat/message-visibility.ts";
+ import { hasVisiblePreparedActivity } from "../../lib/chat/tool-call-grouping.ts";
+ import { extractToolCardsCached, isToolCardError } from "../../lib/chat/tool-cards.ts";
+ import {
+@@ -172,39 +171,12 @@ function isFinalReplyGroup(item: TurnRenderItem): item is MessageGroup {
+     item.kind === "group" &&
+     !item.isStreaming &&
+     assistantGroupCanOwnActiveRunStatus(item) &&
+-    assistantMessageKind(item.messages[0]?.message, item.visibleContent) !== "commentary"
++    assistantMessageKind(item.messages[0]?.message, item.visibleContent) !== "commentary" &&
++    !groupEndsRunInFailure(item)
    );
  }
  
@@ -46,7 +60,7 @@
    let foundAuthor = false;
    for (let index = start; index <= end; index++) {
      const item = turn[index]!;
-@@ -221,9 +191,6 @@ function isOpenAIWorkSegment(turn: TurnRenderItem[], start: number, end: number)
+@@ -221,15 +193,92 @@ function isOpenAIWorkSegment(turn: TurnRenderItem[], start: number, end: number)
        ) {
          continue;
        }
@@ -56,7 +70,109 @@
        foundAuthor = true;
      }
    }
-@@ -412,7 +379,7 @@ export function collapseCompletedTurnWork(
+   return foundAuthor;
+ }
+ 
++function splitReasoningContent(
++  message: unknown,
++): { reasoning: Record<string, unknown>; visible?: Record<string, unknown> } | null {
++  const record = asRecord(message);
++  if (record?.role !== "assistant" || !Array.isArray(record.content)) {
++    return null;
++  }
++  const reasoningBlocks: unknown[] = [];
++  const visibleBlocks: unknown[] = [];
++  for (const block of record.content) {
++    if (asRecord(block)?.type === "thinking") {
++      reasoningBlocks.push(block);
++    } else {
++      visibleBlocks.push(block);
++    }
++  }
++  if (reasoningBlocks.length === 0) {
++    return null;
++  }
++  const reasoning: Record<string, unknown> = { ...record, content: reasoningBlocks };
++  delete reasoning.text;
++  delete reasoning.phase;
++  const metadata = asRecord(record["__openclaw"]);
++  if (metadata) {
++    const rest = { ...metadata };
++    delete rest.mirrorOrigin;
++    delete rest.runTerminal;
++    delete rest.media;
++    reasoning["__openclaw"] = rest;
++  }
++  const visible = { ...record, content: visibleBlocks };
++  return resolveMessageVisibleContent(visible, normalizeMessage(visible)) === "none"
++    ? { reasoning }
++    : { reasoning, visible };
++}
++
++function splitMixedWorkGroup(
++  group: MessageGroup,
++): { reasoning: MessageGroup; visible: MessageGroup } | null {
++  const item: TurnRenderItem = group;
++  if (
++    group.role.toLowerCase() !== "assistant" ||
++    assistantGroupIsIndependentBoundary(group) ||
++    isCollapsibleWorkGroup(item) ||
++    group.messages.some(({ message }) => isProviderVoiceTranscript(message))
++  ) {
++    return null;
++  }
++  const reasoningMessages: MessageGroup["messages"] = [];
++  const visibleMessages: MessageGroup["messages"] = [];
++  for (const source of group.messages) {
++    const parts = splitReasoningContent(source.message);
++    if (!parts) {
++      visibleMessages.push(source);
++      continue;
++    }
++    reasoningMessages.push({
++      ...source,
++      key: `${source.key}:reasoning`,
++      message: parts.reasoning,
++      hasVisibleContent: true,
++    });
++    if (parts.visible) {
++      visibleMessages.push({ ...source, message: parts.visible });
++    }
++  }
++  if (reasoningMessages.length === 0 || visibleMessages.length === 0) {
++    return null;
++  }
++  return {
++    reasoning: {
++      ...group,
++      key: `${group.key}:reasoning`,
++      messages: reasoningMessages,
++      visibleContent: "none",
++    },
++    visible: { ...group, messages: visibleMessages },
++  };
++}
++
+ function turnUserMessages(turn: TurnRenderItem[]): unknown[] {
+   const boundary = turn[0];
+   if (!boundary || boundary.kind === "stream-run") {
+@@ -306,6 +355,7 @@ export function collapseCompletedTurnWork(
+     searchActive?: boolean;
+     session?: Pick<GatewaySessionRow, "key" | "lastRunId" | "status" | "runtimeMs">;
+     runDurations?: ReadonlyMap<string, number>;
++    showReasoning?: boolean;
+   },
+ ): Array<TurnRenderItem | WorkGroupRenderItem> {
+   const [scope, agentId, kind, sessionId, ...extraParts] = normalizeLowercaseStringOrEmpty(
+@@ -351,6 +401,7 @@ export function collapseCompletedTurnWork(
+     : -1;
+ 
+   const result: Array<TurnRenderItem | WorkGroupRenderItem> = [];
++  const showReasoning = opts.showReasoning !== false;
+   for (const [turnIndex, turn] of turns.entries()) {
+     const isLive =
+       turnIndex === liveTurnIndex ||
+@@ -412,7 +463,7 @@ export function collapseCompletedTurnWork(
        }
        segmentEnd += 1;
      }
@@ -65,6 +181,76 @@
        result.push(...turn);
        continue;
      }
+@@ -435,8 +486,32 @@ export function collapseCompletedTurnWork(
+     const groups: MessageGroup[] = [];
+     const answers: TurnRenderItem[] = [];
+     const workRunIds = new Set<string | undefined>();
++    let splitTerminalReply: MessageGroup | undefined;
+     for (let index = segmentStart; index <= segmentEnd; index += 1) {
+       const item = turn[index]!;
++      const group = item.kind === "group" ? item : undefined;
++      const split = showReasoning && group ? splitMixedWorkGroup(group) : null;
++      const workAllowed =
++        group !== undefined &&
++        !earlierRunReplies.has(group) &&
++        (index < finalReplyIndex ||
++          (!groupHasFailedResult(group) && !groupEndsRunInFailure(group)));
++      if (split && workAllowed && isCollapsibleWorkGroup(split.reasoning)) {
++        groups.push(split.reasoning);
++        if (earlierRunReplies.size > 0) {
++          let runId = split.reasoning.runId;
++          for (let next = index + 1; runId === undefined && next <= segmentEnd; next += 1) {
++            const later = turn[next]!;
++            runId = later.kind === "group" ? later.runId : undefined;
++          }
++          workRunIds.add(runId);
++        }
++        if (index === finalReplyIndex) {
++          splitTerminalReply = split.visible;
++        }
++        answers.push(split.visible);
++        continue;
++      }
+       if (
+         index !== finalReplyIndex &&
+         isCollapsibleWorkGroup(item) &&
+@@ -463,7 +538,7 @@ export function collapseCompletedTurnWork(
+     const firstAnswer = answers.find((answer): answer is MessageGroup => answer.kind === "group");
+     const ownerReply =
+       earlierRunReplies.size === 0
+-        ? terminalReply
++        ? (splitTerminalReply ?? terminalReply)
+         : workRunIds.size === 1 && firstAnswer && workRunIds.has(firstAnswer.runId)
+           ? firstAnswer
+           : undefined;
+--- a/ui/src/pages/chat/components/chat-transcript-message-index.ts
++++ b/ui/src/pages/chat/components/chat-transcript-message-index.ts
+@@ -162,6 +162,7 @@ export function projectTranscriptChain(
+     runWorking: boolean;
+     searchActive: boolean;
+     showToolCalls?: boolean;
++    showReasoning?: boolean;
+     bubbleMode?: boolean;
+     messages?: readonly unknown[];
+     activeRunId?: string | null;
+@@ -182,6 +183,7 @@ export function projectTranscriptChain(
+     options.runWorking,
+     options.searchActive,
+     options.showToolCalls,
++    options.showReasoning,
+     options.bubbleMode,
+     options.messages,
+     options.activeRunId,
+--- a/ui/src/pages/chat/components/chat-transcript-projection.ts
++++ b/ui/src/pages/chat/components/chat-transcript-projection.ts
+@@ -198,6 +198,7 @@ export function projectChatTranscript(
+     runWorking: Boolean(props.runWorking),
+     searchActive: searchFiltering,
+     showToolCalls: props.showToolCalls,
++    showReasoning,
+     bubbleMode: props.chatBubbleMode === true,
+     session: props.transcriptMetadata ?? activeSession,
+   };
 --- a/ui/src/pages/chat/chat-thread-grouping.test.ts
 +++ b/ui/src/pages/chat/chat-thread-grouping.test.ts
 @@ -83,24 +83,24 @@ function expectHistory(messages: unknown[], shown: number[], folded: number[]) {
@@ -118,29 +304,231 @@
      };
    });
    const groups = cachedGroups(turns.flatMap((turn) => turn.history));
-@@ -260,6 +260,22 @@ it.each([
+@@ -151,6 +151,30 @@ it("keeps provider speech separate from answer ownership and completed-work roll
+   expect(collapseCompletedTurnWork(groups, { sessionKey, runWorking: false })).toEqual(groups);
+ });
+ 
++it.each([
++  {
++    name: "stopped partial reply",
++    terminal: { stopReason: "aborted", openclawAbort: { aborted: true } },
++  },
++  { name: "failed partial reply", terminal: { stopReason: "error" } },
++])("keeps a non-OpenAI $name out of the completed-work fold", ({ terminal }) => {
++  const provider = { provider: "clawrouter", model: "anthropic/claude-opus-5-5" };
++  const messages = [
++    message("user", "Inspect the layout", 1),
++    message("assistant", [{ type: "toolCall", id: "read", name: "read", arguments: {} }], 2, {
++      ...provider,
++      stopReason: "toolUse",
++    }),
++    tool("read", 3),
++    message("assistant", "I started inspecting the layout.", 4, {
++      ...provider,
++      ...terminal,
++    }),
++  ];
++  const groups = cachedGroups(messages);
++  expect(collapseCompletedTurnWork(groups, { sessionKey, runWorking: false })).toEqual(groups);
++});
++
+ it("keeps each queued message in the same row through acceptance and persistence", () => {
+   const queue: ChatQueueItem[] = ["First queued input", "Second queued input"].map((text, index) =>
+     queued(`local-${index}`, text, index + 1, "waiting-reconnect", {
+@@ -248,11 +272,27 @@ it.each([
+     openAIMessage([thinking, outcome], 3000),
+   ];
+   const groups = groupHistory(messages, true);
+-  expect(collapseCompletedTurnWork(groups, { sessionKey, runWorking: false })).toMatchObject([
++  const collapsed = collapseCompletedTurnWork(groups, { sessionKey, runWorking: false });
++  expect(collapsed).toMatchObject([
+     { kind: "group", role: "user" },
+-    { kind: "work-group", groups: [{ messages: [{ message: messages[1] }] }] },
+-    { kind: "group", messages: [{ message: messages[2] }] },
++    {
++      kind: "work-group",
++      groups: [
++        { messages: [{ message: { content: [{ type: "thinking" }] } }] },
++        { messages: [{ message: { content: [{ type: "thinking" }] } }] },
++      ],
++    },
++    { kind: "group", messages: [{ message: { content: [outcome] } }] },
+   ]);
++  expect(JSON.stringify(collapsed[1])).toContain("Checking the evidence.");
++  expect(JSON.stringify(collapsed[2])).not.toContain("Checking the evidence.");
++  if (collapsed[1]?.kind === "work-group") {
++    for (const group of collapsed[1].groups) {
++      for (const source of group.messages) {
++        expect(source.message).toMatchObject({ content: [{ type: "thinking" }] });
++      }
++    }
++  }
+   const reasoning = groups[1];
+   expect(reasoning?.kind).toBe("group");
+   if (reasoning?.kind === "group") {
+@@ -260,6 +300,70 @@ it.each([
    }
  });
  
 +it("folds non-OpenAI reasoning work while keeping a mixed reasoning and answer message visible", () => {
 +  const provider = { provider: "clawrouter", model: "anthropic/claude-opus-5-5" };
 +  const thinking = { type: "thinking", thinking: "Checking the evidence." };
++  const confirmation = { type: "thinking", thinking: "Confirming the fix." };
 +  const messages = [
 +    message("user", "Check it.", 1_000),
 +    message("assistant", [thinking], 2_000, provider),
-+    message("assistant", [thinking, textBlock("The layout is fixed.")], 3_000, provider),
++    message("assistant", [confirmation, textBlock("The layout is fixed.")], 3_000, provider),
 +  ];
 +  const groups = groupHistory(messages, true);
-+  expect(collapseCompletedTurnWork(groups, { sessionKey, runWorking: false })).toMatchObject([
++  const collapsed = collapseCompletedTurnWork(groups, { sessionKey, runWorking: false });
++  expect(collapsed).toMatchObject([
 +    { kind: "group", role: "user" },
-+    { kind: "work-group", groups: [{ messages: [{ message: messages[1] }] }] },
-+    { kind: "group", messages: [{ message: messages[2] }] },
++    {
++      kind: "work-group",
++      groups: [
++        { messages: [{ message: { content: [thinking] } }] },
++        { messages: [{ message: { content: [confirmation] } }] },
++      ],
++    },
++    { kind: "group", messages: [{ message: { content: [textBlock("The layout is fixed.")] } }] },
 +  ]);
++  expect(JSON.stringify(collapsed[1])).toContain("Checking the evidence.");
++  expect(JSON.stringify(collapsed[1])).toContain("Confirming the fix.");
++  expect(JSON.stringify(collapsed[1])).not.toContain("The layout is fixed.");
++  expect(JSON.stringify(collapsed[2])).not.toContain("Confirming the fix.");
++});
++
++it("keeps persisted attachments on the visible mixed-message reply", () => {
++  const provider = { provider: "clawrouter", model: "anthropic/claude-opus-5-5" };
++  const attachment = {
++    path: "/tmp/diagram.png",
++    contentType: "image/png",
++    fileName: "diagram.png",
++  };
++  const messages = [
++    message("user", "Review the diagram.", 1),
++    message(
++      "assistant",
++      [
++        { type: "thinking", thinking: "Checking the diagram." },
++        { type: "text", text: "The diagram is correct." },
++      ],
++      2,
++      { ...provider, __openclaw: { media: [attachment] } },
++    ),
++  ];
++  const groups = groupHistory(messages, true);
++  const collapsed = collapseCompletedTurnWork(groups, { sessionKey, runWorking: false });
++  expect(collapsed).toMatchObject([
++    { kind: "group", role: "user" },
++    {
++      kind: "work-group",
++      groups: [{ messages: [{ message: { content: [{ type: "thinking" }] } }] }],
++    },
++    {
++      kind: "group",
++      messages: [{ message: { content: [{ type: "text", text: "The diagram is correct." }] } }],
++    },
++  ]);
++  expect(JSON.stringify(collapsed[1])).not.toContain("diagram.png");
++  expect(JSON.stringify(collapsed[2])).toContain("diagram.png");
 +});
 +
  it("preserves malformed user content", () => {
    for (const content of [[null], [null, { type: "text", text: "Still visible" }]]) {
      const entry = { role: "user", content };
+--- a/ui/src/pages/chat/chat-reasoning.test.ts
++++ b/ui/src/pages/chat/chat-reasoning.test.ts
+@@ -462,7 +462,7 @@ it("keeps persisted tool-step reasoning visible until its run finishes", async (
+   final("The answer is 42.", ++seq, sessionKey, openAIModel);
+   show();
+   expect(worked()).toHaveLength(2);
+-  expect(thinkingNodes()).toHaveLength(1);
++  expect(thinkingNodes()).toHaveLength(0);
+   worked()[1]!.click();
+   showReasoning(3);
+ });
+--- a/ui/src/e2e/chat-compaction-activity.e2e.test.ts
++++ b/ui/src/e2e/chat-compaction-activity.e2e.test.ts
+@@ -22,15 +22,40 @@ const sessionUrl = () => controlUiSessionUrl(suite.server.baseUrl, sessionKey);
+ suite.define(() => {
+   it.each([
+     {
++      name: "providerless completed turn",
+       openAI: false,
+       timed: false,
++      inline: false,
++      interrupted: false,
++      label: "Worked",
++    },
++    {
++      name: "OpenAI completed turn",
++      openAI: true,
++      timed: false,
++      inline: false,
++      interrupted: false,
++      label: "Worked",
++    },
++    {
++      name: "timed OpenAI completed turn",
++      openAI: true,
++      timed: true,
++      inline: false,
++      interrupted: false,
++      label: "Worked for 13s",
++    },
++    {
++      name: "interrupted providerless turn",
++      openAI: false,
++      timed: false,
++      inline: true,
++      interrupted: true,
+       label: "Read and changed files, ran commands, compacted context",
+     },
+-    { openAI: true, timed: false, label: "Worked" },
+-    { openAI: true, timed: true, label: "Worked for 13s" },
+   ])(
+-    "keeps distinct, ordered compactions under $label before and after reload",
+-    ({ openAI, timed, label }) =>
++    "keeps distinct, ordered compactions for $name before and after reload",
++    ({ openAI, timed, inline, interrupted, label }) =>
+       suite.withPage({ viewport, colorScheme: "light" }, async ({ page }) => {
+         const now = Date.now();
+         const runId = "verification-run";
+@@ -64,7 +89,14 @@ suite.define(() => {
+             role: "system",
+             __openclaw: { kind: "compaction", itemId, tokensBefore: 80000, tokensAfter: 20000 },
+           })),
+-          { role: "assistant", ...provider, content: final, stopReason: "stop" },
++          {
++            role: "assistant",
++            ...provider,
++            content: final,
++            ...(interrupted
++              ? { stopReason: "aborted", openclawAbort: { aborted: true } }
++              : { stopReason: "stop" }),
++          },
+         ];
+         messages.forEach((message, index) =>
+           Object.assign(message, {
+@@ -87,7 +119,7 @@ suite.define(() => {
+         const thread = page.locator(".chat-thread");
+         const reply = thread.getByText(final, { exact: true });
+         const summary = thread.locator(
+-          openAI ? ".chat-work-group > button" : ".chat-activity-group__summary",
++          inline ? ".chat-activity-group__summary" : ".chat-work-group > button",
+         );
+         const summaryLabel = summary.locator(".chat-activity-group__label");
+         const rows = thread.locator(".chat-compaction-activity");
+@@ -114,7 +146,7 @@ suite.define(() => {
+           return keys;
+         };
+         const keys = await expand();
+-        if (!openAI) {
++        if (inline) {
+           const positions = await thread.evaluate((element) =>
+             Array.from(element.querySelectorAll(".chat-tool-row")).flatMap((row) => {
+               const { top, bottom, width, height } = row.getBoundingClientRect();
 --- a/docs/web/control-ui/chat.md
 +++ b/docs/web/control-ui/chat.md
 @@ -1773,13 +1773,11 @@ other runs are not included. Source cards require run identity in the transcript
@@ -154,11 +542,11 @@
 -For other models, mixed-model work, or history that does not identify the model,
 -there is no turn-wide disclosure: text and tools stay inline. Switching the selected
 -model does not change earlier turns. Tool names and tool grouping are unchanged.
-+In completed dashboard turns with a final answer, explicit commentary, reasoning-only
-+messages, and tool activity can share one **Worked for…** disclosure above the answers.
-+Assistant text without a commentary label stays visible below the disclosure. Providers
-+and models use the same rules; switching the selected model does not change earlier
-+turns. Tool names and tool grouping are unchanged.
++In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool
++activity can share one **Worked for…** disclosure above the answers. Assistant text without
++a commentary label stays visible below the disclosure, including when the reasoning shares
++its message. Providers and models use the same rules; switching the selected model does not
++change earlier turns. Tool names and tool grouping are unchanged.
  
  Expanding **Worked for…** shows the activity in its original order; explicit answer segments and delivered visual
  results stay visible below it. Images returned for tool inspection remain inside
