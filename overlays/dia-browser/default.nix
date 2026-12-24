@@ -10,9 +10,9 @@ _: {
             }
             {
               release = {
-                version = "1.62.2";
-                build = "93918";
-                hash = "sha256-VXHyh5Y1iOs9ZwmUIsEd6du54YcnYGG6B7v4ZyDJwu0=";
+                version = "1.63.0";
+                build = "94068";
+                hash = "sha256-0U9C351OwGABgH1ZWreXyfr9JRI0CWsNOqBri3aZf2U=";
               };
               pname = "dia-browser";
               appName = "Dia.app";

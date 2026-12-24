@@ -1,17 +1,17 @@
 _:
 let
   release = {
-    version = "1.2.3";
-    hash = "sha256-IVVhA271id+R7Xml107LEEY5Hhiq7zOCFrSXQIzZsqs=";
+    version = "1.2.4";
+    hash = "sha256-6MzFO/N53ZTJyp21qXWf6pM+6nAZHLlPFNGWhhTTwAM=";
   };
   linuxPackages = {
     x86_64-linux = {
       asset = "Conduit-linux-x86_64.AppImage";
-      hash = "sha256-uaSL+om8pllN9BFaaagQhvwWELGWaW8ku/pcNOlaVkM=";
+      hash = "sha256-eiSi+A3XbGiFAJRkrzr6aFHoNEwQlIO1Qv3eTWUbtJc=";
     };
     aarch64-linux = {
       asset = "Conduit-linux-arm64.AppImage";
-      hash = "sha256-9G2P/6UkhQzyBzsiSMoCBvZrBzUsnzi9YQOSnDZc4ME=";
+      hash = "sha256-UH6JYSV+8RFMd6foir5DhC5F9mt0icQHx6XhKn1pxeo=";
     };
   };
 in
