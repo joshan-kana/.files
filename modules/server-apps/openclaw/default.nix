@@ -59,6 +59,25 @@ let
     builtins.toJSON {
       rules = config.my.serverApps.openclaw.approvalRules;
       families = config.my.serverApps.openclaw.approvalFamilyRules;
+      scratch = {
+        root = "${openclawStateDir}/scratch";
+        host_cwd = "${openclawStateDir}/workspace";
+        bwrap = "${pkgs.bubblewrap}/bin/bwrap";
+        shell = "${pkgs.bashInteractive}/bin/bash";
+        path = lib.makeBinPath (
+          with pkgs;
+          [
+            config.nix.package
+            bashInteractive
+            coreutils
+            git
+            gnugrep
+            gnused
+            findutils
+            jq
+          ]
+        );
+      };
     }
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
@@ -170,6 +189,7 @@ in
   };
 
   systemd.tmpfiles.rules = [
+    "d ${openclawStateDir}/scratch 0700 ${openclawUser} ${appDataGroup} 14d"
     "d ${openclawStateDir}/.ssh 0700 ${openclawUser} ${appDataGroup} -"
     "L+ ${openclawStateDir}/.ssh/config - - - - ${openclawSshConfig}"
     "L+ ${openclawStateDir}/approval-policy - - - - ${approvalPlugin}"
