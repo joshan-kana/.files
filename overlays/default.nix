@@ -34,6 +34,7 @@ _: {
     ./chatgpt-shell-mcp
     ./claude-desktop
     ./bambu-studio
+    ./clawcontrol
     ./cryptomator
     ./hammerspoon
     ./karabiner-elements

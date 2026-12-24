@@ -429,6 +429,12 @@ in
     };
   };
 
+  clawControl = _: {
+    home = _: {
+      home.packages = [ pkgs.clawcontrol ];
+    };
+  };
+
   chatgpt = _: {
     home = _: {
       home.packages = [ pkgs.chatgpt ];
