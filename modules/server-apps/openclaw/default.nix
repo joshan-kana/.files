@@ -9,6 +9,8 @@ let
   inherit (config.my) server;
   inherit (config.my.users) primary;
   gatewayPort = 18789;
+  # Isolated widget sandbox host (defaults to the gateway port + 1).
+  sandboxPort = gatewayPort + 1;
   internalTlsDir = "${server.secretsDir}/internal-tls";
   openclawTlsCert = "${internalTlsDir}/nixos-server.home.crt";
   openclawTlsKey = "${internalTlsDir}/nixos-server.home.key";
@@ -172,7 +174,10 @@ in
     "L+ ${openclawStateDir}/approval-policy - - - - ${approvalPlugin}"
   ];
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ gatewayPort ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [
+    gatewayPort
+    sandboxPort
+  ];
 
   # bindfs maps OpenClaw writes back to the primary user to preserve ownership.
   fileSystems.${mappedHome} = {
