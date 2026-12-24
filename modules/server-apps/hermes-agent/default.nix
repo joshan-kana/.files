@@ -193,6 +193,7 @@ in
       agent.clarify_timeout = 0;
       agent.coding_context = "off";
       agent.reasoning_effort = "high";
+      display.conduit_proactive_boards = true;
       model = {
         provider = "opencode-go";
         default = "deepseek-v4.1-flash";
