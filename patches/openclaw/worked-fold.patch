@@ -60,7 +60,7 @@
    let foundAuthor = false;
    for (let index = start; index <= end; index++) {
      const item = turn[index]!;
-@@ -221,15 +193,92 @@ function isOpenAIWorkSegment(turn: TurnRenderItem[], start: number, end: number)
+@@ -221,15 +193,98 @@ function isOpenAIWorkSegment(turn: TurnRenderItem[], start: number, end: number)
        ) {
          continue;
        }
@@ -93,11 +93,17 @@
 +    return null;
 +  }
 +  const reasoning: Record<string, unknown> = { ...record, content: reasoningBlocks };
++  delete reasoning.id;
++  delete reasoning.messageId;
 +  delete reasoning.text;
 +  delete reasoning.phase;
 +  const metadata = asRecord(record["__openclaw"]);
 +  if (metadata) {
 +    const rest = { ...metadata };
++    delete rest.id;
++    delete rest.messageId;
++    delete rest.seq;
++    delete rest.truncated;
 +    delete rest.mirrorOrigin;
 +    delete rest.runTerminal;
 +    delete rest.media;
@@ -156,7 +162,7 @@
  function turnUserMessages(turn: TurnRenderItem[]): unknown[] {
    const boundary = turn[0];
    if (!boundary || boundary.kind === "stream-run") {
-@@ -306,6 +355,7 @@ export function collapseCompletedTurnWork(
+@@ -306,6 +361,7 @@ export function collapseCompletedTurnWork(
      searchActive?: boolean;
      session?: Pick<GatewaySessionRow, "key" | "lastRunId" | "status" | "runtimeMs">;
      runDurations?: ReadonlyMap<string, number>;
@@ -164,7 +170,7 @@
    },
  ): Array<TurnRenderItem | WorkGroupRenderItem> {
    const [scope, agentId, kind, sessionId, ...extraParts] = normalizeLowercaseStringOrEmpty(
-@@ -351,6 +401,7 @@ export function collapseCompletedTurnWork(
+@@ -351,6 +407,7 @@ export function collapseCompletedTurnWork(
      : -1;
  
    const result: Array<TurnRenderItem | WorkGroupRenderItem> = [];
@@ -172,7 +178,37 @@
    for (const [turnIndex, turn] of turns.entries()) {
      const isLive =
        turnIndex === liveTurnIndex ||
-@@ -412,7 +463,7 @@ export function collapseCompletedTurnWork(
+@@ -389,10 +446,16 @@ export function collapseCompletedTurnWork(
+       );
+       continue;
+     }
++    const failedRunIds = new Set<string>();
++    for (const item of turn) {
++      if (item.kind === "group" && item.runId !== undefined && groupEndsRunInFailure(item)) {
++        failedRunIds.add(item.runId);
++      }
++    }
+     const replyRunIds = new Set<string>();
+     for (const item of turn) {
+       if (item.kind === "stream-run") {
+-        if (item.runId) {
++        if (item.runId && !failedRunIds.has(item.runId)) {
+           replyRunIds.add(item.runId);
+         }
+         continue;
+@@ -401,7 +464,10 @@ export function collapseCompletedTurnWork(
+         continue;
+       }
+       const includeText = item.role.toLowerCase() !== "tool";
+-      if (item.isStreaming || groupHasVisibleReplyContent(item, includeText)) {
++      if (
++        !failedRunIds.has(item.runId) &&
++        (item.isStreaming || groupHasVisibleReplyContent(item, includeText))
++      ) {
+         replyRunIds.add(item.runId);
+       }
+     }
+@@ -412,7 +478,7 @@ export function collapseCompletedTurnWork(
        }
        segmentEnd += 1;
      }
@@ -181,7 +217,7 @@
        result.push(...turn);
        continue;
      }
-@@ -435,8 +486,32 @@ export function collapseCompletedTurnWork(
+@@ -435,8 +501,31 @@ export function collapseCompletedTurnWork(
      const groups: MessageGroup[] = [];
      const answers: TurnRenderItem[] = [];
      const workRunIds = new Set<string | undefined>();
@@ -192,7 +228,6 @@
 +      const split = showReasoning && group ? splitMixedWorkGroup(group) : null;
 +      const workAllowed =
 +        group !== undefined &&
-+        !earlierRunReplies.has(group) &&
 +        (index < finalReplyIndex ||
 +          (!groupHasFailedResult(group) && !groupEndsRunInFailure(group)));
 +      if (split && workAllowed && isCollapsibleWorkGroup(split.reasoning)) {
@@ -214,7 +249,7 @@
        if (
          index !== finalReplyIndex &&
          isCollapsibleWorkGroup(item) &&
-@@ -463,7 +538,7 @@ export function collapseCompletedTurnWork(
+@@ -463,7 +552,7 @@ export function collapseCompletedTurnWork(
      const firstAnswer = answers.find((answer): answer is MessageGroup => answer.kind === "group");
      const ownerReply =
        earlierRunReplies.size === 0
@@ -366,7 +401,7 @@
    const reasoning = groups[1];
    expect(reasoning?.kind).toBe("group");
    if (reasoning?.kind === "group") {
-@@ -260,6 +300,70 @@ it.each([
+@@ -260,6 +300,152 @@ it.each([
    }
  });
  
@@ -414,7 +449,10 @@
 +        { type: "text", text: "The diagram is correct." },
 +      ],
 +      2,
-+      { ...provider, __openclaw: { media: [attachment] } },
++      {
++        ...provider,
++        __openclaw: { id: "persisted-diagram-reply", media: [attachment], truncated: true },
++      },
 +    ),
 +  ];
 +  const groups = groupHistory(messages, true);
@@ -430,8 +468,87 @@
 +      messages: [{ message: { content: [{ type: "text", text: "The diagram is correct." }] } }],
 +    },
 +  ]);
-+  expect(JSON.stringify(collapsed[1])).not.toContain("diagram.png");
-+  expect(JSON.stringify(collapsed[2])).toContain("diagram.png");
++  const folded = JSON.stringify(collapsed[1]);
++  const visible = JSON.stringify(collapsed[2]);
++  expect(folded).not.toContain("diagram.png");
++  expect(folded).not.toContain("persisted-diagram-reply");
++  expect(folded).not.toContain('"truncated":true');
++  expect(visible).toContain("diagram.png");
++  expect(visible).toContain("persisted-diagram-reply");
++  expect(visible).toContain('"truncated":true');
++});
++
++it("keeps a stopped follow-up's activity outside an earlier completed fold", () => {
++  const provider = { provider: "clawrouter", model: "anthropic/claude-opus-5-5" };
++  const messages = [
++    message("user", "Compare the notes.", 1),
++    message("assistant", [{ type: "text", text: "Checking the first pass." }], 2, {
++      ...provider,
++      runId: "first-run",
++      phase: "commentary",
++    }),
++    message("assistant", [{ type: "text", text: "First answer." }], 3, {
++      ...provider,
++      runId: "first-run",
++      stopReason: "stop",
++    }),
++    message(
++      "assistant",
++      [{ type: "toolCall", id: "follow-read", name: "read", arguments: { path: "follow-up.md" } }],
++      4,
++      { ...provider, runId: "follow-up-run", stopReason: "toolUse" },
++    ),
++    tool("follow-read", 5, { runId: "follow-up-run" }),
++    message("assistant", [{ type: "text", text: "I started the follow-up." }], 6, {
++      ...provider,
++      runId: "follow-up-run",
++      stopReason: "aborted",
++      openclawAbort: { aborted: true },
++    }),
++  ];
++  const items = projected(messages);
++  const folded = JSON.stringify(work(items));
++  expect(folded).toContain("Checking the first pass.");
++  expect(folded).not.toContain("follow-up.md");
++  const serialized = JSON.stringify(items);
++  expect(serialized.indexOf("First answer.")).toBeLessThan(serialized.indexOf("follow-up.md"));
++  expect(serialized.indexOf("First answer.")).toBeLessThan(
++    serialized.indexOf("I started the follow-up."),
++  );
++  expect(serialized).toContain("I started the follow-up.");
++});
++
++it("folds reasoning from an earlier mixed reply while keeping both answers visible", () => {
++  const provider = { provider: "clawrouter", model: "anthropic/claude-opus-5-5" };
++  const messages = [
++    message("user", "Compare the runs.", 1),
++    message(
++      "assistant",
++      [
++        { type: "thinking", thinking: "Earlier reasoning." },
++        { type: "text", text: "Earlier answer." },
++      ],
++      2,
++      { ...provider, runId: "earlier-run", stopReason: "stop" },
++    ),
++    message("assistant", [{ type: "text", text: "Later answer." }], 3, {
++      ...provider,
++      runId: "later-run",
++      stopReason: "stop",
++    }),
++  ];
++  const collapsed = collapseCompletedTurnWork(groupHistory(messages, true), {
++    sessionKey,
++    runWorking: false,
++  });
++  const rollup = collapsed.find((item) => item.kind === "work-group");
++  expect(rollup).toMatchObject({ replyRunId: "earlier-run" });
++  expect(JSON.stringify(rollup)).toContain("Earlier reasoning.");
++  expect(JSON.stringify(rollup)).not.toContain("Earlier answer.");
++  expect(JSON.stringify(rollup)).not.toContain("Later answer.");
++  const answers = JSON.stringify(collapsed.filter((item) => item.kind === "group"));
++  expect(answers).toContain("Earlier answer.");
++  expect(answers).toContain("Later answer.");
 +});
 +
  it("preserves malformed user content", () => {
