@@ -16,7 +16,10 @@ in
         };
         vendorHash = "sha256-dksqlQyzz+5xkUclgWBbjzWg8ziBVFxB+ORIinYoJJ0=";
         nativeCheckInputs = [ prev.git ];
-        patches = [ ../../patches/lucinate/herdr-integration.patch ];
+        patches = [
+          ../../patches/lucinate/hermes-session-authority.patch
+          ../../patches/lucinate/herdr-integration.patch
+        ];
         ldflags = [
           "-s"
           "-w"

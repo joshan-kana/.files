@@ -1,0 +1,293 @@
+diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
+index 4029b30..6c6b0a3 100644
+--- a/internal/backend/hermes/backend.go
++++ b/internal/backend/hermes/backend.go
+@@ -413,9 +413,10 @@ func (b *Backend) startApproval(cli *rpc.Client, req rpc.Request) {
+ 	}
+ 	b.mu.Lock()
+ 	b.pendingAsks[string(req.ID)] = pa
++	key := b.tr.sessionKey(pa.sessionID)
+ 	b.mu.Unlock()
+ 	go b.watchAskTimeout(cli, pa)
+-	b.emit(askAgentEvent(pa))
++	b.emit(askAgentEvent(pa, key))
+ }
+ 
+ // startClarify forwards one clarify request. The gateway sends a
+@@ -443,16 +444,17 @@ func (b *Backend) startClarify(cli *rpc.Client, req rpc.Request) {
+ 	}
+ 	b.mu.Lock()
+ 	b.pendingAsks[string(req.ID)] = pa
++	key := b.tr.sessionKey(pa.sessionID)
+ 	b.mu.Unlock()
+ 	go b.watchAskTimeout(cli, pa)
+-	b.emit(askAgentEvent(pa))
++	b.emit(askAgentEvent(pa, key))
+ }
+ 
+ // askAgentEvent builds the "ask" agent event for one pending request. The
+ // Data keys are the TUI's contract; empty optional fields are omitted.
+-func askAgentEvent(pa *pendingAsk) protocol.Event {
++func askAgentEvent(pa *pendingAsk, sessionKey string) protocol.Event {
+ 	data := map[string]any{
+-		"sessionKey": pa.sessionID,
++		"sessionKey": sessionKey,
+ 		"requestId":  pa.requestID,
+ 		"token":      string(pa.rpcID),
+ 		"kind":       pa.method,
+@@ -927,10 +929,16 @@ func (b *Backend) SessionsList(ctx context.Context, agentID string) (json.RawMes
+ 	return json.Marshal(out)
+ }
+ 
+-// CreateSession opens a fresh gateway session for the selected profile and
+-// returns its live handle as the TUI session key. The stored id is tracked
+-// alongside so the session survives a reconnect (and so /status can show it).
++// CreateSession resumes an explicitly selected stored conversation, or creates
++// a fresh gateway session for the selected profile's default chat. The stored
++// id is tracked alongside the live handle to survive reconnects.
+ func (b *Backend) CreateSession(ctx context.Context, agentID, key string) (string, error) {
++	if key != "" && key != "main" && key != agentID {
++		if _, err := b.resolve(ctx, key); err != nil {
++			return "", err
++		}
++		return key, nil
++	}
+ 	cli, err := b.client()
+ 	if err != nil {
+ 		return "", err
+@@ -1078,13 +1086,13 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 		}
+ 		sess.preambled = true
+ 	}
+-	b.tr.SetRun(sess.live, runID)
++	b.tr.SetRun(sess.live, sessionKey, runID)
+ 	b.mu.Unlock()
+ 
+ 	var res struct {
+ 		Status string `json:"status"`
+ 	}
+-	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text}, &res); err != nil {
++	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text, "submission_id": runID}, &res); err != nil {
+ 		return nil, err
+ 	}
+ 	return &protocol.ChatSendResult{RunID: runID, Status: res.Status}, nil
+diff --git a/internal/backend/hermes/backend_test.go b/internal/backend/hermes/backend_test.go
+index 0b96205..0d0d678 100644
+--- a/internal/backend/hermes/backend_test.go
++++ b/internal/backend/hermes/backend_test.go
+@@ -421,6 +421,76 @@ func TestSessions_CreateAndList(t *testing.T) {
+ 	}
+ }
+ 
++// Explicit stored session keys resume the existing Hermes conversation rather
++// than silently creating a new one. Profile main keys still create fresh chats.
++func TestCreateSession_ResumesExplicitStoredKey(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	g.on("session.resume", func(id uint64, params json.RawMessage) {
++		var p struct {
++			SessionID string `json:"session_id"`
++			Profile   string `json:"profile"`
++		}
++		if err := json.Unmarshal(params, &p); err != nil || p.SessionID != "stored-one" || p.Profile != "default" {
++			t.Errorf("resume params = %s, error = %v", params, err)
++		}
++		g.respond(id, map[string]any{"session_id": "live-one", "stored_session_id": "stored-one"})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	key, err := b.CreateSession(context.Background(), "default", "default::stored-one")
++	if err != nil || key != "default::stored-one" {
++		t.Fatalf("resumed key = %q, error = %v", key, err)
++	}
++	if _, err := b.resolve(context.Background(), key); err != nil {
++		t.Fatalf("cached resumed session: %v", err)
++	}
++}
++
++// Resuming a stored session must emit chat events with the key used by the
++// caller, not the raw session id from the gateway notifications.
++func TestResumedSession_ChatEventsUseSelectedKey(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	g.on("session.resume", func(id uint64, params json.RawMessage) {
++		g.respond(id, map[string]any{"session_id": "live-resumed", "stored_session_id": "stored-one"})
++	})
++	g.on("prompt.submit", func(id uint64, params json.RawMessage) {
++		var p struct {
++			SessionID string `json:"session_id"`
++		}
++		if err := json.Unmarshal(params, &p); err != nil || p.SessionID != "live-resumed" {
++			t.Errorf("submit params = %s, error = %v", params, err)
++		}
++		g.respond(id, map[string]any{"status": "started"})
++		g.push(map[string]any{"type": "message.delta", "session_id": p.SessionID,
++			"payload": map[string]any{"text": "reply"}})
++		g.push(map[string]any{"type": "message.complete", "session_id": p.SessionID,
++			"payload": map[string]any{"text": "reply", "status": "complete"}})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	key, err := b.CreateSession(context.Background(), "default", "default::stored-one")
++	if err != nil {
++		t.Fatal(err)
++	}
++	res, err := b.ChatSend(context.Background(), key, backend.ChatSendParams{Message: "hello"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, state := range []string{"delta", "final"} {
++		event := waitChatEvent(t, b, state)
++		if event.SessionKey != key || event.RunID != res.RunID {
++			t.Fatalf("%s: sessionKey = %q, runID = %q; want %q, %q", state,
++				event.SessionKey, event.RunID, key, res.RunID)
++		}
++	}
++	g.request(12, "approval", map[string]any{
++		"session_id": "live-resumed", "prompt_id": "p12", "command": "echo ok",
++	})
++	if got := waitAskEvent(t, b)["sessionKey"]; got != key {
++		t.Fatalf("approval sessionKey = %q, want %q", got, key)
++	}
++}
++
+ // SessionDelete addresses the stored id, not the live handle.
+ func TestSessionDelete_UsesStoredID(t *testing.T) {
+ 	g := newFakeGateway(t, "tok")
+@@ -449,14 +519,17 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+ 	onCreateSession(g)
+ 	var submittedMu sync.Mutex
+ 	var submitted []string
++	var submissionIDs []string
+ 	g.on("prompt.submit", func(id uint64, params json.RawMessage) {
+ 		var p struct {
+-			SessionID string `json:"session_id"`
+-			Text      string `json:"text"`
++			SessionID    string `json:"session_id"`
++			Text         string `json:"text"`
++			SubmissionID string `json:"submission_id"`
+ 		}
+ 		_ = json.Unmarshal(params, &p)
+ 		submittedMu.Lock()
+ 		submitted = append(submitted, p.Text)
++		submissionIDs = append(submissionIDs, p.SubmissionID)
+ 		submittedMu.Unlock()
+ 		g.respond(id, map[string]any{"status": "streaming"})
+ 		g.push(map[string]any{"type": "message.start", "session_id": p.SessionID})
+@@ -503,6 +576,9 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+ 	if len(submitted) != 2 {
+ 		t.Fatalf("submitted %d prompts", len(submitted))
+ 	}
++	if submissionIDs[0] != res.RunID || submissionIDs[1] == "" || submissionIDs[1] == submissionIDs[0] {
++		t.Fatalf("submission ids must be nonempty, stable per turn, and distinct: %q", submissionIDs)
++	}
+ 	if !strings.HasPrefix(submitted[0], "System: ") || !strings.Contains(submitted[0], "commit-message") || !strings.HasSuffix(submitted[0], "hi") {
+ 		t.Fatalf("turn 1 preamble wrong: %q", submitted[0])
+ 	}
+diff --git a/internal/backend/hermes/translate.go b/internal/backend/hermes/translate.go
+index 44f4831..34f123a 100644
+--- a/internal/backend/hermes/translate.go
++++ b/internal/backend/hermes/translate.go
+@@ -63,21 +63,31 @@ type toolCompletePayload struct {
+ //
+ // Not safe for concurrent use: the backend's single event pump owns it.
+ type Translator struct {
+-	acc    map[string]*strings.Builder
+-	runIDs map[string]string
++	acc         map[string]*strings.Builder
++	runIDs      map[string]string
++	sessionKeys map[string]string
+ }
+ 
+ func newTranslator() *Translator {
+ 	return &Translator{
+-		acc:    make(map[string]*strings.Builder),
+-		runIDs: make(map[string]string),
++		acc:         make(map[string]*strings.Builder),
++		runIDs:      make(map[string]string),
++		sessionKeys: make(map[string]string),
+ 	}
+ }
+ 
+ // SetRun records the run id ChatSend generated for a session, so chat
+ // events carry the id the TUI keys its streaming row on.
+-func (t *Translator) SetRun(sessionID, runID string) {
++func (t *Translator) SetRun(sessionID, sessionKey, runID string) {
+ 	t.runIDs[sessionID] = runID
++	t.sessionKeys[sessionID] = sessionKey
++}
++
++func (t *Translator) sessionKey(sessionID string) string {
++	if key := t.sessionKeys[sessionID]; key != "" {
++		return key
++	}
++	return sessionID
+ }
+ 
+ // InjectSystemLine splices a "System: …" notice into the session's
+@@ -98,7 +108,7 @@ func (t *Translator) InjectSystemLine(sessionID, line string) protocol.Event {
+ 	b.WriteString("System: ")
+ 	b.WriteString(line)
+ 	b.WriteString("\n\n")
+-	return chatDeltaEvent(t.runIDs[sessionID], sessionID, b.String())
++	return chatDeltaEvent(t.runIDs[sessionID], t.sessionKey(sessionID), b.String())
+ }
+ 
+ // AskCancel is a request.cancel notification: the gateway has withdrawn
+@@ -121,6 +131,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 	}
+ 	sid := env.SessionID
+ 	runID := t.runIDs[sid]
++	key := t.sessionKey(sid)
+ 
+ 	switch env.Type {
+ 	case "message.start":
+@@ -137,16 +148,16 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 			t.acc[sid] = b
+ 		}
+ 		b.WriteString(p.Text)
+-		return []protocol.Event{chatDeltaEvent(runID, sid, b.String())}, nil
++		return []protocol.Event{chatDeltaEvent(runID, key, b.String())}, nil
+ 
+ 	case "message.complete":
+ 		var p completePayload
+ 		_ = json.Unmarshal(env.Payload, &p)
+ 		delete(t.acc, sid)
+ 		if p.Status == "interrupted" {
+-			return []protocol.Event{chatAbortedEvent(runID, sid)}, nil
++			return []protocol.Event{chatAbortedEvent(runID, key)}, nil
+ 		}
+-		return []protocol.Event{chatFinalEvent(runID, sid, p.Text, p.Usage)}, nil
++		return []protocol.Event{chatFinalEvent(runID, key, p.Text, p.Usage)}, nil
+ 
+ 	case "error":
+ 		var p struct {
+@@ -154,7 +165,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 		}
+ 		_ = json.Unmarshal(env.Payload, &p)
+ 		delete(t.acc, sid)
+-		return []protocol.Event{chatErrorEvent(runID, sid, p.Message)}, nil
++		return []protocol.Event{chatErrorEvent(runID, key, p.Message)}, nil
+ 
+ 	case "tool.generating":
+ 		// Pre-call: the model is still drafting the invocation and no
+@@ -224,7 +235,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 		if id == "" {
+ 			return nil, nil
+ 		}
+-		return []protocol.Event{askCancelEvent(runID, sid, id)}, &AskCancel{SessionID: sid, RequestID: id}
++		return []protocol.Event{askCancelEvent(runID, key, id)}, &AskCancel{SessionID: sid, RequestID: id}
+ 
+ 	default:
+ 		// gateway.ready, session.info, status.update,
+diff --git a/internal/backend/hermes/translate_test.go b/internal/backend/hermes/translate_test.go
+index b9c264a..5f36589 100644
+--- a/internal/backend/hermes/translate_test.go
++++ b/internal/backend/hermes/translate_test.go
+@@ -63,7 +63,7 @@ func decodeToolData(t *testing.T, ev protocol.Event) map[string]any {
+ // text plus the inline usage from message.complete.
+ func TestTranslate_StreamingTurnAccumulates(t *testing.T) {
+ 	tr := newTranslator()
+-	tr.SetRun("96eb4e8e", "run-1")
++	tr.SetRun("96eb4e8e", "96eb4e8e", "run-1")
+ 
+ 	events, ask := tr.Translate(fixtureNotification(t, "message_start"))
+ 	if len(events) != 0 || ask != nil {
