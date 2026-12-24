@@ -11,6 +11,22 @@ let
       hash = "sha256-SKGtQW48s1u/oSzBzzsK2i3cPfXzJGO9PZKyRT4OzT0=";
     };
   };
+  sourcePackages = {
+    aarch64-linux = {
+      srcHash = "sha256-WOgyu91mnj0167DOkJylpMbpzXVcXslqzB1KdKE49Jg=";
+      mermaidOwner = "orestesgaolin";
+      mermaidRepo = "mermaid";
+      mermaidRev = "ddb951169592bf089518ba19dbf3bf7ffa8d3c35";
+      mermaidHash = "sha256-SRfcYW2JrvHAZxM3uKbWk8KPACr+3cOHivKlHbbj2TE=";
+      katexOwner = "orestesgaolin";
+      katexRepo = "katex";
+      katexRev = "212f328fb6fbcdb88367da3eee47e82afa757a46";
+      katexHash = "sha256-rcV/OeZsvmer/cjF/vevbmAbSUldNfV/c5JDNK+V6rM=";
+      sqliteHash = "sha256-Tqnfwfbrk4Hukv77yobA2L7rogeZyUjohHyiMx7VP7A=";
+      cargoHash = "sha256-mV49WAGv5dx4Jrujz9OuzXLPhRh8/sUZcEX3N+aWfGI=";
+    };
+  };
+  workspaceLock = builtins.fromJSON (builtins.readFile ./pubspec-lock.json);
 in
 {
   nixpkgs.overlays = [
@@ -21,13 +37,19 @@ in
         homepage = "https://github.com/cogwheel0/conduit";
         license = prev.lib.licenses.gpl3Only;
         system = prev.stdenv.hostPlatform.system;
-        update = {
+        update = rec {
           autoUpdate = true;
           updateGroup = pname;
           updateUrl = "https://github.com/cogwheel0/conduit";
           updateGithubReleases = true;
           updateRegex = "desktop-v(?P<version>[0-9.]+)";
           updateFilename = "overlays/conduit-desktop/default.nix";
+          updateScript = [
+            "${prev.python3}/bin/python3"
+            "${./update.py}"
+            updateFilename
+            "${prev.yq-go}/bin/yq"
+          ];
         };
       in
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
@@ -96,6 +118,213 @@ in
                 sourceProvenance = [ prev.lib.sourceTypes.binaryNativeCode ];
               };
             };
+          }
+      //
+        prev.lib.optionalAttrs (prev.stdenv.hostPlatform.isLinux && builtins.hasAttr system sourcePackages)
+          {
+            conduit-desktop =
+              let
+                package = sourcePackages.${system};
+                src = prev.fetchFromGitHub {
+                  owner = "cogwheel0";
+                  repo = "conduit";
+                  tag = "desktop-v${release.version}";
+                  hash = package.srcHash;
+                };
+                mermaid = prev.fetchFromGitHub {
+                  owner = package.mermaidOwner;
+                  repo = package.mermaidRepo;
+                  rev = package.mermaidRev;
+                  hash = package.mermaidHash;
+                };
+                katex = prev.fetchFromGitHub {
+                  owner = package.katexOwner;
+                  repo = package.katexRepo;
+                  rev = package.katexRev;
+                  hash = package.katexHash;
+                };
+                sourceWithSubmodules = prev.runCommand "conduit-desktop-${release.version}-source" { } ''
+                  cp -R ${src} "$out"
+                  chmod -R u+w "$out"
+                  mkdir -p "$out/third_party"
+                  rm -rf "$out/third_party/mermaid" "$out/third_party/katex"
+                  cp -R ${mermaid} "$out/third_party/mermaid"
+                  cp -R ${katex} "$out/third_party/katex"
+                '';
+                sqliteLibrary = prev.fetchurl {
+                  url = "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-${workspaceLock.packages.sqlite3.version}/libsqlite3.arm64.linux.so";
+                  hash = package.sqliteHash;
+                };
+                conduitDesktopApp = prev.rustPlatform.buildRustPackage {
+                  pname = "conduit-desktop-app";
+                  inherit (release) version;
+                  src = sourceWithSubmodules;
+                  cargoRoot = "desktop";
+                  buildAndTestSubdir = "desktop";
+                  inherit (package) cargoHash;
+                  cargoBuildFlags = [
+                    "-p"
+                    "conduit-desktop"
+                  ];
+                  doCheck = false;
+                  env.CONDUIT_VERSION = release.version;
+                  nativeBuildInputs = with prev; [
+                    pkg-config
+                    cmake
+                    rustPlatform.bindgenHook
+                  ];
+                  buildInputs = with prev; [
+                    dbus
+                    fontconfig
+                    freetype
+                    glib
+                    gsettings-desktop-schemas
+                    gtk3
+                    libGL
+                    libsoup_3
+                    libX11
+                    libXcursor
+                    libXi
+                    libXrandr
+                    libxcb
+                    libxkbcommon
+                    libXext
+                    vulkan-loader
+                    wayland
+                    wayland-scanner
+                    webkitgtk_4_1
+                  ];
+                  meta = {
+                    inherit homepage license;
+                    description = "Native desktop client for Open WebUI, model endpoints and self-hosted agents";
+                    platforms = builtins.attrNames sourcePackages;
+                    mainProgram = pname;
+                  };
+                };
+                conduitd = (prev.buildDartApplication.override { dart = prev.flutter.dart; }) (_finalAttrs: {
+                  pname = "conduitd";
+                  inherit (release) version;
+                  src = sourceWithSubmodules;
+                  sourceRoot = "conduit-desktop-${release.version}-source";
+                  packageRoot = "";
+                  pubspecLock = workspaceLock;
+                  customSourceBuilders = prev.lib.genAttrs [
+                    "file_picker"
+                    "flutter_secure_storage_linux"
+                    "flutter_webrtc"
+                    "pdfium_dart"
+                    "pdfium_flutter"
+                    "pdfrx"
+                    "sqlcipher_flutter_libs"
+                    "sqlite3"
+                    "sqlite3_flutter_libs"
+                    "xdg_directories"
+                  ] (_: { src, ... }: src);
+                  sdkSourceBuilders = {
+                    flutter =
+                      name:
+                      prev.runCommand "flutter-sdk-${name}" { passthru.packageRoot = "."; } ''
+                        for path in '${prev.flutter}/packages/${name}' '${prev.flutter}/bin/cache/pkg/${name}'; do
+                          if [ -d "$path" ]; then
+                            ln -s "$path" "$out"
+                            break
+                          fi
+                        done
+                        if [ ! -e "$out" ]; then
+                          echo 1>&2 'The Flutter SDK does not contain ${name}'
+                          exit 1
+                        fi
+                      '';
+                  };
+                  nativeBuildInputs = [ prev.autoPatchelfHook ];
+                  buildInputs = [ prev.stdenv.cc.cc.lib ];
+                  buildPhase = ''
+                    runHook preBuild
+                    workspace="$PWD"
+                    package_config="$workspace/.dart_tool/package_config.json"
+                    build_runner="$(jq -r '.packages[] | select(.name == "build_runner") | .rootUri | sub("^file://"; "")' "$package_config")/bin/build_runner.dart"
+                    for pubspec in packages/*/pubspec.yaml apps/*/pubspec.yaml; do
+                      member="$(dirname "$pubspec")"
+                      mkdir -p "$member/.dart_tool/pub"
+                      printf '{"workspaceRoot":"%s"}\n' "$(realpath --relative-to="$member/.dart_tool/pub" "$workspace")" \
+                        > "$member/.dart_tool/pub/workspace_ref.json"
+                    done
+                    sqlite_cache="$(sha256sum ${sqliteLibrary} | cut -d ' ' -f 1 | cut -c 1-8)"
+                    for dir in . apps/daemon; do
+                      mkdir -p "$dir/.dart_tool/hooks_runner/shared/sqlite3/build/download-$sqlite_cache"
+                      cp ${sqliteLibrary} "$dir/.dart_tool/hooks_runner/shared/sqlite3/build/download-$sqlite_cache/libsqlite3.so"
+                    done
+                    (cd packages/conduit_core && echo '>>> build_runner conduit_core' && dart --packages="$package_config" "$build_runner" build)
+                    (cd packages/conduit_protocol && echo '>>> build_runner conduit_protocol' && dart --packages="$package_config" "$build_runner" build)
+                    (cd apps/daemon && echo '>>> dart build cli' && dart build cli -p "$package_config")
+                    runHook postBuild
+                  '';
+                  dontDartInstall = true;
+                  installPhase = ''
+                    runHook preInstall
+                    bundle="$(ls -d apps/daemon/build/cli/*/bundle)"
+                    mkdir -p "$out/lib/conduit/conduitd"
+                    cp -a "$bundle"/. "$out/lib/conduit/conduitd/"
+                    mkdir -p "$out/lib/conduit/conduitd/model_logos"
+                    cp assets/model_logos/catalog.json "$out/lib/conduit/conduitd/model_logos/"
+                    runHook postInstall
+                  '';
+                  doInstallCheck = true;
+                  installCheckPhase = ''
+                    runHook preInstallCheck
+                    (cd apps/daemon && dart --packages="$PWD/../../.dart_tool/package_config.json" tool/smoke.dart "$out/lib/conduit/conduitd/bin/conduitd")
+                    runHook postInstallCheck
+                  '';
+                  meta = {
+                    inherit homepage license;
+                    description = "Conduit Desktop Dart daemon";
+                    platforms = builtins.attrNames sourcePackages;
+                    mainProgram = "conduitd";
+                    sourceProvenance = [ prev.lib.sourceTypes.fromSource ];
+                  };
+                });
+              in
+              prev.stdenvNoCC.mkDerivation {
+                inherit pname;
+                inherit (release) version;
+                src = sourceWithSubmodules;
+                dontUnpack = true;
+                dontConfigure = true;
+                dontBuild = true;
+                nativeBuildInputs = [ prev.wrapGAppsHook3 ];
+                buildInputs = with prev; [
+                  glib
+                  gsettings-desktop-schemas
+                  gtk3
+                  libGL
+                  libsoup_3
+                  libxcb
+                  libxkbcommon
+                  vulkan-loader
+                  webkitgtk_4_1
+                ];
+                installPhase = ''
+                  runHook preInstall
+                  mkdir -p "$out/lib/conduit" "$out/bin" "$out/share/applications" "$out/share/icons/hicolor"
+                  install -m755 ${conduitDesktopApp}/bin/conduit-desktop "$out/lib/conduit/conduit-desktop"
+                  cp -a ${conduitd}/lib/conduit/conduitd "$out/lib/conduit/"
+                  cp -a ${sourceWithSubmodules}/desktop/packaging/linux/icons/. "$out/share/icons/hicolor/"
+                  install -Dm644 ${sourceWithSubmodules}/desktop/packaging/linux/conduit-desktop.desktop \
+                    "$out/share/applications/conduit-desktop.desktop"
+                  substituteInPlace "$out/share/applications/conduit-desktop.desktop" \
+                    --replace-fail "/usr/bin/conduit-desktop" "$out/bin/conduit-desktop"
+                  ln -s ../lib/conduit/conduit-desktop "$out/bin/conduit-desktop"
+                  runHook postInstall
+                '';
+                passthru = update;
+                meta = {
+                  inherit homepage license;
+                  description = "Native desktop client for Open WebUI, model endpoints and self-hosted agents";
+                  platforms = builtins.attrNames sourcePackages;
+                  mainProgram = pname;
+                  sourceProvenance = [ prev.lib.sourceTypes.fromSource ];
+                };
+              };
           }
     )
   ];
