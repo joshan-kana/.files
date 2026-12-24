@@ -33,6 +33,7 @@ _: {
     ./chatgpt
     ./chatgpt-shell-mcp
     ./claude-desktop
+    ./claude-code
     ./bambu-studio
     ./clawcontrol
     ./cryptomator
