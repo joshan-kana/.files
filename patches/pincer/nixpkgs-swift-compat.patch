@@ -154,3 +154,14 @@
  }
  
  /// Floating find bar at the top of a chat.
+--- a/Sources/PincerUI/ChatNameplate.swift
++++ b/Sources/PincerUI/ChatNameplate.swift
+@@ -22,6 +22,6 @@
+ extension EnvironmentValues {
+     /// The room the window's toolbar leaves for the header's name. Set by `ChatChrome`.
+-    @Entry var nameplateRoom: NameplateRoom?
++    @Entry var nameplateRoom: NameplateRoom? = nil
+     /// Whether the chat below a header is scrolled up. One per window, and per split view side.
+-    @Entry var chatHeaderScroll: ChatHeaderScroll?
++    @Entry var chatHeaderScroll: ChatHeaderScroll? = nil
+ }
