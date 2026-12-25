@@ -262,16 +262,14 @@ export default function register(api) {
         };
       }
       const previous = await store.lookup(key);
-      let restorePermission = previous?.restorePermission;
-      if (["read-only", "full"].includes(entry.permissionMode)) {
-        const setMode = ctx.runtimeContext?.setPermissionModeV1;
-        if (typeof setMode !== "function")
-          return {
-            text: "Native permission switching unavailable; Scratch not enabled.",
-          };
-        await setMode({ permissionMode: "workspace" });
-        restorePermission = entry.permissionMode;
-      }
+      const needsWorkspaceMode = entry.permissionMode !== "workspace";
+      const setMode = ctx.runtimeContext?.setPermissionModeV1;
+      if (needsWorkspaceMode && typeof setMode !== "function")
+        return { text: "Native permission switching unavailable; Scratch not enabled." };
+      const restorePermission = previous?.restorePermission !== undefined
+        ? previous.restorePermission
+        : needsWorkspaceMode ? (entry.permissionMode ?? null) : undefined;
+      // Persist the restrictive route before changing native permissions.
       await store.register(routeKey, entry.sessionId, { assertCurrent: ctx.assertOwnerCurrent });
       await store.register(
         key,
@@ -281,6 +279,8 @@ export default function register(api) {
         },
         { assertCurrent: ctx.assertOwnerCurrent },
       );
+      if (needsWorkspaceMode)
+        await setMode({ permissionMode: "workspace" });
       return {
         text: `Scratch enabled for this chat. Source: ${source} (read-only at /source). Writes are disposable inside /workspace or /tmp. Host tools are blocked.`,
       };
