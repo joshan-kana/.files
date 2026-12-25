@@ -184,7 +184,10 @@ in
       "agentgateway.service"
     ];
     requires = [ "agentgateway.service" ];
-    wantedBy = [ "tailscaled-autoconnect.service" ];
+    wantedBy = [
+      "multi-user.target"
+      "tailscaled-autoconnect.service"
+    ];
     script = ''
       ${config.services.tailscale.package}/bin/tailscale funnel \
         --bg \
