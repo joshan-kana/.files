@@ -55,6 +55,7 @@ let
         {
           name = "agent-mail";
           mcp.host = "http://127.0.0.1:8765/mcp/";
+          policies.requestHeaderModifier.set.Host = "127.0.0.1";
         }
         {
           name = "github";
