@@ -34,6 +34,10 @@ let
               key = "$OPENCLAW_CLIENT_API_KEY";
               metadata.client = "openclaw";
             }
+            {
+              key = "$CLAUDE_CLIENT_API_KEY";
+              metadata.client = "claude";
+            }
           ];
         };
         # ChatGPT's GitHub file reader and issue editor interrupt normal replies.
@@ -98,6 +102,7 @@ let
         CODEX_CLIENT_API_KEY = "validation-placeholder";
         HERMES_CLIENT_API_KEY = "validation-placeholder";
         OPENCLAW_CLIENT_API_KEY = "validation-placeholder";
+        CLAUDE_CLIENT_API_KEY = "validation-placeholder";
         GITHUB_AUTHORIZATION = "validation-placeholder";
         YOUTRACK_AUTHORIZATION = "validation-placeholder";
         N8N_AUTHORIZATION = "validation-placeholder";
@@ -135,6 +140,8 @@ let
     : "''${HERMES_CLIENT_API_KEY:?HERMES_CLIENT_API_KEY is not set}"
     export OPENCLAW_CLIENT_API_KEY="$(${pkgs.gnused}/bin/sed -n 's/^OPENCLAW_CLIENT_API_KEY=//p' "$CREDENTIALS_DIRECTORY/openclaw-client-env")"
     : "''${OPENCLAW_CLIENT_API_KEY:?OPENCLAW_CLIENT_API_KEY is not set}"
+    export CLAUDE_CLIENT_API_KEY="$(cat "$CREDENTIALS_DIRECTORY/claude-client-api-key")"
+    : "''${CLAUDE_CLIENT_API_KEY:?CLAUDE_CLIENT_API_KEY is not set}"
     export GITHUB_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/github-authorization")"
     export YOUTRACK_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/youtrack-authorization")"
     export N8N_AUTHORIZATION="$(cat "$CREDENTIALS_DIRECTORY/n8n-authorization")"
@@ -158,6 +165,7 @@ in
         "hermes-client-env:${server.secretsDir}/hermes-agent-tools.env"
         "openclaw-client-env:${server.secretsDir}/openclaw-agent-tools.env"
         "codex-client-api-key:${server.secretsDir}/agentgateway/codex-client-api-key"
+        "claude-client-api-key:${server.secretsDir}/agentgateway/claude-client-api-key"
         "github-authorization:${server.secretsDir}/agentgateway/github-authorization"
         "youtrack-authorization:${server.secretsDir}/agentgateway/youtrack-authorization"
         "n8n-authorization:${server.secretsDir}/agentgateway/n8n-authorization"
@@ -166,6 +174,28 @@ in
       Restart = "always";
       RestartSec = "2s";
       UMask = "0077";
+    };
+  };
+
+  systemd.services.tailscale-funnel-claude-mcp = {
+    description = "Expose authenticated Claude MCP connector through Tailscale Funnel";
+    after = [
+      "tailscaled-autoconnect.service"
+      "agentgateway.service"
+    ];
+    requires = [ "agentgateway.service" ];
+    wantedBy = [ "tailscaled-autoconnect.service" ];
+    script = ''
+      ${config.services.tailscale.package}/bin/tailscale funnel \
+        --bg \
+        --yes \
+        --https=443 \
+        --set-path=/mcp \
+        http://127.0.0.1:4444/mcp
+    '';
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = false;
     };
   };
 
