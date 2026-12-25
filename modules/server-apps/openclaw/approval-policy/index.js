@@ -292,9 +292,8 @@ export default function register(api) {
   );
 
   api.registerCommand({
-    name: "scratch",
-    description:
-      "Select disposable per-chat execution with a read-only source directory",
+    name: "policy",
+    description: "Current-chat approvals, Scratch, and native access level",
     acceptsArgs: true,
     requireAuth: true,
     exposeSenderIsOwner: true,
@@ -302,27 +301,57 @@ export default function register(api) {
     handler: async (ctx) => {
       const entry = await sessionEntry(api, ctx);
       const identity = sessionIdentity(ctx, entry);
-      if (!identity) return { text: "No current session; nothing changed." };
+      if (!identity)
+        return {
+          text: "Cannot identify the current session; nothing changed.",
+        };
       const key = stateKey("scratch-mode", identity);
       const routeKey = stateKey("scratch-route", ctx.sessionKey);
-      const arg = (ctx.args ?? "").trim();
+      const exceptionsKey = stateKey("exceptions", identity);
+      const raw = (ctx.args ?? "").trim();
+      const [choice, ...rest] = raw.split(/\s+/);
+      const arg = (choice || "").toLowerCase();
+      const sourceArg = rest.join(" ").trim();
+      const selected = await store.lookup(key);
+      const exceptions = (await store.lookup(exceptionsKey)) ?? "ask";
+      const native = entry.permissionMode ?? "default";
       if (!arg || arg === "status") {
-        const selection = await store.lookup(key);
         return {
-          text: selection?.source
-            ? `Scratch active. Read-only source: ${selection.source}; writable /workspace and /tmp. Use scratch_exec for commands.`
-            : "Scratch inactive.",
+          text: [
+            `Native mode: ${native}.`,
+            `Policy: ${selected?.source ? "scratch" : exceptions}.`,
+            ...(selected?.source
+              ? [`Source: ${selected.source} (read-only).`]
+              : []),
+            "Choose: a (ask), b (block), s (scratch), n (normal), ro (read only), rw (guarded), w (workspace), f (full).",
+          ].join(" "),
         };
       }
-      if (arg === "off") {
-        const previous = await store.lookup(key);
-        if (previous?.restorePermission !== undefined) {
-          const setMode = ctx.runtimeContext?.setPermissionModeV1;
-          if (typeof setMode !== "function")
+      if (arg === "a" || arg === "ask" || arg === "b" || arg === "block") {
+        if (selected?.source)
+          return {
+            text: "Scratch is active. Choose /policy n before changing approvals.",
+          };
+        const value = arg === "a" || arg === "ask" ? "ask" : "block";
+        await store.register(exceptionsKey, value, {
+          assertCurrent: ctx.assertOwnerCurrent,
+        });
+        return {
+          text: `Approval exceptions: ${value}. Native mode: ${native}.`,
+        };
+      }
+      if (arg === "n" || arg === "normal" || arg === "off") {
+        if (!selected?.source)
+          return {
+            text: `Normal policy already active. Native mode: ${native}; exceptions: ${exceptions}.`,
+          };
+        const setter = ctx.runtimeContext?.setPermissionModeV1;
+        if (selected.restorePermission !== undefined) {
+          if (typeof setter !== "function")
             return {
-              text: "Native permission restore unavailable; Scratch remains active.",
+              text: "Native permission restoration unavailable; Scratch unchanged.",
             };
-          await setMode({ permissionMode: previous.restorePermission });
+          await setter({ permissionMode: selected.restorePermission });
         }
         await store.register(key, null, {
           assertCurrent: ctx.assertOwnerCurrent,
@@ -331,23 +360,74 @@ export default function register(api) {
           assertCurrent: ctx.assertOwnerCurrent,
         });
         return {
-          text: "Scratch disabled for this chat; previous native permission restored where changed.",
+          text: "Scratch disabled. Previous native mode restored; approval exceptions unchanged.",
         };
       }
-      if (!arg.startsWith("on "))
-        return { text: "Usage: /scratch [status|on <directory>|off]" };
-
+      if (
+        [
+          "ro",
+          "read-only",
+          "rw",
+          "guarded",
+          "w",
+          "workspace",
+          "f",
+          "full",
+        ].includes(arg)
+      ) {
+        if (selected?.source)
+          return {
+            text: "Scratch is active. Choose /policy n first before changing native permissions.",
+          };
+        const modes = {
+          ro: "read-only",
+          "read-only": "read-only",
+          rw: "guarded",
+          guarded: "guarded",
+          w: "workspace",
+          workspace: "workspace",
+          f: "full",
+          full: "full",
+        };
+        const setMode = ctx.runtimeContext?.setPermissionModeV1;
+        if (typeof setMode !== "function")
+          return {
+            text: "Native permission switching unavailable; nothing changed.",
+          };
+        try {
+          await setMode({ permissionMode: modes[arg] });
+        } catch {
+          return {
+            text:
+              modes[arg] === "full"
+                ? "Native Full access requires elevated operator authorization. Use the native Permissions control; policy unchanged."
+                : "Native permission change was rejected; policy unchanged.",
+          };
+        }
+        return {
+          text: `Native permission: ${modes[arg]}. Approval exceptions: ${exceptions}.`,
+        };
+      }
+      if (arg !== "s" && arg !== "scratch")
+        return {
+          text: "Usage: /policy [a|b|s [directory]|n|ro|rw|w|f|status].",
+        };
+      const configured = entry.workspaceDir || entry.workspace;
       let source;
       try {
-        source = realpathSync(arg.slice(3).trim());
+        source = realpathSync(
+          sourceArg ||
+            selected?.source ||
+            (typeof configured === "string" && configured) ||
+            scratchConfig.host_cwd,
+        );
         if (!statSync(source).isDirectory()) throw new Error("not a directory");
         accessSync(source, constants.R_OK | constants.X_OK);
       } catch {
         return {
-          text: "Source must be an existing readable directory. Nothing changed.",
+          text: "Scratch source unavailable. Use /policy s <directory>; nothing changed.",
         };
       }
-      const previous = await store.lookup(key);
       const needsWorkspaceMode = entry.permissionMode !== "workspace";
       const setMode = ctx.runtimeContext?.setPermissionModeV1;
       if (needsWorkspaceMode && typeof setMode !== "function")
@@ -355,12 +435,12 @@ export default function register(api) {
           text: "Native permission switching unavailable; Scratch not enabled.",
         };
       const restorePermission =
-        previous?.restorePermission !== undefined
-          ? previous.restorePermission
+        selected?.restorePermission !== undefined
+          ? selected.restorePermission
           : needsWorkspaceMode
             ? (entry.permissionMode ?? null)
             : undefined;
-      // Persist the restrictive route before changing native permissions.
+      // Fail closed: store the route before setting the native execution mode.
       await store.register(routeKey, entry.sessionId, {
         assertCurrent: ctx.assertOwnerCurrent,
       });
@@ -374,36 +454,7 @@ export default function register(api) {
       );
       if (needsWorkspaceMode) await setMode({ permissionMode: "workspace" });
       return {
-        text: `Scratch enabled for this chat. Source: ${source} (read-only at /source). Writes are disposable inside /workspace or /tmp. Use scratch_exec for commands; host tools are blocked.`,
-      };
-    },
-  });
-
-  api.registerCommand({
-    name: "approval-policy",
-    description: "Show or set custom approval exceptions (ask or block)",
-    acceptsArgs: true,
-    requireAuth: true,
-    exposeSenderIsOwner: true,
-    requiredScopes: ["operator.write"],
-    activeRunSafe: true,
-    handler: async (ctx) => {
-      const entry = await sessionEntry(api, ctx);
-      const identity = sessionIdentity(ctx, entry);
-      if (!identity) return { text: "No current session; nothing changed." };
-      const key = stateKey("exceptions", identity);
-      const arg = (ctx.args ?? "").trim().toLowerCase();
-      if (!arg || arg === "status") {
-        const mode = (await store.lookup(key)) ?? "ask";
-        return {
-          text: `Custom approval exceptions: ${mode}. Native permission mode: ${entry.permissionMode ?? "agent default"}.`,
-        };
-      }
-      if (!["ask", "block"].includes(arg))
-        return { text: "Usage: /approval-policy [status|ask|block]" };
-      await store.register(key, arg, { assertCurrent: ctx.assertOwnerCurrent });
-      return {
-        text: `Custom approval exceptions: ${arg}. Native permission mode unchanged.`,
+        text: `Scratch active in this chat. Read-only source: ${source}. Use /policy n to return to normal.`,
       };
     },
   });
