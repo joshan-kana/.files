@@ -21,7 +21,7 @@ const rules = Object.entries(config.rules).map(([name, patterns]) => [
 ]);
 const families = new Set(config.families);
 const scratchConfig = config.scratch;
-const SAFE_SCRATCH_TOOLS = new Set(["scratch_exec", "tool_search", "web_search", "web_fetch"]);
+const SAFE_SCRATCH_TOOLS = new Set(["scratch_exec", "tool_search", "tool_describe", "web_search", "web_fetch"]);
 function shellQuote(value) {
   return "'" + String(value).replaceAll("'", "'\"'\"'") + "'";
 }
