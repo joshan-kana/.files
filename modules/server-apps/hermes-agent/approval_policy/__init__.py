@@ -569,13 +569,33 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         live_yolo = _live_yolo_for_command(session_key, session_id)
         saved_yolo, yolo_problem = _persisted_yolo_for_command(store, conversation_id, session_id)
 
-        if arg.startswith("scratch"):
-            source_arg = original_arg[len("scratch") :].strip()
-            if not source_arg:
-                return "Usage: /permission scratch <existing readable directory>."
-            source = os.path.realpath(os.path.expanduser(source_arg))
+        shortcuts = {
+            "ro": "read-only",
+            "rw": "read-write",
+            "n": "read-write",
+            "normal": "read-write",
+            "s": "scratch",
+            "a": "exceptions ask",
+            "ask": "exceptions ask",
+            "b": "exceptions block",
+            "block": "exceptions block",
+        }
+        arg = shortcuts.get(arg, arg)
+        if arg == "scratch" or arg.startswith(("scratch ", "s ")):
+            source_arg = original_arg.split(maxsplit=1)[1].strip() if " " in original_arg else ""
+            if source_arg:
+                source = os.path.realpath(os.path.expanduser(source_arg))
+            else:
+                source = _scratch_source(state, conversation_id)
+                if not source:
+                    try:
+                        from tools.terminal_tool import get_session_cwd
+                        source = get_session_cwd(session_key or session_id)
+                    except Exception:
+                        source = None
+                source = source or SCRATCH["host_cwd"]
             if not os.path.isdir(source) or not os.access(source, os.R_OK | os.X_OK):
-                return "Scratch source must be an existing readable directory; nothing changed."
+                return "Scratch source unavailable. Specify /permission s <directory>; permission unchanged."
             arg = "scratch"
         else:
             source = None
@@ -584,14 +604,26 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             if live_yolo:
                 parts.append("Effective permission mode: full (native YOLO is active).")
             else:
-                parts.append(f"Effective permission mode: {mode}.")
+                display_mode = (
+                    "read-only" if mode.startswith("read-only") else
+                    "read-write" if mode.startswith("read-write") else mode
+                )
+                parts.append(f"Effective permission mode: {display_mode}.")
                 if saved_yolo:
                     parts.append(
                         "Saved native YOLO state is on and may restore full access on the next "
                         "turn or restart; use /yolo to leave full access."
                     )
-            if mode == "scratch" and not mode_problem:
-                parts.append(f"Scratch source: {_scratch_source(state, conversation_id) or 'unavailable'}.")
+            if not mode_problem:
+                if mode == "scratch":
+                    parts.append(f"Scratch source: {_scratch_source(state, conversation_id) or 'unavailable'}.")
+                    parts.append("Approval exceptions: not applicable.")
+                else:
+                    parts.append(
+                        f"Approval exceptions: {'block' if mode.endswith('-block') or mode == 'read-only' else 'ask'}."
+                    )
+            if arg == "":
+                parts.append("Choose: ro (read only), s (scratch), rw (read-write), a (ask), b (block); /yolo for full.")
             if mode_problem:
                 parts.append(f"Recorded permission mode could not be verified ({mode_problem}).")
                 state_path = getattr(state, "path", None)
@@ -610,14 +642,6 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         if arg == "full":
             return "Full access is controlled by the native /yolo command for this session; use /yolo to toggle it. Nothing changed."
 
-        if arg == "review":
-            return (
-                "Review & validate is not an in-session Hermes mode: it requires a separately "
-                "isolated terminal backend/profile (for example rootless Docker or a remote "
-                "sandbox backend) with disposable scratch and no forwarded production credentials; "
-                "switching to one is an operator setup decision. Nothing changed."
-            )
-
         if arg in ("exceptions ask", "exceptions block"):
             if mode == "scratch":
                 return "Scratch uses a disposable execution environment and has no host approval exceptions. Choose another mode explicitly first."
@@ -628,7 +652,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 else ("read-only" if read_only else "read-write-block")
             )
         if arg not in PERMISSION_MODES:
-            return "Usage: /permission [status|read-only|scratch <directory>|read-write|exceptions ask|exceptions block]. Full access uses /yolo."
+            return "Usage: /permission [ro|s [directory]|rw|a|b|status]. Full access uses /yolo."
 
         if live_yolo or saved_yolo:
             return (
@@ -666,7 +690,15 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             "read-write": "Configured approval rules ask for approval.",
             "read-write-block": "Operations matching configured approval rules are blocked.",
         }
-        return f"Permission mode for this session: {arg}. {messages[arg]}"
+        display_mode = (
+            "read-only" if arg.startswith("read-only") else
+            "read-write" if arg.startswith("read-write") else arg
+        )
+        exception = (
+            "not applicable" if arg == "scratch" else
+            "block" if arg.endswith("-block") or arg == "read-only" else "ask"
+        )
+        return f"Permission mode: {display_mode}. Approval exceptions: {exception}. {messages[arg]}"
 
     finally:
         with contextlib.suppress(Exception):
@@ -686,6 +718,6 @@ def register(ctx):
             "permission",
             lambda raw_args, **kwargs: _permission_command(raw_args, state=state, **kwargs),
             description="Show or set this session's permission mode",
-            args_hint="[status|read-only|scratch <directory>|read-write|exceptions ask|exceptions block]",
-            argument_mode="text",
+            args_hint="[ro|s|rw|a|b|status]",
+            argument_mode="mixed",
         )
