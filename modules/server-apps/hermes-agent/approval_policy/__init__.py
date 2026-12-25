@@ -590,6 +590,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 if not source:
                     try:
                         from tools.terminal_tool import get_session_cwd
+
                         source = get_session_cwd(session_key or session_id)
                     except Exception:
                         source = None
@@ -604,10 +605,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             if live_yolo:
                 parts.append("Effective permission mode: full (native YOLO is active).")
             else:
-                display_mode = (
-                    "read-only" if mode.startswith("read-only") else
-                    "read-write" if mode.startswith("read-write") else mode
-                )
+                display_mode = "read-only" if mode.startswith("read-only") else "read-write" if mode.startswith("read-write") else mode
                 parts.append(f"Effective permission mode: {display_mode}.")
                 if saved_yolo:
                     parts.append(
@@ -619,9 +617,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     parts.append(f"Scratch source: {_scratch_source(state, conversation_id) or 'unavailable'}.")
                     parts.append("Approval exceptions: not applicable.")
                 else:
-                    parts.append(
-                        f"Approval exceptions: {'block' if mode.endswith('-block') or mode == 'read-only' else 'ask'}."
-                    )
+                    parts.append(f"Approval exceptions: {'block' if mode.endswith('-block') or mode == 'read-only' else 'ask'}.")
             if arg == "":
                 parts.append("Choose: ro (read only), s (scratch), rw (read-write), a (ask), b (block); /yolo for full.")
             if mode_problem:
@@ -690,14 +686,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             "read-write": "Configured approval rules ask for approval.",
             "read-write-block": "Operations matching configured approval rules are blocked.",
         }
-        display_mode = (
-            "read-only" if arg.startswith("read-only") else
-            "read-write" if arg.startswith("read-write") else arg
-        )
-        exception = (
-            "not applicable" if arg == "scratch" else
-            "block" if arg.endswith("-block") or arg == "read-only" else "ask"
-        )
+        display_mode = "read-only" if arg.startswith("read-only") else "read-write" if arg.startswith("read-write") else arg
+        exception = "not applicable" if arg == "scratch" else "block" if arg.endswith("-block") or arg == "read-only" else "ask"
         return f"Permission mode: {display_mode}. Approval exceptions: {exception}. {messages[arg]}"
 
     finally:
