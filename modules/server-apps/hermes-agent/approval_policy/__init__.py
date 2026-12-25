@@ -60,15 +60,48 @@ def _scratch_command(command, source, conversation_id):
     scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
     scratch.chmod(0o700)
     argv = [
-        SCRATCH["bwrap"], "--unshare-user", "--unshare-pid", "--unshare-net",
-        "--die-with-parent", "--ro-bind", "/nix/store", "/nix/store",
-        "--ro-bind", "/nix/var/nix/daemon-socket", "/nix/var/nix/daemon-socket",
-        "--ro-bind", source, "/source", "--bind", str(scratch), "/workspace",
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-        "--clearenv", "--setenv", "HOME", "/workspace", "--setenv", "PATH", SCRATCH["path"],
-        "--setenv", "GIT_OPTIONAL_LOCKS", "0",
-        "--setenv", "NIX_REMOTE", "daemon", "--chdir", "/workspace",
-        "--", SCRATCH["shell"], "-c", command,
+        SCRATCH["bwrap"],
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-net",
+        "--die-with-parent",
+        "--ro-bind",
+        "/nix/store",
+        "/nix/store",
+        "--ro-bind",
+        "/nix/var/nix/daemon-socket",
+        "/nix/var/nix/daemon-socket",
+        "--ro-bind",
+        source,
+        "/source",
+        "--bind",
+        str(scratch),
+        "/workspace",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--clearenv",
+        "--setenv",
+        "HOME",
+        "/workspace",
+        "--setenv",
+        "PATH",
+        SCRATCH["path"],
+        "--setenv",
+        "GIT_OPTIONAL_LOCKS",
+        "0",
+        "--setenv",
+        "NIX_REMOTE",
+        "daemon",
+        "--chdir",
+        "/workspace",
+        "--",
+        SCRATCH["shell"],
+        "-c",
+        command,
     ]
     return shlex.join(argv)
 
@@ -411,11 +444,14 @@ def _approve(tool_name, args, state=None, **kwargs):
                 source = _scratch_source(state, conversation_id)
                 if source is None:
                     return {"action": "block", "message": "Scratch source unavailable; reselect it with /permission scratch <directory>."}
-                return {"action": "modify", "args": {
-                    "command": _scratch_command(command, source, conversation_id),
-                    "workdir": SCRATCH["host_cwd"],
-                    "background": False,
-                }}
+                return {
+                    "action": "modify",
+                    "args": {
+                        "command": _scratch_command(command, source, conversation_id),
+                        "workdir": SCRATCH["host_cwd"],
+                        "background": False,
+                    },
+                }
             except Exception as exc:
                 logger.warning("Scratch command preparation failed: %s", exc)
                 return {"action": "block", "message": "Scratch execution environment unavailable."}
@@ -534,7 +570,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         saved_yolo, yolo_problem = _persisted_yolo_for_command(store, conversation_id, session_id)
 
         if arg.startswith("scratch"):
-            source_arg = original_arg[len("scratch"):].strip()
+            source_arg = original_arg[len("scratch") :].strip()
             if not source_arg:
                 return "Usage: /permission scratch <existing readable directory>."
             source = os.path.realpath(os.path.expanduser(source_arg))
