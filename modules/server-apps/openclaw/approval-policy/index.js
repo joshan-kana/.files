@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   accessSync,
@@ -20,19 +21,12 @@ const rules = Object.entries(config.rules).map(([name, patterns]) => [
 ]);
 const families = new Set(config.families);
 const scratchConfig = config.scratch;
-const SAFE_SCRATCH_TOOLS = new Set([
-  "read",
-  "ls",
-  "grep",
-  "find",
-  "web_search",
-  "web_fetch",
-]);
+const SAFE_SCRATCH_TOOLS = new Set(["scratch_exec", "tool_search", "web_search", "web_fetch"]);
 function shellQuote(value) {
   return "'" + String(value).replaceAll("'", "'\"'\"'") + "'";
 }
 
-function scratchCommand(command, source, identity) {
+function scratchArgs(command, source, identity) {
   const root = path.join(
     scratchConfig.root,
     stateKey("scratch-dir", identity, source),
@@ -83,9 +77,12 @@ function scratchCommand(command, source, identity) {
     "-c",
     command,
   ];
-  return args.map(shellQuote).join(" ");
+  return args;
 }
 
+function scratchCommand(command, source, identity) {
+  return scratchArgs(command, source, identity).map(shellQuote).join(" ");
+}
 
 const TOOL_FIELDS = {
   exec: ["command", "workdir"],
@@ -194,7 +191,7 @@ async function sessionEntry(api, ctx) {
 function sessionIdentity(ctx, entry) {
   if (!ctx.sessionKey || !entry?.sessionId) return null;
   if (ctx.sessionId && ctx.sessionId !== entry.sessionId) return null;
-  return [ctx.agentId ?? "", ctx.sessionKey, entry.sessionId];
+  return [ctx.sessionKey, entry.sessionId];
 }
 
 function stateKey(...parts) {
@@ -206,6 +203,78 @@ export default function register(api) {
     namespace: "approval-policy",
     retention: "retained",
   });
+
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (context) => ({
+        name: "scratch_exec",
+        label: "Execute in Scratch",
+        description: "Run a shell command inside the current chat's isolated Scratch workspace. The selected source is read-only at /source and disposable files are writable at /workspace and /tmp. Use this instead of exec while Scratch is active.",
+        parameters: {
+          type: "object",
+          properties: {
+            command: { type: "string", minLength: 1, maxLength: 20000 },
+            timeoutSeconds: { type: "integer", minimum: 1, maximum: 1800 },
+          },
+          required: ["command"],
+          additionalProperties: false,
+        },
+        async execute(_callId, params, signal) {
+          context.assertInvocationCurrent();
+          if (!context.sessionKey)
+            throw new Error("Scratch requires an identifiable conversation.");
+          const entry = await sessionEntry(api, context);
+          const identity = sessionIdentity(context, entry);
+          const route = await store.lookup(stateKey("scratch-route", context.sessionKey));
+          const selected = identity && await store.lookup(stateKey("scratch-mode", identity));
+          if (!route || route !== entry?.sessionId || !selected?.source)
+            throw new Error("Scratch state unavailable for this conversation.");
+          const source = realpathSync(selected.source);
+          if (!statSync(source).isDirectory())
+            throw new Error("Scratch source directory unavailable.");
+          const command = params?.command;
+          if (typeof command !== "string" || !command.trim() || command.length > 20000)
+            throw new Error("A nonempty Scratch shell command is required.");
+          const timeout = Number.isInteger(params.timeoutSeconds)
+            ? Math.max(1, Math.min(1800, params.timeoutSeconds)) * 1000 : 300000;
+          const argv = scratchArgs(command, source, identity);
+          const output = await new Promise((resolve, reject) => {
+            const child = spawn(argv[0], argv.slice(1), {
+              cwd: scratchConfig.host_cwd,
+              env: { PATH: scratchConfig.path, HOME: scratchConfig.host_cwd },
+              signal,
+              timeout,
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+            const maxBytes = 131072;
+            let stdout = "";
+            let stderr = "";
+            child.stdout.on("data", (chunk) => {
+              if (stdout.length < maxBytes)
+                stdout += String(chunk).slice(0, maxBytes - stdout.length);
+            });
+            child.stderr.on("data", (chunk) => {
+              if (stderr.length < maxBytes)
+                stderr += String(chunk).slice(0, maxBytes - stderr.length);
+            });
+            child.once("error", reject);
+            child.once("close", (code, terminatedBy) =>
+              resolve({ code, signal: terminatedBy, stdout, stderr }));
+          });
+          context.assertInvocationCurrent();
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({ exitCode: output.code, signal: output.signal,
+                stdout: output.stdout, stderr: output.stderr }),
+            }],
+          };
+        },
+      }),
+    },
+    { name: "scratch_exec", workspaceAccess: false },
+  );
 
   api.registerCommand({
     name: "scratch",
@@ -226,7 +295,7 @@ export default function register(api) {
         const selection = await store.lookup(key);
         return {
           text: selection?.source
-            ? `Scratch active. Read-only source: ${selection.source}; writable /workspace and /tmp.`
+            ? `Scratch active. Read-only source: ${selection.source}; writable /workspace and /tmp. Use scratch_exec for commands.`
             : "Scratch inactive.",
         };
       }
@@ -282,7 +351,7 @@ export default function register(api) {
       if (needsWorkspaceMode)
         await setMode({ permissionMode: "workspace" });
       return {
-        text: `Scratch enabled for this chat. Source: ${source} (read-only at /source). Writes are disposable inside /workspace or /tmp. Host tools are blocked.`,
+        text: `Scratch enabled for this chat. Source: ${source} (read-only at /source). Writes are disposable inside /workspace or /tmp. Use scratch_exec for commands; host tools are blocked.`,
       };
     },
   });
@@ -338,40 +407,8 @@ export default function register(api) {
       if (route && scratchEntry?.permissionMode !== "full" && (!scratchIdentity || route !== scratchEntry?.sessionId || !selection?.source))
         return { block: true, blockReason: "Scratch session permissions cannot be verified." };
       if (selection?.source && scratchEntry?.permissionMode !== "full") {
-        if (event.toolName === "exec") {
-          if (scratchEntry.permissionMode === "read-only")
-            return {
-              block: true,
-              blockReason: "Native Read only cannot execute Scratch commands.",
-            };
-          const command = event.params?.command;
-          if (typeof command !== "string" || !command.trim())
-            return {
-              block: true,
-              blockReason: "Scratch requires a shell command.",
-            };
-          try {
-            const source = realpathSync(selection.source);
-            if (!statSync(source).isDirectory())
-              throw new Error("missing source");
-            return {
-              params: {
-                ...event.params,
-                command: scratchCommand(command, source, scratchIdentity),
-                host: "gateway",
-                node: undefined,
-                elevated: false,
-                workdir: scratchConfig.host_cwd,
-                background: false,
-              },
-            };
-          } catch {
-            return {
-              block: true,
-              blockReason: "Scratch execution environment unavailable.",
-            };
-          }
-        }
+        if (event.toolName === "exec")
+          return { block: true, blockReason: "Scratch commands must use scratch_exec; native exec approval policy remains unchanged." };
         if (!SAFE_SCRATCH_TOOLS.has(event.toolName))
           return {
             block: true,
