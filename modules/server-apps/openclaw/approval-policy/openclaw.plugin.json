@@ -11,9 +11,7 @@
     "properties": {}
   },
   "contracts": {
-    "tools": [
-      "scratch_exec"
-    ]
+    "tools": ["scratch_exec"]
   },
   "toolMetadata": {
     "scratch_exec": {}

@@ -21,7 +21,13 @@ const rules = Object.entries(config.rules).map(([name, patterns]) => [
 ]);
 const families = new Set(config.families);
 const scratchConfig = config.scratch;
-const SAFE_SCRATCH_TOOLS = new Set(["scratch_exec", "tool_search", "tool_describe", "web_search", "web_fetch"]);
+const SAFE_SCRATCH_TOOLS = new Set([
+  "scratch_exec",
+  "tool_search",
+  "tool_describe",
+  "web_search",
+  "web_fetch",
+]);
 function scratchArgs(command, source, identity) {
   const root = path.join(
     scratchConfig.root,
@@ -202,7 +208,8 @@ export default function register(api) {
       create: (context) => ({
         name: "scratch_exec",
         label: "Execute in Scratch",
-        description: "Run a shell command inside the current chat's isolated Scratch workspace. The selected source is read-only at /source and disposable files are writable at /workspace and /tmp. Use this instead of exec while Scratch is active.",
+        description:
+          "Run a shell command inside the current chat's isolated Scratch workspace. The selected source is read-only at /source and disposable files are writable at /workspace and /tmp. Use this instead of exec while Scratch is active.",
         parameters: {
           type: "object",
           properties: {
@@ -218,18 +225,27 @@ export default function register(api) {
             throw new Error("Scratch requires an identifiable conversation.");
           const entry = await sessionEntry(api, context);
           const identity = sessionIdentity(context, entry);
-          const route = await store.lookup(stateKey("scratch-route", context.sessionKey));
-          const selected = identity && await store.lookup(stateKey("scratch-mode", identity));
+          const route = await store.lookup(
+            stateKey("scratch-route", context.sessionKey),
+          );
+          const selected =
+            identity &&
+            (await store.lookup(stateKey("scratch-mode", identity)));
           if (!route || route !== entry?.sessionId || !selected?.source)
             throw new Error("Scratch state unavailable for this conversation.");
           const source = realpathSync(selected.source);
           if (!statSync(source).isDirectory())
             throw new Error("Scratch source directory unavailable.");
           const command = params?.command;
-          if (typeof command !== "string" || !command.trim() || command.length > 20000)
+          if (
+            typeof command !== "string" ||
+            !command.trim() ||
+            command.length > 20000
+          )
             throw new Error("A nonempty Scratch shell command is required.");
           const timeout = Number.isInteger(params.timeoutSeconds)
-            ? Math.max(1, Math.min(1800, params.timeoutSeconds)) * 1000 : 300000;
+            ? Math.max(1, Math.min(1800, params.timeoutSeconds)) * 1000
+            : 300000;
           const argv = scratchArgs(command, source, identity);
           const output = await new Promise((resolve, reject) => {
             const child = spawn(argv[0], argv.slice(1), {
@@ -252,15 +268,22 @@ export default function register(api) {
             });
             child.once("error", reject);
             child.once("close", (code, terminatedBy) =>
-              resolve({ code, signal: terminatedBy, stdout, stderr }));
+              resolve({ code, signal: terminatedBy, stdout, stderr }),
+            );
           });
           context.assertInvocationCurrent();
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({ exitCode: output.code, signal: output.signal,
-                stdout: output.stdout, stderr: output.stderr }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  exitCode: output.code,
+                  signal: output.signal,
+                  stdout: output.stdout,
+                  stderr: output.stderr,
+                }),
+              },
+            ],
           };
         },
       }),
@@ -304,7 +327,9 @@ export default function register(api) {
         await store.register(key, null, {
           assertCurrent: ctx.assertOwnerCurrent,
         });
-        await store.register(routeKey, null, { assertCurrent: ctx.assertOwnerCurrent });
+        await store.register(routeKey, null, {
+          assertCurrent: ctx.assertOwnerCurrent,
+        });
         return {
           text: "Scratch disabled for this chat; previous native permission restored where changed.",
         };
@@ -326,12 +351,19 @@ export default function register(api) {
       const needsWorkspaceMode = entry.permissionMode !== "workspace";
       const setMode = ctx.runtimeContext?.setPermissionModeV1;
       if (needsWorkspaceMode && typeof setMode !== "function")
-        return { text: "Native permission switching unavailable; Scratch not enabled." };
-      const restorePermission = previous?.restorePermission !== undefined
-        ? previous.restorePermission
-        : needsWorkspaceMode ? (entry.permissionMode ?? null) : undefined;
+        return {
+          text: "Native permission switching unavailable; Scratch not enabled.",
+        };
+      const restorePermission =
+        previous?.restorePermission !== undefined
+          ? previous.restorePermission
+          : needsWorkspaceMode
+            ? (entry.permissionMode ?? null)
+            : undefined;
       // Persist the restrictive route before changing native permissions.
-      await store.register(routeKey, entry.sessionId, { assertCurrent: ctx.assertOwnerCurrent });
+      await store.register(routeKey, entry.sessionId, {
+        assertCurrent: ctx.assertOwnerCurrent,
+      });
       await store.register(
         key,
         {
@@ -340,8 +372,7 @@ export default function register(api) {
         },
         { assertCurrent: ctx.assertOwnerCurrent },
       );
-      if (needsWorkspaceMode)
-        await setMode({ permissionMode: "workspace" });
+      if (needsWorkspaceMode) await setMode({ permissionMode: "workspace" });
       return {
         text: `Scratch enabled for this chat. Source: ${source} (read-only at /source). Writes are disposable inside /workspace or /tmp. Use scratch_exec for commands; host tools are blocked.`,
       };
@@ -377,152 +408,165 @@ export default function register(api) {
     },
   });
 
-  api.on(
-    "before_tool_call",
-    async (event, ctx) => {
-      // Scratch is a separate per-chat posture. The physical file boundary is
-      // enforced by an unprivileged mount namespace, not shell-text inspection.
-      const scratchEntry = await sessionEntry(api, ctx);
-      const scratchIdentity = sessionIdentity(ctx, scratchEntry);
-      let selection;
-      let route;
-      try {
-        if (ctx.sessionKey)
-          route = await store.lookup(stateKey("scratch-route", ctx.sessionKey));
-        if (scratchIdentity)
-          selection = await store.lookup(
-            stateKey("scratch-mode", scratchIdentity),
-          );
-      } catch {
-        return { block: true, blockReason: "Cannot verify Scratch state." };
-      }
-      if (route && scratchEntry?.permissionMode !== "full" && (!scratchIdentity || route !== scratchEntry?.sessionId || !selection?.source))
-        return { block: true, blockReason: "Scratch session permissions cannot be verified." };
-      if (selection?.source && scratchEntry?.permissionMode !== "full") {
-        if (event.toolName === "dispatch_action" && event.params?.id === "scratch_exec")
-          return;
-        if (event.toolName === "exec")
-          return { block: true, blockReason: "Scratch commands must use scratch_exec; native exec approval policy remains unchanged." };
-        if (!SAFE_SCRATCH_TOOLS.has(event.toolName))
-          return {
-            block: true,
-            blockReason: `Scratch blocks host-side tool ${event.toolName}.`,
-          };
-        return;
-      }
-      const fields = TOOL_FIELDS[event.toolName];
-      if (!fields) return;
-      const values = [];
-      for (const field of fields) collectStrings(event.params?.[field], values);
-      if (values.length === 0) return;
-      const cwd = workspaceRoot();
-      for (const resolved of resolvedPaths(event, cwd)) {
-        if (!values.includes(resolved)) values.push(resolved);
-      }
-      const text = values.join("\n");
-      const matches = rules.filter(([, patterns]) =>
-        patterns.some((pattern) => pattern.test(text)),
-      );
-      if (matches.length === 0) return;
-
-      // Native permissions remain authoritative; full access bypasses custom rules.
-      const entry = await sessionEntry(api, ctx);
-      if (entry?.permissionMode === "full") return;
-      const identity = sessionIdentity(ctx, entry);
-      const labels = matches.map(([name]) => name).join(", ");
-      // Do not offer an exception that native read-only cannot honour.
-      if (entry?.permissionMode === "read-only" && event.toolName === "exec")
-        return {
-          block: true,
-          blockReason: `Blocked in read-only mode: ${labels}.`,
-        };
-      try {
-        if (
-          identity &&
-          (await store.lookup(stateKey("exceptions", identity))) === "block"
-        )
-          return {
-            block: true,
-            blockReason: `Blocked by configured approval rules: ${labels}.`,
-          };
-      } catch {
-        return {
-          block: true,
-          blockReason: "Approval policy state is unavailable.",
-        };
-      }
-
-      // Reuse only explicitly opted-in terminal rule families. Require a known
-      // absolute working directory and bind the execution target and session.
-      const params = event.params ?? {};
-      const config =
-        event.toolName === "exec" ? api.runtime.config.current() : {};
-      const agent = config.agents?.list?.find((a) => a.id === ctx.agentId);
-      const host =
-        params.host ??
-        entry?.execHost ??
-        agent?.tools?.exec?.host ??
-        config.tools?.exec?.host ??
-        "auto";
-      const node =
-        params.node ??
-        entry?.execNode ??
-        agent?.tools?.exec?.node ??
-        config.tools?.exec?.node;
-      const familyKey =
-        identity &&
-        event.toolName === "exec" &&
-        (host !== "node" || Boolean(node)) &&
-        typeof params.workdir === "string" &&
-        path.isAbsolute(params.workdir) &&
-        matches.every(([name]) => families.has(name))
-          ? stateKey(
-              "family",
-              identity,
-              path.normalize(params.workdir),
-              host,
-              node ?? null,
-              entry.execHost ?? null,
-              entry.execNode ?? null,
-              params.elevated ?? null,
-              entry.elevatedLevel ?? null,
-              entry.sandboxMode ?? null,
-              agent?.sandbox?.mode ??
-                config.agents?.defaults?.sandbox?.mode ??
-                "off",
-              matches.map(([name, patterns]) => [
-                name,
-                patterns.map((p) => p.source),
-              ]),
-            )
-          : null;
-      try {
-        if (familyKey && (await store.lookup(familyKey)) === true) return;
-      } catch {
-        return {
-          block: true,
-          blockReason: "Approval policy state is unavailable.",
-        };
-      }
-
+  api.on("before_tool_call", async (event, ctx) => {
+    // Scratch is a separate per-chat posture. The physical file boundary is
+    // enforced by an unprivileged mount namespace, not shell-text inspection.
+    const scratchEntry = await sessionEntry(api, ctx);
+    const scratchIdentity = sessionIdentity(ctx, scratchEntry);
+    let selection;
+    let route;
+    try {
+      if (ctx.sessionKey)
+        route = await store.lookup(stateKey("scratch-route", ctx.sessionKey));
+      if (scratchIdentity)
+        selection = await store.lookup(
+          stateKey("scratch-mode", scratchIdentity),
+        );
+    } catch {
+      return { block: true, blockReason: "Cannot verify Scratch state." };
+    }
+    if (
+      route &&
+      scratchEntry?.permissionMode !== "full" &&
+      (!scratchIdentity ||
+        route !== scratchEntry?.sessionId ||
+        !selection?.source)
+    )
       return {
-        requireApproval: {
-          title: `Tool call requires manual approval (${labels})`,
-          description: familyKey
-            ? `${text}\nAllow always remembers this rule family for this session, execution target (${host}${node ? `:${node}` : ""}), and terminal working directory: ${params.workdir}.`
-            : text,
-          allowedDecisions: familyKey
-            ? ["allow-once", "allow-always", "deny"]
-            : ["allow-once", "deny"],
-          ...(familyKey && {
-            onResolution: async (decision) => {
-              if (decision === "allow-always") {
-                await store.register(familyKey, true);
-              }
-            },
-          }),
-        },
+        block: true,
+        blockReason: "Scratch session permissions cannot be verified.",
       };
-    },
-  );
+    if (selection?.source && scratchEntry?.permissionMode !== "full") {
+      if (
+        event.toolName === "dispatch_action" &&
+        event.params?.id === "scratch_exec"
+      )
+        return;
+      if (event.toolName === "exec")
+        return {
+          block: true,
+          blockReason:
+            "Scratch commands must use scratch_exec; native exec approval policy remains unchanged.",
+        };
+      if (!SAFE_SCRATCH_TOOLS.has(event.toolName))
+        return {
+          block: true,
+          blockReason: `Scratch blocks host-side tool ${event.toolName}.`,
+        };
+      return;
+    }
+    const fields = TOOL_FIELDS[event.toolName];
+    if (!fields) return;
+    const values = [];
+    for (const field of fields) collectStrings(event.params?.[field], values);
+    if (values.length === 0) return;
+    const cwd = workspaceRoot();
+    for (const resolved of resolvedPaths(event, cwd)) {
+      if (!values.includes(resolved)) values.push(resolved);
+    }
+    const text = values.join("\n");
+    const matches = rules.filter(([, patterns]) =>
+      patterns.some((pattern) => pattern.test(text)),
+    );
+    if (matches.length === 0) return;
+
+    // Native permissions remain authoritative; full access bypasses custom rules.
+    const entry = await sessionEntry(api, ctx);
+    if (entry?.permissionMode === "full") return;
+    const identity = sessionIdentity(ctx, entry);
+    const labels = matches.map(([name]) => name).join(", ");
+    // Do not offer an exception that native read-only cannot honour.
+    if (entry?.permissionMode === "read-only" && event.toolName === "exec")
+      return {
+        block: true,
+        blockReason: `Blocked in read-only mode: ${labels}.`,
+      };
+    try {
+      if (
+        identity &&
+        (await store.lookup(stateKey("exceptions", identity))) === "block"
+      )
+        return {
+          block: true,
+          blockReason: `Blocked by configured approval rules: ${labels}.`,
+        };
+    } catch {
+      return {
+        block: true,
+        blockReason: "Approval policy state is unavailable.",
+      };
+    }
+
+    // Reuse only explicitly opted-in terminal rule families. Require a known
+    // absolute working directory and bind the execution target and session.
+    const params = event.params ?? {};
+    const config =
+      event.toolName === "exec" ? api.runtime.config.current() : {};
+    const agent = config.agents?.list?.find((a) => a.id === ctx.agentId);
+    const host =
+      params.host ??
+      entry?.execHost ??
+      agent?.tools?.exec?.host ??
+      config.tools?.exec?.host ??
+      "auto";
+    const node =
+      params.node ??
+      entry?.execNode ??
+      agent?.tools?.exec?.node ??
+      config.tools?.exec?.node;
+    const familyKey =
+      identity &&
+      event.toolName === "exec" &&
+      (host !== "node" || Boolean(node)) &&
+      typeof params.workdir === "string" &&
+      path.isAbsolute(params.workdir) &&
+      matches.every(([name]) => families.has(name))
+        ? stateKey(
+            "family",
+            identity,
+            path.normalize(params.workdir),
+            host,
+            node ?? null,
+            entry.execHost ?? null,
+            entry.execNode ?? null,
+            params.elevated ?? null,
+            entry.elevatedLevel ?? null,
+            entry.sandboxMode ?? null,
+            agent?.sandbox?.mode ??
+              config.agents?.defaults?.sandbox?.mode ??
+              "off",
+            matches.map(([name, patterns]) => [
+              name,
+              patterns.map((p) => p.source),
+            ]),
+          )
+        : null;
+    try {
+      if (familyKey && (await store.lookup(familyKey)) === true) return;
+    } catch {
+      return {
+        block: true,
+        blockReason: "Approval policy state is unavailable.",
+      };
+    }
+
+    return {
+      requireApproval: {
+        title: `Tool call requires manual approval (${labels})`,
+        description: familyKey
+          ? `${text}\nAllow always remembers this rule family for this session, execution target (${host}${node ? `:${node}` : ""}), and terminal working directory: ${params.workdir}.`
+          : text,
+        allowedDecisions: familyKey
+          ? ["allow-once", "allow-always", "deny"]
+          : ["allow-once", "deny"],
+        ...(familyKey && {
+          onResolution: async (decision) => {
+            if (decision === "allow-always") {
+              await store.register(familyKey, true);
+            }
+          },
+        }),
+      },
+    };
+  });
 }
