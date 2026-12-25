@@ -407,6 +407,8 @@ export default function register(api) {
       if (route && scratchEntry?.permissionMode !== "full" && (!scratchIdentity || route !== scratchEntry?.sessionId || !selection?.source))
         return { block: true, blockReason: "Scratch session permissions cannot be verified." };
       if (selection?.source && scratchEntry?.permissionMode !== "full") {
+        if (event.toolName === "dispatch_action" && event.params?.id === "scratch_exec")
+          return;
         if (event.toolName === "exec")
           return { block: true, blockReason: "Scratch commands must use scratch_exec; native exec approval policy remains unchanged." };
         if (!SAFE_SCRATCH_TOOLS.has(event.toolName))
