@@ -301,7 +301,10 @@ export default function register(api) {
     handler: async (ctx) => {
       const entry = await sessionEntry(api, ctx);
       const identity = sessionIdentity(ctx, entry);
-      if (!identity) return { text: "Cannot identify the current session; nothing changed." };
+      if (!identity)
+        return {
+          text: "Cannot identify the current session; nothing changed.",
+        };
       const key = stateKey("scratch-mode", identity);
       const routeKey = stateKey("scratch-route", ctx.sessionKey);
       const exceptionsKey = stateKey("exceptions", identity);
@@ -313,82 +316,146 @@ export default function register(api) {
       const exceptions = (await store.lookup(exceptionsKey)) ?? "ask";
       const native = entry.permissionMode ?? "default";
       if (!arg || arg === "status") {
-        return { text: [
-          `Native mode: ${native}.`,
-          `Policy: ${selected?.source ? "scratch" : exceptions}.`,
-          ...(selected?.source ? [`Source: ${selected.source} (read-only).`] : []),
-          "Choose: a (ask), b (block), s (scratch), n (normal), ro (read only), rw (guarded), w (workspace), f (full).",
-        ].join(" ") };
+        return {
+          text: [
+            `Native mode: ${native}.`,
+            `Policy: ${selected?.source ? "scratch" : exceptions}.`,
+            ...(selected?.source
+              ? [`Source: ${selected.source} (read-only).`]
+              : []),
+            "Choose: a (ask), b (block), s (scratch), n (normal), ro (read only), rw (guarded), w (workspace), f (full).",
+          ].join(" "),
+        };
       }
       if (arg === "a" || arg === "ask" || arg === "b" || arg === "block") {
         if (selected?.source)
-          return { text: "Scratch is active. Choose /policy n before changing approvals." };
+          return {
+            text: "Scratch is active. Choose /policy n before changing approvals.",
+          };
         const value = arg === "a" || arg === "ask" ? "ask" : "block";
-        await store.register(exceptionsKey, value, { assertCurrent: ctx.assertOwnerCurrent });
-        return { text: `Approval exceptions: ${value}. Native mode: ${native}.` };
+        await store.register(exceptionsKey, value, {
+          assertCurrent: ctx.assertOwnerCurrent,
+        });
+        return {
+          text: `Approval exceptions: ${value}. Native mode: ${native}.`,
+        };
       }
       if (arg === "n" || arg === "normal" || arg === "off") {
-        if (!selected?.source) return { text: `Normal policy already active. Native mode: ${native}; exceptions: ${exceptions}.` };
+        if (!selected?.source)
+          return {
+            text: `Normal policy already active. Native mode: ${native}; exceptions: ${exceptions}.`,
+          };
         const setter = ctx.runtimeContext?.setPermissionModeV1;
         if (selected.restorePermission !== undefined) {
           if (typeof setter !== "function")
-            return { text: "Native permission restoration unavailable; Scratch unchanged." };
+            return {
+              text: "Native permission restoration unavailable; Scratch unchanged.",
+            };
           await setter({ permissionMode: selected.restorePermission });
         }
-        await store.register(key, null, { assertCurrent: ctx.assertOwnerCurrent });
-        await store.register(routeKey, null, { assertCurrent: ctx.assertOwnerCurrent });
-        return { text: "Scratch disabled. Previous native mode restored; approval exceptions unchanged." };
+        await store.register(key, null, {
+          assertCurrent: ctx.assertOwnerCurrent,
+        });
+        await store.register(routeKey, null, {
+          assertCurrent: ctx.assertOwnerCurrent,
+        });
+        return {
+          text: "Scratch disabled. Previous native mode restored; approval exceptions unchanged.",
+        };
       }
-      if (["ro", "read-only", "rw", "guarded", "w", "workspace", "f", "full"].includes(arg)) {
+      if (
+        [
+          "ro",
+          "read-only",
+          "rw",
+          "guarded",
+          "w",
+          "workspace",
+          "f",
+          "full",
+        ].includes(arg)
+      ) {
         if (selected?.source)
-          return { text: "Scratch is active. Choose /policy n first before changing native permissions." };
+          return {
+            text: "Scratch is active. Choose /policy n first before changing native permissions.",
+          };
         const modes = {
-          ro: "read-only", "read-only": "read-only",
-          rw: "guarded", guarded: "guarded",
-          w: "workspace", workspace: "workspace",
-          f: "full", full: "full",
+          ro: "read-only",
+          "read-only": "read-only",
+          rw: "guarded",
+          guarded: "guarded",
+          w: "workspace",
+          workspace: "workspace",
+          f: "full",
+          full: "full",
         };
         const setMode = ctx.runtimeContext?.setPermissionModeV1;
         if (typeof setMode !== "function")
-          return { text: "Native permission switching unavailable; nothing changed." };
+          return {
+            text: "Native permission switching unavailable; nothing changed.",
+          };
         try {
           await setMode({ permissionMode: modes[arg] });
         } catch {
-          return { text: modes[arg] === "full"
-            ? "Native Full access requires elevated operator authorization. Use the native Permissions control; policy unchanged."
-            : "Native permission change was rejected; policy unchanged." };
+          return {
+            text:
+              modes[arg] === "full"
+                ? "Native Full access requires elevated operator authorization. Use the native Permissions control; policy unchanged."
+                : "Native permission change was rejected; policy unchanged.",
+          };
         }
-        return { text: `Native permission: ${modes[arg]}. Approval exceptions: ${exceptions}.` };
+        return {
+          text: `Native permission: ${modes[arg]}. Approval exceptions: ${exceptions}.`,
+        };
       }
       if (arg !== "s" && arg !== "scratch")
-        return { text: "Usage: /policy [a|b|s [directory]|n|ro|rw|w|f|status]." };
-      const configured = (entry.workspaceDir || entry.workspace) ;
+        return {
+          text: "Usage: /policy [a|b|s [directory]|n|ro|rw|w|f|status].",
+        };
+      const configured = entry.workspaceDir || entry.workspace;
       let source;
       try {
-        source = realpathSync(sourceArg || selected?.source || (typeof configured === "string" && configured) || scratchConfig.host_cwd);
-        if (!statSync(source).isDirectory())
-          throw new Error("not a directory");
+        source = realpathSync(
+          sourceArg ||
+            selected?.source ||
+            (typeof configured === "string" && configured) ||
+            scratchConfig.host_cwd,
+        );
+        if (!statSync(source).isDirectory()) throw new Error("not a directory");
         accessSync(source, constants.R_OK | constants.X_OK);
       } catch {
-        return { text: "Scratch source unavailable. Use /policy s <directory>; nothing changed." };
+        return {
+          text: "Scratch source unavailable. Use /policy s <directory>; nothing changed.",
+        };
       }
       const needsWorkspaceMode = entry.permissionMode !== "workspace";
       const setMode = ctx.runtimeContext?.setPermissionModeV1;
       if (needsWorkspaceMode && typeof setMode !== "function")
-        return { text: "Native permission switching unavailable; Scratch not enabled." };
-      const restorePermission = selected?.restorePermission !== undefined
-        ? selected.restorePermission
-        : needsWorkspaceMode ? (entry.permissionMode ?? null) : undefined;
+        return {
+          text: "Native permission switching unavailable; Scratch not enabled.",
+        };
+      const restorePermission =
+        selected?.restorePermission !== undefined
+          ? selected.restorePermission
+          : needsWorkspaceMode
+            ? (entry.permissionMode ?? null)
+            : undefined;
       // Fail closed: store the route before setting the native execution mode.
-      await store.register(routeKey, entry.sessionId, { assertCurrent: ctx.assertOwnerCurrent });
+      await store.register(routeKey, entry.sessionId, {
+        assertCurrent: ctx.assertOwnerCurrent,
+      });
       await store.register(
         key,
-        { source, ...(restorePermission !== undefined ? { restorePermission } : {}) },
+        {
+          source,
+          ...(restorePermission !== undefined ? { restorePermission } : {}),
+        },
         { assertCurrent: ctx.assertOwnerCurrent },
       );
-      if (needsWorkspaceMode)
-        await setMode({ permissionMode: "workspace" });
-      return { text: `Scratch active in this chat. Read-only source: ${source}. Use /policy n to return to normal.` };
+      if (needsWorkspaceMode) await setMode({ permissionMode: "workspace" });
+      return {
+        text: `Scratch active in this chat. Read-only source: ${source}. Use /policy n to return to normal.`,
+      };
     },
   });
 
