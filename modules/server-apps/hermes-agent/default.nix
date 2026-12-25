@@ -102,6 +102,25 @@ let
     builtins.toJSON {
       rules = config.my.serverApps.hermesAgent.approvalRules;
       families = config.my.serverApps.hermesAgent.approvalFamilyRules;
+      scratch = {
+        root = "${stateDir}/scratch";
+        host_cwd = "${stateDir}/workspace";
+        bwrap = "${pkgs.bubblewrap}/bin/bwrap";
+        shell = "${pkgs.bashInteractive}/bin/bash";
+        path = lib.makeBinPath (
+          with pkgs;
+          [
+            config.nix.package
+            bashInteractive
+            coreutils
+            git
+            gnugrep
+            gnused
+            findutils
+            jq
+          ]
+        );
+      };
     }
   );
   approvalPlugin = pkgs.runCommand "agent-approval-policy" { } ''
@@ -285,6 +304,7 @@ in
   };
 
   systemd.tmpfiles.rules = [
+    "d ${stateDir}/scratch 0700 ${hermesUser} ${server.storage.appData.group.name} 14d"
     "d ${stateDir}/.ssh 0700 ${hermesUser} ${server.storage.appData.group.name} -"
     "L+ ${stateDir}/.ssh/config - - - - ${hermesSshConfig}"
   ];

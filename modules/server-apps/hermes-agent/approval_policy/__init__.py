@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 RULE_CONFIG = json.loads((Path(__file__).parent / "patterns.json").read_text())
 RULES = {name: [re.compile(pattern) for pattern in patterns] for name, patterns in RULE_CONFIG["rules"].items()}
 FAMILY_RULES = frozenset(RULE_CONFIG["families"])
+SCRATCH = RULE_CONFIG["scratch"]
 
 TOOL_FIELDS = {
     "terminal": ("command", "workdir"),
@@ -36,9 +37,40 @@ PATH_FIELDS = {
     "search_files": ("path",),
 }
 
-PERMISSION_MODES = ("read-only", "read-only-ask", "read-write", "read-write-block")
+PERMISSION_MODES = ("read-only", "read-only-ask", "scratch", "read-write", "read-write-block")
 DEFAULT_MODE = "read-write"
 EXTRA_READ_ONLY_TOOLS = frozenset({"clarify", "video_analyze", "x_search"})
+
+
+def _source_key(conversation_id):
+    return f"source:{hashlib.sha256(conversation_id.encode('utf-8')).hexdigest()}"
+
+
+def _scratch_source(state, conversation_id):
+    if not conversation_id:
+        return None
+    value = state.get(_source_key(conversation_id))
+    if not isinstance(value, str) or not os.path.isdir(value):
+        return None
+    return value
+
+
+def _scratch_command(command, source, conversation_id):
+    scratch = Path(SCRATCH["root"]) / hashlib.sha256((conversation_id + "\0" + source).encode()).hexdigest()
+    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+    scratch.chmod(0o700)
+    argv = [
+        SCRATCH["bwrap"], "--unshare-user", "--unshare-pid", "--unshare-net",
+        "--die-with-parent", "--ro-bind", "/nix/store", "/nix/store",
+        "--ro-bind", "/nix/var/nix/daemon-socket", "/nix/var/nix/daemon-socket",
+        "--ro-bind", source, "/source", "--bind", str(scratch), "/workspace",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+        "--clearenv", "--setenv", "HOME", "/workspace", "--setenv", "PATH", SCRATCH["path"],
+        "--setenv", "GIT_OPTIONAL_LOCKS", "0",
+        "--setenv", "NIX_REMOTE", "daemon", "--chdir", "/workspace",
+        "--", SCRATCH["shell"], "-c", command,
+    ]
+    return shlex.join(argv)
 
 
 def _mode_key(conversation_id):
@@ -365,6 +397,30 @@ def _approve(tool_name, args, state=None, **kwargs):
     conversation_id = conversation_id.strip() if isinstance(conversation_id, str) else ""
     mode, problem = _read_mode(state, conversation_id)
     cwd = _session_cwd(kwargs)
+    if mode == "scratch":
+        if problem:
+            return {"action": "block", "message": f"Scratch permission state unavailable: {problem}."}
+        if tool_name == "terminal":
+            if args.get("device") not in (None, "", "agent"):
+                return {"action": "block", "message": "Scratch forbids remote-device execution."}
+            target, _ = _terminal_scope(args, kwargs, cwd)
+            command = args.get("command")
+            if target != ("agent",) or not isinstance(command, str) or not command.strip():
+                return {"action": "block", "message": "Scratch terminal requires a local agent command."}
+            try:
+                source = _scratch_source(state, conversation_id)
+                if source is None:
+                    return {"action": "block", "message": "Scratch source unavailable; reselect it with /permission scratch <directory>."}
+                return {"action": "modify", "args": {
+                    "command": _scratch_command(command, source, conversation_id),
+                    "workdir": SCRATCH["host_cwd"],
+                    "background": False,
+                }}
+            except Exception as exc:
+                logger.warning("Scratch command preparation failed: %s", exc)
+                return {"action": "block", "message": "Scratch execution environment unavailable."}
+        if not _is_read_only_tool(tool_name, args):
+            return {"action": "block", "message": f"Scratch blocks host-side tool: {tool_name}. Use terminal for disposable writes."}
     target, terminal_cwd = _terminal_scope(args, kwargs, cwd) if tool_name == "terminal" else (None, None)
     scope_parts = (target, terminal_cwd) if target else ()
     if mode in ("read-only", "read-only-ask") and not _is_read_only_tool(tool_name, args):
@@ -458,7 +514,8 @@ def _approve(tool_name, args, state=None, **kwargs):
 
 
 def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
-    arg = (raw_args or "").strip().lower()
+    original_arg = (raw_args or "").strip()
+    arg = original_arg.lower()
     if not isinstance(session_id, str) or not session_id.strip():
         return (
             "This chat has no session yet. Run /status (or /context) to create the "
@@ -476,6 +533,16 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         live_yolo = _live_yolo_for_command(session_key, session_id)
         saved_yolo, yolo_problem = _persisted_yolo_for_command(store, conversation_id, session_id)
 
+        if arg.startswith("scratch"):
+            source_arg = original_arg[len("scratch"):].strip()
+            if not source_arg:
+                return "Usage: /permission scratch <existing readable directory>."
+            source = os.path.realpath(os.path.expanduser(source_arg))
+            if not os.path.isdir(source) or not os.access(source, os.R_OK | os.X_OK):
+                return "Scratch source must be an existing readable directory; nothing changed."
+            arg = "scratch"
+        else:
+            source = None
         if arg in ("", "status"):
             parts = []
             if live_yolo:
@@ -487,6 +554,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                         "Saved native YOLO state is on and may restore full access on the next "
                         "turn or restart; use /yolo to leave full access."
                     )
+            if mode == "scratch" and not mode_problem:
+                parts.append(f"Scratch source: {_scratch_source(state, conversation_id) or 'unavailable'}.")
             if mode_problem:
                 parts.append(f"Recorded permission mode could not be verified ({mode_problem}).")
                 state_path = getattr(state, "path", None)
@@ -514,6 +583,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             )
 
         if arg in ("exceptions ask", "exceptions block"):
+            if mode == "scratch":
+                return "Scratch uses a disposable execution environment and has no host approval exceptions. Choose another mode explicitly first."
             read_only = mode in ("read-only", "read-only-ask")
             arg = (
                 ("read-only-ask" if read_only else "read-write")
@@ -521,7 +592,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 else ("read-only" if read_only else "read-write-block")
             )
         if arg not in PERMISSION_MODES:
-            return "Usage: /permission [status|read-only|read-write|exceptions ask|exceptions block]. Full access uses /yolo."
+            return "Usage: /permission [status|read-only|scratch <directory>|read-write|exceptions ask|exceptions block]. Full access uses /yolo."
 
         if live_yolo or saved_yolo:
             return (
@@ -537,6 +608,13 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                 "remove its data directory, which resets all saved session permissions to read-write defaults."
             )
 
+        if arg == "scratch":
+            try:
+                state.set(_source_key(conversation_id), source)
+                if _scratch_source(state, conversation_id) != source:
+                    return "Scratch source could not be verified; permission unchanged."
+            except Exception:
+                return "Scratch source could not be saved; permission unchanged."
         write_problem, uncertain = _write_mode(state, conversation_id, arg)
         if write_problem:
             if uncertain:
@@ -548,6 +626,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         messages = {
             "read-only": "Non-read tools and shell/process execution are blocked.",
             "read-only-ask": "Non-read tools require explicit approval; read-only tools remain available.",
+            "scratch": "Commands execute in isolated disposable scratch; selected source is read-only.",
             "read-write": "Configured approval rules ask for approval.",
             "read-write-block": "Operations matching configured approval rules are blocked.",
         }
@@ -571,6 +650,6 @@ def register(ctx):
             "permission",
             lambda raw_args, **kwargs: _permission_command(raw_args, state=state, **kwargs),
             description="Show or set this session's permission mode",
-            args_hint="[status|read-only|read-write|exceptions ask|exceptions block]",
+            args_hint="[status|read-only|scratch <directory>|read-write|exceptions ask|exceptions block]",
             argument_mode="text",
         )
