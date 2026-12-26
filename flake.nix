@@ -88,6 +88,12 @@
 
     # Determinate Nix CLI and manual pages.
     determinate-nix.url = "github:joshan-kana/nix-src";
+
+    # S3-backed Nix binary cache with direct presigned downloads and uploads.
+    niks3 = {
+      url = "github:Mic92/niks3";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -568,6 +574,13 @@
             (semantic.rootModule (
               lib.setFunctionArgs (args: (host args) // { _file = toString hostFile; }) (lib.functionArgs host)
             ))
+          ]
+          ++ lib.optionals isLinux [
+            inputs.niks3.nixosModules.niks3
+            inputs.niks3.nixosModules.niks3-auto-upload
+          ]
+          ++ lib.optionals isDarwin [
+            inputs.niks3.darwinModules.niks3-auto-upload
           ]
           ++ extraModules;
         };

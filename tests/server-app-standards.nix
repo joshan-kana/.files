@@ -29,9 +29,10 @@ let
   tailscaleFirewall = lib.attrByPath [ tailscaleInterface ] { } cfg.networking.firewall.interfaces;
 
   requiredSecretUnits = [
-    "atticd"
     "chatgpt-shell-access"
     "docker-n8n"
+    "niks3"
+    "niks3-gc"
     "openclaw-gateway"
   ]
   ++ lib.filter (lib.hasPrefix "matrix-bridge-") (builtins.attrNames alternate.systemd.services);

@@ -10,6 +10,21 @@ in
     description = "Root directory for server secret files.";
   };
 
+  niks3 = {
+    r2AccountId = mkOption {
+      type = types.str;
+      default = "1a9a51885e027af9f8aaba9a2c423f79";
+      description = "Cloudflare account ID whose R2 API endpoint hosts the Nix cache bucket.";
+      example = "0123456789abcdef0123456789abcdef";
+    };
+
+    r2Bucket = mkOption {
+      type = types.str;
+      default = "nix-cache";
+      description = "Private Cloudflare R2 bucket used by niks3.";
+    };
+  };
+
   storage = {
     appData = {
       root = mkOption {

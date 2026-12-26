@@ -45,6 +45,7 @@ jobs:
           summarize='
             configs: builtins.mapAttrs (_: cfg: {
               system = cfg.pkgs.stdenv.hostPlatform.system;
+              cacheUrl = cfg.config.my.networking.cacheUrl;
               substituters = cfg.pkgs.lib.unique cfg.config.nix.settings.substituters;
               trustedPublicKeys = cfg.pkgs.lib.unique cfg.config.nix.settings.trusted-public-keys;
             }) configs
@@ -60,6 +61,7 @@ jobs:
                     profile: .key,
                     system: .value.system,
                     kind: "nixos",
+                    cacheUrl: .value.cacheUrl,
                     substituters: .value.substituters,
                     trustedPublicKeys: .value.trustedPublicKeys,
                     runner: (
@@ -73,6 +75,7 @@ jobs:
                     profile: .key,
                     system: .value.system,
                     kind: "darwin",
+                    cacheUrl: .value.cacheUrl,
                     substituters: .value.substituters,
                     trustedPublicKeys: .value.trustedPublicKeys,
                     runner: (
@@ -94,14 +97,15 @@ jobs:
     needs: discover
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
+    permissions:
+      contents: read
+      id-token: write
 
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
 
     env:
-      ATTIC_ENDPOINT: http://nixos-server:8080
-      ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
       TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
       TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
       NIX_CONFIG: |
@@ -136,15 +140,15 @@ jobs:
           oauth-secret: ${{ env.TS_OAUTH_SECRET }}
           tags: tag:ci
 
-      - name: Restore macOS DNS
-        if: runner.os == 'macOS'
+      - name: Restore runner DNS and route cache host
         shell: bash
         run: |
-          # The Tailscale action replaces Ethernet DNS; retain the Attic hostname.
-          sudo networksetup -setdnsservers Ethernet Empty
-          sudo networksetup -setsearchdomains Ethernet Empty
-          echo "$(tailscale ip -4 nixos-server) nixos-server" | sudo tee -a /etc/hosts >/dev/null
-          curl --fail --silent --show-error "$ATTIC_ENDPOINT/nix-cache/nix-cache-info" >/dev/null
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            # The Tailscale action replaces Ethernet DNS; keep normal resolution.
+            sudo networksetup -setdnsservers Ethernet Empty
+            sudo networksetup -setsearchdomains Ethernet Empty
+          fi
+          echo "$(tailscale ip -4 nixos-server) nixos-server.home" | sudo tee -a /etc/hosts >/dev/null
 
       - name: Configure fleet binary caches
         shell: bash
@@ -152,14 +156,7 @@ jobs:
           FLEET_SUBSTITUTERS: ${{ toJSON(matrix.substituters) }}
           FLEET_PUBLIC_KEYS: ${{ toJSON(matrix.trustedPublicKeys) }}
         run: |
-          # GitHub runners reach the private HTTP cache through its tailnet endpoint.
-          substituters="$(
-            jq -r --arg endpoint "$ATTIC_ENDPOINT" '
-              map(if startswith("http://") then
-                sub("^http://[^/]+"; $endpoint)
-              else . end) | join(" ")
-            ' <<<"$FLEET_SUBSTITUTERS"
-          )"
+          substituters="$(jq -r 'join(" ")' <<<"$FLEET_SUBSTITUTERS")"
           public_keys="$(jq -r 'join(" ")' <<<"$FLEET_PUBLIC_KEYS")"
           {
             echo 'NIX_CONFIG<<EOF'
@@ -169,10 +166,31 @@ jobs:
             echo EOF
           } >> "$GITHUB_ENV"
 
-      - name: Enable Attic
+      - name: Configure niks3 read credentials
         shell: bash
+        env:
+          NIKS3_READ_TOKEN: ${{ secrets.NIKS3_READ_TOKEN }}
+          CACHE_URL: ${{ matrix.cacheUrl }}
         run: |
-          nix run --inputs-from . nixpkgs#attic-client -- login ci "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          if [[ -z "$NIKS3_READ_TOKEN" ]]; then
+            echo "::error::NIKS3_READ_TOKEN repository secret is not set"
+            exit 1
+          fi
+          cache_host="${CACHE_URL#*://}"
+          cache_host="${cache_host%%/*}"
+          cache_host="${cache_host%%:*}"
+          netrc="$RUNNER_TEMP/niks3.netrc"
+          printf 'machine %s login nix password %s\n' "$cache_host" "$NIKS3_READ_TOKEN" > "$netrc"
+          chmod 600 "$netrc"
+          conf="$RUNNER_TEMP/niks3-netrc.conf"
+          printf 'netrc-file = %s\n' "$netrc" > "$conf"
+          echo "NIX_USER_CONF_FILES=$conf${NIX_USER_CONF_FILES:+:$NIX_USER_CONF_FILES}" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --netrc-file "$netrc" "$CACHE_URL/nix-cache-info" >/dev/null
+
+      - name: Enable niks3 uploads
+        uses: Mic92/niks3-action@v1
+        with:
+          server-url: ${{ matrix.cacheUrl }}
 
       - name: Build host closure
         shell: bash
@@ -187,23 +205,6 @@ jobs:
             installable=".#nixosConfigurations.$HOST_PROFILE.config.system.build.toplevel"
           fi
           nix build --keep-going -L -v --no-link --print-out-paths "$installable" | tee "$RUNNER_TEMP/built-paths.txt"
-
-      - name: Publish closure to Attic
-        timeout-minutes: 90
-        shell: bash
-        run: |
-          sudo install -d -m 1777 /nix/attic-tmp
-          for attempt in 1 2 3; do
-            if TMPDIR=/nix/attic-tmp nix run --inputs-from . nixpkgs#attic-client -- push --jobs 5 ci:nix-cache --stdin < "$RUNNER_TEMP/built-paths.txt"; then
-              break
-            fi
-            if (( attempt == 3 )); then
-              echo "::error::Attic publication failed after three attempts"
-              exit 1
-            fi
-            echo "::warning::Attic publication failed (attempt $attempt/3); retrying"
-            sleep "$((attempt * 20))"
-          done
 
       - name: Upload build-path report
         if: always()

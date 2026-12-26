@@ -16,11 +16,6 @@ lib.optionalAttrs isLinux {
   agentTools = import ./agent-tools;
 
   /**
-    Attic binary-cache service.
-  */
-  attic = import ./attic;
-
-  /**
     Gitea Git hosting service.
   */
   gitea = import ./gitea;
@@ -59,6 +54,11 @@ lib.optionalAttrs isLinux {
     n8n workflow automation service.
   */
   n8n = import ./n8n;
+
+  /**
+    niks3 S3-backed binary cache service.
+  */
+  niks3 = import ./niks3;
 
   /**
     Private ntfy event-bus service.

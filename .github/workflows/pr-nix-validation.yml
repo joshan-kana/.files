@@ -84,6 +84,9 @@ jobs:
       needs.select.outputs.build == 'true' &&
       needs.select.outputs.trusted == 'true' &&
       needs.check.result == 'success'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/nix-build-cache.yml
     with:
       ref: ${{ needs.select.outputs.sha }}
