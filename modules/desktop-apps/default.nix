@@ -461,13 +461,11 @@ in
     };
   };
 
-  conduitDesktop =
-    _:
-    lib.optionalAttrs (isDarwin || (isLinux && isx86_64)) {
-      home = _: {
-        home.packages = [ pkgs.conduit-desktop ];
-      };
+  conduitDesktop = _: {
+    home = _: {
+      home.packages = [ pkgs.conduit-desktop ];
     };
+  };
 
   bambuStudio = { pkgs, ... }: {
     home = _: {
