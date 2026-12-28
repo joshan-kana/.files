@@ -5,16 +5,16 @@ _: {
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isLinux {
         anima-engine = prev.rustPlatform.buildRustPackage rec {
           pname = "anima-engine";
-          version = "1.7.0";
+          version = "1.7.1";
 
           src = prev.fetchFromGitHub {
             owner = "Alexandru2984";
             repo = "animaEngine";
             tag = "v${version}";
-            hash = "sha256-+sc4HF+kiaaL6EA/JMdC3zP4Rqd1/D6/bY6nbDiVnac=";
+            hash = "sha256-+Z+RGHvKc0XFFximQyuGvs3zq/F6c2l9V00Z+0NGrMY=";
           };
 
-          cargoHash = "sha256-nOhPe2qeldA5pkNSAVavCOOEjHgJbYgoJW22ITE9w1Q=";
+          cargoHash = "sha256-8qrbwsChlu2RbL33nmdO6uRu18+axK9XgHhGOLOO5KA=";
           # Release-profile tests link large GPU test binaries. Check the installed executable instead.
           doCheck = false;
           nativeBuildInputs = with prev; [
