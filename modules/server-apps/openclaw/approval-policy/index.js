@@ -21,6 +21,7 @@ const rules = Object.entries(config.rules).map(([name, patterns]) => [
 ]);
 const families = new Set(config.families);
 const scratchConfig = config.scratch;
+const DEFAULT_EXCEPTIONS = "block";
 const SAFE_SCRATCH_TOOLS = new Set([
   "scratch_exec",
   "tool_search",
@@ -313,7 +314,8 @@ export default function register(api) {
       const arg = (choice || "").toLowerCase();
       const sourceArg = rest.join(" ").trim();
       const selected = await store.lookup(key);
-      const exceptions = (await store.lookup(exceptionsKey)) ?? "ask";
+      const exceptions =
+        (await store.lookup(exceptionsKey)) ?? DEFAULT_EXCEPTIONS;
       const native = entry.permissionMode ?? "default";
       if (!arg || arg === "status") {
         return {
@@ -535,7 +537,8 @@ export default function register(api) {
     try {
       if (
         identity &&
-        (await store.lookup(stateKey("exceptions", identity))) === "block"
+        ((await store.lookup(stateKey("exceptions", identity))) ??
+          DEFAULT_EXCEPTIONS) === "block"
       )
         return {
           block: true,

@@ -38,7 +38,7 @@ PATH_FIELDS = {
 }
 
 PERMISSION_MODES = ("read-only", "read-only-ask", "scratch", "read-write", "read-write-block")
-DEFAULT_MODE = "read-write"
+DEFAULT_MODE = "read-write-block"
 EXTRA_READ_ONLY_TOOLS = frozenset({"clarify", "video_analyze", "x_search"})
 
 
@@ -627,7 +627,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     parts.append(
                         f"Recovery: restore {state_path} if available first. Only if a full reset is "
                         "intended, the operator can remove its plugin data directory, which resets all "
-                        "saved session permissions to the read-write default, not only this chat."
+                        "saved session permissions to the default read-write mode with blocked "
+                        "approval exceptions, not only this chat."
                     )
             elif live_yolo or saved_yolo:
                 parts.append(f"Recorded session mode: {mode}.")
@@ -661,7 +662,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             return (
                 f"Cannot update this session's permission mode ({mode_problem}); nothing changed. "
                 "Restore the plugin state file first; only if a full reset is intended may the operator "
-                "remove its data directory, which resets all saved session permissions to read-write defaults."
+                "remove its data directory, which resets all saved session permissions to the "
+                "default read-write mode with blocked approval exceptions."
             )
 
         if arg == "scratch":
