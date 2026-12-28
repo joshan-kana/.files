@@ -8,9 +8,8 @@
 }:
 
 let
-  atticCache = "nix-cache";
-  atticEndpoint = "http://nixos-server.home:8080";
-  inherit (lib.systems.elaborate system) isDarwin isLinux;
+  inherit (lib.systems.elaborate system) isLinux;
+  cacheUrl = config.my.networking.cacheUrl;
   settings = {
     trusted-users = [
       "root"
@@ -21,19 +20,20 @@ let
       "flakes"
     ];
     warn-dirty = false;
+    netrc-file = "${config.my.secretsDir}/niks3-netrc";
     substituters = [
       "https://cache.nixos.org/"
       "https://install.determinate.systems"
       "https://nix-community.cachix.org"
       "https://cache.numtide.com"
-      "${atticEndpoint}/${atticCache}"
+      cacheUrl
     ];
     trusted-public-keys = [
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
       "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
-      "${atticCache}:y4my04iv4TfFW7Rva6KwYBlMaVH9wnLVYTTkB05Va/o="
+      config.my.networking.cachePublicKey
     ];
     require-sigs = true;
     fallback = true;
@@ -47,6 +47,12 @@ in
   nix = {
     package = pkgs.determinate-nix-cli;
     inherit settings;
+  };
+
+  services.niks3-auto-upload = {
+    enable = true;
+    serverUrl = cacheUrl;
+    authTokenFile = "${config.my.secretsDir}/niks3-api-token";
   };
 
   builders = _: {
@@ -96,36 +102,6 @@ in
           maxJobs = 12;
         }
       ];
-    };
-  };
-
-  home = _: {
-    programs.attic-client = {
-      enable = true;
-      settings = {
-        default-server = "attic";
-        servers.attic = {
-          endpoint = atticEndpoint;
-          token-file = "${config.my.secretsDir}/attic-token";
-        };
-      };
-      watchStore = lib.optionals isLinux [ atticCache ];
-    };
-    launchd = lib.optionalAttrs isDarwin {
-      agents.attic-watch-store = {
-        enable = true;
-        config = {
-          Label = "com.joshankana.attic-watch-store";
-          ProgramArguments = [
-            "${lib.getExe pkgs.attic-client}"
-            "watch-store"
-            atticCache
-          ];
-          RunAtLoad = true;
-          KeepAlive = true;
-          ThrottleInterval = 30;
-        };
-      };
     };
   };
 }

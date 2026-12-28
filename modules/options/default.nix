@@ -71,6 +71,24 @@ in
       description = "Client-facing DNS host name used to reach services hosted on the always-on server.";
     };
 
+    networking.cachePort = mkOption {
+      type = types.port;
+      default = 8080;
+      description = "Private LAN/Tailscale port serving the Nix binary cache.";
+    };
+
+    networking.cacheUrl = mkOption {
+      type = types.str;
+      default = "http://${config.my.networking.serverHost}:${toString config.my.networking.cachePort}";
+      description = "Private LAN/Tailscale URL of the niks3 binary cache.";
+    };
+
+    networking.cachePublicKey = mkOption {
+      type = types.str;
+      default = "nix-cache-1:MpnEpaocbyEN60WiVGpB6ruHGGHKw/3gUs96g9g1/2w=";
+      description = "Ed25519 trusted public key for the niks3 binary cache.";
+    };
+
     secretsDir = mkOption {
       type = types.str;
       default = "${config.my.users.primary.homeRoot}/${config.my.users.primary.name}/.secrets";
