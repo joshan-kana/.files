@@ -1,7 +1,7 @@
 _:
 let
   version = "1.5";
-  rev = "cf3a14802b7465f97a8ffd79b3b0ebfa59090239";
+  rev = "8508d0da57daf7703f7a9b499435e25cd3b663dd";
 in
 {
   nixpkgs.overlays = [
@@ -97,7 +97,7 @@ in
             owner = "hartra344";
             repo = "pincer";
             inherit rev;
-            hash = "sha256-z9fRF+qWpX0nrgZS4uACBHMiOdJ8E0SIj5vdzYRMKiU=";
+            hash = "sha256-HfWcXkofJJSERSpDe/tl5P7ovppQ8wO6+aZSem+l/CQ=";
           };
           __structuredAttrs = true;
           strictDeps = true;
