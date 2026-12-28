@@ -20,10 +20,10 @@ index 27a9a3c..340979e 100644
  
  - **Prompt pushes for `hermes serve` sidecar sessions.** Approval, question, password, secret and password-manager prompts in a gateway app session notify through `on_session_prompt`, which Hermes core fires from `gateway/session_server_requests.py` and `gateway/session_authority.py` (checked against v0.23.6 and current `main`). Sessions served by the `hermes serve` sidecar (Desktop and TUI through `tui_gateway`) open their prompts with `tui_gateway/server_requests.py`'s `send()` (sudo, secret, vault, clarify), which does not call `gateway.session_prompt_hooks`, so those prompts send no push until core fires the hook there as well. The plugin no longer polls the sidecar's private request registry to fill the gap.
 diff --git a/hermes-mobile-app-connector/push/adapter.py b/hermes-mobile-app-connector/push/adapter.py
-index bc99634..b0a81dc 100644
+index 683e99c..df7ef84 100644
 --- a/hermes-mobile-app-connector/push/adapter.py
 +++ b/hermes-mobile-app-connector/push/adapter.py
-@@ -387,7 +387,7 @@ _MAX_LOGGED_CLIENTS = 16
+@@ -389,7 +389,7 @@ _MAX_LOGGED_CLIENTS = 16
  DEFAULT_ACTIVE_SECONDS = 300
  # The push platform's own settings the hooks read (``platforms.push`` in config.yaml, its
  # ``extra``), by the Hermes home whose adapter was configured with them: the hooks run without it.
@@ -32,7 +32,7 @@ index bc99634..b0a81dc 100644
  _platform_settings = {}
  _platform_settings_stat = {}
  _platform_settings_explicit = {}
-@@ -581,15 +581,25 @@ def _active_seconds(settings=None):
+@@ -597,15 +597,25 @@ def _active_seconds(settings=None):
      return DEFAULT_ACTIVE_SECONDS
  
  
@@ -61,7 +61,7 @@ index bc99634..b0a81dc 100644
  def _active_at_computer(viewer, active_seconds):
      """Whether *viewer* (one of ``active_clients()`` or ``session_viewers()``) is a computer
      whose user gave input less than *active_seconds* ago and that can get the user's attention
-@@ -1541,6 +1551,8 @@ def _on_approval_request(*args, **kwargs):
+@@ -1557,6 +1567,8 @@ def _on_approval_request(*args, **kwargs):
      if surface.lower() == "smart":
          return
      _report_activity("attention", str(fields.get("session_id") or ""), True)
@@ -70,7 +70,7 @@ index bc99634..b0a81dc 100644
      session_key = str(fields.get("session_key") or "")
      description = _approval_preview(fields)
      session_id = str(fields.get("session_id") or "") or _session_env("HERMES_SESSION_ID")
-@@ -1795,6 +1807,28 @@ def _prompt_watch(session_id):
+@@ -1811,6 +1823,28 @@ def _prompt_watch(session_id):
      return watch
  
  
@@ -99,7 +99,7 @@ index bc99634..b0a81dc 100644
  def _on_session_prompt(*args, **kwargs):
      """``on_session_prompt``: the gateway opened a prompt a person answers, where its id answers it.
  
-@@ -1831,6 +1865,8 @@ def _on_session_prompt(*args, **kwargs):
+@@ -1847,6 +1881,8 @@ def _on_session_prompt(*args, **kwargs):
      _report_activity("attention", activity_id, True)
      if kind == "approval":
          params = {**params, "request_id": prompt_id}  # What answers it on the gateway (``approval.respond``).
@@ -108,7 +108,7 @@ index bc99634..b0a81dc 100644
      _deliver_in_background(_server_request_payload(kind, prompt_id, params, origin), relay=relay)
  
  
-@@ -1875,6 +1911,8 @@ def _on_human_input_request(*args, **kwargs):
+@@ -1891,6 +1927,8 @@ def _on_human_input_request(*args, **kwargs):
          return
      kind, session_id = request
      _report_activity("attention", session_id, True)
@@ -118,7 +118,7 @@ index bc99634..b0a81dc 100644
      # notification opens the chat; the request id here answers nothing the app can.
      prompt = str(fields.get("prompt") or "").strip()
 diff --git a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
-index 7294a4e..632e214 100644
+index 27f7c73..c6d4b96 100644
 --- a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
 +++ b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
 @@ -914,6 +914,15 @@ class PresenceSettingsTests(PresenceTestCase):
@@ -253,5 +253,5 @@ index 7294a4e..632e214 100644
 +        self.assertIs(self.adapter._quiet_prompts_while_active(), False)
 +
      def test_plugin_version_is_2_0_4_across_all_manifests(self):
-         self.assertEqual(load_yaml(PLUGIN_ROOT / "plugin.yaml")["version"], "2.0.4")
+         self.assertEqual(load_yaml(PLUGIN_ROOT / "plugin.yaml")["version"], "2.0.5")
          with (PLUGIN_ROOT / "pyproject.toml").open("rb") as fh:
