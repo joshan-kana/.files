@@ -58,6 +58,7 @@ _: {
     ./qmk-toolbox
     ./quickshell
     ./reaper
+    ./waifuland
     ./squirreldisk
     ./spicetify
     ./spotify-player
