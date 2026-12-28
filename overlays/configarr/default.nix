@@ -46,7 +46,7 @@ in
               src = inputs.configarr;
               inherit (old) version;
               pnpmDeps = old.pnpmDeps.override {
-                hash = "sha256-DKxcvHs1fvgsuJR/C8DEhTpkpC8qmxmEs6ZCzowUows=";
+                hash = "sha256-Up4YQoasD9hoa+syKy9SidZKsz4aVhLnqarOVuZ1plg=";
               };
               passthru = (old.passthru or { }) // {
                 autoUpdate = true;

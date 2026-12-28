@@ -10,8 +10,8 @@ _: {
             }
             {
               release = {
-                version = "0.40.25";
-                hash = "sha256-9a71/WmrjaXQdb/1WMqq5Y9mPMEIlOfKH1zoVKp2XC0=";
+                version = "0.40.26";
+                hash = "sha256-MH1ofFXJJyzz5n7RzVtmyPVnwQUk6Iu87cy1vQ/g4tY=";
               };
               pname = "ollama";
               appName = "Ollama.app";

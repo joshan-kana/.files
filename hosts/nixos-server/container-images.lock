@@ -12,7 +12,7 @@
     "source": "1dev/server:latest"
   },
   "streamystats": {
-    "digest": "sha256:fd0e4e637d74b82cdd6b38042a25ffb1b2dbef74ee02a348f669e9aeddb3310e",
+    "digest": "sha256:6ab64c2fdad9e02a891254266fd5f861839a906d76a165024db37f95bdde46ff",
     "source": "ghcr.io/fredrikburmester/streamystats-aio:latest"
   }
 }
