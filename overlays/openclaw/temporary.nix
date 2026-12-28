@@ -25,10 +25,25 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
       };
       base = prev.openclaw-gateway.override {
         gatewaySrc = patchedSrc;
-        pnpmDepsHash = "sha256-VA1/WosW2t/pFKeReXazpKFSqk3n9VYWLWB+aAc+lJ8=";
+        pnpmDepsHash = "sha256-FezCichn5t/7+vSgdl7+RtVJbtSJF/g4Vy3xPyVC+aM=";
       };
+      # nix-openclaw's normalization omits lockfile.ctimeNs, making this FOD hash non-reproducible.
+      pnpmDeps = base.pnpmDeps.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          if [ -f "$out/pnpm-lockfile-verified.jsonl" ]; then
+            jq -c 'del(.lockfile.ctimeNs)' "$out/pnpm-lockfile-verified.jsonl" | LC_ALL=C sort -u > "$out/pnpm-lockfile-verified.jsonl.tmp"
+            mv "$out/pnpm-lockfile-verified.jsonl.tmp" "$out/pnpm-lockfile-verified.jsonl"
+          fi
+        '';
+      });
     in
     base.overrideAttrs (old: {
+      inherit pnpmDeps;
+      env = (old.env or { }) // {
+        PNPM_DEPS = pnpmDeps;
+        # The Nix sandbox hides the process cgroup limit from OpenClaw's heap budget.
+        OPENCLAW_NIX_TSDOWN_MAX_OLD_SPACE_MB = "4096";
+      };
       # The worker-deploy bundle downloads these pinned Darwin addons at build time.
       postPatch =
         (old.postPatch or "")
@@ -38,11 +53,8 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
           cp ${fsSafeDarwinArm64} .artifacts/worker-native-assets/darwin-arm64-0.29.1-d61b47d6a50bc3a2a66618fc2482a7e99894c73257cdd7f61f99481c2ab3a2ce.tgz
           cp ${fsSafeDarwinX64} .artifacts/worker-native-assets/darwin-x64-0.29.1-7e0b993efa9d036de05315b72f75542494d004845bc6688e521a0d1719d61e60.tgz
         '';
-      # The Nix sandbox hides the process cgroup limit from OpenClaw's heap budget.
-      env = (old.env or { }) // {
-        OPENCLAW_NIX_TSDOWN_MAX_OLD_SPACE_MB = "4096";
-      };
       passthru = (old.passthru or { }) // {
+        inherit pnpmDeps;
         autoUpdate = false;
       };
     });
