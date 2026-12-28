@@ -62,7 +62,7 @@ in
       enable = true;
       olderThan = "336h";
       failedUploadsOlderThan = "6h";
-      schedule = "daily";
+      schedule = "*-*-1/2 00:00:00";
     };
 
     abortIncompleteUploadsDays = 1;
