@@ -3,12 +3,12 @@ _: {
     (final: prev: {
       gh-dash = prev.gh-dash.overrideAttrs (
         finalAttrs: old: {
-          version = "4.28.0";
+          version = "4.28.1";
           src = final.fetchFromGitHub {
             owner = "dlvhdr";
             repo = "gh-dash";
             rev = "v${finalAttrs.version}";
-            hash = "sha256-Vn3zV6N6HN7cBiTCf5gqaL6wr8mxEJKAMMBjbZTammc=";
+            hash = "sha256-P+tC4jCFvzsCjfo9oVbQSzIbG4hj/PgrTpSB73Z3+/I=";
           };
           vendorHash = "sha256-KtX46koRoAJxhCRWO93BYW3CirpV4BJFATM03CAB83Y=";
           # The UI tests infer the repository name from the checkout directory.
