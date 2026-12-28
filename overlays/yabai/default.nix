@@ -12,11 +12,22 @@ _: {
             src = prev.fetchFromGitHub {
               owner = "asmvik";
               repo = "yabai";
-              rev = "b2dc8b4c892d74738a6e865d73048ed2dc3c9ed1";
-              hash = "sha256-Nx/zAWis8ZRE/8gkzbE02//zCCGVtMxqhBrV3ikJ+xs=";
+              rev = "b96339d1f8c2bbb45387154da830e96c987a116c";
+              hash = "sha256-1/mI43/LfrhZnpi4IFuZPjKvYQFOJ7fwADxEbFlqcjw=";
             };
-            passthru = (old.passthru or { }) // {
+            passthru = (old.passthru or { }) // rec {
               autoUpdate = false;
+              updateUrl = "https://github.com/asmvik/yabai";
+              updateRegex = ''(?m)^VERSION="(?P<version>[0-9.]+)"$'';
+              updateBranch = "master";
+              updateVersionFile = "scripts/install.sh";
+              updateFilename = "overlays/yabai/default.nix";
+              updateScript = [
+                "${prev.python3}/bin/python3"
+                "${../../scripts/update-version.py}"
+                updateFilename
+                prev.stdenv.hostPlatform.system
+              ];
             };
           });
       }
