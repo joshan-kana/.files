@@ -389,6 +389,7 @@ in
           gpl = "git pull";
           gph = "git push";
           gphf = "git push --force-with-lease";
+          gwt = "git worktree";
         };
         programs.git = {
           settings = gitSettings;
