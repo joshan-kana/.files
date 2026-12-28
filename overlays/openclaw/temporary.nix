@@ -2,19 +2,18 @@
 # Remove this overlay and its import from default.nix once the pinned nix-openclaw package
 # includes the upstream fix (https://github.com/openclaw/openclaw/pull/232132).
 _final: prev:
+let
+  version = "2026.12.19";
+  src = prev.fetchFromGitHub {
+    owner = "openclaw";
+    repo = "openclaw";
+    tag = "v${version}";
+    hash = "sha256-mMtyz6RrriUzusmwN1huhPwe6gPhBau+zipGnHSzBFg=";
+  };
+in
 prev.lib.optionalAttrs (prev ? openclaw-gateway) {
   openclaw-gateway =
     let
-      patchedSrc = prev.applyPatches {
-        name = "openclaw-source-2026.12.19-worked-fold";
-        src = prev.fetchFromGitHub {
-          owner = "openclaw";
-          repo = "openclaw";
-          rev = "52db31dfe20cd9f0021df2f2d87cd6956f94a407";
-          hash = "sha256-mMtyz6RrriUzusmwN1huhPwe6gPhBau+zipGnHSzBFg=";
-        };
-        patches = [ ../../patches/openclaw/worked-fold.patch ];
-      };
       fsSafeDarwinArm64 = prev.fetchurl {
         url = "https://registry.npmjs.org/@openclaw/fs-safe-darwin-arm64/-/fs-safe-darwin-arm64-0.29.1.tgz";
         hash = "sha256-a02hbhhSsk6wVZsvAGLnpsrMEZR1xic+mwzJVubx0rQ=";
@@ -24,7 +23,7 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
         hash = "sha256-0IZkJywlXtVxUL4ZxZmzXbtDgAZKXtHSby4gAJLg5nI=";
       };
       base = prev.openclaw-gateway.override {
-        gatewaySrc = patchedSrc;
+        gatewaySrc = src;
         pnpmDepsHash = "sha256-FezCichn5t/7+vSgdl7+RtVJbtSJF/g4Vy3xPyVC+aM=";
       };
       # nix-openclaw's normalization omits lockfile.ctimeNs, making this FOD hash non-reproducible.
@@ -38,7 +37,9 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
       });
     in
     base.overrideAttrs (old: {
-      inherit pnpmDeps;
+      inherit version pnpmDeps;
+      inherit src;
+      patches = (old.patches or [ ]) ++ [ ../../patches/openclaw/worked-fold.patch ];
       env = (old.env or { }) // {
         PNPM_DEPS = pnpmDeps;
         # The Nix sandbox hides the process cgroup limit from OpenClaw's heap budget.
@@ -56,6 +57,10 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
       passthru = (old.passthru or { }) // {
         inherit pnpmDeps;
         autoUpdate = false;
+        updateFilename = "overlays/openclaw/temporary.nix";
+        updateUrl = "https://github.com/openclaw/openclaw";
+        updateGithubReleases = true;
+        updateRegex = "^v([0-9]+\\.[0-9]+\\.[0-9]+)$";
       };
     });
 }
