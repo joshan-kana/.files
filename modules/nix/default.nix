@@ -53,6 +53,7 @@ in
     enable = true;
     serverUrl = cacheUrl;
     authTokenFile = "${config.my.secretsDir}/niks3-api-token";
+    package = pkgs.niks3-hook;
   };
 
   builders = _: {

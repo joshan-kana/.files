@@ -18,6 +18,7 @@ _: {
     ./x42-plugins
     ./easyeffects
     ./nh
+    ./niks3
     ./nixd
     ./nix-update
     ./ollama

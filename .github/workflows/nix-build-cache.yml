@@ -187,10 +187,23 @@ jobs:
           echo "NIX_USER_CONF_FILES=$conf${NIX_USER_CONF_FILES:+:$NIX_USER_CONF_FILES}" >> "$GITHUB_ENV"
           curl --fail --silent --show-error --netrc-file "$netrc" "$CACHE_URL/nix-cache-info" >/dev/null
 
+      - name: Build patched niks3 uploader
+        id: niks3-uploader
+        shell: bash
+        run: |
+          niks3_bin="$(nix build --no-link --print-out-paths ".#packages.${{ matrix.system }}.niks3")/bin/niks3"
+          niks3_hook="$(nix build --no-link --print-out-paths ".#packages.${{ matrix.system }}.niks3-hook")/bin/niks3-hook"
+          bin_dir="$RUNNER_TEMP/niks3-bin"
+          mkdir -p "$bin_dir"
+          ln -sf "$niks3_bin" "$bin_dir/niks3"
+          ln -sf "$niks3_hook" "$bin_dir/niks3-hook"
+          echo "niks3_bin=$bin_dir/niks3" >> "$GITHUB_OUTPUT"
+
       - name: Enable niks3 uploads
         uses: Mic92/niks3-action@v1
         with:
           server-url: ${{ matrix.cacheUrl }}
+          niks3-bin: ${{ steps.niks3-uploader.outputs.niks3_bin }}
 
       - name: Build host closure
         shell: bash
