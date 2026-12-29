@@ -16,12 +16,12 @@ let
       srcHash = "sha256-P+HSQmgXuGJG/vNnMjsoQY3Ndb0og++xGM56T6VP24w=";
       mermaidOwner = "orestesgaolin";
       mermaidRepo = "mermaid";
-      mermaidRev = "ddb951169592bf089518ba19dbf3bf7ffa8d3c35";
-      mermaidHash = "sha256-SRfcYW2JrvHAZxM3uKbWk8KPACr+3cOHivKlHbbj2TE=";
+      mermaidRev = "fd086a904abdc98f4d2761d04c5ec98f07ad85ae";
+      mermaidHash = "sha256-idph2EbFf3kJiIkeEOzDQM7LOasoxFiYS0iYGpqkK2w=";
       katexOwner = "orestesgaolin";
       katexRepo = "katex";
-      katexRev = "212f328fb6fbcdb88367da3eee47e82afa757a46";
-      katexHash = "sha256-rcV/OeZsvmer/cjF/vevbmAbSUldNfV/c5JDNK+V6rM=";
+      katexRev = "fdb0a3dc2ccf11b392687913a27c03f2e06f9447";
+      katexHash = "sha256-pnPq2ZJ82/p3Jbf6BoRsxD9vhO40vktwV0WyjF70jbA=";
       sqliteHash = "sha256-Tqnfwfbrk4Hukv77yobA2L7rogeZyUjohHyiMx7VP7A=";
       noticesHash = "sha256-2Wh1JSFzpfm5QZHaMeuDleweASXdEgyK2tcB0/UIpVU=";
       cargoHash = "sha256-L1W+/3kDIHH8v4PduBNMsr0frBWTuVfBCbqfFTBEh+U=";
