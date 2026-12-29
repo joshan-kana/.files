@@ -121,6 +121,18 @@ in
     lib.optionalAttrs isDarwin {
       home = _: {
         home.packages = [ pkgs.ice-bar ];
+        launchd.agents.ice-bar = {
+          enable = true;
+          config = {
+            Label = "com.joshankana.ice-bar";
+            ProgramArguments = [
+              "/usr/bin/open"
+              "-a"
+              "${pkgs.ice-bar}/Applications/Ice.app"
+            ];
+            RunAtLoad = true;
+          };
+        };
       };
     };
 
