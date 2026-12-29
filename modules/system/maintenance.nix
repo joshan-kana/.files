@@ -153,6 +153,17 @@ assert timeParts != null && startHour * 60 + startMinute + 10 < 1440;
 
   services.zfs.autoScrub.interval = linuxSchedule 15;
 
+  services.niks3 = lib.mkIf config.services.niks3.enable {
+    gc = {
+      enable = true;
+      olderThan = "${toString (retentionDays * 24)}h";
+      failedUploadsOlderThan = "6h";
+      schedule = linuxSchedule 20;
+    };
+
+    abortIncompleteUploadsDays = 1;
+  };
+
   services.snapper = {
     cleanupInterval = "${toString cleanupIntervalDays}d";
     persistentTimer = true;
