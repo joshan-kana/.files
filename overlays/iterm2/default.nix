@@ -10,8 +10,8 @@ _: {
             }
             {
               release = {
-                version = "3.7.10";
-                hash = "sha256-yK4+ZxIxa8I/lFBLy++Z7gXHe2e63GlaSlhw2VObvgg=";
+                version = "3.7.11";
+                hash = "sha256-eMtMB4QTiLBLTWMlVMe+1ObZTxsYZPyF4eIexuOc7lg=";
               };
               pname = "iterm2";
               appName = "iTerm.app";

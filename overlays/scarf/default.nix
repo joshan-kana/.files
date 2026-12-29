@@ -1,8 +1,8 @@
 _:
 let
   release = {
-    version = "3.10.1";
-    hash = "sha256-wI/wHJwrsdLJamB4oWOpAmvU4E59hP4f62xdF/8yYaU=";
+    version = "3.11.0";
+    hash = "sha256-8ZZ5gVBQ4p9j8+6y04I0WvI02wgC6hLYveU04uY3AW4=";
   };
 in
 {
