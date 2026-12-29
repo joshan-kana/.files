@@ -92,5 +92,6 @@ _: {
     ./yabai
     ./lucinate
     ./advanced-delegation
+    ./hermes-blender
   ];
 }
