@@ -57,15 +57,6 @@ in
       };
       scopes = [ "write" ];
     };
-
-    gc = {
-      enable = true;
-      olderThan = "336h";
-      failedUploadsOlderThan = "6h";
-      schedule = "*-*-1/2 00:00:00";
-    };
-
-    abortIncompleteUploadsDays = 1;
   };
 
   systemd.services.niks3 = {

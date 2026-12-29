@@ -295,7 +295,7 @@ in
           if url="$(gh pr view "$bookmark" --json url --jq .url 2>/dev/null)"; then
             printf '%s\n' "$url"
           else
-            gh pr create --base "$base" --head "$bookmark" --fill
+            gh pr create --base "$base" --head "$bookmark" --fill-first
           fi
         '';
       };
@@ -1058,6 +1058,7 @@ in
   opencode = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.opencode ];
+      home.shellAliases.oc = "opencode";
     };
   };
 }
