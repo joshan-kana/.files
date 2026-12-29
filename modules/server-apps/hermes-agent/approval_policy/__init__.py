@@ -37,8 +37,17 @@ PATH_FIELDS = {
     "search_files": ("path",),
 }
 
-PERMISSION_MODES = ("read-only", "read-only-ask", "scratch", "read-write", "read-write-block")
-DEFAULT_MODE = "read-write-block"
+PERMISSION_MODES = ("read-only", "read-write", "scratch")
+APPROVAL_EXCEPTIONS = ("ask", "block")
+DEFAULT_MODE = "read-write"
+DEFAULT_EXCEPTIONS = "block"
+LEGACY_MODES = {
+    "read-only": ("read-only", "block"),
+    "read-only-ask": ("read-only", "ask"),
+    "read-write": ("read-write", "ask"),
+    "read-write-block": ("read-write", "block"),
+    "scratch": ("scratch", DEFAULT_EXCEPTIONS),
+}
 EXTRA_READ_ONLY_TOOLS = frozenset({"clarify", "video_analyze", "x_search"})
 
 
@@ -110,6 +119,10 @@ def _mode_key(conversation_id):
     return f"mode:{hashlib.sha256(conversation_id.encode('utf-8')).hexdigest()}"
 
 
+def _exceptions_key(conversation_id):
+    return f"exceptions:{hashlib.sha256(conversation_id.encode('utf-8')).hexdigest()}"
+
+
 def _open_store():
     from persistence_assembly import open_persistence, profile_scope
 
@@ -158,35 +171,45 @@ def _ensure_state(state):
     return ""
 
 
-def _read_mode(state, conversation_id):
-    """Return ``(mode, problem)`` from schema-validated plugin-owned state."""
+def _read_policy(state, conversation_id):
+    """Return ``(mode, exceptions, problem)`` from schema-validated plugin-owned state."""
     if not conversation_id:
-        return "read-only", "session identity unavailable"
+        return "read-only", "block", "session identity unavailable"
     problem = _ensure_state(state)
     if problem:
-        return "read-only", problem
+        return "read-only", "block", problem
     try:
         with open(state.path, encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except FileNotFoundError:
-        return "read-only", "permission mode state missing"
+        return "read-only", "block", "permission mode state missing"
     except Exception as exc:
         logger.warning("permission mode state unavailable; restricting session: %s", exc)
-        return "read-only", "permission mode state unavailable"
+        return "read-only", "block", "permission mode state unavailable"
     schema = data.get("schema") if isinstance(data, dict) else None
     if not isinstance(schema, int) or isinstance(schema, bool) or schema != 1:
-        return "read-only", "permission mode state schema invalid"
+        return "read-only", "block", "permission mode state schema invalid"
     value = data.get(_mode_key(conversation_id))
     if value is None:
-        return DEFAULT_MODE, ""
-    if isinstance(value, str) and value in PERMISSION_MODES:
-        return value, ""
-    logger.warning("unknown stored permission mode; restricting session")
-    return "read-only", "unknown stored permission mode"
+        mode, legacy_exceptions = DEFAULT_MODE, DEFAULT_EXCEPTIONS
+    elif isinstance(value, str) and value in LEGACY_MODES:
+        mode, legacy_exceptions = LEGACY_MODES[value]
+    else:
+        logger.warning("unknown stored permission mode; restricting session")
+        return "read-only", "block", "unknown stored permission mode"
+    stored = data.get(_exceptions_key(conversation_id))
+    if stored is None:
+        exceptions = legacy_exceptions
+    elif isinstance(stored, str) and stored in APPROVAL_EXCEPTIONS:
+        exceptions = stored
+    else:
+        logger.warning("unknown stored approval exceptions; restricting session")
+        return mode, "block", "unknown stored approval exceptions"
+    return mode, exceptions, ""
 
 
-def _write_mode(state, conversation_id, mode):
-    """Persist *mode*; returns ``(error, uncertain)``."""
+def _write_policy(state, conversation_id, mode, exceptions):
+    """Persist *mode* and *exceptions*; returns ``(error, uncertain)``."""
     if not conversation_id:
         return "session identity unavailable", False
     problem = _ensure_state(state)
@@ -194,10 +217,11 @@ def _write_mode(state, conversation_id, mode):
         return problem, False
     try:
         state.set(_mode_key(conversation_id), None if mode == DEFAULT_MODE else mode)
+        state.set(_exceptions_key(conversation_id), exceptions)
     except Exception as exc:
         return str(exc), True
-    actual, problem = _read_mode(state, conversation_id)
-    if problem or actual != mode:
+    actual_mode, actual_exceptions, problem = _read_policy(state, conversation_id)
+    if problem or actual_mode != mode or actual_exceptions != exceptions:
         return (problem or "permission mode did not persist"), True
     return None, False
 
@@ -428,7 +452,7 @@ def _approve(tool_name, args, state=None, **kwargs):
 
     conversation_id = kwargs.get("conversation_id", "")
     conversation_id = conversation_id.strip() if isinstance(conversation_id, str) else ""
-    mode, problem = _read_mode(state, conversation_id)
+    mode, exceptions, problem = _read_policy(state, conversation_id)
     cwd = _session_cwd(kwargs)
     if mode == "scratch":
         if problem:
@@ -459,8 +483,8 @@ def _approve(tool_name, args, state=None, **kwargs):
             return {"action": "block", "message": f"Scratch blocks host-side tool: {tool_name}. Use terminal for disposable writes."}
     target, terminal_cwd = _terminal_scope(args, kwargs, cwd) if tool_name == "terminal" else (None, None)
     scope_parts = (target, terminal_cwd) if target else ()
-    if mode in ("read-only", "read-only-ask") and not _is_read_only_tool(tool_name, args):
-        if mode == "read-only-ask" and not problem and _restricted_approval_available():
+    if mode == "read-only" and not _is_read_only_tool(tool_name, args):
+        if exceptions == "ask" and not problem and _restricted_approval_available():
             return {
                 "action": "approve",
                 "message": (
@@ -478,7 +502,7 @@ def _approve(tool_name, args, state=None, **kwargs):
         return {
             "action": "block",
             "message": f"Blocked by read-only permission mode{reason}: {tool_name}. "
-            "The operator can enable exceptions with /permission exceptions ask; "
+            "The operator can enable exceptions with /permission a; "
             "exceptions require an available native human approval route.",
         }
 
@@ -497,7 +521,7 @@ def _approve(tool_name, args, state=None, **kwargs):
     if not matches:
         return None
     labels = ", ".join(matches)
-    if mode == "read-write-block":
+    if exceptions == "block":
         return {"action": "block", "message": f"Blocked by configured approval rules: {labels}."}
     # A family grant is scoped to a known target and absolute working directory.
     workdir = args.get("workdir")
@@ -528,7 +552,7 @@ def _approve(tool_name, args, state=None, **kwargs):
         key = _approval_key(
             "exact",
             mode,
-            conversation_id if mode == "read-only-ask" else "",
+            conversation_id if mode == "read-only" else "",
             tool_name,
             cwd,
             *scope_parts,
@@ -540,13 +564,25 @@ def _approve(tool_name, args, state=None, **kwargs):
             if not target or target[0] != "unresolved"
             else "Execution target is unresolved; approval will not be remembered."
         )
-    if mode == "read-only-ask" and not _restricted_approval_available():
+    if mode == "read-only" and not _restricted_approval_available():
         return {"action": "block", "message": "Approval is unavailable in the current read-only context."}
     return {
         "action": "approve",
         "message": f"Tool call requires manual approval ({labels}): {text[:2000]}\n{scope}",
         "rule_key": key,
     }
+
+
+def _policy_message(mode, exceptions):
+    if mode == "scratch":
+        return "Commands execute in isolated disposable scratch; selected source is read-only."
+    if mode == "read-only":
+        if exceptions == "ask":
+            return "Non-read tools and configured approval rules require explicit approval; read-only tools remain available."
+        return "Non-read tools and shell/process execution are blocked; operations matching configured approval rules are also blocked."
+    if exceptions == "ask":
+        return "Configured approval rules ask for approval."
+    return "Operations matching configured approval rules are blocked."
 
 
 def _permission_command(raw_args, *, state=None, session_id="", session_key="", **_kwargs):
@@ -565,7 +601,7 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         conversation_id, identity_problem = _resolve_identity(store, session_id)
         if identity_problem:
             return f"Cannot verify this session's identity ({identity_problem}); nothing changed."
-        mode, mode_problem = _read_mode(state, conversation_id)
+        mode, exceptions, state_problem = _read_policy(state, conversation_id)
         live_yolo = _live_yolo_for_command(session_key, session_id)
         saved_yolo, yolo_problem = _persisted_yolo_for_command(store, conversation_id, session_id)
 
@@ -605,23 +641,22 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             if live_yolo:
                 parts.append("Effective permission mode: full (native YOLO is active).")
             else:
-                display_mode = "read-only" if mode.startswith("read-only") else "read-write" if mode.startswith("read-write") else mode
-                parts.append(f"Effective permission mode: {display_mode}.")
+                parts.append(f"Effective permission mode: {mode}.")
                 if saved_yolo:
                     parts.append(
                         "Saved native YOLO state is on and may restore full access on the next "
                         "turn or restart; use /yolo to leave full access."
                     )
-            if not mode_problem:
+            if not state_problem:
                 if mode == "scratch":
                     parts.append(f"Scratch source: {_scratch_source(state, conversation_id) or 'unavailable'}.")
                     parts.append("Approval exceptions: not applicable.")
                 else:
-                    parts.append(f"Approval exceptions: {'block' if mode.endswith('-block') or mode == 'read-only' else 'ask'}.")
+                    parts.append(f"Approval exceptions: {exceptions}.")
             if arg == "":
                 parts.append("Choose: ro (read only), s (scratch), rw (read-write), a (ask), b (block); /yolo for full.")
-            if mode_problem:
-                parts.append(f"Recorded permission mode could not be verified ({mode_problem}).")
+            if state_problem:
+                parts.append(f"Recorded permission state could not be verified ({state_problem}).")
                 state_path = getattr(state, "path", None)
                 if state_path is not None:
                     parts.append(
@@ -639,16 +674,11 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
         if arg == "full":
             return "Full access is controlled by the native /yolo command for this session; use /yolo to toggle it. Nothing changed."
 
-        if arg in ("exceptions ask", "exceptions block"):
+        changing_exceptions = arg in ("exceptions ask", "exceptions block")
+        if changing_exceptions:
             if mode == "scratch":
                 return "Scratch uses a disposable execution environment and has no host approval exceptions. Choose another mode explicitly first."
-            read_only = mode in ("read-only", "read-only-ask")
-            arg = (
-                ("read-only-ask" if read_only else "read-write")
-                if arg.endswith("ask")
-                else ("read-only" if read_only else "read-write-block")
-            )
-        if arg not in PERMISSION_MODES:
+        elif arg not in PERMISSION_MODES:
             return "Usage: /permission [ro|s [directory]|rw|a|b|status]. Full access uses /yolo."
 
         if live_yolo or saved_yolo:
@@ -658,9 +688,9 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
             )
         if yolo_problem:
             return f"Cannot verify native YOLO state ({yolo_problem}); nothing changed."
-        if mode_problem:
+        if state_problem:
             return (
-                f"Cannot update this session's permission mode ({mode_problem}); nothing changed. "
+                f"Cannot update this session's permission state ({state_problem}); nothing changed. "
                 "Restore the plugin state file first; only if a full reset is intended may the operator "
                 "remove its data directory, which resets all saved session permissions to the "
                 "default read-write mode with blocked approval exceptions."
@@ -673,7 +703,13 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     return "Scratch source could not be verified; permission unchanged."
             except Exception:
                 return "Scratch source could not be saved; permission unchanged."
-        write_problem, uncertain = _write_mode(state, conversation_id, arg)
+        if changing_exceptions:
+            new_mode = mode
+            new_exceptions = "ask" if arg.endswith("ask") else "block"
+        else:
+            new_mode = arg
+            new_exceptions = exceptions
+        write_problem, uncertain = _write_policy(state, conversation_id, new_mode, new_exceptions)
         if write_problem:
             if uncertain:
                 return (
@@ -681,16 +717,8 @@ def _permission_command(raw_args, *, state=None, session_id="", session_key="", 
                     "saved. Check /permission status before retrying."
                 )
             return f"Could not set permission mode ({write_problem}); nothing changed."
-        messages = {
-            "read-only": "Non-read tools and shell/process execution are blocked.",
-            "read-only-ask": "Non-read tools require explicit approval; read-only tools remain available.",
-            "scratch": "Commands execute in isolated disposable scratch; selected source is read-only.",
-            "read-write": "Configured approval rules ask for approval.",
-            "read-write-block": "Operations matching configured approval rules are blocked.",
-        }
-        display_mode = "read-only" if arg.startswith("read-only") else "read-write" if arg.startswith("read-write") else arg
-        exception = "not applicable" if arg == "scratch" else "block" if arg.endswith("-block") or arg == "read-only" else "ask"
-        return f"Permission mode: {display_mode}. Approval exceptions: {exception}. {messages[arg]}"
+        exception_display = "not applicable" if new_mode == "scratch" else new_exceptions
+        return f"Permission mode: {new_mode}. Approval exceptions: {exception_display}. {_policy_message(new_mode, new_exceptions)}"
 
     finally:
         with contextlib.suppress(Exception):
