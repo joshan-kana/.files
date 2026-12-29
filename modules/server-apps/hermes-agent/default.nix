@@ -179,6 +179,7 @@ in
 
     extraPackages = hermesExtraPackages;
     extraPlugins = [
+      pkgs.advanced-delegation
       approvalPlugin
       pkgs.hermes-conduit-notifier
       pkgs.hermes-mobile-app-connector
@@ -223,6 +224,7 @@ in
       };
       platforms.push.quiet_prompts_while_active = true;
       plugins.enabled = [
+        "advanced-delegation"
         "agent-approval-policy"
         "blender"
         "conduit_push"

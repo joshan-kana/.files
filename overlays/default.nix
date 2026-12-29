@@ -91,5 +91,6 @@ _: {
     ./zen-browser
     ./yabai
     ./lucinate
+    ./advanced-delegation
   ];
 }
