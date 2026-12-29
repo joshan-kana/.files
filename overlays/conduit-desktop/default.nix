@@ -13,7 +13,7 @@ let
   };
   sourcePackages = {
     aarch64-linux = {
-      srcHash = "sha256-WOgyu91mnj0167DOkJylpMbpzXVcXslqzB1KdKE49Jg=";
+      srcHash = "sha256-P+HSQmgXuGJG/vNnMjsoQY3Ndb0og++xGM56T6VP24w=";
       mermaidOwner = "orestesgaolin";
       mermaidRepo = "mermaid";
       mermaidRev = "ddb951169592bf089518ba19dbf3bf7ffa8d3c35";
@@ -23,8 +23,8 @@ let
       katexRev = "212f328fb6fbcdb88367da3eee47e82afa757a46";
       katexHash = "sha256-rcV/OeZsvmer/cjF/vevbmAbSUldNfV/c5JDNK+V6rM=";
       sqliteHash = "sha256-Tqnfwfbrk4Hukv77yobA2L7rogeZyUjohHyiMx7VP7A=";
-      noticesHash = "sha256-/Nuwm6aioiT+SF7xuqt3VWJ+BGnoPHW0dGgBQpHZojE=";
-      cargoHash = "sha256-mV49WAGv5dx4Jrujz9OuzXLPhRh8/sUZcEX3N+aWfGI=";
+      noticesHash = "sha256-2Wh1JSFzpfm5QZHaMeuDleweASXdEgyK2tcB0/UIpVU=";
+      cargoHash = "sha256-L1W+/3kDIHH8v4PduBNMsr0frBWTuVfBCbqfFTBEh+U=";
     };
   };
   workspaceLock = builtins.fromJSON (builtins.readFile ./pubspec-lock.json);
