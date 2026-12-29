@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 
@@ -12,6 +13,11 @@ let
   inherit (config.services) niks3;
 
   httpAddr = "127.0.0.1:5751";
+  upstreamCacheKeyNames = lib.unique (
+    builtins.map (key: builtins.head (lib.splitString ":" key)) (
+      builtins.filter (key: key != networking.cachePublicKey) config.nix.settings.trusted-public-keys
+    )
+  );
 
   secretsRoot = "${server.secretsDir}/niks3";
   apiTokenSecret = "${secretsRoot}/api-token";
@@ -28,6 +34,11 @@ in
   services.niks3 = {
     enable = true;
     inherit httpAddr;
+    package = pkgs.niks3;
+    serverPackage = pkgs.niks3-server;
+    extraArgs = lib.concatMapStringsSep " " (
+      key: "--upstream-cache-key-name ${key}"
+    ) upstreamCacheKeyNames;
 
     apiTokenFile = serverCredential "api-token";
     signKeyFiles = [ (serverCredential "signing-key") ];

@@ -1,0 +1,130 @@
+diff --git a/api/types.go b/api/types.go
+index 438a73b..1cab5ab 100644
+--- a/api/types.go
++++ b/api/types.go
+@@ -97,6 +97,11 @@ type CacheConfig struct {
+ 	// accepts. Clients skip closures containing larger paths. 0 means unlimited.
+ 	MaxNarSize uint64 `json:"max_nar_size,omitempty"`
+ 
++	// UpstreamCacheKeyNames lists signing key names of trusted upstream
++	// caches. Clients skip non-root closure paths whose signatures include one
++	// of these names. Empty disables the filter.
++	UpstreamCacheKeyNames []string `json:"upstream_cache_key_names,omitempty"`
++
+ 	// Pushes is true if the server has POST /api/pushes. Older servers omit it.
+ 	Pushes bool `json:"pushes,omitempty"`
+ 
+diff --git a/server/cache_config.go b/server/cache_config.go
+index dfc1d30..d50ac75 100644
+--- a/server/cache_config.go
++++ b/server/cache_config.go
+@@ -19,11 +19,12 @@ import (
+ // caller must supply the audience itself (or the server has no OIDC for that CI).
+ func (s *Service) CacheConfigHandler(w http.ResponseWriter, r *http.Request) {
+ 	cfg := api.CacheConfig{
+-		SubstituterURL: s.CacheURL,
+-		PublicKeys:     make([]string, 0, len(s.SigningKeys)),
+-		MaxNarSize:     s.MaxNarSize,
+-		Pushes:         true,
+-		BuildTraces:    true,
++		SubstituterURL:        s.CacheURL,
++		PublicKeys:            make([]string, 0, len(s.SigningKeys)),
++		MaxNarSize:            s.MaxNarSize,
++		UpstreamCacheKeyNames: append([]string(nil), s.UpstreamCacheKeyNames...),
++		Pushes:                true,
++		BuildTraces:           true,
+ 	}
+ 
+ 	for _, key := range s.SigningKeys {
+diff --git a/server/main.go b/server/main.go
+index 9827b38..ed17364 100644
+--- a/server/main.go
++++ b/server/main.go
+@@ -232,6 +232,33 @@ func registerBucketFlags(opts *options) error {
+ 	return nil
+ }
+ 
++func registerUpstreamCacheKeyNames(opts *options) {
++	keyNames := (*stringSliceFlag)(&opts.UpstreamCacheKeyNames)
++
++	if envKeys := getEnvOrDefault("NIKS3_UPSTREAM_CACHE_KEY_NAMES", ""); envKeys != "" {
++		for key := range strings.FieldsSeq(envKeys) {
++			_ = keyNames.Set(key)
++		}
++	}
++
++	flag.Var(keyNames, "upstream-cache-key-name",
++		"Signing key name of an upstream cache (e.g. cache.nixos.org-1). Clients skip non-root paths signed by these keys. Repeatable")
++}
++
++func validateOptions(opts *options) error {
++	for _, key := range opts.UpstreamCacheKeyNames {
++		if key == "" || strings.Contains(key, ":") {
++			return fmt.Errorf("invalid --upstream-cache-key-name %q: expected a key name without colon", key)
++		}
++	}
++
++	if (opts.SignProgram == "") != (opts.SignPublicKey == "") {
++		return errors.New("--sign-program and --sign-public-key must be set together")
++	}
++
++	return nil
++}
++
+ func parseArgs() (*options, error) {
+ 	var opts options
+ 
+@@ -296,6 +323,8 @@ func parseArgs() (*options, error) {
+ 	flag.StringVar(&maxNarSize, "max-nar-size", getEnvOrDefault("NIKS3_MAX_NAR_SIZE", ""),
+ 		"Maximum uncompressed NAR size accepted for upload (e.g. 2G, 512M). Empty or 0 means unlimited")
+ 
++	registerUpstreamCacheKeyNames(&opts)
++
+ 	if err := registerBucketFlags(&opts); err != nil {
+ 		return nil, err
+ 	}
+@@ -327,8 +356,8 @@ func parseArgs() (*options, error) {
+ 		"Public key of the signing program in name:base64-public-key format")
+ 	flag.Parse()
+ 
+-	if (opts.SignProgram == "") != (opts.SignPublicKey == "") {
+-		return nil, errors.New("--sign-program and --sign-public-key must be set together")
++	if err := validateOptions(&opts); err != nil {
++		return nil, err
+ 	}
+ 
+ 	var err error
+diff --git a/server/server.go b/server/server.go
+index 63550f5..ed844d4 100644
+--- a/server/server.go
++++ b/server/server.go
+@@ -65,6 +65,10 @@ type options struct {
+ 	// upload. 0 means unlimited.
+ 	MaxNarSize uint64
+ 
++	// UpstreamCacheKeyNames lists signing key names of upstream caches.
++	// Clients skip non-root closure paths whose signatures match these names.
++	UpstreamCacheKeyNames []string
++
+ 	// CachePriority is advertised in nix-cache-info. Lower wins.
+ 	CachePriority int
+ 
+@@ -145,6 +149,10 @@ type Service struct {
+ 	// pending-closure creation. 0 means unlimited.
+ 	MaxNarSize uint64
+ 
++	// UpstreamCacheKeyNames is advertised via /api/cache-config. Empty
++	// disables the client-side upstream cache filter.
++	UpstreamCacheKeyNames []string
++
+ 	// CachePriority is written to nix-cache-info. 0 means defaultCachePriority.
+ 	CachePriority int
+ 
+@@ -282,6 +290,7 @@ func runServer(opts *options) error {
+ 		CacheURL:                   opts.CacheURL,
+ 		ServerURL:                  opts.ServerURL,
+ 		MaxNarSize:                 opts.MaxNarSize,
++		UpstreamCacheKeyNames:      opts.UpstreamCacheKeyNames,
+ 		CachePriority:              opts.CachePriority,
+ 		AbortIncompleteUploadsDays: opts.AbortIncompleteUploadsDays,
+ 		GCTasks:                    NewGCTaskStore(),
