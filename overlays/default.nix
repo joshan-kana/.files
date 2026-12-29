@@ -55,6 +55,8 @@ _: {
     ./open-webui-computer
     ./python-matter-server
     ./prusaslicer
+    ./opentelemetry-instrumentation
+    ./zig
     ./qmk-toolbox
     ./quickshell
     ./reaper

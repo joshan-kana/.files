@@ -30,5 +30,6 @@ _: {
             };
       }
     )
+    (import ./temporary.nix)
   ];
 }
