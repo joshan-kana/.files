@@ -1,7 +1,7 @@
 { inputs, ... }: {
   nixpkgs.overlays = [
     (
-      final: prev:
+      _final: prev:
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isLinux (
         let
           # Isolate the deprecated libolm exception from the rest of the package set.
@@ -11,46 +11,6 @@
           };
         in
         {
-          mautrix-telegram-go = upstream.callPackage (
-            {
-              lib,
-              buildGoModule,
-              fetchFromGitHub,
-              stdenv,
-              olm,
-            }:
-            buildGoModule (finalAttrs: {
-              pname = "mautrix-telegram";
-              version = "0.2612.0";
-              src = fetchFromGitHub {
-                owner = "mautrix";
-                repo = "telegram";
-                rev = "v${finalAttrs.version}";
-                hash = "sha256-sFx20KfkkdqBo2zVXr0Mpv/7d/xTjUeAFcGHsdvdY9M=";
-              };
-              vendorHash = "sha256-84NDhpbqWoMlXIZCUS/XXi5glP0odiiX+zJ8uBfXfxQ=";
-              ldflags = [
-                "-s"
-                "-X main.Tag=v${finalAttrs.version}"
-                "-X main.Commit=v${finalAttrs.version}"
-                "-X main.BuildTime=1980-01-01T00:00:02Z"
-              ];
-              buildInputs = [
-                stdenv.cc.cc.lib
-                olm
-              ];
-              doCheck = false;
-              passthru.autoUpdate = true;
-              meta = {
-                description = "Matrix-Telegram hybrid puppeting/relaybot bridge";
-                homepage = "https://github.com/mautrix/telegram";
-                license = lib.licenses.agpl3Plus;
-                mainProgram = "mautrix-telegram";
-                platforms = lib.platforms.linux;
-              };
-            })
-          ) { };
-
           matrix-bridge-packages = {
             inherit (upstream)
               beeper-bridge-manager
@@ -59,7 +19,6 @@
               mautrix-discord
               mautrix-meta
               ;
-            mautrix-telegram = final.mautrix-telegram-go;
           };
         }
       )

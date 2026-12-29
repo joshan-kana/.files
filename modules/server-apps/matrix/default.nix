@@ -23,7 +23,6 @@ let
     discord = "${bridgePkgs.mautrix-discord}/bin/mautrix-discord";
     facebook = "${bridgePkgs.mautrix-meta}/bin/mautrix-meta";
     instagram = "${bridgePkgs.mautrix-meta}/bin/mautrix-instagram";
-    telegram = "${bridgePkgs.mautrix-telegram}/bin/mautrix-telegram";
   };
 
   bbctlCredentialRunner = pkgs.writeShellScript "bbctl-credential-runner" ''
@@ -144,5 +143,4 @@ in
   discord = mkBridge "discord" bridges.discord;
   instagram = mkBridge "instagram" bridges.instagram;
   facebook = mkBridge "facebook" bridges.facebook;
-  telegram = mkBridge "telegram" bridges.telegram;
 }
