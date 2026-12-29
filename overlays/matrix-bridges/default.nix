@@ -23,6 +23,5 @@
         }
       )
     )
-    (import ./temporary.nix)
   ];
 }

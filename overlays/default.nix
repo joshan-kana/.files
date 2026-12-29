@@ -9,7 +9,6 @@ _: {
     ./comin
     ./kitty
     ./configarr
-    ./chromadb
     ./cosmic-noir-icons
     ./gh-dash
     ./hypr-persist
@@ -56,8 +55,6 @@ _: {
     ./open-webui-computer
     ./python-matter-server
     ./prusaslicer
-    ./opentelemetry-instrumentation
-    ./zig
     ./qmk-toolbox
     ./quickshell
     ./reaper
