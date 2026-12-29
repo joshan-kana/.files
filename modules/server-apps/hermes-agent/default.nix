@@ -185,6 +185,17 @@ in
       pkgs.hermes-mobile-app-connector
     ];
 
+    hermesHomeFiles = {
+      "plugins/blender/plugin.json" = "${pkgs.hermes-blender}/plugin.json";
+      "plugins/blender/mcp.json" = "${pkgs.hermes-blender}/mcp.json";
+      "plugins/blender/LICENSE" = "${pkgs.hermes-blender}/LICENSE";
+      "plugins/blender/README.md" = "${pkgs.hermes-blender}/README.md";
+      "plugins/blender/VERIFICATION.md" = "${pkgs.hermes-blender}/VERIFICATION.md";
+      "plugins/blender/skills/blender/SKILL.md" = "${pkgs.hermes-blender}/skills/blender/SKILL.md";
+      "plugins/blender/skills/blender/references/setup.md" =
+        "${pkgs.hermes-blender}/skills/blender/references/setup.md";
+    };
+
     environment = {
       MATRIX_HOMESERVER = "https://matrix.org";
       MATRIX_USER_ID = "@joshans-bot:matrix.org";
