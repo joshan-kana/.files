@@ -1058,6 +1058,7 @@ in
   opencode = { pkgs, ... }: {
     home = _: {
       home.packages = [ pkgs.opencode ];
+      home.shellAliases.oc = "opencode";
     };
   };
 }
