@@ -1,14 +1,14 @@
 _:
 let
   release = {
-    version = "0.3.1";
-    hash = "sha256-UBqDRuZ77gcqrIg6pjswM5QwpG85T7imIke79GieLJ0=";
+    version = "0.3.2";
+    hash = "sha256-lCAUBeTWNB/ydG7tFiWl/ONpMB8rCBoyRZjK013YC44=";
   };
   debRevision = "1";
   linuxPackages = {
     x86_64-linux = {
       debArch = "amd64";
-      hash = "sha256-eqyNnwU41IY9ecLazWZX7tsCTShn9N8PhfTC+mr5rI8=";
+      hash = "sha256-3PERSQGRM4l92n3tc+PD+bvIopCLyQ/D3g2CeG1T6+o=";
     };
   };
 in
