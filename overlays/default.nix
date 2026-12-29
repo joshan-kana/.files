@@ -38,6 +38,7 @@ _: {
     ./clawcontrol
     ./cryptomator
     ./hammerspoon
+    ./ice-bar
     ./karabiner-elements
     ./kicad
     ./krita
