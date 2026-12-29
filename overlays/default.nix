@@ -9,6 +9,7 @@ _: {
     ./comin
     ./kitty
     ./configarr
+    ./chromadb
     ./cosmic-noir-icons
     ./gh-dash
     ./hypr-persist
