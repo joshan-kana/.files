@@ -3,13 +3,13 @@ _: {
     (
       _final: prev:
       let
-        version = "2.0.5";
-        rev = "4a7abc778fede0b4b7fe74c08969bb131dc47b93";
+        version = "2.1.0";
+        rev = "33c891aec59b045d53af2ac72910421b17b1d489";
         src = prev.fetchFromGitHub {
           owner = "NousResearch";
           repo = "hermes-official-plugins";
           inherit rev;
-          hash = "sha256-WDibOiQJhS5HK2zB+fDM+kufclLZrguhku7J0Y19gJQ=";
+          hash = "sha256-I82SNVYR/msTc6Tu2ZObYpV7H2UMcz6TDPiD0Vz0XdU=";
         };
         patched = prev.applyPatches {
           name = "hermes-official-plugins-patched";
