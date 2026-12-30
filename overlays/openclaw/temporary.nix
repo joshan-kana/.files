@@ -1,14 +1,14 @@
-# Temporary: fold completed turn work across providers while pinned to OpenClaw 2026.12.19.
+# Temporary: fold completed turn work across providers ahead of the pinned nix-openclaw package.
 # Remove this overlay and its import from default.nix once the pinned nix-openclaw package
 # includes the upstream fix (https://github.com/openclaw/openclaw/pull/232132).
 _final: prev:
 let
-  version = "2026.12.22";
+  version = "2026.12.23";
   src = prev.fetchFromGitHub {
     owner = "openclaw";
     repo = "openclaw";
     tag = "v${version}";
-    hash = "sha256-ylNPl9GgA/+sTfclhcrqrTKu3vlco3thap07zqgJbo4=";
+    hash = "sha256-pkahf/k0TVA28xD4KR/yepq3+yDYfhkta4uG6R/XdAc=";
   };
 in
 prev.lib.optionalAttrs (prev ? openclaw-gateway) {
