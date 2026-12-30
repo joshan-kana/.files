@@ -1,10 +1,10 @@
 diff --git a/hermes-mobile-app-connector/README.md b/hermes-mobile-app-connector/README.md
-index 27a9a3c..340979e 100644
+index 1477cc3..03e8029 100644
 --- a/hermes-mobile-app-connector/README.md
 +++ b/hermes-mobile-app-connector/README.md
-@@ -103,6 +103,16 @@ platforms:
+@@ -141,6 +141,16 @@ A run is held back only when every target it delivers to is listed. Jobs that de
  
- Approvals, questions, password/secret prompts, failed turns, cron and webhook deliveries, subagent completions, and gateway notices are never held back. Edits to `active_seconds` and `quiet_while_active` in `config.yaml` are reloaded automatically, and each reply push decision (including `quiet_while_active` suppressions) is logged at `INFO` without message text, secrets, or device names.
+ Edits to `active_seconds`, `quiet_while_active` and `quiet_cron_deliveries` in `config.yaml` are reloaded automatically, and each reply push decision (including `quiet_while_active` suppressions) is logged at `INFO` without message text, secrets, or device names.
  
 +Prompt pushes can also be held back while the user is at the computer:
 +
@@ -20,19 +20,19 @@ index 27a9a3c..340979e 100644
  
  - **Prompt pushes for `hermes serve` sidecar sessions.** Approval, question, password, secret and password-manager prompts in a gateway app session notify through `on_session_prompt`, which Hermes core fires from `gateway/session_server_requests.py` and `gateway/session_authority.py` (checked against v0.23.6 and current `main`). Sessions served by the `hermes serve` sidecar (Desktop and TUI through `tui_gateway`) open their prompts with `tui_gateway/server_requests.py`'s `send()` (sudo, secret, vault, clarify), which does not call `gateway.session_prompt_hooks`, so those prompts send no push until core fires the hook there as well. The plugin no longer polls the sidecar's private request registry to fill the gap.
 diff --git a/hermes-mobile-app-connector/push/adapter.py b/hermes-mobile-app-connector/push/adapter.py
-index 683e99c..df7ef84 100644
+index 7ff1c82..15dcff1 100644
 --- a/hermes-mobile-app-connector/push/adapter.py
 +++ b/hermes-mobile-app-connector/push/adapter.py
-@@ -389,7 +389,7 @@ _MAX_LOGGED_CLIENTS = 16
+@@ -429,7 +429,7 @@ _MAX_LOGGED_CLIENTS = 16
  DEFAULT_ACTIVE_SECONDS = 300
  # The push platform's own settings the hooks read (``platforms.push`` in config.yaml, its
  # ``extra``), by the Hermes home whose adapter was configured with them: the hooks run without it.
--_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active")
-+_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active", "quiet_prompts_while_active")
+-_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active", "quiet_cron_deliveries")
++_PRESENCE_SETTINGS = ("active_seconds", "quiet_while_active", "quiet_cron_deliveries", "quiet_prompts_while_active")
  _platform_settings = {}
  _platform_settings_stat = {}
  _platform_settings_explicit = {}
-@@ -597,15 +597,25 @@ def _active_seconds(settings=None):
+@@ -637,15 +637,25 @@ def _active_seconds(settings=None):
      return DEFAULT_ACTIVE_SECONDS
  
  
@@ -58,10 +58,10 @@ index 683e99c..df7ef84 100644
 +    return _switch_on(_presence_settings() if settings is None else settings, "quiet_prompts_while_active")
 +
 +
- def _active_at_computer(viewer, active_seconds):
-     """Whether *viewer* (one of ``active_clients()`` or ``session_viewers()``) is a computer
-     whose user gave input less than *active_seconds* ago and that can get the user's attention
-@@ -1557,6 +1567,8 @@ def _on_approval_request(*args, **kwargs):
+ def _quiet_cron_deliveries(settings=None):
+     """``quiet_cron_deliveries``: the delivery targets whose cron runs send no push of their own, as a
+     lower-cased frozenset. Entries are platform names, ``native`` (every ``NATIVELY_NOTIFYING`` platform)
+@@ -1742,6 +1752,8 @@ def _on_approval_request(*args, **kwargs):
      if surface.lower() == "smart":
          return
      _report_activity("attention", str(fields.get("session_id") or ""), True)
@@ -70,7 +70,7 @@ index 683e99c..df7ef84 100644
      session_key = str(fields.get("session_key") or "")
      description = _approval_preview(fields)
      session_id = str(fields.get("session_id") or "") or _session_env("HERMES_SESSION_ID")
-@@ -1811,6 +1823,28 @@ def _prompt_watch(session_id):
+@@ -1996,6 +2008,28 @@ def _prompt_watch(session_id):
      return watch
  
  
@@ -99,7 +99,7 @@ index 683e99c..df7ef84 100644
  def _on_session_prompt(*args, **kwargs):
      """``on_session_prompt``: the gateway opened a prompt a person answers, where its id answers it.
  
-@@ -1847,6 +1881,8 @@ def _on_session_prompt(*args, **kwargs):
+@@ -2032,6 +2066,8 @@ def _on_session_prompt(*args, **kwargs):
      _report_activity("attention", activity_id, True)
      if kind == "approval":
          params = {**params, "request_id": prompt_id}  # What answers it on the gateway (``approval.respond``).
@@ -108,7 +108,7 @@ index 683e99c..df7ef84 100644
      _deliver_in_background(_server_request_payload(kind, prompt_id, params, origin), relay=relay)
  
  
-@@ -1891,6 +1927,8 @@ def _on_human_input_request(*args, **kwargs):
+@@ -2076,6 +2112,8 @@ def _on_human_input_request(*args, **kwargs):
          return
      kind, session_id = request
      _report_activity("attention", session_id, True)
@@ -118,10 +118,10 @@ index 683e99c..df7ef84 100644
      # notification opens the chat; the request id here answers nothing the app can.
      prompt = str(fields.get("prompt") or "").strip()
 diff --git a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
-index 27f7c73..c6d4b96 100644
+index 20d2eab..d223614 100644
 --- a/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
 +++ b/hermes-mobile-app-connector/tests/test_push_desktop_presence.py
-@@ -914,6 +914,15 @@ class PresenceSettingsTests(PresenceTestCase):
+@@ -967,6 +967,15 @@ class PresenceSettingsTests(PresenceTestCase):
                  self.configure(**({} if value is None else {"quiet_while_active": value}))
                  self.assertIs(self.adapter._quiet_while_active(), quiet)
  
@@ -137,7 +137,7 @@ index 27f7c73..c6d4b96 100644
      def test_an_unusable_active_seconds_still_lets_the_reply_go(self):
          self.client, self.viewers = DESKTOP, [viewer(idle_seconds=12)]
          for value in [10**400, "1e400", -1, "soon", True]:
-@@ -1101,6 +1110,101 @@ class QuietWhileActiveTests(PresenceTestCase):
+@@ -1154,6 +1163,101 @@ class QuietWhileActiveTests(PresenceTestCase):
          self.assertEqual([p["kind"] for p in self.sent], ["approval", "clarify", "reply"])
  
  
@@ -239,7 +239,7 @@ index 27f7c73..c6d4b96 100644
  @unittest.skipUnless(_hermes_presence_accessors() and callable(getattr(_hermes_presence_accessors(), "active_clients", None)),
                       "needs a Hermes checkout with plugin_session.active_clients on PYTHONPATH")
  class HermesActiveClientsAccessorTests(unittest.TestCase):
-@@ -1753,6 +1857,15 @@ class PresenceNormalizationAndConfigReloadTests(PresenceTestCase):
+@@ -1806,6 +1910,15 @@ class PresenceNormalizationAndConfigReloadTests(PresenceTestCase):
                  os.utime(config, ns=(st.st_atime_ns, st.st_mtime_ns + idx * 2_000_000_000))
                  self.assertEqual((self.adapter._active_seconds(), self.adapter._quiet_while_active()), expected)
  
@@ -253,5 +253,5 @@ index 27f7c73..c6d4b96 100644
 +        self.assertIs(self.adapter._quiet_prompts_while_active(), False)
 +
      def test_plugin_version_is_2_0_4_across_all_manifests(self):
-         self.assertEqual(load_yaml(PLUGIN_ROOT / "plugin.yaml")["version"], "2.0.5")
+         self.assertEqual(load_yaml(PLUGIN_ROOT / "plugin.yaml")["version"], "2.1.0")
          with (PLUGIN_ROOT / "pyproject.toml").open("rb") as fh:
