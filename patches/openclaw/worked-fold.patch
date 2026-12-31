@@ -1,18 +1,27 @@
 diff --git a/docs/web/control-ui/chat.md b/docs/web/control-ui/chat.md
-index 1b5e12f..35e56c9 100644
+index 1d60f7f29..adf50e3a3 100644
 --- a/docs/web/control-ui/chat.md
 +++ b/docs/web/control-ui/chat.md
-@@ -198,7 +198,7 @@ Tool calls group into activity rows that name the action and target, such as **R
- - Workflow and Code Mode calls show their children nested under the operation. Native Codex Code Mode calls show **run JavaScript** without a purpose; **Tool input** shows the source and **Raw details** the original response.
- - Retries stay in the working row (**Retrying…**, **Retrying in …s**, **Trying fallback model…**).
+@@ -214,8 +214,15 @@ inputs, outputs, and errors.
+ A tool shows **Running**, then its outcome. **Outcome unknown** means OpenClaw could not
+ confirm the result, so check before you repeat the action.
  
--In completed dashboard turns answered by OpenAI models, commentary, reasoning, and tool activity fold into one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Other models keep work inline. Work stays expanded until the answer arrives, even across pauses and resumes.
-+In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool activity can share one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Narration that shares a message with a tool call, or a tool-use message followed by tool activity in the same turn, is treated as commentary even when the provider does not label it. Assistant text without tool activity or a commentary label stays visible below the disclosure, including when the reasoning shares its message. Providers and models use the same rules; switching the selected model does not change earlier turns. Work stays expanded until the answer arrives, even across pauses and resumes.
+-After a reply from an OpenAI model, the work folds into one **Worked for…** line above the
+-answer. Other models keep it in place.
++In completed dashboard turns with a final answer, explicit commentary, reasoning, and
++tool activity can share one **Worked for…** disclosure above the answer, showing time
++from your message to the last recorded output. Narration that shares a message with a
++tool call, or a tool-use message followed by tool activity in the same turn, is treated
++as commentary even when the provider does not label it. Assistant text without tool
++activity or a commentary label stays visible below the disclosure, including when the
++reasoning shares its message. Providers and models use the same rules; switching the
++selected model does not change earlier turns. Work stays expanded until the answer
++arrives, even across pauses and resumes.
  
  #### Inline command trail
  
 diff --git a/src/gateway/chat-display-projection.commentary.ts b/src/gateway/chat-display-projection.commentary.ts
-index 145cc45..dcfd017 100644
+index 145cc4504..dcfd01781 100644
 --- a/src/gateway/chat-display-projection.commentary.ts
 +++ b/src/gateway/chat-display-projection.commentary.ts
 @@ -29,7 +29,8 @@ export function sanitizeAssistantPhasedContentBlocks(content: unknown[]): unknow
@@ -39,7 +48,7 @@ index 145cc45..dcfd017 100644
      typeof transcriptMeta?.id === "string"
        ? transcriptMeta.id.trim()
 diff --git a/src/gateway/chat-display-projection.core.ts b/src/gateway/chat-display-projection.core.ts
-index e1203e4..a3edf68 100644
+index e3a4dc5e0..8c44f0f08 100644
 --- a/src/gateway/chat-display-projection.core.ts
 +++ b/src/gateway/chat-display-projection.core.ts
 @@ -27,6 +27,7 @@ import {
@@ -60,7 +69,7 @@ index e1203e4..a3edf68 100644
      ),
      turnBoundaryPending: filtered.turnBoundaryPending,
 diff --git a/src/gateway/chat-display-projection.sanitize.ts b/src/gateway/chat-display-projection.sanitize.ts
-index c328149..71b4edb 100644
+index ba020c1d6..9158a0167 100644
 --- a/src/gateway/chat-display-projection.sanitize.ts
 +++ b/src/gateway/chat-display-projection.sanitize.ts
 @@ -16,6 +16,7 @@ import { parseInboundMediaUri } from "../media/inbound-media-uri.js";
@@ -71,7 +80,7 @@ index c328149..71b4edb 100644
    isSilentAssistantTranscriptMessage,
    parseAssistantTextSignature,
    readAssistantTextBlocksForPhase,
-@@ -274,12 +275,18 @@ function projectAssistantMixedToolContent(content: unknown[], maxChars: number):
+@@ -278,12 +279,18 @@ function projectAssistantMixedToolContent(content: unknown[], maxChars: number):
        projectedContent.push(block);
        continue;
      }
@@ -91,7 +100,7 @@ index c328149..71b4edb 100644
      const truncated = truncateChatHistoryText(entry.text, maxChars);
      if (truncated.text.trim()) {
        projectedContent.push({ type: "text", text: truncated.text });
-@@ -695,6 +702,9 @@ export function shouldDropAssistantHistoryMessage(message: unknown): boolean {
+@@ -699,6 +706,9 @@ export function shouldDropAssistantHistoryMessage(message: unknown): boolean {
    if (isProjectedForwardedMessage(entry)) {
      return false;
    }
@@ -102,10 +111,10 @@ index c328149..71b4edb 100644
      ? !hasAssistantMixedToolVisibleText(message)
      : isSilentAssistantTranscriptMessage(message);
 diff --git a/src/gateway/chat-display-projection.test.ts b/src/gateway/chat-display-projection.test.ts
-index c92932d..2c12960 100644
+index dc8360779..9507862d8 100644
 --- a/src/gateway/chat-display-projection.test.ts
 +++ b/src/gateway/chat-display-projection.test.ts
-@@ -985,6 +985,87 @@ it("drops invisible assistant attempts without pending recovery", () => {
+@@ -1008,6 +1008,87 @@ it("drops invisible assistant attempts without pending recovery", () => {
    ).toEqual([user]);
  });
  
@@ -194,7 +203,7 @@ index c92932d..2c12960 100644
    "retains completed material without settling pending recovery (earlier page=%s)",
    (assistantErrorPending) => {
 diff --git a/src/gateway/server-chat.commentary-history.test.ts b/src/gateway/server-chat.commentary-history.test.ts
-index 97907a5..0b2d523 100644
+index 97907a552..0b2d523b3 100644
 --- a/src/gateway/server-chat.commentary-history.test.ts
 +++ b/src/gateway/server-chat.commentary-history.test.ts
 @@ -348,11 +348,7 @@ it.each([
@@ -234,7 +243,7 @@ index 97907a5..0b2d523 100644
            tail,
          ].join("\n"),
 diff --git a/src/shared/chat-message-content.test.ts b/src/shared/chat-message-content.test.ts
-index 343b626..a8ad825 100644
+index 343b62636..a8ad825e5 100644
 --- a/src/shared/chat-message-content.test.ts
 +++ b/src/shared/chat-message-content.test.ts
 @@ -3,6 +3,8 @@ import {
@@ -441,7 +450,7 @@ index 343b626..a8ad825 100644
 +  expect(labelCommentary(message)).toBe(message);
 +});
 diff --git a/src/shared/chat-message-content.ts b/src/shared/chat-message-content.ts
-index cda151e..2bf23ed 100644
+index cda151e14..2bf23edad 100644
 --- a/src/shared/chat-message-content.ts
 +++ b/src/shared/chat-message-content.ts
 @@ -9,6 +9,7 @@ import { readTaggedReplyControl } from "../auto-reply/reply/tagged-reply-control
@@ -650,7 +659,7 @@ index cda151e..2bf23ed 100644
    const record = asOptionalObjectRecord(data);
    if (!record) {
 diff --git a/ui/src/e2e/chat-compaction-activity.e2e.test.ts b/ui/src/e2e/chat-compaction-activity.e2e.test.ts
-index 38e3822..aa0982d 100644
+index 38e38223d..aa0982d62 100644
 --- a/ui/src/e2e/chat-compaction-activity.e2e.test.ts
 +++ b/ui/src/e2e/chat-compaction-activity.e2e.test.ts
 @@ -22,15 +22,40 @@ const sessionUrl = () => controlUiSessionUrl(suite.server.baseUrl, sessionKey);
@@ -733,7 +742,7 @@ index 38e3822..aa0982d 100644
              Array.from(element.querySelectorAll(".chat-tool-row")).flatMap((row) => {
                const { top, bottom, width, height } = row.getBoundingClientRect();
 diff --git a/ui/src/pages/chat/chat-background-run-lifecycle.test.ts b/ui/src/pages/chat/chat-background-run-lifecycle.test.ts
-index 33dd900..e5e5289 100644
+index 33dd900d6..e5e5289ce 100644
 --- a/ui/src/pages/chat/chat-background-run-lifecycle.test.ts
 +++ b/ui/src/pages/chat/chat-background-run-lifecycle.test.ts
 @@ -307,16 +307,20 @@ describe("self-woken continuation projection", () => {
@@ -801,7 +810,7 @@ index 33dd900..e5e5289 100644
    });
  });
 diff --git a/ui/src/pages/chat/chat-thread-grouping-data.ts b/ui/src/pages/chat/chat-thread-grouping-data.ts
-index 667446d..f0271af 100644
+index 667446d15..f0271af12 100644
 --- a/ui/src/pages/chat/chat-thread-grouping-data.ts
 +++ b/ui/src/pages/chat/chat-thread-grouping-data.ts
 @@ -14,6 +14,7 @@ import {
@@ -890,7 +899,7 @@ index 667446d..f0271af 100644
          kind: "group",
          key: `group:${role}:${item.key}`,
 diff --git a/ui/src/pages/chat/chat-thread-grouping.test.ts b/ui/src/pages/chat/chat-thread-grouping.test.ts
-index dfef1ef..01a0def 100644
+index dfef1ef06..01a0def38 100644
 --- a/ui/src/pages/chat/chat-thread-grouping.test.ts
 +++ b/ui/src/pages/chat/chat-thread-grouping.test.ts
 @@ -83,24 +83,24 @@ function expectHistory(messages: unknown[], shown: number[], folded: number[]) {
@@ -1201,7 +1210,7 @@ index dfef1ef..01a0def 100644
      const frame = { type: "image", mimeType: "image/png", artifactId: "frame", omitted: true };
      const result = toolResult("frame", "view_image", [textBlock("Loaded"), frame, frame], 3, run);
 diff --git a/ui/src/pages/chat/chat-thread-grouping.ts b/ui/src/pages/chat/chat-thread-grouping.ts
-index 2067481..6b35503 100644
+index 206748167..6b355037b 100644
 --- a/ui/src/pages/chat/chat-thread-grouping.ts
 +++ b/ui/src/pages/chat/chat-thread-grouping.ts
 @@ -6,6 +6,7 @@ import {
@@ -1221,7 +1230,7 @@ index 2067481..6b35503 100644
  
  export function groupMessages(
 diff --git a/ui/src/pages/chat/chat-thread.test.ts b/ui/src/pages/chat/chat-thread.test.ts
-index f68a24a..02c189f 100644
+index f68a24aa0..02c189f3a 100644
 --- a/ui/src/pages/chat/chat-thread.test.ts
 +++ b/ui/src/pages/chat/chat-thread.test.ts
 @@ -484,7 +484,7 @@ describe("collapseCompletedTurnWork", () => {
@@ -1270,7 +1279,7 @@ index f68a24a..02c189f 100644
      }
    });
 diff --git a/ui/src/pages/chat/chat-turn-presentation.ts b/ui/src/pages/chat/chat-turn-presentation.ts
-index 1b1e8ca..9016fac 100644
+index 1b1e8ca00..9016fac43 100644
 --- a/ui/src/pages/chat/chat-turn-presentation.ts
 +++ b/ui/src/pages/chat/chat-turn-presentation.ts
 @@ -1,17 +1,17 @@
@@ -1595,7 +1604,7 @@ index 1b1e8ca..9016fac 100644
            ? firstAnswer
            : undefined;
 diff --git a/ui/src/pages/chat/components/chat-transcript-message-index.ts b/ui/src/pages/chat/components/chat-transcript-message-index.ts
-index 80788a1..c39dcff 100644
+index 80788a1c1..c39dcff6b 100644
 --- a/ui/src/pages/chat/components/chat-transcript-message-index.ts
 +++ b/ui/src/pages/chat/components/chat-transcript-message-index.ts
 @@ -34,6 +34,7 @@ import {
@@ -1643,10 +1652,10 @@ index 80788a1..c39dcff 100644
      ),
      options,
 diff --git a/ui/src/pages/chat/components/chat-transcript-projection.ts b/ui/src/pages/chat/components/chat-transcript-projection.ts
-index 3b1c75a..4dbf85f 100644
+index a5a74facf..cc1a654e6 100644
 --- a/ui/src/pages/chat/components/chat-transcript-projection.ts
 +++ b/ui/src/pages/chat/components/chat-transcript-projection.ts
-@@ -206,6 +206,7 @@ export function projectChatTranscript(
+@@ -207,6 +207,7 @@ export function projectChatTranscript(
      runWorking: Boolean(props.runWorking),
      searchActive: searchFiltering,
      showToolCalls: props.showToolCalls,
@@ -1655,7 +1664,7 @@ index 3b1c75a..4dbf85f 100644
      session: props.transcriptMetadata ?? activeSession,
    };
 diff --git a/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts b/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
-index 249768b..a2032eb 100644
+index 249768b74..a2032eb08 100644
 --- a/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
 +++ b/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
 @@ -261,7 +261,7 @@ it.each([false, true])(
