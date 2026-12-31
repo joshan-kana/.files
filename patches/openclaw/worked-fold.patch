@@ -234,7 +234,7 @@ index 97907a5..0b2d523 100644
            tail,
          ].join("\n"),
 diff --git a/src/shared/chat-message-content.test.ts b/src/shared/chat-message-content.test.ts
-index 343b626..d5bac02 100644
+index 343b626..2962f84 100644
 --- a/src/shared/chat-message-content.test.ts
 +++ b/src/shared/chat-message-content.test.ts
 @@ -3,6 +3,8 @@ import {
@@ -246,7 +246,7 @@ index 343b626..d5bac02 100644
    parseAssistantTextSignature as signature,
    resolveAssistantMessagePhase as messagePhase,
  } from "./chat-message-content.js";
-@@ -87,3 +89,167 @@ it("retains selected phase source", () => {
+@@ -87,3 +89,180 @@ it("retains selected phase source", () => {
    expectPhaseText(text, text);
    expect(phaseText({ ...assistant([{ type: "text", text }]), phase: "final_answer" })).toBe(text);
  });
@@ -364,6 +364,19 @@ index 343b626..d5bac02 100644
 +      },
 +    ],
 +  ],
++  [
++    "an unlabelled reply without stopReason before a later tool call",
++    [
++      { role: "user", content: "go" },
++      { role: "assistant", content: [{ type: "text", text: "Narration." }], stopReason: "toolUse" },
++      { role: "assistant", content: [{ type: "text", text: "Legacy reply." }] },
++      {
++        role: "assistant",
++        content: [{ type: "toolCall", id: "call-1", name: "read" }],
++        stopReason: "toolUse",
++      },
++    ],
++  ],
 +])("leaves a tool-use message without following tool activity unchanged: %s", (_name, messages) => {
 +  expect(labelInterim(messages)).toEqual(messages);
 +});
@@ -415,7 +428,7 @@ index 343b626..d5bac02 100644
 +  expect(labelCommentary(message)).toBe(message);
 +});
 diff --git a/src/shared/chat-message-content.ts b/src/shared/chat-message-content.ts
-index cda151e..06ed15a 100644
+index cda151e..97cd174 100644
 --- a/src/shared/chat-message-content.ts
 +++ b/src/shared/chat-message-content.ts
 @@ -9,6 +9,7 @@ import { readTaggedReplyControl } from "../auto-reply/reply/tagged-reply-control
@@ -456,7 +469,7 @@ index cda151e..06ed15a 100644
              }
            : null;
      } catch {
-@@ -102,6 +109,165 @@ export function resolveAssistantMessagePhase(message: unknown): AssistantPhase |
+@@ -102,6 +109,164 @@ export function resolveAssistantMessagePhase(message: unknown): AssistantPhase |
    return explicitPhase;
  }
  
@@ -608,8 +621,7 @@ index cda151e..06ed15a 100644
 +      if (
 +        role === "assistant" &&
 +        resolveAssistantMessagePhase(later) !== "commentary" &&
-+        typeof later.stopReason === "string" &&
-+        later.stopReason.toLowerCase() !== "tooluse" &&
++        later.stopReason?.toLowerCase() !== "tooluse" &&
 +        hasVisibleAssistantText(later)
 +      ) {
 +        break;
@@ -772,6 +784,19 @@ index 33dd900..e5e5289 100644
 +      ).toEqual(expected);
      }
    });
+ });
+diff --git a/ui/src/pages/chat/chat-reasoning.test.ts b/ui/src/pages/chat/chat-reasoning.test.ts
+index 584f41d..3fc05d1 100644
+--- a/ui/src/pages/chat/chat-reasoning.test.ts
++++ b/ui/src/pages/chat/chat-reasoning.test.ts
+@@ -462,7 +462,7 @@ it("keeps persisted tool-step reasoning visible until its run finishes", async (
+   final("The answer is 42.", ++seq, sessionKey, openAIModel);
+   show();
+   expect(worked()).toHaveLength(2);
+-  expect(thinkingNodes()).toHaveLength(1);
++  expect(thinkingNodes()).toHaveLength(0);
+   worked()[1]!.click();
+   showReasoning(3);
  });
 diff --git a/ui/src/pages/chat/chat-thread-grouping-data.ts b/ui/src/pages/chat/chat-thread-grouping-data.ts
 index 667446d..f0271af 100644
