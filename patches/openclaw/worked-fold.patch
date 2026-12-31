@@ -1,5 +1,5 @@
 diff --git a/docs/web/control-ui/chat.md b/docs/web/control-ui/chat.md
-index 1b5e12f..c1efec3 100644
+index 1b5e12f..35e56c9 100644
 --- a/docs/web/control-ui/chat.md
 +++ b/docs/web/control-ui/chat.md
 @@ -198,7 +198,7 @@ Tool calls group into activity rows that name the action and target, such as **R
@@ -7,7 +7,7 @@ index 1b5e12f..c1efec3 100644
  - Retries stay in the working row (**Retrying…**, **Retrying in …s**, **Trying fallback model…**).
  
 -In completed dashboard turns answered by OpenAI models, commentary, reasoning, and tool activity fold into one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Other models keep work inline. Work stays expanded until the answer arrives, even across pauses and resumes.
-+In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool activity can share one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Narration that shares a message with a tool call is treated as commentary even when the provider does not label it. Assistant text without a tool call or commentary label stays visible below the disclosure, including when the reasoning shares its message. Providers and models use the same rules; switching the selected model does not change earlier turns. Work stays expanded until the answer arrives, even across pauses and resumes.
++In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool activity can share one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Narration that shares a message with a tool call, or a tool-use message followed by tool activity in the same turn, is treated as commentary even when the provider does not label it. Assistant text without tool activity or a commentary label stays visible below the disclosure, including when the reasoning shares its message. Providers and models use the same rules; switching the selected model does not change earlier turns. Work stays expanded until the answer arrives, even across pauses and resumes.
  
  #### Inline command trail
  
@@ -39,14 +39,14 @@ index 145cc45..dcfd017 100644
      typeof transcriptMeta?.id === "string"
        ? transcriptMeta.id.trim()
 diff --git a/src/gateway/chat-display-projection.core.ts b/src/gateway/chat-display-projection.core.ts
-index e1203e4..db635cb 100644
+index e1203e4..a3edf68 100644
 --- a/src/gateway/chat-display-projection.core.ts
 +++ b/src/gateway/chat-display-projection.core.ts
 @@ -27,6 +27,7 @@ import {
    CONTEXT_OVERFLOW_ERROR_MESSAGE,
    formatProviderRefusalText,
  } from "../shared/assistant-error-format.js";
-+import { labelUnphasedToolCallCommentary } from "../shared/chat-message-content.js";
++import { labelUnphasedInterimCommentary } from "../shared/chat-message-content.js";
  import {
    readRunFailureCause,
    readRunFailureNotice,
@@ -55,15 +55,23 @@ index e1203e4..db635cb 100644
    const result = {
      messages: projectCurrentUserProfileAvatars(
 -      displayMessages,
-+      displayMessages.map(labelUnphasedToolCallCommentary),
++      labelUnphasedInterimCommentary(displayMessages),
        options?.resolveCurrentUserProfileDisplay,
      ),
      turnBoundaryPending: filtered.turnBoundaryPending,
 diff --git a/src/gateway/chat-display-projection.sanitize.ts b/src/gateway/chat-display-projection.sanitize.ts
-index c328149..20bafe0 100644
+index c328149..71b4edb 100644
 --- a/src/gateway/chat-display-projection.sanitize.ts
 +++ b/src/gateway/chat-display-projection.sanitize.ts
-@@ -274,12 +274,18 @@ function projectAssistantMixedToolContent(content: unknown[], maxChars: number):
+@@ -16,6 +16,7 @@ import { parseInboundMediaUri } from "../media/inbound-media-uri.js";
+ import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
+ import { STATE_CONTENTION_DIAGNOSTIC } from "../sessions/session-run-error-presentation.js";
+ import {
++  hasDerivedAssistantCommentaryText,
+   isSilentAssistantTranscriptMessage,
+   parseAssistantTextSignature,
+   readAssistantTextBlocksForPhase,
+@@ -274,12 +275,18 @@ function projectAssistantMixedToolContent(content: unknown[], maxChars: number):
        projectedContent.push(block);
        continue;
      }
@@ -83,11 +91,21 @@ index c328149..20bafe0 100644
      const truncated = truncateChatHistoryText(entry.text, maxChars);
      if (truncated.text.trim()) {
        projectedContent.push({ type: "text", text: truncated.text });
+@@ -695,6 +702,9 @@ export function shouldDropAssistantHistoryMessage(message: unknown): boolean {
+   if (isProjectedForwardedMessage(entry)) {
+     return false;
+   }
++  if (hasDerivedAssistantCommentaryText(entry)) {
++    return false;
++  }
+   return resolveAssistantMessagePhase(message) === "commentary"
+     ? !hasAssistantMixedToolVisibleText(message)
+     : isSilentAssistantTranscriptMessage(message);
 diff --git a/src/gateway/chat-display-projection.test.ts b/src/gateway/chat-display-projection.test.ts
-index c92932d..4b2ab79 100644
+index c92932d..2c12960 100644
 --- a/src/gateway/chat-display-projection.test.ts
 +++ b/src/gateway/chat-display-projection.test.ts
-@@ -985,6 +985,40 @@ it("drops invisible assistant attempts without pending recovery", () => {
+@@ -985,6 +985,87 @@ it("drops invisible assistant attempts without pending recovery", () => {
    ).toEqual([user]);
  });
  
@@ -125,22 +143,110 @@ index c92932d..4b2ab79 100644
 +  ).toEqual(projected);
 +});
 +
++it("marks unlabelled tool-use narration before tool activity as commentary work", () => {
++  const narration = assistant([text("Let me check the repo.")], {
++    stopReason: "toolUse",
++    provider: "opencode-go",
++    model: "deepseek-v4.1-flash",
++    api: "openai-completions",
++    timestamp: 2,
++    __openclaw: { id: "narration-1", seq: 2, runId: "run-1" },
++  });
++  const toolCall = assistant([{ type: "toolCall", id: "call-1", name: "read", arguments: {} }], {
++    stopReason: "toolUse",
++    timestamp: 3,
++    __openclaw: { id: "tool-1", seq: 3, runId: "run-1" },
++  });
++  const result = {
++    role: "toolResult",
++    content: "ok",
++    toolCallId: "call-1",
++    toolName: "read",
++    timestamp: 4,
++    __openclaw: { id: "result-1", seq: 4, runId: "run-1" },
++  };
++  const projected = projectStable([
++    user,
++    narration,
++    toolCall,
++    result,
++    assistant([text("Here is the answer.")], { stopReason: "stop", timestamp: 5 }),
++  ]);
++  expect(projected[1]).toMatchObject({
++    content: [
++      {
++        type: "text",
++        text: "Let me check the repo.",
++        textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
++      },
++    ],
++  });
++  expect(projected[4]).toMatchObject({ content: [{ type: "text", text: "Here is the answer." }] });
++  expect(
++    projectChatDisplayMessagesWithState(projected, { includeCommentaryFallbacks: true }).messages,
++  ).toEqual(projected);
++  expect(
++    sanitizeChatHistoryMessages(projected, 2000, { includeCommentaryFallbacks: true }),
++  ).toEqual(projected);
++});
++
  it.each([false, true])(
    "retains completed material without settling pending recovery (earlier page=%s)",
    (assistantErrorPending) => {
+diff --git a/src/gateway/server-chat.commentary-history.test.ts b/src/gateway/server-chat.commentary-history.test.ts
+index 97907a5..0b2d523 100644
+--- a/src/gateway/server-chat.commentary-history.test.ts
++++ b/src/gateway/server-chat.commentary-history.test.ts
+@@ -348,11 +348,7 @@ it.each([
+       });
+       expect(state.chatRunId).toBe(runId);
+       expect(renderedText(state, false)).toBe(
+-        [
+-          "Original prompt",
+-          ...(includeSteer && steerFirst ? ["Steer prompt"] : []),
+-          "Saved A.",
+-        ].join("\n"),
++        ["Original prompt", ...(includeSteer && steerFirst ? ["Steer prompt"] : [])].join("\n"),
+       );
+       if (includeSteer && !steerFirst) {
+         applySteer();
+@@ -372,11 +368,12 @@ it.each([
+         });
+         await loadChatHistory(state);
+       }
++      const restoredSaved = reload ? ["Saved A."] : [];
+       expect(renderedText(state)).toBe(
+         [
+           "Original prompt",
+           ...(includeSteer && steerFirst ? ["Steer prompt"] : []),
+-          "Saved A.",
++          ...restoredSaved,
+           ...(includeSteer && !steerFirst ? ["Steer prompt"] : []),
+           ...(tail === "[" ? [] : [tail]),
+         ].join("\n"),
+@@ -421,7 +418,7 @@ it.each([
+         [
+           "Original prompt",
+           ...(includeSteer && steerFirst ? ["Steer prompt"] : []),
+-          "Saved A.",
++          ...restoredSaved,
+           ...(includeSteer && !steerFirst ? ["Steer prompt"] : []),
+           tail,
+         ].join("\n"),
 diff --git a/src/shared/chat-message-content.test.ts b/src/shared/chat-message-content.test.ts
-index 343b626..fb50e14 100644
+index 343b626..e5dcff0 100644
 --- a/src/shared/chat-message-content.test.ts
 +++ b/src/shared/chat-message-content.test.ts
-@@ -3,6 +3,7 @@ import {
+@@ -3,6 +3,8 @@ import {
    extractAssistantTextForPhase as extract,
    extractAssistantPhaseText as phaseText,
    extractFirstTextBlock as firstText,
++  labelUnphasedInterimCommentary as labelInterim,
 +  labelUnphasedToolCallCommentary as labelCommentary,
    parseAssistantTextSignature as signature,
    resolveAssistantMessagePhase as messagePhase,
  } from "./chat-message-content.js";
-@@ -87,3 +88,66 @@ it("retains selected phase source", () => {
+@@ -87,3 +89,123 @@ it("retains selected phase source", () => {
    expectPhaseText(text, text);
    expect(phaseText({ ...assistant([{ type: "text", text }]), phase: "final_answer" })).toBe(text);
  });
@@ -159,6 +265,63 @@ index 343b626..fb50e14 100644
 +  expect(extract(labelled, { phase: "commentary" })).toBe("Let me check the repo.");
 +  expect(labelled.content[1]).toBe(message.content[1]);
 +  expect(labelCommentary(labelled)).toBe(labelled);
++});
++
++it("labels tool-use narration followed by tool activity within its turn", () => {
++  const narration = {
++    role: "assistant",
++    content: [{ type: "text", text: "Let me check the repo." }],
++    stopReason: "toolUse",
++  };
++  const toolCall = {
++    role: "assistant",
++    content: [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }],
++    stopReason: "toolUse",
++  };
++  const answer = { role: "assistant", content: "Done.", stopReason: "stop" };
++  const labeled = labelInterim([{ role: "user", content: "go" }, narration, toolCall, answer]);
++  expect(messagePhase(labeled[1])).toBe("commentary");
++  expect(labeled[2]).toBe(toolCall);
++  expect(labeled[3]).toBe(answer);
++  expect(labelInterim(labeled)).toEqual(labeled);
++});
++
++it.each([
++  [
++    "a final answer without tool activity",
++    [
++      { role: "user", content: "go" },
++      {
++        role: "assistant",
++        content: [{ type: "text", text: "Here it is." }],
++        stopReason: "toolUse",
++      },
++      { role: "assistant", content: "Done.", stopReason: "stop" },
++    ],
++  ],
++  [
++    "a stopped message",
++    [
++      { role: "user", content: "go" },
++      { role: "assistant", content: [{ type: "text", text: "Stopped." }], stopReason: "aborted" },
++      { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "read" }] },
++    ],
++  ],
++  [
++    "another turn",
++    [
++      { role: "user", content: "go" },
++      { role: "assistant", content: [{ type: "text", text: "Narration." }], stopReason: "toolUse" },
++      { role: "user", content: "next" },
++      {
++        role: "assistant",
++        content: [{ type: "toolCall", id: "call-1", name: "read" }],
++        stopReason: "toolUse",
++      },
++    ],
++  ],
++])("leaves a tool-use message without following tool activity unchanged: %s", (_name, messages) => {
++  expect(labelInterim(messages)).toEqual(messages);
 +});
 +
 +it.each([
@@ -208,7 +371,7 @@ index 343b626..fb50e14 100644
 +  expect(labelCommentary(message)).toBe(message);
 +});
 diff --git a/src/shared/chat-message-content.ts b/src/shared/chat-message-content.ts
-index cda151e..f846d26 100644
+index cda151e..77faa77 100644
 --- a/src/shared/chat-message-content.ts
 +++ b/src/shared/chat-message-content.ts
 @@ -9,6 +9,7 @@ import { readTaggedReplyControl } from "../auto-reply/reply/tagged-reply-control
@@ -249,7 +412,7 @@ index cda151e..f846d26 100644
              }
            : null;
      } catch {
-@@ -102,6 +109,69 @@ export function resolveAssistantMessagePhase(message: unknown): AssistantPhase |
+@@ -102,6 +109,141 @@ export function resolveAssistantMessagePhase(message: unknown): AssistantPhase |
    return explicitPhase;
  }
  
@@ -264,56 +427,128 @@ index cda151e..f846d26 100644
 +  if (!entry || entry.role !== "assistant" || !Array.isArray(entry.content)) {
 +    return message;
 +  }
-+  if (resolveAssistantMessagePhase(entry)) {
++  if (!hasLabelableInterimText(entry)) {
 +    return message;
++  }
++  if (!entry.content.some((block) => isToolCallBlockType(asOptionalObjectRecord(block)?.type))) {
++    return message;
++  }
++  return labelAssistantTextCommentary(message, entry);
++}
++
++const TOOL_RESULT_ROLES = new Set(["tool", "toolresult", "tool_result", "function"]);
++
++function hasLabelableInterimText(entry: Record<string, unknown>): boolean {
++  if (resolveAssistantMessagePhase(entry)) {
++    return false;
 +  }
 +  const stopReason = typeof entry.stopReason === "string" ? entry.stopReason.toLowerCase() : "";
 +  if (["aborted", "cancelled", "canceled", "error", "timeout", "timed_out"].includes(stopReason)) {
-+    return message;
++    return false;
 +  }
-+  let hasToolCall = false;
++  if (!Array.isArray(entry.content)) {
++    return false;
++  }
 +  let hasUnphasedText = false;
 +  for (const block of entry.content) {
 +    const record = asOptionalObjectRecord(block);
-+    if (!record) {
-+      continue;
-+    }
-+    if (isToolCallBlockType(record.type)) {
-+      hasToolCall = true;
-+      continue;
-+    }
-+    if (!isAssistantTextContentBlockType(record.type)) {
++    if (!record || !isAssistantTextContentBlockType(record.type)) {
 +      continue;
 +    }
 +    if (parseAssistantTextSignature(record)?.phase) {
-+      return message;
++      return false;
 +    }
 +    if (typeof record.text === "string" && record.text.trim()) {
 +      hasUnphasedText = true;
 +    }
 +  }
-+  if (!hasToolCall || !hasUnphasedText) {
-+    return message;
++  return hasUnphasedText;
++}
++
++export function hasDerivedAssistantCommentaryText(message: unknown): boolean {
++  const entry = asOptionalObjectRecord(message);
++  if (!entry || !Array.isArray(entry.content)) {
++    return false;
 +  }
-+  return {
-+    ...entry,
-+    content: entry.content.map((block) => {
-+      const record = asOptionalObjectRecord(block);
-+      if (
-+        !record ||
-+        !isAssistantTextContentBlockType(record.type) ||
-+        typeof record.text !== "string" ||
-+        !record.text.trim() ||
-+        record.textSignature !== undefined
-+      ) {
-+        return block;
++  return entry.content.some((block) => {
++    const record = asOptionalObjectRecord(block);
++    return Boolean(
++      record &&
++      isAssistantTextContentBlockType(record.type) &&
++      parseAssistantTextSignature(record)?.derived === true,
++    );
++  });
++}
++
++function labelAssistantTextCommentary<T>(message: T, entry: Record<string, unknown>): T {
++  let changed = false;
++  const content = (entry.content as unknown[]).map((block) => {
++    const record = asOptionalObjectRecord(block);
++    if (
++      !record ||
++      !isAssistantTextContentBlockType(record.type) ||
++      typeof record.text !== "string" ||
++      !record.text.trim() ||
++      record.textSignature !== undefined
++    ) {
++      return block;
++    }
++    changed = true;
++    return {
++      ...record,
++      textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
++    };
++  });
++  return changed ? ({ ...entry, content } as T) : message;
++}
++
++/**
++ * Label interim narration across a page of projected messages: text sharing a message with a
++ * tool call, and unlabelled tool-use text messages followed by tool activity in the same turn.
++ */
++export function labelUnphasedInterimCommentary<T>(messages: readonly T[]): T[] {
++  const entries = messages.map((message) => asOptionalObjectRecord(message));
++  return messages.map((message, index) => {
++    const entry = entries[index];
++    if (!entry || entry.role !== "assistant" || !Array.isArray(entry.content)) {
++      return message;
++    }
++    const hasToolCall = entry.content.some((block) =>
++      isToolCallBlockType(asOptionalObjectRecord(block)?.type),
++    );
++    if (hasToolCall) {
++      return labelUnphasedToolCallCommentary(message);
++    }
++    const stopReason = typeof entry.stopReason === "string" ? entry.stopReason.toLowerCase() : "";
++    if (stopReason !== "tooluse" || !hasLabelableInterimText(entry)) {
++      return message;
++    }
++    let followedByToolActivity = false;
++    for (let next = index + 1; next < entries.length; next += 1) {
++      const later = entries[next];
++      if (!later) {
++        continue;
 +      }
-+      return {
-+        ...record,
-+        textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
-+      };
-+    }),
-+  } as T;
++      const role = typeof later.role === "string" ? later.role.toLowerCase() : "";
++      if (role === "user") {
++        break;
++      }
++      if (
++        (Array.isArray(later.content) &&
++          later.content.some((block) =>
++            isToolCallBlockType(asOptionalObjectRecord(block)?.type),
++          )) ||
++        TOOL_RESULT_ROLES.has(role)
++      ) {
++        followedByToolActivity = true;
++        break;
++      }
++      if (resolveAssistantMessagePhase(later) === "final_answer") {
++        break;
++      }
++    }
++    return followedByToolActivity ? labelAssistantTextCommentary(message, entry) : message;
++  });
 +}
 +
  export function resolveAssistantEventPhase(data: unknown): AssistantPhase | undefined {
@@ -470,21 +705,97 @@ index 33dd900..e5e5289 100644
      }
    });
  });
-diff --git a/ui/src/pages/chat/chat-reasoning.test.ts b/ui/src/pages/chat/chat-reasoning.test.ts
-index 584f41d..3fc05d1 100644
---- a/ui/src/pages/chat/chat-reasoning.test.ts
-+++ b/ui/src/pages/chat/chat-reasoning.test.ts
-@@ -462,7 +462,7 @@ it("keeps persisted tool-step reasoning visible until its run finishes", async (
-   final("The answer is 42.", ++seq, sessionKey, openAIModel);
-   show();
-   expect(worked()).toHaveLength(2);
--  expect(thinkingNodes()).toHaveLength(1);
-+  expect(thinkingNodes()).toHaveLength(0);
-   worked()[1]!.click();
-   showReasoning(3);
- });
+diff --git a/ui/src/pages/chat/chat-thread-grouping-data.ts b/ui/src/pages/chat/chat-thread-grouping-data.ts
+index 667446d..f0271af 100644
+--- a/ui/src/pages/chat/chat-thread-grouping-data.ts
++++ b/ui/src/pages/chat/chat-thread-grouping-data.ts
+@@ -14,6 +14,7 @@ import {
+   sessionParticipantIdentityKey,
+   type SenderIdentity,
+ } from "../../lib/chat/sender-label.ts";
++import { extractToolCardsCached } from "../../lib/chat/tool-cards.ts";
+ import { prepareMessagesForGrouping } from "./chat-thread-duplicates.ts";
+ import { persistedMessageEntryId } from "./chat-thread-item-identity.ts";
+ import { transcriptRunId } from "./chat-thread-run-identity.ts";
+@@ -38,6 +39,7 @@ type GroupingPreparation = {
+   assistantMessageCanOwnTurnActions: typeof import("./chat-assistant-reply.ts").assistantMessageCanOwnTurnActions;
+   assistantMessageIsInterrupted: typeof import("./chat-assistant-reply.ts").assistantMessageIsInterrupted;
+   assistantMessageKind: typeof import("./chat-assistant-reply.ts").assistantMessageKind;
++  toolCardNeedsUserAction: typeof import("./chat-sessions-yield.ts").toolCardNeedsUserAction;
+ };
+ 
+ type ReplyState = {
+@@ -356,8 +358,30 @@ function groupChatItemSegment(
+   let currentGroup: MessageGroup | null = null;
+   let currentUserTurnIdentity: string | null = null;
+   let currentReplyTargetKey: string | null = null;
++  let currentUserActionKey: string | null = null;
+ 
+   const preparedItems = prepareMessagesForGrouping(items);
++  const userActionToolCallIds = new Set<string>();
++  for (const prepared of preparedItems) {
++    if (prepared.kind !== "message") {
++      continue;
++    }
++    const actionCards = extractToolCardsCached(prepared.item.message).filter(
++      preparation.toolCardNeedsUserAction,
++    );
++    if (actionCards.length === 0) {
++      continue;
++    }
++    for (const card of actionCards) {
++      const id = card.callId ?? card.id;
++      if (id) {
++        userActionToolCallIds.add(id);
++      }
++    }
++    for (const ref of extractToolMessageRefs(prepared.item.message)) {
++      userActionToolCallIds.add(ref.id);
++    }
++  }
+   for (const [index, prepared] of preparedItems.entries()) {
+     if (prepared.kind !== "message") {
+       if (currentGroup) {
+@@ -440,6 +464,21 @@ function groupChatItemSegment(
+         currentGroup.visibleContent,
+       ) !== preparation.assistantMessageKind(item.message, visibleContent);
+ 
++    const userActionIds = new Set(
++      extractToolMessageRefs(item.message)
++        .map((ref) => ref.id)
++        .filter((id) => userActionToolCallIds.has(id)),
++    );
++    for (const card of extractToolCardsCached(item.message)) {
++      if (preparation.toolCardNeedsUserAction(card)) {
++        const id = card.callId ?? card.id;
++        if (id) {
++          userActionIds.add(id);
++        }
++      }
++    }
++    const userActionKey = userActionIds.size > 0 ? [...userActionIds].sort().join("|") : null;
++
+     const next = preparedItems[index + 1];
+     const nextMessage = next?.kind === "message" ? next : undefined;
+     const view = nextMessage?.normalized.content[0];
+@@ -469,6 +508,7 @@ function groupChatItemSegment(
+       currentUserTurnIdentity !== userTurnIdentity ||
+       (role === "assistant" && currentReplyTargetKey !== replyTargetKey) ||
+       splitsAssistantKind ||
++      (role === "tool" && currentUserActionKey !== userActionKey) ||
+       messageClientSourcesKey(currentGroup.sourceClients ?? []) !==
+         messageClientSourcesKey(normalized.sourceClients ?? []) ||
+       (shouldSplitBySender &&
+@@ -484,6 +524,7 @@ function groupChatItemSegment(
+       }
+       currentUserTurnIdentity = userTurnIdentity;
+       currentReplyTargetKey = replyTargetKey;
++      currentUserActionKey = userActionKey;
+       currentGroup = {
+         kind: "group",
+         key: `group:${role}:${item.key}`,
 diff --git a/ui/src/pages/chat/chat-thread-grouping.test.ts b/ui/src/pages/chat/chat-thread-grouping.test.ts
-index dfef1ef..5e802bf 100644
+index dfef1ef..01a0def 100644
 --- a/ui/src/pages/chat/chat-thread-grouping.test.ts
 +++ b/ui/src/pages/chat/chat-thread-grouping.test.ts
 @@ -83,24 +83,24 @@ function expectHistory(messages: unknown[], shown: number[], folded: number[]) {
@@ -766,6 +1077,54 @@ index dfef1ef..5e802bf 100644
  });
  it.each<[string, boolean, number[], number[]]>([
    ["final_answer", false, [0, 1, 2], []],
+@@ -508,6 +698,27 @@ describe("completed-turn rollup", () => {
+     }
+   });
+ 
++  it("folds narration labeled as derived commentary by the gateway", () => {
++    const derived = openAIMessage(
++      [
++        {
++          type: "text",
++          text: "Let me check the notes.",
++          textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
++        },
++      ],
++      2,
++      { ...run, stopReason: "toolUse" },
++    );
++    const messages = [ask, derived, tool("first", 3, run), answer];
++    for (const history of [messages, structuredClone(messages)]) {
++      const items = projected(history);
++      expect(items.map((item) => item.kind)).toEqual(["group", "work-group", "group"]);
++      expect(visible(items)).toEqual([ask, answer]);
++      expect(JSON.stringify(work(items))).toContain("Let me check the notes.");
++    }
++  });
++
+   it("keeps tool-result images inside completed work without hiding the answer", () => {
+     const frame = { type: "image", mimeType: "image/png", artifactId: "frame", omitted: true };
+     const result = toolResult("frame", "view_image", [textBlock("Loaded"), frame, frame], 3, run);
+diff --git a/ui/src/pages/chat/chat-thread-grouping.ts b/ui/src/pages/chat/chat-thread-grouping.ts
+index 2067481..6b35503 100644
+--- a/ui/src/pages/chat/chat-thread-grouping.ts
++++ b/ui/src/pages/chat/chat-thread-grouping.ts
+@@ -6,6 +6,7 @@ import {
+   assistantMessageIsInterrupted,
+   assistantMessageKind,
+ } from "./chat-assistant-reply.ts";
++import { toolCardNeedsUserAction } from "./chat-sessions-yield.ts";
+ import {
+   groupPreparedChatMessages,
+   type ReplyAttributionContext,
+@@ -23,6 +24,7 @@ const preparation = {
+   assistantMessageCanOwnTurnActions,
+   assistantMessageIsInterrupted,
+   assistantMessageKind,
++  toolCardNeedsUserAction,
+ };
+ 
+ export function groupMessages(
 diff --git a/ui/src/pages/chat/chat-thread.test.ts b/ui/src/pages/chat/chat-thread.test.ts
 index f68a24a..02c189f 100644
 --- a/ui/src/pages/chat/chat-thread.test.ts
@@ -1201,7 +1560,7 @@ index 3b1c75a..4dbf85f 100644
      session: props.transcriptMetadata ?? activeSession,
    };
 diff --git a/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts b/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
-index 249768b..ef32057 100644
+index 249768b..a2032eb 100644
 --- a/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
 +++ b/ui/src/pages/chat/components/chat-transcript-work-summary.test.ts
 @@ -261,7 +261,7 @@ it.each([false, true])(
@@ -1271,7 +1630,7 @@ index 249768b..ef32057 100644
 +});
 +
 +it.each([
-+  { name: "beside another tool call", meta: run("capture"), note: false, rows: 0 },
++  { name: "beside another tool call", meta: run("capture"), note: false, rows: 1 },
 +  { name: "after a progress note", meta: run("capture"), note: true, rows: 1 },
 +  { name: "in history without run ids", meta: {}, note: true, rows: 1 },
 +])("keeps a permission request visible $name", async ({ name, meta, note, rows }) => {
