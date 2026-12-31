@@ -1,8 +1,8 @@
 diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
-index 4029b30..1b8ac5d 100644
+index 6c6b0a3..1f93870 100644
 --- a/internal/backend/hermes/backend.go
 +++ b/internal/backend/hermes/backend.go
-@@ -996,7 +996,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
+@@ -1004,7 +1004,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
  		profile = res.Info.ProfileName
  	}
  	b.mu.Lock()
@@ -11,7 +11,7 @@ index 4029b30..1b8ac5d 100644
  	if sess.stored == "" {
  		sess.stored = stored
  	}
-@@ -1097,7 +1097,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+@@ -1105,7 +1105,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
  		return ""
  	}
  	var sb strings.Builder
@@ -20,7 +20,7 @@ index 4029b30..1b8ac5d 100644
  	for _, s := range skills {
  		sb.WriteString("\n- ")
  		sb.WriteString(s.Name)
-@@ -1106,7 +1106,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+@@ -1114,7 +1114,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
  			sb.WriteString(s.Description)
  		}
  	}
@@ -30,10 +30,10 @@ index 4029b30..1b8ac5d 100644
  
  // ChatAbort interrupts the turn server-side. The gateway acknowledges
 diff --git a/internal/backend/hermes/backend_test.go b/internal/backend/hermes/backend_test.go
-index 0b96205..3e627ba 100644
+index 0d0d678..e786dd1 100644
 --- a/internal/backend/hermes/backend_test.go
 +++ b/internal/backend/hermes/backend_test.go
-@@ -421,6 +421,37 @@ func TestSessions_CreateAndList(t *testing.T) {
+@@ -491,6 +491,37 @@ func TestResumedSession_ChatEventsUseSelectedKey(t *testing.T) {
  	}
  }
  
@@ -71,7 +71,7 @@ index 0b96205..3e627ba 100644
  // SessionDelete addresses the stored id, not the live handle.
  func TestSessionDelete_UsesStoredID(t *testing.T) {
  	g := newFakeGateway(t, "tok")
-@@ -506,6 +537,12 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
+@@ -582,6 +613,12 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
  	if !strings.HasPrefix(submitted[0], "System: ") || !strings.Contains(submitted[0], "commit-message") || !strings.HasSuffix(submitted[0], "hi") {
  		t.Fatalf("turn 1 preamble wrong: %q", submitted[0])
  	}
