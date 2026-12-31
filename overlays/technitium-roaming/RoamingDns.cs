@@ -169,12 +169,22 @@ public sealed class App : IDnsApplication, IDnsPostProcessor, IDnsApplicationPre
             return Task.FromResult<DnsDatagram?>(response);
 
         var status = device.Status;
-        // 4via6 queries arrive from the local subnet router address. Returning
-        // a private IPv4 A answer there would break on overlapping remote LANs.
+        // Tailnet clients reach the LAN through the subnet router and arrive
+        // SNATed from remoteDnsSource, indistinguishable from 4via6 queries.
+        // While the LAN endpoint answers, a remote A query gets no answer so
+        // clients fall through to the 4via6 AAAA mapping (as for the other
+        // .home names) instead of the fallback identity, which is offline
+        // while the host is on the LAN.
         var remoteV4 =
             question.Type == DnsResourceRecordType.A && remoteEP.Address.Equals(_remoteDnsSource);
-        if (status.LanHealthy && !remoteV4 && response.RCODE == DnsResponseCode.NoError)
+        if (status.LanHealthy && response.RCODE == DnsResponseCode.NoError)
+        {
+            if (remoteV4)
+                return Task.FromResult<DnsDatagram?>(
+                    Rewrite(response, [], DnsResponseCode.NoError)
+                );
             return Task.FromResult<DnsDatagram?>(WithShortTtl(response));
+        }
 
         var addresses = question.Type == DnsResourceRecordType.A ? status.V4 : status.V6;
         if (addresses.Length == 0)
