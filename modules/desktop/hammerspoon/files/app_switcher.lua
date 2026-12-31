@@ -6,7 +6,8 @@ local M = {}
 local NEW_WINDOW_MODE_SETTING = "hs_app_switcher_new_window_mode"
 local newWindowMode = hs.settings.get(NEW_WINDOW_MODE_SETTING) == true
 -- Prefer top-level OS windows over application-internal windows.
-local newWindowMenus = { "New OS Window", "New Window", "New Code Window", "New Finder Window" }
+local newWindowMenus =
+	{ "New OS Window", "New Window", "New Code Window", "New Finder Window", "New Gateway Window..." }
 
 function M.toggleMode()
 	newWindowMode = not newWindowMode
