@@ -1,6 +1,7 @@
-# Temporary: fold completed turn work across providers ahead of the pinned nix-openclaw package.
+# Temporary: carry upstream OpenClaw fixes ahead of the pinned nix-openclaw package.
 # Remove this overlay and its import from default.nix once the pinned nix-openclaw package
-# includes the upstream fix (https://github.com/openclaw/openclaw/pull/232132).
+# includes the worked-fold fix (https://github.com/openclaw/openclaw/pull/232132) and the
+# macOS File menu window commands (https://github.com/openclaw/openclaw/pull/237186).
 _final: prev:
 let
   version = "2026.12.23";
@@ -39,7 +40,10 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
     base.overrideAttrs (old: {
       inherit version pnpmDeps;
       inherit src;
-      patches = (old.patches or [ ]) ++ [ ../../patches/openclaw/worked-fold.patch ];
+      patches = (old.patches or [ ]) ++ [
+        ../../patches/openclaw/worked-fold.patch
+        ../../patches/openclaw/macos-window-commands.patch
+      ];
       env = (old.env or { }) // {
         PNPM_DEPS = pnpmDeps;
         # The Nix sandbox hides the process cgroup limit from OpenClaw's heap budget.
