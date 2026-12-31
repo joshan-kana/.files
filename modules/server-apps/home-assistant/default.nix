@@ -72,30 +72,17 @@ in
       "A+ ${configDir} - - - - g:${appData.group.name}:rwX,d:g:${appData.group.name}:rwx"
     ];
 
-    # Breville AirActive3D Tuya Local patch.
-    services.breville-airactive3d-3speed = {
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig.Type = "oneshot";
-      script = ''
-        file=${configDir}/custom_components/tuya_local/devices/breville_airdynamic3d_fan.yaml
-        [ -f "$file" ] || exit 0
-
-        ${pkgs.gnused}/bin/sed -n \
-          '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/p' "$file" \
-          | ${pkgs.gnugrep}/bin/grep -q '^[[:space:]]*max:[[:space:]]*3[[:space:]]*$' \
-          && exit 0
-
+    # Tuya Local's device YAML is rewritten by marketplace updates, so patch
+    # the Breville fan speed range before Home Assistant loads it.
+    services.home-assistant.preStart = ''
+      file=${configDir}/custom_components/tuya_local/devices/breville_airdynamic3d_fan.yaml
+      if [ -f "$file" ] && ! ${pkgs.gnused}/bin/sed -n \
+        '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/p' "$file" \
+        | ${pkgs.gnugrep}/bin/grep -q '^[[:space:]]*max:[[:space:]]*3[[:space:]]*$'; then
         ${pkgs.gnused}/bin/sed -i -E \
           '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/ s/^([[:space:]]*max:[[:space:]]*)[0-9]+/\13/' "$file"
-
-        ${pkgs.systemd}/bin/systemctl try-restart home-assistant.service
-      '';
-    };
-
-    paths.breville-airactive3d-3speed = {
-      wantedBy = [ "paths.target" ];
-      pathConfig.PathChanged = "${configDir}/custom_components/tuya_local/devices/breville_airdynamic3d_fan.yaml";
-    };
+      fi
+    '';
   };
 
   virtualisation.vmVariant.my.scopes.serverApps.homeAssistant.enable = lib.mkForce false;
