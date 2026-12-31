@@ -224,8 +224,8 @@ public static class Program
             "192.0.2.57"
         );
         Test.Check(
-            Test.Address(remoteA) == "198.51.100.23",
-            "Remote overlapping-subnet client does not receive LAN IPv4"
+            remoteA.RCODE == DnsResponseCode.NoError && remoteA.Answer.Count == 0,
+            "Healthy remote IPv4 query gets NODATA so clients use the 4via6 AAAA mapping"
         );
 
         const string mapped = "fd7a:115c:a1e0:b1a:0:7:7f00:1";
@@ -254,6 +254,17 @@ public static class Program
         Test.Check(
             Test.Address(awayA) == "198.51.100.23",
             "LAN disconnect switches to alternate endpoint A"
+        );
+        var awayRemoteA = await Test.Process(
+            app,
+            Test.Name,
+            DnsResourceRecordType.A,
+            fake.LanIp,
+            "192.0.2.57"
+        );
+        Test.Check(
+            Test.Address(awayRemoteA) == "198.51.100.23",
+            "LAN disconnect restores the alternate endpoint A for remote IPv4"
         );
         Test.Check(
             awayAAAA.RCODE == DnsResponseCode.NoError && awayAAAA.Answer.Count == 0,
