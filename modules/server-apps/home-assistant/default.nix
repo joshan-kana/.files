@@ -41,13 +41,15 @@ in
 
     # Requirements declared by the mutable HACS/custom components in configDir.
     extraPackages =
-      ps: with ps; [
+      ps:
+      with ps;
+      [
         aiogithubapi
         beautifulsoup4
-        tinytuya
         tuya-device-handlers
         tuya-device-sharing-sdk
-      ];
+      ]
+      ++ [ pkgs.tinytuya ];
   };
 
   hardware.bluetooth.enable = true;

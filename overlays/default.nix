@@ -56,6 +56,7 @@ _: {
     ./open-webui-desktop
     ./open-webui-computer
     ./python-matter-server
+    ./tinytuya
     ./prusaslicer
     ./qmk-toolbox
     ./quickshell
