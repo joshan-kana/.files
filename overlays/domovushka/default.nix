@@ -5,14 +5,14 @@ _: {
       prev.lib.optionalAttrs prev.stdenv.hostPlatform.isLinux {
         domovushka = prev.stdenv.mkDerivation {
           pname = "domovushka";
-          version = "0-unstable-2026-11-02";
+          version = "0-unstable-2026-12-30";
 
           src = prev.fetchFromGitHub {
             owner = "rabfulton";
             repo = "VRM";
-            rev = "990b1e419c8aa675954204a0c3ee0604c9e0ba8c";
+            rev = "0a5317c9277baa8c8ddcf3318c7239fd13b4ae1f";
             fetchSubmodules = true;
-            hash = "sha256-0jeDEMxKmZVvoSNbo8FBEWRWxqKw+sajLkx/7UzgAHc=";
+            hash = "sha256-QAg6H2uzrFDTqeuldvvADPzM115DAg3mkrfuh1nZ4fM=";
           };
 
           nativeBuildInputs = with prev; [
