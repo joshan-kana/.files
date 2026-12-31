@@ -45,6 +45,7 @@ in
         aiogithubapi
         beautifulsoup4
         tinytuya
+        tuya-device-handlers
         tuya-device-sharing-sdk
       ];
   };
