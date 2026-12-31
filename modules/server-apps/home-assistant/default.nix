@@ -79,8 +79,11 @@ in
       if [ -f "$file" ] && ! ${pkgs.gnused}/bin/sed -n \
         '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/p' "$file" \
         | ${pkgs.gnugrep}/bin/grep -q '^[[:space:]]*max:[[:space:]]*3[[:space:]]*$'; then
-        ${pkgs.gnused}/bin/sed -i -E \
-          '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/ s/^([[:space:]]*max:[[:space:]]*)[0-9]+/\13/' "$file"
+        # sed -i calls fchown, which the service's system call filter blocks.
+        tmp="$file.tmp"
+        ${pkgs.gnused}/bin/sed -E \
+          '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/ s/^([[:space:]]*max:[[:space:]]*)[0-9]+/\13/' "$file" > "$tmp"
+        ${pkgs.coreutils}/bin/mv "$tmp" "$file"
       fi
     '';
   };
