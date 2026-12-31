@@ -61,6 +61,17 @@ const definitions = {
       },
     },
   },
+  motionBlur: {
+    title: "Motion blur",
+    glyph: "\u{F00B5}",
+    description: "Camera-style exposure of moving screen content",
+    parameters: {
+      exposure: {
+        title: "Shutter exposure",
+        description: "How far movement is integrated during the exposure",
+      },
+    },
+  },
   comfort: {
     title: "Screen comfort",
     glyph: "󰌵",
@@ -104,7 +115,7 @@ function parameters(mode, bounds, fxBounds) {
   if (!description) return [];
   return Object.entries(description.parameters).map(([key, metadata]) => {
     const limits = (fxBounds?.[mode] || bounds)[key];
-    const fx = mode === "shake";
+    const fx = mode === "shake" || mode === "motionBlur";
     const percent = key === "exposure" || key === "minimumBass";
     const duration = key === "decay";
     const scale = percent

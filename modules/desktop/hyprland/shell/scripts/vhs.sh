@@ -12,7 +12,7 @@ umask 077
 mkdir -p "$runtimeDir"
 # Emergency-off must also stop native effects when the shell is absent.
 if [[ "$command" == emergency-off ]]; then
-  desktop-hyprland-control 'shake 0' >/dev/null 2>&1 || :
+  desktop-hyprland-control 'shake 0;blur 0' >/dev/null 2>&1 || :
 fi
 exec 9>"$runtimeDir/screen-effects.lock"
 flock -x 9
