@@ -95,5 +95,6 @@ _: {
     ./lucinate
     ./advanced-delegation
     ./hermes-blender
+    ./rune-betterui
   ];
 }

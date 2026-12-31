@@ -1057,8 +1057,15 @@ in
 
   opencode = { pkgs, ... }: {
     home = _: {
-      home.packages = [ pkgs.opencode ];
       home.shellAliases.oc = "opencode";
+      programs.opencode = {
+        enable = true;
+        settings.plugins = [ "${pkgs.rune-betterui}/betterui" ];
+        skills = {
+          betterui = "${pkgs.rune-betterui}/betterui/skill/betterui";
+          betterui-board = "${pkgs.rune-betterui}/betterui/skill/betterui-board";
+        };
+      };
     };
   };
 }
