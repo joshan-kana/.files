@@ -32,6 +32,7 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHgLTjmo6ZPfUNMxnT2/Yp0ZHJTon28vCVDmbxjMRNuS chatgpt-shell@nixos-server"
         "restrict,command=\"/run/current-system/sw/bin/nix-daemon --option builders @/dev/null --stdio\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEER0NqlNCN0MYwBhWKNnk8iNSApeiDPiXDziS5aU5jz nix-builder"
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG8zj5nCZ+5bBGYao1fSq9jKVYElfzlCr8klXeS0eMU4 iphone-a-shell"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMjzHAMwSo3eToklSOp+RENavs3TgOKcZ3XKHHiLhS0j herdr-mobile"
       ];
       home = _: {
         programs.ssh = {
