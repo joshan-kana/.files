@@ -1,6 +1,6 @@
 _:
 let
-  version = "1.29.0";
+  version = "1.29.1";
   pname = "lucinate";
 in
 {
@@ -12,9 +12,9 @@ in
           owner = "lucinate-ai";
           repo = "lucinate";
           tag = "v${version}";
-          hash = "sha256-0iAp1oxwhibSkVBmgkHexABQGORVeultn0HuT+oZ92Y=";
+          hash = "sha256-kSkaNpVrFPs9wisB+4MikmeDZtf3JscfCmkTXv2twwU=";
         };
-        vendorHash = "sha256-dksqlQyzz+5xkUclgWBbjzWg8ziBVFxB+ORIinYoJJ0=";
+        vendorHash = "sha256-AMBs8Fj/T0uFT4ml5kIc/YpwYY9BUX8rxyz1qsqE+78=";
         nativeCheckInputs = [ prev.git ];
         patches = [
           ../../patches/lucinate/hermes-session-authority.patch
