@@ -1,5 +1,5 @@
 diff --git a/docs/web/control-ui/chat.md b/docs/web/control-ui/chat.md
-index 1b5e12f..b19986a 100644
+index 1b5e12f..c1efec3 100644
 --- a/docs/web/control-ui/chat.md
 +++ b/docs/web/control-ui/chat.md
 @@ -198,7 +198,7 @@ Tool calls group into activity rows that name the action and target, such as **R
@@ -7,10 +7,318 @@ index 1b5e12f..b19986a 100644
  - Retries stay in the working row (**Retrying…**, **Retrying in …s**, **Trying fallback model…**).
  
 -In completed dashboard turns answered by OpenAI models, commentary, reasoning, and tool activity fold into one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Other models keep work inline. Work stays expanded until the answer arrives, even across pauses and resumes.
-+In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool activity can share one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Assistant text without a commentary label stays visible below the disclosure, including when the reasoning shares its message. Providers and models use the same rules; switching the selected model does not change earlier turns. Work stays expanded until the answer arrives, even across pauses and resumes.
++In completed dashboard turns with a final answer, explicit commentary, reasoning, and tool activity can share one **Worked for…** disclosure above the answer, showing time from your message to the last recorded output. Narration that shares a message with a tool call is treated as commentary even when the provider does not label it. Assistant text without a tool call or commentary label stays visible below the disclosure, including when the reasoning shares its message. Providers and models use the same rules; switching the selected model does not change earlier turns. Work stays expanded until the answer arrives, even across pauses and resumes.
  
  #### Inline command trail
  
+diff --git a/src/gateway/chat-display-projection.commentary.ts b/src/gateway/chat-display-projection.commentary.ts
+index 145cc45..dcfd017 100644
+--- a/src/gateway/chat-display-projection.commentary.ts
++++ b/src/gateway/chat-display-projection.commentary.ts
+@@ -29,7 +29,8 @@ export function sanitizeAssistantPhasedContentBlocks(content: unknown[]): unknow
+     return (
+       !entry ||
+       !isAssistantTextContentType(entry.type) ||
+-      parseAssistantTextSignature(entry)?.phase === "final_answer"
++      parseAssistantTextSignature(entry)?.phase === "final_answer" ||
++      parseAssistantTextSignature(entry)?.derived === true
+     );
+   });
+   return filtered.length === content.length ? content : filtered;
+@@ -52,7 +53,11 @@ export function projectAssistantCommentaryFallbacks(
+     return { fallbacks: [], message };
+   }
+   const transcriptMeta = readRecord(entry["__openclaw"]);
+-  const commentaryBlocks = new Set<unknown>(readAssistantTextBlocksForPhase(entry, "commentary"));
++  const commentaryBlocks = new Set<unknown>(
++    readAssistantTextBlocksForPhase(entry, "commentary").filter(
++      (block) => parseAssistantTextSignature(block)?.derived !== true,
++    ),
++  );
+   const transcriptId =
+     typeof transcriptMeta?.id === "string"
+       ? transcriptMeta.id.trim()
+diff --git a/src/gateway/chat-display-projection.core.ts b/src/gateway/chat-display-projection.core.ts
+index e1203e4..db635cb 100644
+--- a/src/gateway/chat-display-projection.core.ts
++++ b/src/gateway/chat-display-projection.core.ts
+@@ -27,6 +27,7 @@ import {
+   CONTEXT_OVERFLOW_ERROR_MESSAGE,
+   formatProviderRefusalText,
+ } from "../shared/assistant-error-format.js";
++import { labelUnphasedToolCallCommentary } from "../shared/chat-message-content.js";
+ import {
+   readRunFailureCause,
+   readRunFailureNotice,
+@@ -722,7 +723,7 @@ export function projectRecoveredChatMessages(
+   );
+   const result = {
+     messages: projectCurrentUserProfileAvatars(
+-      displayMessages,
++      displayMessages.map(labelUnphasedToolCallCommentary),
+       options?.resolveCurrentUserProfileDisplay,
+     ),
+     turnBoundaryPending: filtered.turnBoundaryPending,
+diff --git a/src/gateway/chat-display-projection.sanitize.ts b/src/gateway/chat-display-projection.sanitize.ts
+index c328149..20bafe0 100644
+--- a/src/gateway/chat-display-projection.sanitize.ts
++++ b/src/gateway/chat-display-projection.sanitize.ts
+@@ -274,12 +274,18 @@ function projectAssistantMixedToolContent(content: unknown[], maxChars: number):
+       projectedContent.push(block);
+       continue;
+     }
+-    if (parseAssistantTextSignature(entry)?.phase === "commentary") {
++    const signature = parseAssistantTextSignature(entry);
++    if (signature?.phase === "commentary" && signature.derived !== true) {
+       continue;
+     }
+     if (typeof entry.text !== "string" || !entry.text.trim()) {
+       continue;
+     }
++    if (signature?.derived === true) {
++      projectedContent.push(block);
++      hasVisibleText = true;
++      continue;
++    }
+     const truncated = truncateChatHistoryText(entry.text, maxChars);
+     if (truncated.text.trim()) {
+       projectedContent.push({ type: "text", text: truncated.text });
+diff --git a/src/gateway/chat-display-projection.test.ts b/src/gateway/chat-display-projection.test.ts
+index c92932d..4b2ab79 100644
+--- a/src/gateway/chat-display-projection.test.ts
++++ b/src/gateway/chat-display-projection.test.ts
+@@ -985,6 +985,40 @@ it("drops invisible assistant attempts without pending recovery", () => {
+   ).toEqual([user]);
+ });
+ 
++it("marks unlabelled narration beside a tool call as commentary work", () => {
++  const interim = assistant(
++    [
++      text("Let me check the repo."),
++      { type: "toolCall", id: "call-1", name: "read", arguments: {} },
++    ],
++    {
++      stopReason: "toolUse",
++      provider: "opencode-go",
++      model: "deepseek-v4.1-flash",
++      api: "openai-completions",
++      timestamp: 2,
++      __openclaw: { id: "interim-1", seq: 2, runId: "run-1" },
++    },
++  );
++  const projected = projectStable([user, interim]);
++  expect(projected[1]).toMatchObject({
++    content: [
++      {
++        type: "text",
++        text: "Let me check the repo.",
++        textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
++      },
++      { type: "toolCall", id: "call-1", name: "read" },
++    ],
++  });
++  expect(
++    projectChatDisplayMessagesWithState(projected, { includeCommentaryFallbacks: true }).messages,
++  ).toEqual(projected);
++  expect(
++    sanitizeChatHistoryMessages(projected, 2000, { includeCommentaryFallbacks: true }),
++  ).toEqual(projected);
++});
++
+ it.each([false, true])(
+   "retains completed material without settling pending recovery (earlier page=%s)",
+   (assistantErrorPending) => {
+diff --git a/src/shared/chat-message-content.test.ts b/src/shared/chat-message-content.test.ts
+index 343b626..fb50e14 100644
+--- a/src/shared/chat-message-content.test.ts
++++ b/src/shared/chat-message-content.test.ts
+@@ -3,6 +3,7 @@ import {
+   extractAssistantTextForPhase as extract,
+   extractAssistantPhaseText as phaseText,
+   extractFirstTextBlock as firstText,
++  labelUnphasedToolCallCommentary as labelCommentary,
+   parseAssistantTextSignature as signature,
+   resolveAssistantMessagePhase as messagePhase,
+ } from "./chat-message-content.js";
+@@ -87,3 +88,66 @@ it("retains selected phase source", () => {
+   expectPhaseText(text, text);
+   expect(phaseText({ ...assistant([{ type: "text", text }]), phase: "final_answer" })).toBe(text);
+ });
++
++it("labels unlabelled narration beside a tool call as commentary", () => {
++  const message = {
++    role: "assistant",
++    content: [
++      { type: "text", text: "Let me check the repo." },
++      { type: "toolCall", id: "call-1", name: "read", arguments: {} },
++    ],
++    stopReason: "toolUse",
++  };
++  const labelled = labelCommentary(message);
++  expect(messagePhase(labelled)).toBe("commentary");
++  expect(extract(labelled, { phase: "commentary" })).toBe("Let me check the repo.");
++  expect(labelled.content[1]).toBe(message.content[1]);
++  expect(labelCommentary(labelled)).toBe(labelled);
++});
++
++it.each([
++  ["final text", { ...assistant([{ type: "text", text: "Done." }]), stopReason: "stop" }],
++  [
++    "explicit commentary",
++    {
++      ...assistant([
++        {
++          type: "text",
++          text: "Checking.",
++          textSignature: JSON.stringify({ v: 1, phase: "commentary" }),
++        },
++        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
++      ]),
++      stopReason: "toolUse",
++    },
++  ],
++  [
++    "stopped partial reply",
++    {
++      ...assistant([
++        { type: "text", text: "I started checking." },
++        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
++      ]),
++      stopReason: "aborted",
++    },
++  ],
++  [
++    "blank narration",
++    {
++      ...assistant([
++        { type: "text", text: "  " },
++        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
++      ]),
++      stopReason: "toolUse",
++    },
++  ],
++  [
++    "tool call only",
++    {
++      ...assistant([{ type: "toolCall", id: "call-1", name: "read", arguments: {} }]),
++      stopReason: "toolUse",
++    },
++  ],
++])("leaves %s unchanged", (_name, message) => {
++  expect(labelCommentary(message)).toBe(message);
++});
+diff --git a/src/shared/chat-message-content.ts b/src/shared/chat-message-content.ts
+index cda151e..f846d26 100644
+--- a/src/shared/chat-message-content.ts
++++ b/src/shared/chat-message-content.ts
+@@ -9,6 +9,7 @@ import { readTaggedReplyControl } from "../auto-reply/reply/tagged-reply-control
+ import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+ import { hasPersistedMedia } from "../sessions/user-turn-media.js";
+ import { projectAssistantDisplayContent } from "./assistant-display-content.js";
++import { isToolCallBlockType } from "./tool-block-contract.js";
+ 
+ export function extractFirstTextBlock(message: unknown): string | undefined {
+   const content = asOptionalObjectRecord(message)?.content;
+@@ -25,7 +26,7 @@ export type AssistantPhase = "commentary" | "final_answer";
+ type AssistantTextBlock = AssistantTextSignatureBlock &
+   Record<string, unknown> & { type: string; text: string };
+ 
+-type AssistantTextSignature = { id?: string; phase?: AssistantPhase } | null;
++type AssistantTextSignature = { id?: string; phase?: AssistantPhase; derived?: boolean } | null;
+ type AssistantTextSignatureBlock = { textSignature?: unknown };
+ 
+ const assistantTextSignatureCache = new WeakMap<
+@@ -56,13 +57,19 @@ export function parseAssistantTextSignature(
+     result = { id: value };
+   } else {
+     try {
+-      const parsed = JSON.parse(value) as { id?: unknown; phase?: unknown; v?: unknown };
++      const parsed = JSON.parse(value) as {
++        id?: unknown;
++        phase?: unknown;
++        v?: unknown;
++        derived?: unknown;
++      };
+       const phase = normalizeAssistantPhase(parsed.phase);
+       result =
+         parsed.v === 1
+           ? {
+               ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
+               ...(phase ? { phase } : {}),
++              ...(parsed.derived === true ? { derived: true } : {}),
+             }
+           : null;
+     } catch {
+@@ -102,6 +109,69 @@ export function resolveAssistantMessagePhase(message: unknown): AssistantPhase |
+   return explicitPhase;
+ }
+ 
++/**
++ * Providers that do not annotate text phases send the narration leading into tool calls as
++ * unlabelled assistant text. Give that text the commentary phase so transcripts fold it into
++ * the turn's work instead of drawing it as a reply. Failure replies, messages without tool
++ * calls, and messages carrying any provider phase are left untouched.
++ */
++export function labelUnphasedToolCallCommentary<T>(message: T): T {
++  const entry = asOptionalObjectRecord(message);
++  if (!entry || entry.role !== "assistant" || !Array.isArray(entry.content)) {
++    return message;
++  }
++  if (resolveAssistantMessagePhase(entry)) {
++    return message;
++  }
++  const stopReason = typeof entry.stopReason === "string" ? entry.stopReason.toLowerCase() : "";
++  if (["aborted", "cancelled", "canceled", "error", "timeout", "timed_out"].includes(stopReason)) {
++    return message;
++  }
++  let hasToolCall = false;
++  let hasUnphasedText = false;
++  for (const block of entry.content) {
++    const record = asOptionalObjectRecord(block);
++    if (!record) {
++      continue;
++    }
++    if (isToolCallBlockType(record.type)) {
++      hasToolCall = true;
++      continue;
++    }
++    if (!isAssistantTextContentBlockType(record.type)) {
++      continue;
++    }
++    if (parseAssistantTextSignature(record)?.phase) {
++      return message;
++    }
++    if (typeof record.text === "string" && record.text.trim()) {
++      hasUnphasedText = true;
++    }
++  }
++  if (!hasToolCall || !hasUnphasedText) {
++    return message;
++  }
++  return {
++    ...entry,
++    content: entry.content.map((block) => {
++      const record = asOptionalObjectRecord(block);
++      if (
++        !record ||
++        !isAssistantTextContentBlockType(record.type) ||
++        typeof record.text !== "string" ||
++        !record.text.trim() ||
++        record.textSignature !== undefined
++      ) {
++        return block;
++      }
++      return {
++        ...record,
++        textSignature: JSON.stringify({ v: 1, phase: "commentary", derived: true }),
++      };
++    }),
++  } as T;
++}
++
+ export function resolveAssistantEventPhase(data: unknown): AssistantPhase | undefined {
+   const record = asOptionalObjectRecord(data);
+   if (!record) {
 diff --git a/ui/src/e2e/chat-compaction-activity.e2e.test.ts b/ui/src/e2e/chat-compaction-activity.e2e.test.ts
 index 38e3822..aa0982d 100644
 --- a/ui/src/e2e/chat-compaction-activity.e2e.test.ts
