@@ -1,7 +1,7 @@
 _:
 let
-  version = "0.9.4-unstable-2026-12-29";
-  rev = "5a05bbd77950880884f8e903ad4d2c7755b8a139";
+  version = "0.9.4-unstable-2027-01-01";
+  rev = "e6f656f00c11920ab18f71dc6f669ff97019722a";
 in
 {
   nixpkgs.overlays = [
@@ -13,7 +13,7 @@ in
           owner = "xdagiz";
           repo = "xytz";
           inherit rev;
-          hash = "sha256-Xhq/0usitg+SPKqIbZjFBYt0p/wYMc9yJU+9D7H7sVQ=";
+          hash = "sha256-0PkgLWh0Hh9SiSp30tnddq+Ia9PM8oY9tJMxQufu0lI=";
         };
         vendorHash = "sha256-4JEbi+5OO5UPRWrGgKavwGWF48/kPUEUQDd2t2f/24w=";
         doCheck = false;
