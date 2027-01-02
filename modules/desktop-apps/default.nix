@@ -154,6 +154,17 @@ in
     home = { config, pkgs, ... }: {
       programs.kitty = {
         enable = true;
+        keybindings = lib.optionalAttrs isDarwin {
+          "cmd+a" = "select_all";
+          "shift+left" = "select_left";
+          "shift+right" = "select_right";
+          "shift+up" = "select_up";
+          "shift+down" = "select_down";
+          "alt+shift+left" = "select_word_left";
+          "alt+shift+right" = "select_word_right";
+          "cmd+shift+left" = "select_line_start";
+          "cmd+shift+right" = "select_line_end";
+        };
         settings = {
           confirm_os_window_close = 0;
           enable_audio_bell = false;
