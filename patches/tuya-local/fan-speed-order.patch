@@ -1,0 +1,14 @@
+--- a/custom_components/tuya_local/fan.py
++++ b/custom_components/tuya_local/fan.py
+@@ -191,6 +191,9 @@
+         _LOGGER.info("%s setting speed to %s", self._config.config_id, percentage)
+-        values_to_set = self._speed_dps.get_values_to_set(self._device, percentage)
++        values_to_set = {}
+         if not self.is_on and self._switch_dps:
+             values_to_set.update(
+-                self._switch_dps.get_values_to_set(self._device, True, values_to_set)
++                self._switch_dps.get_values_to_set(self._device, True)
+             )
++        values_to_set.update(
++            self._speed_dps.get_values_to_set(self._device, percentage, values_to_set)
++        )
