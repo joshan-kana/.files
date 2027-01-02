@@ -1,0 +1,72 @@
+diff --git a/internal/tui/app.go b/internal/tui/app.go
+index 79b1c7f..09d40fa 100644
+--- a/internal/tui/app.go
++++ b/internal/tui/app.go
+@@ -948,6 +948,10 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 		m.chatOrigin = viewSessions
+ 		m.chatModel.backLabel = "Returning to sessions"
+ 		m.state = viewChat
++		// Release the browser's loading lock now the hand-over is done:
++		// Esc from the chat returns to this same model.
++		m.sessionsModel.selecting = false
++		m.sessionsModel.selectingTitle = ""
+ 		return m, m.chatModel.Init()
+ 
+ 	case cronTranscriptMsg:
+diff --git a/internal/tui/sessions_return_test.go b/internal/tui/sessions_return_test.go
+new file mode 100644
+index 0000000..f96060a
+--- /dev/null
++++ b/internal/tui/sessions_return_test.go
+@@ -0,0 +1,51 @@
++package tui
++
++import (
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++)
++
++// Esc from a chat opened out of the session browser returns to that same
++// browser, which must be usable again rather than still loading the choice.
++func TestSessionBrowserUsableAfterReturningFromOpenedSession(t *testing.T) {
++	browser := newSessionsModel(newFakeBackend(), "main", "main", "", "main", false, nil, false)
++	browser.setSize(80, 30)
++	app := AppModel{state: viewSessions, sessionsModel: browser, width: 80, height: 30}
++
++	send := func(msg tea.Msg) tea.Cmd {
++		t.Helper()
++		updated, cmd := app.Update(msg)
++		app = updated.(AppModel)
++		return cmd
++	}
++	send(sessionsLoadedMsg{sessions: []sessionItem{
++		{key: "first", title: "First chat", group: "Today"},
++		{key: "second", title: "Second chat", group: "Today"},
++	}})
++	app.sessionsModel.list.Select(1)
++
++	open := send(tea.KeyPressMsg{Code: tea.KeyEnter})
++	if open == nil {
++		t.Fatal("enter did not open the session")
++	}
++	send(open())
++	if app.state != viewChat {
++		t.Fatalf("state = %v, want viewChat", app.state)
++	}
++	send(goBackFromChatMsg{})
++
++	if app.state != viewSessions {
++		t.Fatalf("state = %v, want viewSessions", app.state)
++	}
++	view := app.sessionsModel.View()
++	if strings.Contains(view, "Loading") || !strings.Contains(view, "Second chat") {
++		t.Errorf("browser not restored:\n%s", view)
++	}
++	before := app.sessionsModel.list.Index()
++	send(tea.KeyPressMsg{Code: tea.KeyDown})
++	if app.sessionsModel.list.Index() == before {
++		t.Error("browser ignores keys after returning")
++	}
++}

@@ -21,6 +21,7 @@ in
           ../../patches/lucinate/hermes-skill-history.patch
           ../../patches/lucinate/herdr-integration.patch
           ../../patches/lucinate/streaming-deltas.patch
+          ../../patches/lucinate/session-browser-loading.patch
         ];
         ldflags = [
           "-s"
