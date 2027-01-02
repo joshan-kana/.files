@@ -1,0 +1,885 @@
+diff --git a/internal/backend/live.go b/internal/backend/live.go
+new file mode 100644
+index 0000000..d25ce64
+--- /dev/null
++++ b/internal/backend/live.go
+@@ -0,0 +1,12 @@
++package backend
++
++import "context"
++
++// LiveSessionBackend is implemented by backends whose server reports changes
++// made to sessions by anyone, as "session.message" and "sessions.changed"
++// events on the Events channel.
++type LiveSessionBackend interface {
++	// SubscribeSessionEvents asks for those events on the current
++	// connection. It must be called again after a reconnect.
++	SubscribeSessionEvents(ctx context.Context) error
++}
+diff --git a/internal/backend/openclaw/live.go b/internal/backend/openclaw/live.go
+new file mode 100644
+index 0000000..de9d0fa
+--- /dev/null
++++ b/internal/backend/openclaw/live.go
+@@ -0,0 +1,14 @@
++package openclaw
++
++import (
++	"context"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// SubscribeSessionEvents implements backend.LiveSessionBackend.
++func (b *Backend) SubscribeSessionEvents(ctx context.Context) error {
++	return b.client.SessionsSubscribe(ctx)
++}
++
++var _ backend.LiveSessionBackend = (*Backend)(nil)
+diff --git a/internal/client/live.go b/internal/client/live.go
+new file mode 100644
+index 0000000..184bcfb
+--- /dev/null
++++ b/internal/client/live.go
+@@ -0,0 +1,20 @@
++package client
++
++import (
++	"context"
++	"fmt"
++)
++
++// SessionsSubscribe asks the gateway to send this connection session.message
++// and sessions.changed events. The subscription ends with the connection.
++func (c *Client) SessionsSubscribe(ctx context.Context) error {
++	gw, ctx, cancel, err := c.rpc(ctx)
++	if err != nil {
++		return err
++	}
++	defer cancel()
++	if _, err := gw.SessionsSubscribe(ctx); err != nil {
++		return fmt.Errorf("sessions subscribe: %w", err)
++	}
++	return nil
++}
+diff --git a/internal/tui/app.go b/internal/tui/app.go
+index 8aff94b..03488fa 100644
+--- a/internal/tui/app.go
++++ b/internal/tui/app.go
+@@ -765,6 +765,12 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 			return nil
+ 		}
+ 
++	case liveSubscribedMsg, liveSyncMsg, liveHistoryMsg:
++		// The chat stays current while another view is open.
++		var cmd tea.Cmd
++		m.chatModel, cmd = m.chatModel.Update(msg)
++		return m, cmd
++
+ 	case ConnStateMsg:
+ 		return m, m.chatModel.applyConnState(msg)
+ 
+@@ -772,6 +778,11 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 		// The active view takes the event below; chat only hears of it here
+ 		// when another view is in front.
+ 		if m.state != viewChat {
++			if msg.EventName == eventSessionMessage || msg.EventName == eventSessionsChanged {
++				var cmd tea.Cmd
++				m.chatModel, cmd = m.chatModel.Update(msg)
++				return m, cmd
++			}
+ 			m.chatModel.observeHiddenEvent(protocol.Event(msg))
+ 		}
+ 
+@@ -914,15 +925,19 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 		// If a transcript replaced the live chat during this excursion,
+ 		// restore the chat the user opened the crons list from so esc
+ 		// lands them back on the screen they came from.
++		var resync tea.Cmd
+ 		if m.cronsReturnValid {
+ 			m.chatModel = m.cronsReturnChat
+ 			m.cronsReturnChat = chatModel{}
+ 			m.cronsReturnValid = false
+ 			m.chatModel.setSize(m.width, m.height)
+ 			m.chatModel.updateViewport()
++			// Events and reconnects missed while the transcript stood in:
++			// subscribing again also re-reads history.
++			resync = m.chatModel.subscribeSessionEvents()
+ 		}
+ 		m.state = m.cronsReturn
+-		return m, nil
++		return m, resync
+ 
+ 	case showRoomsMsg:
+ 		m.roomsModel.Close()
+diff --git a/internal/tui/backendcommands.go b/internal/tui/backendcommands.go
+index e68f4b3..84ceba0 100644
+--- a/internal/tui/backendcommands.go
++++ b/internal/tui/backendcommands.go
+@@ -213,6 +213,7 @@ func (m *chatModel) startBackendCommand(line string) tea.Cmd {
+ 	id := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
+ 	ctx, cancel := context.WithTimeout(context.Background(), backendCommandTimeout)
+ 	m.command = &pendingBackendCommand{line: line, id: id, runID: id, cancel: cancel}
++	m.ownRunID = id
+ 	sessionKey := m.sessionKey
+ 	run := func() tea.Msg {
+ 		defer cancel()
+@@ -240,6 +241,7 @@ func (m *chatModel) handleBackendCommandResult(msg backendCommandResultMsg) tea.
+ 	result := msg.result
+ 	if result.RunID != "" {
+ 		m.runID = result.RunID
++		m.ownRunID = result.RunID
+ 		m.command.runID = result.RunID
+ 		return nil
+ 	}
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index 518178d..a46ad61 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -101,8 +101,9 @@ func connectionBadge(s ConnStateMsg) string {
+ // transition: stores the new state, and on Connected→non-Connected
+ // transitions during a streaming reply, clears the stale streaming
+ // placeholder so the input is usable again. The returned command re-reads
+-// approvals and questions and, after a reconnect, the backend's slash
+-// commands, which may have changed.
++// approvals and questions and, after a reconnect, restores the session event
++// subscription and re-reads the backend's slash commands, which may have
++// changed.
+ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 	prev := m.connState
+ 	m.connState = next
+@@ -132,7 +133,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 				content: "Reconnected to gateway.",
+ 			})
+ 			m.updateViewport()
+-			return tea.Batch(m.loadBackendCommands(""), m.loadApprovals(), m.loadQuestions())
++			return tea.Batch(m.subscribeSessionEvents(), m.loadBackendCommands(""), m.loadApprovals(), m.loadQuestions())
+ 		}
+ 	case client.StatusAuthFailed:
+ 		errLine := "Reconnect failed: gateway rejected the device token. Quit (Ctrl+C) and restart to re-authenticate."
+@@ -173,6 +174,8 @@ type chatModel struct {
+ 	agentName          string
+ 	sending            bool
+ 	runID              string          // active run ID for cancellation
++	ownRunID           string          // run ID of this client's latest send; see isForeignRun
++	liveSeq            uint64          // newest scheduled live history read; see live.go
+ 	finalisedRuns      finalisedRunSet // bounded LRU of run IDs we have already finalised; chat events still bearing one of these IDs are stale duplicates emitted by the gateway after final and must not corrupt the next run's placeholder
+ 	lastEventSeq       int64           // transport seq of the latest gateway event; see trackEventSeq
+ 	gen                uint64          // generation counter stamped onto every newly-appended chatMessage; bumped after each turn finalises so the just-finalised turn can be replaced by a server-canonical refresh while the next turn's live state survives the merge
+@@ -677,6 +680,7 @@ func (m chatModel) Init() tea.Cmd {
+ 		m.loadApprovals(),
+ 		m.loadBackendCommands(""),
+ 		m.loadQuestions(),
++		m.subscribeSessionEvents(),
+ 	)
+ }
+ 
+@@ -1117,6 +1121,9 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		// session's current context size.
+ 		return m, tea.Batch(m.loadStats(), m.loadContextUsage(), m.loadPermissionMode())
+ 
++	case liveSubscribedMsg, liveSyncMsg, liveHistoryMsg:
++		return m, m.handleLiveMsg(msg)
++
+ 	case askAnsweredMsg:
+ 		if msg.err != nil {
+ 			m.appendMessage(chatMessage{
+@@ -1824,8 +1831,9 @@ func (m *chatModel) sendMessage(text string, files ...backend.Attachment) tea.Cm
+ 	sessionKey := m.sessionKey
+ 	b := m.backend
+ 	skills := m.catalogParams()
++	idemKey := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
++	m.ownRunID = idemKey
+ 	return func() tea.Msg {
+-		idemKey := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
+ 		result, err := b.ChatSend(context.Background(), sessionKey, backend.ChatSendParams{
+ 			Message:        text,
+ 			IdempotencyKey: idemKey,
+diff --git a/internal/tui/delta_stream.go b/internal/tui/delta_stream.go
+index 5f351a0..9e5a20b 100644
+--- a/internal/tui/delta_stream.go
++++ b/internal/tui/delta_stream.go
+@@ -119,7 +119,10 @@ func (m *chatModel) observeHiddenEvent(ev protocol.Event) {
+ 		return
+ 	}
+ 	// Only an existing reply is updated; a new one would need its spinner.
+-	if m.liveReplyIndex(chatEv.RunID) >= 0 && m.applyDelta(chatEv, ev.Payload) {
++	if !m.isForeignRun(chatEv.RunID) && m.liveReplyIndex(chatEv.RunID) >= 0 && m.applyDelta(chatEv, ev.Payload) {
++		if m.command != nil && chatEv.RunID == m.command.runID {
++			m.command.streamed = true
++		}
+ 		m.updateViewport()
+ 	}
+ }
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index b4c4d1b..9d8b169 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -239,6 +239,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 
+ 	case eventChatSideResult:
+ 		return m.handleSideResult(ev)
++
++	case eventSessionMessage, eventSessionsChanged:
++		return m.handleSessionEvent(ev)
+ 	}
+ 
+ 	if ev.EventName != protocol.EventChat {
+@@ -278,6 +281,14 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 		return cmd
+ 	}
+ 
++	if m.isForeignRun(chatEv.RunID) {
++		switch chatEv.State {
++		case "final", "error", "aborted":
++			return m.scheduleLiveSync()
++		}
++		return nil
++	}
++
+ 	switch chatEv.State {
+ 	case "delta":
+ 		if !m.applyDelta(chatEv, ev.Payload) {
+@@ -314,6 +325,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 		if !finalised {
+ 			// Empty ack from gateway — the real response hasn't arrived yet.
+ 			slog.Debug("final ignored: no streaming assistant message")
++			if chatEv.RunID == m.ownRunID && len(chatEv.Message) == 0 {
++				m.ownRunID = ""
++			}
+ 			return nil
+ 		}
+ 		m.command = nil
+@@ -482,6 +496,9 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
+ 	default:
+ 		return nil
+ 	}
++	if m.isForeignRun(agentEv.RunID) {
++		return nil
++	}
+ 
+ 	// AgentEvent.Data is map[string]any; round-trip through JSON to get a
+ 	// typed view.
+diff --git a/internal/tui/live.go b/internal/tui/live.go
+new file mode 100644
+index 0000000..a9c9428
+--- /dev/null
++++ b/internal/tui/live.go
+@@ -0,0 +1,281 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"log/slog"
++	"slices"
++	"strings"
++	"time"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// Live updates: the open session can be changed by other clients, scheduled
++// jobs and channels. Their events are only triggers; the transcript is always
++// rebuilt from chat.history so it cannot drift from what a reload would show.
++
++const (
++	eventSessionMessage  = "session.message"
++	eventSessionsChanged = "sessions.changed"
++
++	// liveSyncDelay gathers a burst of events into one history read.
++	liveSyncDelay = 250 * time.Millisecond
++	// liveBusyRetry is how long a read waits for a turn in flight.
++	liveBusyRetry = time.Second
++)
++
++// liveSubscribedMsg reports the outcome of subscribing to session events.
++type liveSubscribedMsg struct {
++	sessionKey string
++	err        error
++}
++
++// liveSyncMsg is the delayed request to read history. Only the newest seq acts.
++type liveSyncMsg struct {
++	sessionKey string
++	seq        uint64
++}
++
++// liveHistoryMsg carries the history read for a liveSyncMsg. gen is the
++// chatModel.gen at issue time, so a read overtaken by a turn is discarded.
++type liveHistoryMsg struct {
++	sessionKey string
++	seq        uint64
++	gen        uint64
++	messages   []chatMessage
++	err        error
++}
++
++func (m *chatModel) liveBackend() (backend.LiveSessionBackend, bool) {
++	if m.transcript || m.sessionKey == "" {
++		return nil, false
++	}
++	live, ok := m.backend.(backend.LiveSessionBackend)
++	return live, ok
++}
++
++func (m *chatModel) subscribeSessionEvents() tea.Cmd {
++	live, ok := m.liveBackend()
++	if !ok {
++		return nil
++	}
++	sessionKey := m.sessionKey
++	return func() tea.Msg {
++		return liveSubscribedMsg{sessionKey: sessionKey, err: live.SubscribeSessionEvents(context.Background())}
++	}
++}
++
++// scheduleLiveSync arranges a history read, superseding any still pending.
++func (m *chatModel) scheduleLiveSync() tea.Cmd {
++	if _, ok := m.liveBackend(); !ok {
++		return nil
++	}
++	m.liveSeq++
++	return m.liveSyncAfter(liveSyncDelay)
++}
++
++func (m *chatModel) liveSyncAfter(delay time.Duration) tea.Cmd {
++	msg := liveSyncMsg{sessionKey: m.sessionKey, seq: m.liveSeq}
++	return tea.Tick(delay, func(time.Time) tea.Msg { return msg })
++}
++
++func (m *chatModel) liveBusy() bool {
++	return m.sending || m.historyLoading || m.hasStreamingMessage()
++}
++
++func (m *chatModel) handleLiveMsg(msg tea.Msg) tea.Cmd {
++	switch msg := msg.(type) {
++	case liveSubscribedMsg:
++		if msg.sessionKey != m.sessionKey {
++			return nil
++		}
++		if msg.err != nil {
++			slog.Warn("session events unavailable", "err", msg.err)
++			m.notify("Live updates are unavailable on this connection.")
++			m.updateViewport()
++			return nil
++		}
++		// Anything added before the subscription took effect, including
++		// while disconnected, is only in history.
++		return m.scheduleLiveSync()
++
++	case liveSyncMsg:
++		if msg.sessionKey != m.sessionKey || msg.seq != m.liveSeq {
++			return nil
++		}
++		if m.liveBusy() {
++			return m.liveSyncAfter(liveBusyRetry)
++		}
++		b, renderer, limit, gen, cache := m.backend, m.renderer, m.historyLimit, m.gen, m.fullMessages
++		return func() tea.Msg {
++			msgs, err := fetchHistory(b, msg.sessionKey, renderer, limit, cache)
++			return liveHistoryMsg{sessionKey: msg.sessionKey, seq: msg.seq, gen: gen, messages: msgs, err: err}
++		}
++
++	case liveHistoryMsg:
++		if msg.sessionKey != m.sessionKey || msg.seq != m.liveSeq {
++			return nil
++		}
++		if msg.err != nil {
++			slog.Debug("live history read failed", "err", msg.err)
++			return nil
++		}
++		if m.liveBusy() || msg.gen != m.gen {
++			return m.scheduleLiveSync()
++		}
++		if !m.keepFullText(msg.messages, msg.gen) || !m.mergeLiveHistory(msg.messages) {
++			return nil
++		}
++		m.recordCanonical(msg.messages)
++		m.applyLayout()
++		m.updateViewport()
++		return tea.Batch(m.loadStats(), m.loadContextUsage())
++	}
++	return nil
++}
++
++// handleSessionEvent reacts to a session.message or sessions.changed event
++// that handleEvent has already matched against the open session.
++func (m *chatModel) handleSessionEvent(ev protocol.Event) tea.Cmd {
++	var p struct {
++		SessionKey    string   `json:"sessionKey"`
++		Model         string   `json:"model"`
++		ModelProvider string   `json:"modelProvider"`
++		ActiveRunIDs  []string `json:"activeRunIds"`
++	}
++	// Events without a session key invalidate the session list, not this chat.
++	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.SessionKey == "" {
++		return nil
++	}
++	if _, ok := m.liveBackend(); !ok {
++		return nil
++	}
++	var usage tea.Cmd
++	if ev.EventName == eventSessionsChanged {
++		if m.applyRemoteModel(p.ModelProvider, p.Model) {
++			// The context window belongs to the model.
++			usage = m.loadContextUsage()
++		}
++		// A running session reports many changes; its new content arrives
++		// as session.message, and its end as a change with no active run.
++		if len(p.ActiveRunIDs) > 0 {
++			return usage
++		}
++	}
++	return tea.Batch(usage, m.scheduleLiveSync())
++}
++
++// applyRemoteModel updates the header's model, keeping the current spelling
++// when it already names the same model.
++func (m *chatModel) applyRemoteModel(provider, model string) bool {
++	if model == "" {
++		return false
++	}
++	ref := model
++	if provider != "" && !strings.HasPrefix(model, provider+"/") {
++		ref = provider + "/" + model
++	}
++	if m.modelID == ref || m.modelID == model {
++		return false
++	}
++	m.modelID = ref
++	return true
++}
++
++// isForeignRun reports whether a chat or tool event belongs to a run this
++// client did not start. A send folded into a run already in progress ends with
++// no reply of its own and clears ownRunID; while its placeholder waits, the
++// client adopts the run that carries the reply.
++func (m *chatModel) isForeignRun(runID string) bool {
++	if _, ok := m.liveBackend(); !ok || runID == "" || runID == m.runID || runID == m.ownRunID {
++		return false
++	}
++	return !m.sending || m.ownRunID != "" || !m.hasStreamingMessage()
++}
++
++// isLocalRow reports whether a row exists only in this client, so a history
++// read would not bring it back.
++func isLocalRow(msg chatMessage) bool {
++	switch msg.role {
++	case "user":
++		return false
++	case "assistant":
++		return msg.errMsg != ""
++	}
++	return true
++}
++
++func rowText(msg chatMessage) string {
++	if msg.raw != "" {
++		return strings.TrimSpace(msg.raw)
++	}
++	return strings.TrimSpace(msg.content)
++}
++
++// mergeLiveHistory replaces the conversation rows with server while keeping
++// local rows, each after the conversation row it followed. Unlike
++// mergeHistoryRefresh it has no turn boundary: the user did not cause this
++// refresh, so nothing they are reading may disappear. It reports whether the
++// transcript changed.
++func (m *chatModel) mergeLiveHistory(server []chatMessage) bool {
++	first := slices.IndexFunc(m.messages, func(msg chatMessage) bool { return !isLocalRow(msg) })
++	if first < 0 {
++		first = len(m.messages)
++	}
++
++	// Walk both lists from the end, matching conversation rows in order.
++	// after[j] holds the local rows that follow server[j]; rows whose
++	// predecessor has gone move back to the nearest one that survives.
++	after := make(map[int][]chatMessage)
++	var pending []chatMessage
++	next := len(server) - 1
++	for i := len(m.messages) - 1; i >= first; i-- {
++		row := m.messages[i]
++		if isLocalRow(row) {
++			pending = append(pending, row)
++			continue
++		}
++		for j := next; j >= 0; j-- {
++			if server[j].role != row.role || rowText(server[j]) != rowText(row) {
++				continue
++			}
++			slices.Reverse(pending)
++			after[j] = append(pending, after[j]...)
++			pending = nil
++			next = j - 1
++			break
++		}
++	}
++
++	// A stored reply that has gone means a reset; a transcript holding only a
++	// failed send was never stored in the first place.
++	reset := len(server) == 0 && slices.ContainsFunc(m.messages, func(msg chatMessage) bool {
++		return msg.role == "assistant" && msg.errMsg == ""
++	})
++
++	merged := slices.Clone(m.messages[:first])
++	if !reset {
++		slices.Reverse(pending)
++		merged = append(merged, pending...)
++	}
++	for j, msg := range server {
++		merged = append(merged, msg)
++		merged = append(merged, after[j]...)
++	}
++
++	same := slices.EqualFunc(m.messages, merged, func(a, b chatMessage) bool {
++		return a.role == b.role && a.errMsg == b.errMsg && a.thinking == b.thinking && rowText(a) == rowText(b)
++	})
++	if same {
++		return false
++	}
++	m.messages = merged
++	if reset {
++		m.appendMessage(chatMessage{role: "system", content: "Session was reset."})
++	}
++	return true
++}
+diff --git a/internal/tui/live_test.go b/internal/tui/live_test.go
+new file mode 100644
+index 0000000..c24dddd
+--- /dev/null
++++ b/internal/tui/live_test.go
+@@ -0,0 +1,330 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++type liveFakeBackend struct {
++	*fakeBackend
++	subscribes   int
++	subscribeErr error
++}
++
++func (f *liveFakeBackend) SubscribeSessionEvents(context.Context) error {
++	f.subscribes++
++	return f.subscribeErr
++}
++
++// newLiveChatModel returns an idle chat on a backend that reports session
++// events, with history answering the given role/text pairs.
++func newLiveChatModel(history ...[2]string) (*chatModel, *liveFakeBackend) {
++	f := &liveFakeBackend{fakeBackend: newFakeBackend()}
++	f.chatHistoryHook = func(context.Context, string, int) (json.RawMessage, error) {
++		rows := make([]map[string]any, 0, len(history))
++		for _, h := range history {
++			rows = append(rows, map[string]any{"role": h[0], "content": h[1]})
++		}
++		return json.Marshal(map[string]any{"messages": rows})
++	}
++	m := newTestChatModel()
++	m.backend = f
++	m.sessionKey = "main"
++	m.agentID = "a1"
++	m.modelID = "prov/one"
++	return m, f
++}
++
++func liveTestEvent(t *testing.T, name protocol.EventName, payload map[string]any) protocol.Event {
++	t.Helper()
++	raw, err := json.Marshal(payload)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return protocol.Event{EventName: name, Payload: raw}
++}
++
++// settleLiveSync runs a scheduled sync through to the merged transcript.
++func settleLiveSync(t *testing.T, m *chatModel, cmd tea.Cmd) {
++	t.Helper()
++	if cmd == nil {
++		t.Fatal("expected a live sync to be scheduled")
++	}
++	fetch := m.handleLiveMsg(cmd())
++	if fetch == nil {
++		t.Fatal("expected a history read")
++	}
++	m.handleLiveMsg(fetch())
++}
++
++func liveTranscript(m *chatModel) string {
++	rows := make([]string, 0, len(m.messages))
++	for _, msg := range m.messages {
++		rows = append(rows, msg.role+":"+msg.content+msg.errMsg)
++	}
++	return strings.Join(rows, "|")
++}
++
++func assertLiveTranscript(t *testing.T, m *chatModel, want string) {
++	t.Helper()
++	if got := liveTranscript(m); got != want {
++		t.Errorf("transcript\n got %q\nwant %q", got, want)
++	}
++}
++
++func TestLiveMessageEventAppendsAndKeepsLocalRows(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "hi"}, [2]string{"assistant", "hello"}, [2]string{"user", "from cron"})
++	m.messages = []chatMessage{
++		{role: "system", content: "skills loaded"},
++		{role: "user", content: "hi"},
++		{role: "assistant", content: "hello"},
++		{role: "system", content: "help text"},
++	}
++
++	settleLiveSync(t, m, m.handleEvent(liveTestEvent(t, eventSessionMessage, map[string]any{"sessionKey": "agent:a1:main"})))
++
++	assertLiveTranscript(t, m, "system:skills loaded|user:hi|assistant:hello|system:help text|user:from cron")
++}
++
++func TestLiveMergeMovesLocalRowsPastDroppedOnes(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "hi"}, [2]string{"assistant", "hello"})
++	m.messages = []chatMessage{
++		{role: "user", content: "hi"},
++		{role: "assistant", content: "hello"},
++		{role: "user", content: "never stored"},
++		{role: "assistant", errMsg: "send failed"},
++	}
++
++	settleLiveSync(t, m, m.scheduleLiveSync())
++
++	assertLiveTranscript(t, m, "user:hi|assistant:hello|assistant:send failed")
++}
++
++func TestLiveMergeReportsReset(t *testing.T) {
++	m, _ := newLiveChatModel()
++	m.messages = []chatMessage{{role: "user", content: "hi"}, {role: "assistant", content: "hello"}}
++
++	settleLiveSync(t, m, m.handleEvent(liveTestEvent(t, eventSessionsChanged, map[string]any{"sessionKey": "main", "reason": "reset"})))
++
++	assertLiveTranscript(t, m, "system:Session was reset.")
++}
++
++func TestLiveEventsThatDoNotSchedule(t *testing.T) {
++	cases := map[string]protocol.Event{
++		"other session":  liveTestEvent(t, eventSessionMessage, map[string]any{"sessionKey": "agent:a1:other"}),
++		"other agent":    liveTestEvent(t, eventSessionMessage, map[string]any{"sessionKey": "agent:a2:main"}),
++		"no session key": liveTestEvent(t, eventSessionsChanged, map[string]any{"reason": "groups"}),
++		"run active":     liveTestEvent(t, eventSessionsChanged, map[string]any{"sessionKey": "main", "activeRunIds": []string{"r"}}),
++	}
++	for name, ev := range cases {
++		t.Run(name, func(t *testing.T) {
++			m, _ := newLiveChatModel()
++			if cmd := m.handleEvent(ev); cmd != nil {
++				t.Error("expected nothing to be scheduled")
++			}
++		})
++	}
++}
++
++func TestLiveEventsIgnoredWithoutLiveBackend(t *testing.T) {
++	m := newTestChatModel()
++	m.sessionKey = "main"
++	if cmd := m.handleEvent(liveTestEvent(t, eventSessionMessage, map[string]any{"sessionKey": "main"})); cmd != nil {
++		t.Error("expected nothing to be scheduled")
++	}
++	if m.isForeignRun("someone-else") {
++		t.Error("run filtering must not apply without a live backend")
++	}
++}
++
++func TestLiveSyncSupersededByNewerEvent(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "hi"})
++	first := m.scheduleLiveSync()
++	second := m.scheduleLiveSync()
++
++	if cmd := m.handleLiveMsg(first()); cmd != nil {
++		t.Error("superseded sync must not read history")
++	}
++	settleLiveSync(t, m, second)
++	assertLiveTranscript(t, m, "user:hi")
++}
++
++func TestLiveSyncWaitsForTurnInFlight(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "mine"}, [2]string{"assistant", "partial"})
++	m.messages = []chatMessage{{role: "user", content: "mine"}, {role: "assistant", content: "streaming", streaming: true}}
++	m.sending = true
++
++	cmd := m.scheduleLiveSync()
++	retry := m.handleLiveMsg(cmd())
++	if retry == nil {
++		t.Fatal("expected a retry")
++	}
++	if _, ok := retry().(liveSyncMsg); !ok {
++		t.Fatal("a busy chat must retry rather than read history")
++	}
++	assertLiveTranscript(t, m, "user:mine|assistant:streaming")
++}
++
++func TestLiveHistoryOvertakenByTurnIsDiscarded(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "old"})
++	m.messages = []chatMessage{{role: "user", content: "old"}, {role: "user", content: "new"}}
++
++	fetch := m.handleLiveMsg(m.scheduleLiveSync()())
++	result := fetch()
++	m.bumpGen()
++
++	if cmd := m.handleLiveMsg(result); cmd == nil {
++		t.Error("expected the read to be rescheduled")
++	}
++	assertLiveTranscript(t, m, "user:old|user:new")
++}
++
++func TestLiveHistoryForAnotherSessionIsDiscarded(t *testing.T) {
++	m, _ := newLiveChatModel([2]string{"user", "theirs"})
++	fetch := m.handleLiveMsg(m.scheduleLiveSync()())
++	m.sessionKey = "other"
++
++	m.handleLiveMsg(fetch())
++
++	assertLiveTranscript(t, m, "")
++}
++
++func TestLiveForeignRunLeavesStreamingReplyAlone(t *testing.T) {
++	m, _ := newLiveChatModel()
++	m.sending = true
++	m.ownRunID, m.runID = "mine", "mine"
++	m.messages = []chatMessage{{role: "user", content: "q"}, {role: "assistant", content: "my reply", streaming: true}}
++
++	for _, state := range []string{"delta", "final", "error", "aborted"} {
++		m.handleEvent(liveTestEvent(t, protocol.EventChat, map[string]any{
++			"sessionKey": "main", "runId": "theirs", "state": state,
++			"message": "their reply", "errorMessage": "their error",
++		}))
++	}
++	m.handleEvent(liveTestEvent(t, protocol.EventAgent, map[string]any{
++		"sessionKey": "main", "runId": "theirs", "stream": "tool",
++		"data": map[string]any{"phase": "start", "name": "exec", "toolCallId": "t1"},
++	}))
++
++	assertLiveTranscript(t, m, "user:q|assistant:my reply")
++	if !m.sending || m.runID != "mine" || !m.messages[1].streaming || len(m.activeTools) != 0 {
++		t.Errorf("own turn disturbed: sending=%v runID=%q tools=%d", m.sending, m.runID, len(m.activeTools))
++	}
++}
++
++func TestLiveSteeredSendAdoptsTheRunThatReplies(t *testing.T) {
++	m, _ := newLiveChatModel()
++	m.sending = true
++	m.sendMessage("also this")
++	own := m.ownRunID
++	m.messages = []chatMessage{{role: "assistant", streaming: true, awaitingDelta: true}}
++	chat := func(runID, state, text string) {
++		payload := map[string]any{"sessionKey": "main", "runId": runID, "state": state}
++		if text != "" {
++			payload["message"] = text
++		}
++		m.handleEvent(liveTestEvent(t, protocol.EventChat, payload))
++	}
++
++	chat("theirs", "delta", "before the message joined")
++	if m.messages[0].content != "" {
++		t.Fatalf("foreign delta wrote into the waiting reply: %q", m.messages[0].content)
++	}
++	chat(own, "final", "")
++	chat("theirs", "delta", "answer to both")
++	chat("theirs", "final", "answer to both")
++
++	assertLiveTranscript(t, m, "assistant:answer to both")
++	if m.sending {
++		t.Error("adopted run's final should end the turn")
++	}
++}
++
++func TestLiveForeignFinalWhenIdleOnlyResyncs(t *testing.T) {
++	m, _ := newLiveChatModel()
++	m.messages = []chatMessage{{role: "assistant", content: "done"}}
++
++	cmd := m.handleEvent(liveTestEvent(t, protocol.EventChat, map[string]any{"sessionKey": "main", "runId": "cron", "state": "final"}))
++
++	if cmd == nil {
++		t.Error("expected a live sync")
++	}
++	assertLiveTranscript(t, m, "assistant:done")
++}
++
++func TestLiveModelChangeUpdatesHeader(t *testing.T) {
++	m, _ := newLiveChatModel()
++	change := func(provider, model string) {
++		m.handleEvent(liveTestEvent(t, eventSessionsChanged, map[string]any{"sessionKey": "main", "modelProvider": provider, "model": model}))
++	}
++
++	change("prov", "one")
++	if m.modelID != "prov/one" {
++		t.Errorf("unchanged model: got %q", m.modelID)
++	}
++	change("prov", "two")
++	if m.modelID != "prov/two" {
++		t.Errorf("got %q, want prov/two", m.modelID)
++	}
++}
++
++func TestLiveSubscribeOnReconnect(t *testing.T) {
++	m, f := newLiveChatModel()
++	m.applyConnState(ConnStateMsg{Status: 1})
++
++	cmd := m.applyConnState(ConnStateMsg{Status: 0})
++	if cmd == nil {
++		t.Fatal("expected a subscribe command")
++	}
++	msg := cmd()
++	if f.subscribes != 1 {
++		t.Fatalf("subscribes = %d, want 1", f.subscribes)
++	}
++	if m.handleLiveMsg(msg) == nil {
++		t.Error("expected history to be re-read after subscribing")
++	}
++}
++
++func TestLiveSubscribeFailureIsReported(t *testing.T) {
++	m, f := newLiveChatModel()
++	f.subscribeErr = errors.New("unknown method")
++
++	if cmd := m.handleLiveMsg(m.subscribeSessionEvents()()); cmd != nil {
++		t.Error("nothing to sync without a subscription")
++	}
++	if len(m.notifications) == 0 {
++		t.Error("expected a notification")
++	}
++}
++
++func TestLiveUpdatesContinueWhileAnotherViewIsOpen(t *testing.T) {
++	chat, _ := newLiveChatModel([2]string{"user", "while away"})
++	app := AppModel{state: viewConfig, chatModel: *chat}
++
++	next, cmd := app.update(GatewayEventMsg(liveTestEvent(t, eventSessionMessage, map[string]any{"sessionKey": "main"})))
++	if cmd == nil {
++		t.Fatal("expected a sync to be scheduled")
++	}
++	next, cmd = next.update(cmd())
++	if cmd == nil {
++		t.Fatal("expected a history read")
++	}
++	next, _ = next.update(cmd())
++
++	assertLiveTranscript(t, &next.chatModel, "user:while away")
++}
++
++func TestLiveFailedFirstSendIsNotAReset(t *testing.T) {
++	m, _ := newLiveChatModel()
++	m.messages = []chatMessage{{role: "user", content: "hi"}, {role: "assistant", errMsg: "send failed"}}
++
++	settleLiveSync(t, m, m.scheduleLiveSync())
++
++	assertLiveTranscript(t, m, "assistant:send failed")
++}

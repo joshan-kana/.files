@@ -30,6 +30,7 @@ in
           ../../patches/lucinate/slash-commands.patch
           ../../patches/lucinate/openclaw-questions.patch
           ../../patches/lucinate/attachments.patch
+          ../../patches/lucinate/openclaw-live-updates.patch
         ];
         ldflags = [
           "-s"
