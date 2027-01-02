@@ -1,0 +1,360 @@
+diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
+index 1f93870..987b633 100644
+--- a/internal/backend/hermes/backend.go
++++ b/internal/backend/hermes/backend.go
+@@ -169,6 +169,7 @@ type Backend struct {
+ 	active   string              // key of the most recently used session
+ 	closed   bool
+ 
++	claimTimeout   time.Duration // how long an abort waits for its turn to start
+ 	askTimeout     time.Duration
+ 	pendingAsks    map[string]*pendingAsk // raw JSON-RPC request id → outstanding ask
+ 	serverRequests []string               // what client.capabilities reported the gateway will send us
+@@ -190,13 +191,14 @@ func New(opts Options) (*Backend, error) {
+ 		opts.AskTimeout = defaultAskTimeout
+ 	}
+ 	return &Backend{
+-		opts:        opts,
+-		events:      make(chan protocol.Event, 64),
+-		tr:          newTranslator(),
+-		token:       opts.APIKey,
+-		sessions:    make(map[string]*session),
+-		askTimeout:  opts.AskTimeout,
+-		pendingAsks: make(map[string]*pendingAsk),
++		opts:         opts,
++		events:       make(chan protocol.Event, 64),
++		tr:           newTranslator(),
++		token:        opts.APIKey,
++		sessions:     make(map[string]*session),
++		askTimeout:   opts.AskTimeout,
++		claimTimeout: defaultClaimTimeout,
++		pendingAsks:  make(map[string]*pendingAsk),
+ 	}, nil
+ }
+ 
+@@ -771,6 +773,7 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
+ 	}
+ 	b.mu.Lock()
+ 	sess.live = res.SessionID
++	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
+ 	if res.StoredSessionID != "" {
+ 		sess.stored = res.StoredSessionID
+ 	}
+@@ -870,7 +873,10 @@ func (b *Backend) DeleteAgent(ctx context.Context, params backend.DeleteAgentPar
+ type sessionCreateResult struct {
+ 	SessionID       string `json:"session_id"`
+ 	StoredSessionID string `json:"stored_session_id"`
+-	Info            struct {
++	// Absent on gateways that do not number executions.
++	ExecutionGeneration *int64 `json:"execution_generation"`
++	Running             bool   `json:"running"`
++	Info                struct {
+ 		Model       string `json:"model"`
+ 		ProfileName string `json:"profile_name"`
+ 	} `json:"info"`
+@@ -964,6 +970,7 @@ func (b *Backend) CreateSession(ctx context.Context, agentID, key string) (strin
+ 		profile: profile,
+ 	}
+ 	b.active = res.SessionID
++	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
+ 	if res.Info.Model != "" {
+ 		b.model = res.Info.Model
+ 	}
+@@ -1010,6 +1017,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
+ 	}
+ 	b.sessions[key] = sess
+ 	b.active = key
++	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
+ 	if profile != "" {
+ 		b.profile = profile
+ 	}
+@@ -1087,6 +1095,7 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 		sess.preambled = true
+ 	}
+ 	b.tr.SetRun(sess.live, sessionKey, runID)
++	b.tr.expectTurn(sess.live)
+ 	b.mu.Unlock()
+ 
+ 	var res struct {
+@@ -1117,8 +1126,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
+ 	return "System: " + strings.ReplaceAll(sb.String(), "\n", "\nSystem: ")
+ }
+ 
+-// ChatAbort interrupts the turn server-side. The gateway acknowledges
+-// with {"status":"interrupted"} and terminates the turn with a
++// ChatAbort interrupts the turn server-side. The gateway terminates the turn with a
+ // message.complete whose status is "interrupted", which the Translator
+ // surfaces as the aborted event — nothing is synthesised locally.
+ func (b *Backend) ChatAbort(ctx context.Context, sessionKey, runID string) error {
+@@ -1130,7 +1138,11 @@ func (b *Backend) ChatAbort(ctx context.Context, sessionKey, runID string) error
+ 	if err != nil {
+ 		return err
+ 	}
+-	return cli.Call(ctx, "session.interrupt", map[string]string{"session_id": sess.live}, nil)
++	params, err := b.interruptParams(ctx, sess)
++	if err != nil {
++		return err
++	}
++	return cli.Call(ctx, "session.interrupt", params, nil)
+ }
+ 
+ // historyMessage tolerates the gateway's transcript shapes: content as
+diff --git a/internal/backend/hermes/generation.go b/internal/backend/hermes/generation.go
+new file mode 100644
+index 0000000..c02ff19
+--- /dev/null
++++ b/internal/backend/hermes/generation.go
+@@ -0,0 +1,83 @@
++package hermes
++
++import (
++	"context"
++	"fmt"
++	"time"
++)
++
++const (
++	defaultClaimTimeout = 10 * time.Second
++	claimPollInterval   = 20 * time.Millisecond
++)
++
++// generation tracks a session's execution generations, which the gateway
++// requires on session.interrupt. Only one newer than floor identifies
++// the latest submitted turn; an interrupt naming an older one is
++// accepted and does nothing.
++type generation struct {
++	seen  int64
++	floor int64
++}
++
++// seedGeneration records the generation a create or resume reply
++// reports. A nil value means the gateway does not number executions.
++func (t *Translator) seedGeneration(sessionID string, n *int64, running bool) {
++	if n == nil {
++		return
++	}
++	g := t.generations[sessionID]
++	g.seen = max(g.seen, *n)
++	if !running {
++		g.floor = max(g.floor, *n)
++	}
++	t.generations[sessionID] = g
++}
++
++func (t *Translator) observeGeneration(sessionID string, n int64) {
++	g := t.generations[sessionID]
++	g.seen = max(g.seen, n)
++	t.generations[sessionID] = g
++}
++
++// expectTurn marks every generation seen so far as predating the turn
++// about to be submitted.
++func (t *Translator) expectTurn(sessionID string) {
++	if g, ok := t.generations[sessionID]; ok {
++		g.floor = g.seen
++		t.generations[sessionID] = g
++	}
++}
++
++// interruptParams builds the session.interrupt params, waiting for the
++// gateway to start the turn when it has not yet done so.
++func (b *Backend) interruptParams(ctx context.Context, sess *session) (map[string]any, error) {
++	b.mu.Lock()
++	live := sess.live
++	g, numbered := b.tr.generations[live]
++	b.mu.Unlock()
++	params := map[string]any{"session_id": live}
++	if !numbered {
++		return params, nil
++	}
++
++	// Held from entry, so a submission made while waiting does not move
++	// the abort on to its turn.
++	floor := g.floor
++	ctx, cancel := context.WithTimeout(ctx, b.claimTimeout)
++	defer cancel()
++	tick := time.NewTicker(claimPollInterval)
++	defer tick.Stop()
++	for g.seen <= floor {
++		select {
++		case <-ctx.Done():
++			return nil, fmt.Errorf("hermes: turn has not started, cannot abort: %w", ctx.Err())
++		case <-tick.C:
++		}
++		b.mu.Lock()
++		g = b.tr.generations[live]
++		b.mu.Unlock()
++	}
++	params["execution_generation"] = g.seen
++	return params, nil
++}
+diff --git a/internal/backend/hermes/generation_test.go b/internal/backend/hermes/generation_test.go
+new file mode 100644
+index 0000000..05e778c
+--- /dev/null
++++ b/internal/backend/hermes/generation_test.go
+@@ -0,0 +1,125 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++const testKey = "default::stored"
++
++// generationGateway fakes a gateway that fences session.interrupt by
++// execution generation. The returned channel receives each interrupt's
++// params.
++func generationGateway(t *testing.T, resume map[string]any) (*fakeGateway, *Backend, chan map[string]any) {
++	t.Helper()
++	g := newFakeGateway(t, "tok")
++	interrupts := make(chan map[string]any, 4)
++	g.on("session.resume", func(id uint64, _ json.RawMessage) {
++		g.respond(id, resume)
++	})
++	g.on("prompt.submit", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"status": "queued"})
++	})
++	g.on("session.interrupt", func(id uint64, params json.RawMessage) {
++		var p map[string]any
++		_ = json.Unmarshal(params, &p)
++		interrupts <- p
++		g.respond(id, map[string]any{})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	return g, b, interrupts
++}
++
++func pushStart(g *fakeGateway, generation int) {
++	g.push(map[string]any{"type": "message.start", "session_id": "live", "execution_generation": generation})
++}
++
++func pushDelta(g *fakeGateway, generation int) {
++	g.push(map[string]any{"type": "message.delta", "session_id": "live", "execution_generation": generation,
++		"payload": map[string]any{"text": "x"}})
++}
++
++func submit(t *testing.T, b *Backend) {
++	t.Helper()
++	if _, err := b.ChatSend(context.Background(), testKey, backend.ChatSendParams{Message: "hi"}); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func abort(b *Backend) <-chan error {
++	done := make(chan error, 1)
++	go func() { done <- b.ChatAbort(context.Background(), testKey, "") }()
++	return done
++}
++
++func wantInterrupt(t *testing.T, done <-chan error, interrupts <-chan map[string]any, generation any) {
++	t.Helper()
++	select {
++	case err := <-done:
++		if err != nil {
++			t.Fatalf("abort: %v", err)
++		}
++	case <-time.After(5 * time.Second):
++		t.Fatal("abort did not return")
++	}
++	p := <-interrupts
++	if p["session_id"] != "live" || p["execution_generation"] != generation {
++		t.Fatalf("interrupt params = %v, want generation %v", p, generation)
++	}
++}
++
++func TestChatAbort_SendsRunningGeneration(t *testing.T) {
++	g, b, interrupts := generationGateway(t, map[string]any{"session_id": "live", "execution_generation": 4})
++	submit(t, b)
++	pushStart(g, 5)
++	pushDelta(g, 5)
++	waitChatEvent(t, b, "delta")
++	wantInterrupt(t, abort(b), interrupts, float64(5))
++}
++
++func TestChatAbort_RunningTurnFoundOnResume(t *testing.T) {
++	_, b, interrupts := generationGateway(t, map[string]any{"session_id": "live", "execution_generation": 3, "running": true})
++	wantInterrupt(t, abort(b), interrupts, float64(3))
++}
++
++// An interrupt naming the previous generation is accepted and does
++// nothing, so an early abort has to wait for the new turn.
++func TestChatAbort_WaitsForTurnToStart(t *testing.T) {
++	g, b, interrupts := generationGateway(t, map[string]any{"session_id": "live", "execution_generation": 1})
++	submit(t, b)
++	done := abort(b)
++	// A late frame of the previous turn must not satisfy the wait.
++	pushDelta(g, 1)
++	select {
++	case p := <-interrupts:
++		t.Fatalf("interrupted before the turn started: %v", p)
++	case <-time.After(100 * time.Millisecond):
++	}
++	pushStart(g, 2)
++	wantInterrupt(t, done, interrupts, float64(2))
++}
++
++func TestChatAbort_TurnNeverStarts(t *testing.T) {
++	g, b, _ := generationGateway(t, map[string]any{"session_id": "live", "execution_generation": 0})
++	b.claimTimeout = 50 * time.Millisecond
++	submit(t, b)
++	err := b.ChatAbort(context.Background(), testKey, "")
++	if err == nil || !strings.Contains(err.Error(), "not started") {
++		t.Fatalf("abort error = %v", err)
++	}
++	if n := g.countCall("session.interrupt"); n != 0 {
++		t.Fatalf("sent %d interrupts", n)
++	}
++}
++
++func TestChatAbort_GatewayWithoutGenerations(t *testing.T) {
++	_, b, interrupts := generationGateway(t, map[string]any{"session_id": "live"})
++	submit(t, b)
++	wantInterrupt(t, abort(b), interrupts, nil)
++}
+diff --git a/internal/backend/hermes/translate.go b/internal/backend/hermes/translate.go
+index 34f123a..d7a7b2d 100644
+--- a/internal/backend/hermes/translate.go
++++ b/internal/backend/hermes/translate.go
+@@ -16,6 +16,8 @@ type eventEnvelope struct {
+ 	Type      string          `json:"type"`
+ 	SessionID string          `json:"session_id"`
+ 	Payload   json.RawMessage `json:"payload"`
++	// Set on the frames of a running turn.
++	ExecutionGeneration int64 `json:"execution_generation"`
+ }
+ 
+ // textPayload covers every event whose payload is just {text}:
+@@ -66,6 +68,7 @@ type Translator struct {
+ 	acc         map[string]*strings.Builder
+ 	runIDs      map[string]string
+ 	sessionKeys map[string]string
++	generations map[string]generation
+ }
+ 
+ func newTranslator() *Translator {
+@@ -73,6 +76,7 @@ func newTranslator() *Translator {
+ 		acc:         make(map[string]*strings.Builder),
+ 		runIDs:      make(map[string]string),
+ 		sessionKeys: make(map[string]string),
++		generations: make(map[string]generation),
+ 	}
+ }
+ 
+@@ -130,6 +134,9 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 		return nil, nil
+ 	}
+ 	sid := env.SessionID
++	if env.ExecutionGeneration > 0 {
++		t.observeGeneration(sid, env.ExecutionGeneration)
++	}
+ 	runID := t.runIDs[sid]
+ 	key := t.sessionKey(sid)
+ 
