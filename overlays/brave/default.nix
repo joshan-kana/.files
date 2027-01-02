@@ -4,9 +4,15 @@ let
     version = "1.101.68";
     hash = "sha256-Ott8uc9265xAg6jrdjJn2y9WvAdwn6n8AiPOxhhtjak=";
   };
-  linuxHashes = {
-    x86_64-linux = "sha256-tCzUSlAAXEuul3nOY3YFEzZyLaPeBnL7UmDZxHKgyyU=";
-    aarch64-linux = "sha256-bujs+Vv76fengSdbsXp6XHgdnwcmi6wyChqm9qZA2FE=";
+  linuxPackages = {
+    x86_64-linux = {
+      asset = "amd64";
+      hash = "sha256-tCzUSlAAXEuul3nOY3YFEzZyLaPeBnL7UmDZxHKgyyU=";
+    };
+    aarch64-linux = {
+      asset = "arm64";
+      hash = "sha256-bujs+Vv76fengSdbsXp6XHgdnwcmi6wyChqm9qZA2FE=";
+    };
   };
 in
 {
@@ -44,11 +50,7 @@ in
         };
       }
       //
-        prev.lib.optionalAttrs
-          (builtins.elem system [
-            "x86_64-linux"
-            "aarch64-linux"
-          ])
+        prev.lib.optionalAttrs (prev.stdenv.hostPlatform.isLinux && builtins.hasAttr system linuxPackages)
           {
             brave =
               let
@@ -107,10 +109,8 @@ in
                 inherit pname version;
 
                 src = prev.fetchurl {
-                  url = "https://github.com/brave/brave-browser/releases/download/v${version}/brave-browser_${version}_${
-                    if system == "x86_64-linux" then "amd64" else "arm64"
-                  }.deb";
-                  hash = linuxHashes.${system};
+                  url = "https://github.com/brave/brave-browser/releases/download/v${version}/brave-browser_${version}_${linuxPackages.${system}.asset}.deb";
+                  hash = linuxPackages.${system}.hash;
                 };
 
                 nativeBuildInputs = with prev; [

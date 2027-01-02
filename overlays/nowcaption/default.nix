@@ -1,9 +1,15 @@
 _:
 let
   version = "1.2.33";
-  hashes = {
-    aarch64-linux = "sha256-PZgor/MH4N0RMA6ynWBnIHTsKcRy0u8egEetp5zgJ9Q=";
-    x86_64-linux = "sha256-XkmOxEqxTF3EgzntPE6SeeA9l914W6A/0hWIUTAqJP8=";
+  linuxPackages = {
+    aarch64-linux = {
+      asset = "aarch64";
+      hash = "sha256-PZgor/MH4N0RMA6ynWBnIHTsKcRy0u8egEetp5zgJ9Q=";
+    };
+    x86_64-linux = {
+      asset = "x86_64";
+      hash = "sha256-XkmOxEqxTF3EgzntPE6SeeA9l914W6A/0hWIUTAqJP8=";
+    };
   };
 in
 {
@@ -13,14 +19,12 @@ in
       let
         system = prev.stdenv.hostPlatform.system;
       in
-      prev.lib.optionalAttrs (builtins.hasAttr system hashes) {
+      prev.lib.optionalAttrs (prev.stdenv.hostPlatform.isLinux && builtins.hasAttr system linuxPackages) {
         nowcaption =
           let
             src = prev.fetchurl {
-              url = "https://github.com/Techlm77/NowCaption/releases/download/v${version}/NowCaption-${version}-${
-                if system == "aarch64-linux" then "aarch64" else "x86_64"
-              }.AppImage";
-              hash = hashes.${system};
+              url = "https://github.com/Techlm77/NowCaption/releases/download/v${version}/NowCaption-${version}-${linuxPackages.${system}.asset}.AppImage";
+              hash = linuxPackages.${system}.hash;
             };
             contents = prev.appimageTools.extract {
               pname = "nowcaption";
@@ -48,7 +52,7 @@ in
               description = "Offline live captions for desktop audio and microphone";
               homepage = "https://github.com/Techlm77/NowCaption";
               license = prev.lib.licenses.mit;
-              platforms = builtins.attrNames hashes;
+              platforms = builtins.attrNames linuxPackages;
               mainProgram = "nowcaption";
               sourceProvenance = [ prev.lib.sourceTypes.binaryNativeCode ];
             };

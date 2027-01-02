@@ -4,9 +4,17 @@ let
     version = "27.2.0.1";
     hash = "sha256-8mqObvni7GmrXCX+O+GkyOTbauQTWho0F8kFl8zinoc=";
   };
-  linuxHashes = {
-    aarch64-linux = "sha256-1Bmlv8en+oCbGJwQUqEpOYvnvuojfPFeWRzchcx4hik=";
-    x86_64-linux = "sha256-n3ZZctS4O0s3SM6b9WP26o2+hgMZHPfNwBt9M7WWmEc=";
+  linuxPackages = {
+    aarch64-linux = {
+      dir = "aarch64";
+      suffix = "aarch64";
+      hash = "sha256-1Bmlv8en+oCbGJwQUqEpOYvnvuojfPFeWRzchcx4hik=";
+    };
+    x86_64-linux = {
+      dir = "x86_64";
+      suffix = "x86-64";
+      hash = "sha256-n3ZZctS4O0s3SM6b9WP26o2+hgMZHPfNwBt9M7WWmEc=";
+    };
   };
 in
 {
@@ -48,19 +56,11 @@ in
           unpacker = prev._7zz;
           url =
             r:
-            "https://downloadarchive.documentfoundation.org/libreoffice/old/${r.version}/mac/${
-              if prev.stdenv.hostPlatform.isAarch64 then "aarch64" else "x86_64"
-            }/LibreOffice_${r.version}_MacOS_${
-              if prev.stdenv.hostPlatform.isAarch64 then "aarch64" else "x86-64"
-            }.dmg";
+            "https://downloadarchive.documentfoundation.org/libreoffice/old/${r.version}/mac/aarch64/LibreOffice_${r.version}_MacOS_aarch64.dmg";
         };
       }
       //
-        prev.lib.optionalAttrs
-          (builtins.elem system [
-            "aarch64-linux"
-            "x86_64-linux"
-          ])
+        prev.lib.optionalAttrs (prev.stdenv.hostPlatform.isLinux && builtins.hasAttr system linuxPackages)
           {
             # Gotenberg needs the upstream unwrapped layout for headless conversion.
             libreoffice-unwrapped = prev.libreoffice-stable.unwrapped;
@@ -69,12 +69,8 @@ in
               inherit pname version passthru;
 
               src = prev.fetchurl {
-                url = "https://downloadarchive.documentfoundation.org/libreoffice/old/${version}/rpm/${
-                  if system == "aarch64-linux" then "aarch64" else "x86_64"
-                }/LibreOffice_${version}_Linux_${
-                  if system == "aarch64-linux" then "aarch64" else "x86-64"
-                }_rpm.tar.gz";
-                hash = linuxHashes.${system};
+                url = "https://downloadarchive.documentfoundation.org/libreoffice/old/${version}/rpm/${linuxPackages.${system}.dir}/LibreOffice_${version}_Linux_${linuxPackages.${system}.suffix}_rpm.tar.gz";
+                hash = linuxPackages.${system}.hash;
               };
 
               sourceRoot = ".";
