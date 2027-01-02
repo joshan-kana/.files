@@ -1,0 +1,146 @@
+--- a/plugins/platforms/matrix/adapter.py
++++ b/plugins/platforms/matrix/adapter.py
+@@ -92,6 +92,21 @@
+ _MATRIX_VOICE_WAVEFORM_BINS = 30
+ 
+ 
++def _is_token_auth_error(exc: BaseException) -> bool:
++    """True when *exc* means the access token is missing/expired (not a permission denial)."""
++    try:
++        from mautrix.errors import MatrixInvalidToken
++
++        if isinstance(exc, MatrixInvalidToken):
++            return True
++    except ImportError:
++        pass
++    errcode = str(getattr(exc, "errcode", "") or "").upper()
++    if errcode in ("M_UNKNOWN_TOKEN", "M_MISSING_TOKEN"):
++        return True
++    return getattr(exc, "http_status", None) == 401
++
++
+ def _run_media_tool(cmd: list, *, timeout: int, text: bool = False):
+     """Run ffmpeg/ffprobe with captured output and no stdin."""
+     return subprocess.run(cmd, capture_output=True, text=text, timeout=timeout, stdin=subprocess.DEVNULL, check=False)
+@@ -667,6 +682,9 @@
+         self._encryption: bool = self._e2ee_mode != "off"
+         self._device_id: str = config.extra.get("device_id", "") or _get_scoped_secret("MATRIX_DEVICE_ID", "").strip()
+         self._device_id_unverified: bool = False
++        self._refresh_token: str = config.extra.get("refresh_token", "") or _get_scoped_secret(
++            "MATRIX_REFRESH_TOKEN", "").strip()
++        self._reauth_lock = asyncio.Lock()
+         self._client: Any = None  # mautrix.client.Client
+         self._crypto_db: Any = None  # mautrix.util.async_db.Database
+         self._store_dir: Optional[Path] = None  # pinned per profile in connect()
+@@ -944,6 +962,71 @@
+         await api.session.close()
+         return False
+ 
++    def _remember_refresh_token(self, resp: Any) -> None:
++        """Keep the refresh token returned by a login response (Matrix/MAS)."""
++        token = None
++        if isinstance(resp, dict):
++            token = resp.get("refresh_token")
++        elif resp is not None:
++            token = getattr(resp, "refresh_token", None)
++            if not token:
++                unrecognized = getattr(resp, "unrecognized_", None)
++                if isinstance(unrecognized, dict):
++                    token = unrecognized.get("refresh_token")
++        if token:
++            self._refresh_token = str(token)
++
++    async def _password_login(self, client: Any) -> Any:
++        """Log in with MATRIX_PASSWORD, asking for a refresh token where supported.
++
++        matrix.org (MAS) access tokens expire in ~4h; requesting a refresh token
++        yields a 12h single-use token accepted by /_matrix/client/v3/refresh.
++        Older homeservers reject the unknown field with 400, so retry without it.
++        """
++        try:
++            resp = await client.login(
++                identifier=self._user_id, password=self._password, device_name="Hermes Agent",
++                device_id=self._device_id or None, refresh_token=True)
++        except Exception as exc:
++            if getattr(exc, "http_status", None) != 400:
++                raise
++            resp = await client.login(
++                identifier=self._user_id, password=self._password, device_name="Hermes Agent",
++                device_id=self._device_id or None)
++        self._remember_refresh_token(resp)
++        return resp
++
++    async def _renew_access_token(self, client: Any, reason: str) -> bool:
++        """Renew the access token so the sync loop can resume instead of going deaf."""
++        if not (self._password and self._user_id):
++            return False
++        async with self._reauth_lock:
++            if self._refresh_token:
++                try:
++                    from mautrix.api import Method
++
++                    resp = await client.api.request(
++                        Method.POST, "/_matrix/client/v3/refresh",
++                        {"refresh_token": self._refresh_token})
++                    if isinstance(resp, dict) and resp.get("access_token"):
++                        client.api.token = resp["access_token"]
++                        self._access_token = resp["access_token"]
++                        if resp.get("refresh_token"):
++                            self._refresh_token = str(resp["refresh_token"])
++                        logger.info("Matrix: access token refreshed (%s)", reason)
++                        return True
++                    logger.warning("Matrix: refresh response has no access_token")
++                except Exception as exc:
++                    logger.warning("Matrix: token refresh failed (%s): %s", reason, exc)
++                    self._refresh_token = ""
++            try:
++                await self._password_login(client)
++                logger.info("Matrix: re-logged in as %s (%s)", self._user_id, reason)
++                return True
++            except Exception as exc:
++                logger.error("Matrix: re-login failed (%s): %s", reason, exc)
++                return False
++
+     async def _connect_authenticate(self, client: Any, api: Any) -> bool:
+         """Authenticate via access token (whoami) or password login; resolve user/device IDs."""
+         if self._access_token:
+@@ -994,9 +1077,7 @@
+                 return await self._abort_connect(api)
+         elif self._password and self._user_id:
+             try:
+-                resp = await client.login(
+-                    identifier=self._user_id, password=self._password, device_name="Hermes Agent",
+-                    device_id=self._device_id or None)
++                resp = await self._password_login(client)
+                 if resp and hasattr(resp, "device_id"):
+                     client.device_id = resp.device_id
+                 logger.info("Matrix: logged in as %s", self._user_id)
+@@ -1697,6 +1778,7 @@
+     async def _sync_loop(self) -> None:
+         client = self._client
+         next_batch = await client.sync_store.get_next_batch()  # resume from the initial sync
++        renew_attempts = 0
+         while not self._closing:
+             try:
+                 # 45s outer cap guards TCP-level hangs the 30s long-poll timeout cannot catch.
+@@ -1705,12 +1787,20 @@
+                 if isinstance(sync_data, dict):
+                     next_batch = await self._absorb_sync(client, sync_data) or next_batch
+                     self._catch_up.flush_backlog()  # quiet room: most startup decrypts are done (a slow one may undercount)
++                    renew_attempts = 0
+                     await asyncio.sleep(0)  # let fresh invite joins start before the next sync
+             except asyncio.CancelledError:
+                 return
+             except Exception as exc:
+                 if self._closing:
+                     return
++                # Expired access tokens (matrix.org MAS: ~4h lifetime) surface as
++                # M_UNKNOWN_TOKEN/401. Renew and resume instead of silently
++                # stopping the bot until the next gateway restart.
++                if _is_token_auth_error(exc) and renew_attempts < 3:
++                    if await self._renew_access_token(client, "sync auth error"):
++                        renew_attempts += 1
++                        continue
+                 # Detect permanent auth/permission failures. Transient 5xx outages must retry.
+                 if _is_permanent_matrix_auth_error(exc):
+                     logger.error("Matrix: permanent auth error, stopping sync: %s", describe_proxy_error(exc, matrix_redaction_proxy(self._proxy_url, self._homeserver)) or exc)
