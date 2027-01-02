@@ -32,6 +32,7 @@ in
           ../../patches/lucinate/attachments.patch
           ../../patches/lucinate/openclaw-live-updates.patch
           ../../patches/lucinate/tool-output.patch
+          ../../patches/lucinate/hermes-asks.patch
         ];
         ldflags = [
           "-s"
