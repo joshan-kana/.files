@@ -22,6 +22,7 @@ in
           ../../patches/lucinate/herdr-integration.patch
           ../../patches/lucinate/streaming-deltas.patch
           ../../patches/lucinate/session-browser-loading.patch
+          ../../patches/lucinate/session-browser-esc.patch
         ];
         ldflags = [
           "-s"

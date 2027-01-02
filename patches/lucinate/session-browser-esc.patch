@@ -1,0 +1,131 @@
+diff --git a/internal/tui/app.go b/internal/tui/app.go
+index 09d40fa..6942eaf 100644
+--- a/internal/tui/app.go
++++ b/internal/tui/app.go
+@@ -1067,10 +1067,6 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 				m.state = m.configReturn
+ 				return m, nil
+ 			}
+-			if m.state == viewSessions {
+-				m.state = viewChat
+-				return m, nil
+-			}
+ 			// viewAskConfig intentionally falls through: its model
+ 			// handles Esc so the edits are saved before returning.
+ 		}
+diff --git a/internal/tui/sessions.go b/internal/tui/sessions.go
+index cdb1119..262873d 100644
+--- a/internal/tui/sessions.go
++++ b/internal/tui/sessions.go
+@@ -433,7 +433,11 @@ func (m sessionsModel) Actions() []Action {
+ 	if !m.loading && m.err == nil {
+ 		actions = append(actions, Action{ID: "new-session", Label: "New session", Key: "n"})
+ 	}
+-	actions = append(actions, Action{ID: "back", Label: "Back", Key: "esc"})
++	if m.list.FilterState() == list.FilterApplied {
++		actions = append(actions, Action{ID: "clear-filter", Label: "Clear filter", Key: "esc"})
++	} else {
++		actions = append(actions, Action{ID: "back", Label: "Back", Key: "esc"})
++	}
+ 	if m.err != nil {
+ 		actions = append(actions, Action{ID: "retry", Label: "Retry", Key: "r"})
+ 	}
+@@ -465,6 +469,9 @@ func (m sessionsModel) TriggerAction(id string) (sessionsModel, tea.Cmd) {
+ 		}
+ 	case "back":
+ 		return m, func() tea.Msg { return goBackFromSessionsMsg{} }
++	case "clear-filter":
++		m.list.ResetFilter()
++		m.skipHeaders(1)
+ 	case "retry":
+ 		if m.err == nil {
+ 			return m, nil
+diff --git a/internal/tui/sessions_esc_test.go b/internal/tui/sessions_esc_test.go
+new file mode 100644
+index 0000000..95db790
+--- /dev/null
++++ b/internal/tui/sessions_esc_test.go
+@@ -0,0 +1,83 @@
++package tui
++
++import (
++	"testing"
++
++	"charm.land/bubbles/v2/list"
++	tea "charm.land/bubbletea/v2"
++)
++
++// escBrowser returns an app showing a loaded session browser, and a send
++// function that applies a message and then whatever its command emits.
++func escBrowser(t *testing.T, origin viewState) (*AppModel, func(tea.Msg)) {
++	t.Helper()
++	browser := newSessionsModel(newFakeBackend(), "main", "main", "", "main", false, nil, false)
++	browser.setSize(80, 30)
++	app := &AppModel{state: viewSessions, chatOrigin: origin, sessionsModel: browser, width: 80, height: 30}
++	send := func(msg tea.Msg) {
++		t.Helper()
++		updated, cmd := app.Update(msg)
++		*app = updated.(AppModel)
++		if cmd == nil {
++			return
++		}
++		if back, ok := cmd().(goBackFromSessionsMsg); ok {
++			updated, _ = app.Update(back)
++			*app = updated.(AppModel)
++		}
++	}
++	send(sessionsLoadedMsg{sessions: []sessionItem{
++		{key: "first", title: "First chat", group: "Today"},
++		{key: "second", title: "Second chat", group: "Today"},
++	}})
++	return app, send
++}
++
++var escKey = tea.KeyPressMsg{Code: tea.KeyEscape}
++
++func TestSessionBrowserEsc_ReturnsToOpeningChat(t *testing.T) {
++	app, send := escBrowser(t, viewSelect)
++	send(escKey)
++	if app.state != viewChat {
++		t.Fatalf("state = %v, want viewChat", app.state)
++	}
++}
++
++// A chat opened from the browser must not be returned to, or Esc
++// alternates between the two for ever.
++func TestSessionBrowserEsc_AfterSelectionGoesToPicker(t *testing.T) {
++	app, send := escBrowser(t, viewSessions)
++	send(escKey)
++	if app.state != viewSelect {
++		t.Fatalf("state = %v, want viewSelect", app.state)
++	}
++}
++
++func TestSessionBrowserEsc_ClearsTypedFilterFirst(t *testing.T) {
++	app, send := escBrowser(t, viewSelect)
++	send(tea.KeyPressMsg{Code: '/', Text: "/"})
++	if !app.sessionsModel.filtering() {
++		t.Fatal("filter input not focused")
++	}
++	send(escKey)
++	if app.state != viewSessions || app.sessionsModel.list.FilterState() != list.Unfiltered {
++		t.Fatalf("state = %v, filter = %v", app.state, app.sessionsModel.list.FilterState())
++	}
++}
++
++func TestSessionBrowserEsc_ClearsAppliedFilterFirst(t *testing.T) {
++	app, send := escBrowser(t, viewSelect)
++	app.sessionsModel.list.SetFilterText("Second")
++
++	send(escKey)
++	if app.state != viewSessions || app.sessionsModel.list.FilterState() != list.Unfiltered {
++		t.Fatalf("state = %v, filter = %v", app.state, app.sessionsModel.list.FilterState())
++	}
++	if _, ok := app.sessionsModel.list.SelectedItem().(sessionItem); !ok {
++		t.Errorf("selection left on %T", app.sessionsModel.list.SelectedItem())
++	}
++	send(escKey)
++	if app.state != viewChat {
++		t.Fatalf("state after second esc = %v, want viewChat", app.state)
++	}
++}
