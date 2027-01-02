@@ -1,0 +1,2183 @@
+diff --git a/internal/backend/openclaw/questions.go b/internal/backend/openclaw/questions.go
+new file mode 100644
+index 0000000..03f09ab
+--- /dev/null
++++ b/internal/backend/openclaw/questions.go
+@@ -0,0 +1,46 @@
++package openclaw
++
++import (
++	"context"
++	"fmt"
++	"log/slog"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/client"
++)
++
++// --- QuestionBackend ---
++
++func (b *Backend) QuestionsList(ctx context.Context) ([]backend.QuestionRequest, error) {
++	records, err := b.client.QuestionList(ctx)
++	if err != nil {
++		return nil, err
++	}
++	requests := make([]backend.QuestionRequest, 0, len(records))
++	for _, raw := range records {
++		req, err := backend.DecodeQuestionRequest(raw)
++		if err != nil {
++			slog.Warn("skipping undecodable question", "err", err)
++			continue
++		}
++		requests = append(requests, req)
++	}
++	return requests, nil
++}
++
++func (b *Backend) QuestionAnswer(ctx context.Context, id string, answers map[string][]string) error {
++	return questionError(b.client.QuestionResolve(ctx, id, answers))
++}
++
++func (b *Backend) QuestionSkip(ctx context.Context, id string) error {
++	return questionError(b.client.QuestionCancel(ctx, id))
++}
++
++func questionError(err error) error {
++	if client.IsQuestionGone(err) {
++		return fmt.Errorf("%w: %w", backend.ErrQuestionGone, err)
++	}
++	return err
++}
++
++var _ backend.QuestionBackend = (*Backend)(nil)
+diff --git a/internal/backend/question.go b/internal/backend/question.go
+new file mode 100644
+index 0000000..a3cf554
+--- /dev/null
++++ b/internal/backend/question.go
+@@ -0,0 +1,174 @@
++package backend
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"strings"
++
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++// Question is one question put to the user. It is not tied to a backend.
++type Question struct {
++	ID          string
++	Header      string
++	Text        string
++	Options     []QuestionOption
++	MultiSelect bool
++	// Custom reports that an answer outside Options may be typed. A question
++	// with no options is always answered by typing.
++	Custom bool
++	// Secret answers are typed masked and kept out of everything local.
++	Secret bool
++	// Optional questions may be answered with nothing.
++	Optional bool
++	// Note is shown with the question, or "".
++	Note string
++}
++
++// QuestionOption is one of the answers a Question offers.
++type QuestionOption struct {
++	Label       string
++	Description string
++	// Value is what is sent back for this option, when not the label.
++	Value string
++}
++
++// Answer is what choosing the option sends.
++func (o QuestionOption) Answer() string {
++	if o.Value != "" {
++		return o.Value
++	}
++	return o.Label
++}
++
++// QuestionRequest is a set of questions answered together.
++type QuestionRequest struct {
++	ID         string
++	SessionKey string // "" when the request belongs to no session
++	Questions  []Question
++}
++
++// QuestionBackend lets the user answer the questions the gateway is blocked
++// on. Like approvals they outlive the connection: they are listed on demand
++// and answered by ID.
++type QuestionBackend interface {
++	QuestionsList(ctx context.Context) ([]QuestionRequest, error)
++	// QuestionAnswer sends the chosen values of every question, keyed by
++	// question ID.
++	QuestionAnswer(ctx context.Context, id string, answers map[string][]string) error
++	// QuestionSkip declines the whole request.
++	QuestionSkip(ctx context.Context, id string) error
++}
++
++// ErrQuestionGone reports that the request is no longer pending, so what was
++// sent was not applied.
++var ErrQuestionGone = errors.New("question no longer pending")
++
++// How a question request ended.
++const (
++	QuestionAnswered  = "answered"
++	QuestionCancelled = "cancelled"
++	QuestionExpired   = "expired"
++)
++
++// QuestionEvent is a decoded question lifecycle event.
++type QuestionEvent struct {
++	// Requested is true for a new request, in which case Request is fully
++	// populated. Otherwise only Request.ID is set.
++	Requested bool
++	Request   QuestionRequest
++	// Status is how an ended request ended.
++	Status string
++}
++
++type gatewayQuestionRecord struct {
++	ID         string `json:"id"`
++	SessionKey string `json:"sessionKey"`
++	Questions  []struct {
++		QuestionID string `json:"questionId"`
++		Header     string `json:"header"`
++		Question   string `json:"question"`
++		Options    []struct {
++			Label       string `json:"label"`
++			Description string `json:"description"`
++			Value       string `json:"value"`
++		} `json:"options"`
++		MultiSelect bool `json:"multiSelect"`
++		IsOther     bool `json:"isOther"`
++		IsSecret    bool `json:"isSecret"`
++		AllowEmpty  bool `json:"allowEmpty"`
++		SecretStore *struct {
++			Name         string   `json:"name"`
++			AllowedHosts []string `json:"allowedHosts"`
++			Reason       string   `json:"reason"`
++		} `json:"secretStore"`
++		SecretStoreExisting *struct{} `json:"secretStoreExisting"`
++	} `json:"questions"`
++}
++
++// DecodeQuestionRequest reads a gateway question record.
++func DecodeQuestionRequest(raw json.RawMessage) (QuestionRequest, error) {
++	var rec gatewayQuestionRecord
++	if err := json.Unmarshal(raw, &rec); err != nil {
++		return QuestionRequest{}, fmt.Errorf("question record: %w", err)
++	}
++	if rec.ID == "" || len(rec.Questions) == 0 {
++		return QuestionRequest{}, errors.New("question record: no id or no questions")
++	}
++	req := QuestionRequest{ID: rec.ID, SessionKey: rec.SessionKey}
++	for _, q := range rec.Questions {
++		out := Question{
++			ID:          q.QuestionID,
++			Header:      q.Header,
++			Text:        q.Question,
++			MultiSelect: q.MultiSelect,
++			Custom:      q.IsOther || len(q.Options) == 0,
++			Secret:      q.IsSecret,
++			Optional:    q.AllowEmpty,
++		}
++		for _, o := range q.Options {
++			out.Options = append(out.Options, QuestionOption{Label: o.Label, Description: o.Description, Value: o.Value})
++		}
++		if s := q.SecretStore; s != nil {
++			note := []string{"Saved to the gateway secret store as " + s.Name}
++			if q.SecretStoreExisting != nil {
++				note[0] += ", replacing the current value"
++			}
++			if len(s.AllowedHosts) > 0 {
++				note = append(note, "Allowed hosts: "+strings.Join(s.AllowedHosts, ", "))
++			}
++			if s.Reason != "" {
++				note = append(note, "Reason: "+s.Reason)
++			}
++			out.Note = strings.Join(note, "\n")
++		}
++		req.Questions = append(req.Questions, out)
++	}
++	return req, nil
++}
++
++// DecodeQuestionEvent reads question.requested and question.resolved; ok is
++// false for any other event and for one that cannot be read.
++func DecodeQuestionEvent(ev protocol.Event) (QuestionEvent, bool) {
++	switch ev.EventName {
++	case "question.requested":
++		req, err := DecodeQuestionRequest(ev.Payload)
++		if err != nil {
++			return QuestionEvent{}, false
++		}
++		return QuestionEvent{Requested: true, Request: req}, true
++	case "question.resolved":
++		var end struct {
++			ID     string `json:"id"`
++			Status string `json:"status"`
++		}
++		if json.Unmarshal(ev.Payload, &end) != nil || end.ID == "" {
++			return QuestionEvent{}, false
++		}
++		return QuestionEvent{Request: QuestionRequest{ID: end.ID}, Status: end.Status}, true
++	}
++	return QuestionEvent{}, false
++}
+diff --git a/internal/backend/question_test.go b/internal/backend/question_test.go
+new file mode 100644
+index 0000000..54393df
+--- /dev/null
++++ b/internal/backend/question_test.go
+@@ -0,0 +1,60 @@
++package backend
++
++import (
++	"encoding/json"
++	"testing"
++
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++func TestDecodeQuestionRequest(t *testing.T) {
++	req, err := DecodeQuestionRequest(json.RawMessage(`{
++		"id": "q1", "sessionKey": "agent:main:main", "createdAtMs": 1, "expiresAtMs": 2, "status": "pending",
++		"questions": [
++			{"questionId": "target", "header": "Target", "question": "Where?", "isOther": true,
++			 "multiSelect": true,
++			 "options": [{"label": "Staging", "description": "safe", "value": "stg"}, {"label": "Production"}]},
++			{"questionId": "required_action", "header": "Manual step", "question": "Sign in", "isOther": false,
++			 "options": [{"label": "Ready to recheck"}, {"label": "Stop this task"}]},
++			{"questionId": "key", "header": "Key", "question": "Key?", "options": [], "isSecret": true,
++			 "secretStore": {"name": "SERVICE_KEY", "kind": "secret", "allowedHosts": ["a.example"], "reason": "deploys"},
++			 "secretStoreExisting": {"updatedAtMs": 1}}
++		]
++	}`))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if req.ID != "q1" || req.SessionKey != "agent:main:main" || len(req.Questions) != 3 {
++		t.Fatalf("request = %+v", req)
++	}
++	target, action, key := req.Questions[0], req.Questions[1], req.Questions[2]
++	if !target.MultiSelect || !target.Custom || target.Options[0].Answer() != "stg" || target.Options[1].Answer() != "Production" {
++		t.Errorf("target = %+v", target)
++	}
++	if action.Custom {
++		t.Error("a required action takes no custom answer")
++	}
++	want := "Saved to the gateway secret store as SERVICE_KEY, replacing the current value\nAllowed hosts: a.example\nReason: deploys"
++	if !key.Secret || !key.Custom || key.Note != want {
++		t.Errorf("key = %+v", key)
++	}
++}
++
++func TestDecodeQuestionEvent(t *testing.T) {
++	event := func(name, payload string) (QuestionEvent, bool) {
++		return DecodeQuestionEvent(protocol.Event{EventName: protocol.EventName(name), Payload: json.RawMessage(payload)})
++	}
++	got, ok := event("question.resolved", `{"id":"q1","status":"expired"}`)
++	if !ok || got.Requested || got.Request.ID != "q1" || got.Status != QuestionExpired {
++		t.Errorf("resolved = %+v, %v", got, ok)
++	}
++	for _, bad := range [][2]string{
++		{"question.requested", `{"id":"q1","questions":[]}`},
++		{"question.resolved", `{}`},
++		{"exec.approval.requested", `{"id":"q1"}`},
++	} {
++		if _, ok := event(bad[0], bad[1]); ok {
++			t.Errorf("%s %s decoded", bad[0], bad[1])
++		}
++	}
++}
+diff --git a/internal/client/questions.go b/internal/client/questions.go
+new file mode 100644
+index 0000000..e067247
+--- /dev/null
++++ b/internal/client/questions.go
+@@ -0,0 +1,71 @@
++package client
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"slices"
++	"strings"
++
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++// canAnswerQuestions is false only when the granted scope set is known and
++// includes nothing that reaches the question methods. Without
++// operator.questions or admin the gateway narrows them to this user's own
++// runs.
++func canAnswerQuestions(scopes []string) bool {
++	return len(scopes) == 0 || slices.ContainsFunc(scopes, func(s string) bool {
++		return s == "operator.questions" || s == "operator.sessions.write" ||
++			s == string(protocol.ScopeOperatorWrite) || s == string(protocol.ScopeOperatorAdmin)
++	})
++}
++
++// QuestionList returns the raw pending question records; none from a
++// gateway that has no questions.
++func (c *Client) QuestionList(ctx context.Context) ([]json.RawMessage, error) {
++	if !canAnswerQuestions(c.grantedScopes()) {
++		return nil, nil
++	}
++	payload, err := c.call(ctx, "question.list", struct{}{})
++	if err != nil {
++		if strings.Contains(err.Error(), "unknown method") {
++			return nil, nil
++		}
++		return nil, err
++	}
++	var result struct {
++		Questions []json.RawMessage `json:"questions"`
++	}
++	if err := json.Unmarshal(payload, &result); err != nil {
++		return nil, fmt.Errorf("question.list: %w", err)
++	}
++	return result.Questions, nil
++}
++
++// QuestionResolve answers a pending question request.
++func (c *Client) QuestionResolve(ctx context.Context, id string, answers map[string][]string) error {
++	_, err := c.call(ctx, "question.resolve", map[string]any{
++		"id":      id,
++		"answers": map[string]any{"answers": answers},
++	})
++	return err
++}
++
++// QuestionCancel declines a pending question request.
++func (c *Client) QuestionCancel(ctx context.Context, id string) error {
++	_, err := c.call(ctx, "question.resolve", map[string]any{"id": id, "cancel": true})
++	return err
++}
++
++// IsQuestionGone reports the gateway refusals that mean a question request
++// is no longer pending.
++func IsQuestionGone(err error) bool {
++	if err == nil {
++		return false
++	}
++	msg := err.Error()
++	return strings.Contains(msg, "question '") &&
++		(strings.Contains(msg, "was not found") || strings.Contains(msg, "' is already ")) ||
++		strings.Contains(msg, "The question ended or changed")
++}
+diff --git a/internal/client/questions_test.go b/internal/client/questions_test.go
+new file mode 100644
+index 0000000..e28cf02
+--- /dev/null
++++ b/internal/client/questions_test.go
+@@ -0,0 +1,89 @@
++package client
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++func TestQuestionListResolveAndCancel(t *testing.T) {
++	g := &approvalGateway{reply: func(req protocol.Request) (any, string) {
++		if req.Method == "question.list" {
++			return map[string]any{"questions": []map[string]any{{"id": "q1"}}}, ""
++		}
++		return map[string]any{"status": "answered"}, ""
++	}}
++	c := g.connect(t, false)
++	ctx := context.Background()
++
++	records, err := c.QuestionList(ctx)
++	if err != nil || len(records) != 1 {
++		t.Fatalf("list = %s, %v", records, err)
++	}
++	if err := c.QuestionResolve(ctx, "q1", map[string][]string{"a": {"One", "Two"}}); err != nil {
++		t.Fatal(err)
++	}
++	if err := c.QuestionCancel(ctx, "q1"); err != nil {
++		t.Fatal(err)
++	}
++
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	want := []string{
++		`{"answers":{"answers":{"a":["One","Two"]}},"id":"q1"}`,
++		`{"cancel":true,"id":"q1"}`,
++	}
++	for i, params := range want {
++		got := g.requests[i+1]
++		if got.Method != "question.resolve" || string(got.Params) != params {
++			t.Errorf("request = %s %s", got.Method, got.Params)
++		}
++	}
++}
++
++func TestQuestionList_OlderGateway(t *testing.T) {
++	g := &approvalGateway{reply: func(protocol.Request) (any, string) {
++		return nil, "unknown method: question.list"
++	}}
++	records, err := g.connect(t, false).QuestionList(context.Background())
++	if err != nil || records != nil {
++		t.Fatalf("list = %s, %v", records, err)
++	}
++}
++
++func TestIsQuestionGone(t *testing.T) {
++	for _, msg := range []string{
++		"question.resolve: INVALID_REQUEST: question 'q1' was not found",
++		"question.resolve: INVALID_REQUEST: question 'q1' is already answered",
++		"question.resolve: INVALID_REQUEST: question 'q1' is already expired",
++		"question.resolve: UNAVAILABLE: The question ended or changed. Request a new question.",
++	} {
++		if !IsQuestionGone(errors.New(msg)) {
++			t.Errorf("IsQuestionGone(%q) = false", msg)
++		}
++	}
++	for _, err := range []error{nil, ErrNotConnected, errors.New("question 'a' requires an answer")} {
++		if IsQuestionGone(err) {
++			t.Errorf("IsQuestionGone(%v) = true", err)
++		}
++	}
++}
++
++func TestCanAnswerQuestions(t *testing.T) {
++	for _, tc := range []struct {
++		scopes []string
++		want   bool
++	}{
++		{nil, true},
++		{[]string{"operator.admin"}, true},
++		{[]string{"operator.read", "operator.write"}, true},
++		{[]string{"operator.questions"}, true},
++		{[]string{"operator.read", "operator.approvals"}, false},
++	} {
++		if got := canAnswerQuestions(tc.scopes); got != tc.want {
++			t.Errorf("canAnswerQuestions(%v) = %v", tc.scopes, got)
++		}
++	}
++}
+diff --git a/internal/tui/approvals.go b/internal/tui/approvals.go
+index 1e829b8..894cdba 100644
+--- a/internal/tui/approvals.go
++++ b/internal/tui/approvals.go
+@@ -367,18 +367,24 @@ func (m *chatModel) askBlockRows() int {
+ 	return max(4, m.height/5)
+ }
+ 
+-// spillAsk writes an approval too long for the panel into the transcript, so
+-// no part of it has to be approved unread.
++// spillAsk writes an approval or question too long for the panel into the
++// transcript, so no part of it has to be answered unread.
+ func (m *chatModel) spillAsk() {
+ 	rows := m.askBlockRows()
+-	if m.ask == nil || m.ask.approval == nil || rows == 0 {
++	if m.ask == nil || rows == 0 {
+ 		return
+ 	}
+-	blocks := m.approvalBlocks(m.ask.approval)
++	var blocks [][]string
++	var full string
++	switch {
++	case m.ask.approval != nil:
++		blocks, full = m.approvalBlocks(m.ask.approval), "Approval request in full:"
++	case m.ask.form != nil:
++		blocks, full = m.ask.form.blocks(m.askerName(), m.width), "Question in full:"
++	}
+ 	if !slices.ContainsFunc(blocks, func(b []string) bool { return len(b) > rows }) {
+ 		return
+ 	}
+-	full := "Approval request in full:"
+ 	for _, b := range blocks {
+ 		full += "\n" + strings.Join(b, "\n")
+ 	}
+@@ -388,18 +394,23 @@ func (m *chatModel) spillAsk() {
+ 	m.insertNote(chatMessage{role: "system", content: full})
+ }
+ 
++// clipBlock shortens a paragraph longer than rows to its head and tail.
++func clipBlock(b []string, rows int) []string {
++	if rows <= 0 || len(b) <= rows {
++		return b
++	}
++	head := rows - 3
++	return slices.Concat(b[:head],
++		[]string{helpStyle.Render(fmt.Sprintf("⋯ %d lines hidden, full text in the transcript (pgup/pgdn)", len(b)-head-2))},
++		b[len(b)-2:])
++}
++
+ func (m *chatModel) approvalPanelLines() []string {
+ 	a := m.ask.approval
+ 	rows := m.askBlockRows()
+ 	var lines []string
+ 	for _, b := range m.approvalBlocks(a) {
+-		if rows > 0 && len(b) > rows {
+-			head := rows - 3
+-			lines = append(lines, b[:head]...)
+-			lines = append(lines, helpStyle.Render(fmt.Sprintf("⋯ %d lines hidden, full text in the transcript (pgup/pgdn)", len(b)-head-2)))
+-			b = b[len(b)-2:]
+-		}
+-		lines = append(lines, b...)
++		lines = append(lines, clipBlock(b, rows)...)
+ 	}
+ 	var keys []string
+ 	if a.Allows(backend.DecisionAllowOnce) {
+@@ -417,20 +428,29 @@ func (m *chatModel) approvalPanelLines() []string {
+ 	return append(lines, helpStyle.Render(strings.Join(keys, " · ")))
+ }
+ 
+-// otherSessionsLine announces approvals this chat cannot answer.
++// otherSessionsLine announces what this chat cannot answer.
+ func (m *chatModel) otherSessionsLine() string {
+ 	if len(m.otherAsks) == 0 {
+ 		return ""
+ 	}
+ 	var sessions []string
++	noun := ""
+ 	for _, p := range m.otherAsks {
+ 		if key := visibleText(p.sessionKey); !slices.Contains(sessions, key) {
+ 			sessions = append(sessions, key)
+ 		}
++		kind := "approval"
++		if p.kind == questionAsk {
++			kind = "question"
++		}
++		if noun == "" {
++			noun = kind
++		} else if noun != kind {
++			noun = "request"
++		}
+ 	}
+-	noun := "approval"
+ 	if len(m.otherAsks) > 1 {
+-		noun = "approvals"
++		noun += "s"
+ 	}
+ 	line := fmt.Sprintf("%d %s waiting in another session, open it to answer: %s",
+ 		len(m.otherAsks), noun, strings.Join(sessions, ", "))
+diff --git a/internal/tui/askqueue.go b/internal/tui/askqueue.go
+index 2889260..c14d027 100644
+--- a/internal/tui/askqueue.go
++++ b/internal/tui/askqueue.go
+@@ -24,13 +24,17 @@ const askKeyHold = 500 * time.Millisecond
+ // question.
+ func isAskTraffic(msg tea.Msg) bool {
+ 	switch msg := msg.(type) {
+-	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg:
++	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
++		questionsLoadedMsg, formSentMsg, formPasteMsg:
+ 		return true
+ 	case GatewayEventMsg:
+ 		ev := protocol.Event(msg)
+ 		if _, ok := backend.DecodeApprovalEvent(ev); ok {
+ 			return true
+ 		}
++		if _, ok := backend.DecodeQuestionEvent(ev); ok {
++			return true
++		}
+ 		if ev.EventName != protocol.EventAgent {
+ 			return false
+ 		}
+@@ -45,6 +49,9 @@ func (a *pendingAsk) sameAs(b *pendingAsk) bool {
+ 	if a.approval != nil || b.approval != nil {
+ 		return a.approval != nil && b.approval != nil && a.approval.ID == b.approval.ID
+ 	}
++	if a.form != nil || b.form != nil {
++		return a.form != nil && b.form != nil && a.kind == b.kind && a.requestID == b.requestID
++	}
+ 	return a.requestID == b.requestID && a.token == b.token
+ }
+ 
+@@ -58,6 +65,9 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
+ 	for _, have := range held {
+ 		if have.sameAs(p) {
+ 			p.answer, p.holdUntil = have.answer, have.holdUntil
++			if have.form != nil {
++				p.form = have.form // keeps what has been answered so far
++			}
+ 			if p.deadline.IsZero() {
+ 				p.deadline = have.deadline
+ 			}
+@@ -69,8 +79,8 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
+ 		m.askQueue = append(m.askQueue, p)
+ 		return
+ 	}
+-	// A gateway approval can arrive at any moment; hold its keys.
+-	if p.approval != nil {
++	// A gateway approval or question can arrive at any moment; hold its keys.
++	if p.approval != nil || p.form != nil {
+ 		p.holdUntil = time.Now().Add(askKeyHold)
+ 	}
+ 	m.ask = p
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index 772e235..c903758 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -101,8 +101,8 @@ func connectionBadge(s ConnStateMsg) string {
+ // transition: stores the new state, and on Connected→non-Connected
+ // transitions during a streaming reply, clears the stale streaming
+ // placeholder so the input is usable again. The returned command re-reads
+-// approvals and, after a reconnect, the backend's slash commands, which may
+-// have changed.
++// approvals and questions and, after a reconnect, the backend's slash
++// commands, which may have changed.
+ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 	prev := m.connState
+ 	m.connState = next
+@@ -132,7 +132,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 				content: "Reconnected to gateway.",
+ 			})
+ 			m.updateViewport()
+-			return tea.Batch(m.loadBackendCommands(""), m.loadApprovals())
++			return tea.Batch(m.loadBackendCommands(""), m.loadApprovals(), m.loadQuestions())
+ 		}
+ 	case client.StatusAuthFailed:
+ 		errLine := "Reconnect failed: gateway rejected the device token. Quit (Ctrl+C) and restart to re-authenticate."
+@@ -143,8 +143,9 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 		m.updateViewport()
+ 	}
+ 	if next.Status == client.StatusConnected {
+-		// Approvals may have come or gone while the connection was down.
+-		return m.loadApprovals()
++		// Approvals and questions may have come or gone while the connection
++		// was down.
++		return tea.Batch(m.loadApprovals(), m.loadQuestions())
+ 	}
+ 	return nil
+ }
+@@ -223,9 +224,10 @@ type chatModel struct {
+ 	refreshedBoundary uint64
+ 
+ 	askQueue        []*pendingAsk   // further questions, shown after ask; see askqueue.go
+-	otherAsks       []*pendingAsk   // approvals of other sessions: announced, not answerable here
+-	resolving       map[string]bool // approval IDs with a resolve call in flight
++	otherAsks       []*pendingAsk   // approvals and questions of other sessions: announced, not answerable here
++	resolving       map[string]bool // approval and question IDs with a resolve call in flight
+ 	closedApprovals finalisedRunSet // approval IDs that have ended, so late events cannot revive them
++	closedQuestions finalisedRunSet // the same for question IDs
+ }
+ 
+ // pendingAsk is one approval/clarify question the gateway is blocked on.
+@@ -243,6 +245,7 @@ type pendingAsk struct {
+ 	cwd         string
+ 	answer      string
+ 	approval    *backend.Approval // set for a gateway exec or plugin approval
++	form        *questionForm     // set for a set of questions answered together
+ 	deadline    time.Time         // when the approval expires; zero if unknown
+ 	holdUntil   time.Time         // answer keys are swallowed until then
+ }
+@@ -671,6 +674,7 @@ func (m chatModel) Init() tea.Cmd {
+ 		m.loadCronNames(),
+ 		m.loadApprovals(),
+ 		m.loadBackendCommands(""),
++		m.loadQuestions(),
+ 	)
+ }
+ 
+@@ -841,7 +845,21 @@ func (m chatModel) loadStats() tea.Cmd {
+ 	}
+ }
+ 
++// Update applies msg. A question that msg hands the keyboard to, by emptying
++// the composer or closing a prompt, holds its keys as a new one does.
+ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
++	var waiting *pendingAsk
++	if m.ask != nil && m.ask.form != nil && !m.formHasKeys() {
++		waiting = m.ask
++	}
++	next, cmd := m.update(msg)
++	if waiting != nil && next.ask == waiting && next.formHasKeys() {
++		waiting.holdUntil = time.Now().Add(askKeyHold)
++	}
++	return next, cmd
++}
++
++func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 	var cmds []tea.Cmd
+ 
+ 	switch msg := msg.(type) {
+@@ -1118,8 +1136,32 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		m.expireApproval(msg.id)
+ 		return m, nil
+ 
++	case questionsLoadedMsg:
++		m.applyQuestions(msg)
++		return m, nil
++
++	case formSentMsg:
++		m.applyFormSent(msg)
++		return m, nil
++
++	case formPasteMsg:
++		if m.formTyping() && m.ask.form == msg.form {
++			msg.form.pasteRead(msg.msg)
++			m.applyLayout()
++			m.updateViewport()
++		}
++		return m, nil
++
++	case tea.PasteMsg:
++		if m.handleFormPaste(msg.Content) {
++			return m, nil
++		}
++
+ 	case tea.KeyPressMsg:
+-		slog.Debug("key", "code", msg.Code, "mod", msg.Mod, "string", msg.String())
++		// What is typed into a question's field may be a secret.
++		if m.ask == nil || m.ask.form == nil || !m.ask.form.typing {
++			slog.Debug("key", "code", msg.Code, "mod", msg.Mod, "string", msg.String())
++		}
+ 		// A pending ask owns its keys first, so 'y' answers the approval
+ 		// instead of becoming the first letter of the next message. It is
+ 		// gated on an empty composer: a typed draft is the user's work and
+@@ -1542,6 +1584,9 @@ func (m *chatModel) handleAskKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+ 	if m.ask == nil {
+ 		return false, nil
+ 	}
++	if m.ask.form != nil {
++		return m.handleFormKey(msg)
++	}
+ 	if strings.TrimSpace(m.textarea.Value()) != "" {
+ 		return false, nil
+ 	}
+@@ -1686,6 +1731,8 @@ func (m *chatModel) renderAskPanel() string {
+ 	var lines []string
+ 	if m.ask.approval != nil {
+ 		lines = m.approvalPanelLines()
++	} else if m.ask.form != nil {
++		lines = m.ask.form.lines(m.askerName(), m.width, m.askBlockRows(), m.formBlocked())
+ 	} else if m.ask.kind == "approval" {
+ 		var line string
+ 		switch {
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index 6d75e37..b4c4d1b 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -180,6 +180,10 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 	if approval, ok := backend.DecodeApprovalEvent(ev); ok {
+ 		return m.handleApprovalEvent(approval)
+ 	}
++	if question, ok := backend.DecodeQuestionEvent(ev); ok {
++		m.handleQuestionEvent(question)
++		return nil
++	}
+ 
+ 	// Drop events scoped to a different session before any handler runs.
+ 	// Events without a sessionKey (or with an empty one) fall through.
+diff --git a/internal/tui/questionform.go b/internal/tui/questionform.go
+new file mode 100644
+index 0000000..02aadbc
+--- /dev/null
++++ b/internal/tui/questionform.go
+@@ -0,0 +1,505 @@
++package tui
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"reflect"
++	"slices"
++	"strings"
++
++	"charm.land/bubbles/v2/textinput"
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// questionForm collects the answers to a set of questions in the ask panel.
++// It knows nothing about who asked: answers, keyed by question ID, go to
++// submit and a refusal goes to skip.
++type questionForm struct {
++	questions []backend.Question
++	submit    func(context.Context, map[string][]string) error
++	skip      func(context.Context) error
++
++	at     int            // question on screen
++	cursor int            // highlighted option row
++	picked []map[int]bool // chosen options, per question
++	typed  []string       // typed answer, per question
++	typing bool           // the input field has the keys
++	input  textinput.Model
++	hint   string // why the last key did nothing
++}
++
++type formOutcome int
++
++const (
++	formOpen formOutcome = iota
++	formSubmit
++	formSkip
++)
++
++// formPasteMsg carries a clipboard read back to the form that asked for it,
++// so that it can never land in the composer.
++type formPasteMsg struct {
++	form *questionForm
++	msg  tea.Msg
++}
++
++const hintOneLine = "only a single line can be entered here"
++
++func newQuestionForm(questions []backend.Question, submit func(context.Context, map[string][]string) error, skip func(context.Context) error) *questionForm {
++	f := &questionForm{
++		questions: questions,
++		submit:    submit,
++		skip:      skip,
++		picked:    make([]map[int]bool, len(questions)),
++		typed:     make([]string, len(questions)),
++	}
++	for i := range f.picked {
++		f.picked[i] = map[int]bool{}
++	}
++	f.show(0)
++	return f
++}
++
++func (f *questionForm) question() backend.Question { return f.questions[f.at] }
++
++// otherRow is the index of the row that opens the input field, or -1.
++func (f *questionForm) otherRow() int {
++	q := f.question()
++	if q.Custom && len(q.Options) > 0 {
++		return len(q.Options)
++	}
++	return -1
++}
++
++func (f *questionForm) rows() int {
++	if f.otherRow() >= 0 {
++		return len(f.question().Options) + 1
++	}
++	return len(f.question().Options)
++}
++
++// show moves to question i, with the cursor on what was chosen before.
++func (f *questionForm) show(i int) {
++	f.at, f.cursor, f.hint, f.typing = i, 0, "", false
++	if len(f.question().Options) == 0 {
++		f.startTyping()
++		return
++	}
++	for j := range f.question().Options {
++		if f.picked[i][j] {
++			f.cursor = j
++			return
++		}
++	}
++	if f.typed[i] != "" && f.otherRow() >= 0 {
++		f.cursor = f.otherRow()
++	}
++}
++
++func (f *questionForm) startTyping() {
++	in := textinput.New()
++	in.Prompt = "› "
++	styles := in.Styles()
++	styles.Cursor.Blink = false
++	in.SetStyles(styles)
++	if f.question().Secret {
++		in.EchoMode = textinput.EchoPassword
++	}
++	in.Focus()
++	in.SetValue(f.typed[f.at])
++	f.input, f.typing = in, true
++}
++
++// isFormKey reports the keys the option list answers to.
++func (f *questionForm) isFormKey(key string) bool {
++	switch key {
++	case "up", "down", "left", "shift+tab", "esc", "enter", "space":
++		return true
++	}
++	return len(key) == 1 && key[0] >= '1' && key[0] <= '9' && int(key[0]-'1') < f.rows()
++}
++
++// handleKey applies a key. consumed is false for a key that is not the
++// form's, which the chat then handles as usual.
++func (f *questionForm) handleKey(msg tea.KeyPressMsg) (consumed bool, outcome formOutcome, cmd tea.Cmd) {
++	key := msg.String()
++	if f.typing {
++		return f.handleTypingKey(msg)
++	}
++	if !f.isFormKey(key) {
++		return false, formOpen, nil
++	}
++	f.hint = ""
++	multi := f.question().MultiSelect
++	switch key {
++	case "up":
++		f.cursor = max(0, f.cursor-1)
++	case "down":
++		f.cursor = min(f.rows()-1, f.cursor+1)
++	case "left", "shift+tab":
++		if f.at > 0 {
++			f.show(f.at - 1)
++		}
++	case "esc":
++		return true, formSkip, nil
++	case "enter":
++		switch {
++		case f.cursor == f.otherRow() && (!multi || f.typed[f.at] == ""):
++			f.startTyping()
++		case multi:
++			return true, f.confirm(), nil
++		default:
++			return true, f.choose(f.cursor), nil
++		}
++	default:
++		if key != "space" {
++			f.cursor = int(key[0] - '1')
++		}
++		switch {
++		case f.cursor == f.otherRow() && multi && f.typed[f.at] != "":
++			f.typed[f.at] = ""
++		case f.cursor == f.otherRow():
++			f.startTyping()
++		case multi:
++			if f.picked[f.at][f.cursor] {
++				delete(f.picked[f.at], f.cursor)
++			} else {
++				f.picked[f.at][f.cursor] = true
++			}
++		case key != "space":
++			return true, f.choose(f.cursor), nil
++		}
++	}
++	return true, formOpen, nil
++}
++
++func (f *questionForm) handleTypingKey(msg tea.KeyPressMsg) (bool, formOutcome, tea.Cmd) {
++	q := f.question()
++	switch msg.String() {
++	case "ctrl+c", "pgup", "pgdown":
++		return false, formOpen, nil
++	case "esc":
++		if len(q.Options) == 0 {
++			return true, formSkip, nil
++		}
++		f.typing, f.hint = false, ""
++	case "shift+tab":
++		if f.at > 0 {
++			f.typed[f.at] = f.input.Value()
++			f.show(f.at - 1)
++		}
++	case "enter":
++		return true, f.accept(), nil
++	case "ctrl+v":
++		return true, formOpen, func() tea.Msg { return formPasteMsg{form: f, msg: textinput.Paste()} }
++	default:
++		f.hint = ""
++		var cmd tea.Cmd
++		f.input, cmd = f.input.Update(msg)
++		return true, formOpen, cmd
++	}
++	return true, formOpen, nil
++}
++
++// accept takes what is in the input field as the answer.
++func (f *questionForm) accept() formOutcome {
++	q := f.question()
++	value := f.input.Value()
++	if !q.Secret {
++		value = strings.TrimSpace(value)
++	}
++	f.hint = ""
++	switch {
++	case value == "" && len(q.Options) > 0:
++		f.typed[f.at], f.typing = "", false
++		return formOpen
++	case value == "" && !q.Optional:
++		f.hint = "type an answer first"
++		return formOpen
++	}
++	f.typed[f.at] = value
++	if len(q.Options) > 0 {
++		if q.MultiSelect {
++			f.typing = false
++			return formOpen
++		}
++		clear(f.picked[f.at])
++	}
++	return f.advance()
++}
++
++func (f *questionForm) choose(i int) formOutcome {
++	clear(f.picked[f.at])
++	f.picked[f.at][i] = true
++	f.typed[f.at] = ""
++	return f.advance()
++}
++
++func (f *questionForm) confirm() formOutcome {
++	if len(f.picked[f.at]) == 0 && f.typed[f.at] == "" && !f.question().Optional {
++		f.hint = "choose at least one"
++		return formOpen
++	}
++	return f.advance()
++}
++
++func (f *questionForm) advance() formOutcome {
++	if f.at+1 < len(f.questions) {
++		f.show(f.at + 1)
++		return formOpen
++	}
++	return formSubmit
++}
++
++// paste puts pasted text in the input field. A secret is never flattened to
++// fit: one of several lines is refused.
++func (f *questionForm) paste(content string) {
++	content = strings.TrimRight(content, "\r\n")
++	if f.question().Secret && strings.ContainsAny(content, "\r\n") {
++		f.hint = hintOneLine
++		return
++	}
++	f.hint = ""
++	f.input, _ = f.input.Update(tea.PasteMsg{Content: content})
++}
++
++// pasteRead applies the result of a clipboard read.
++func (f *questionForm) pasteRead(msg tea.Msg) {
++	if v := reflect.ValueOf(msg); v.Kind() == reflect.String {
++		f.paste(v.String())
++	}
++}
++
++// answers are the chosen values of every question, keyed by question ID.
++func (f *questionForm) answers() map[string][]string {
++	out := make(map[string][]string, len(f.questions))
++	for i, q := range f.questions {
++		values := []string{}
++		for j, o := range q.Options {
++			if f.picked[i][j] {
++				values = append(values, o.Answer())
++			}
++		}
++		if f.typed[i] != "" {
++			values = append(values, f.typed[i])
++		}
++		out[q.ID] = values
++	}
++	return out
++}
++
++// scrub removes typed secrets from an error before it is shown or logged.
++func (f *questionForm) scrub(err error) error {
++	if err == nil || errors.Is(err, backend.ErrQuestionGone) {
++		return err
++	}
++	text := err.Error()
++	for i, q := range f.questions {
++		if q.Secret && f.typed[i] != "" {
++			text = strings.ReplaceAll(text, f.typed[i], "(hidden)")
++		}
++	}
++	return errors.New(text)
++}
++
++// forgetSecrets drops typed secrets and returns to the question the form was
++// submitted from, ready to be answered again.
++func (f *questionForm) forgetSecrets() {
++	for i, q := range f.questions {
++		if q.Secret {
++			f.typed[i] = ""
++		}
++	}
++	f.show(f.at)
++}
++
++// title names one question in a transcript line.
++func (f *questionForm) title(i int) string {
++	q := f.questions[i]
++	text := q.Header
++	if text == "" {
++		text = q.Text
++	}
++	return truncateForArgs(visibleText(text))
++}
++
++// summary records the answers in one transcript line, secrets withheld.
++func (f *questionForm) summary() string {
++	parts := make([]string, len(f.questions))
++	for i, q := range f.questions {
++		var values []string
++		for j, o := range q.Options {
++			if f.picked[i][j] {
++				values = append(values, o.Label)
++			}
++		}
++		if f.typed[i] != "" {
++			values = append(values, f.typed[i])
++		}
++		answer := "(none)"
++		switch {
++		case q.Secret && f.typed[i] != "":
++			answer = "(hidden)"
++		case len(values) > 0:
++			answer = truncateForArgs(visibleText(strings.Join(values, ", ")))
++		}
++		parts[i] = f.title(i) + ": " + answer
++	}
++	return strings.Join(parts, "; ")
++}
++
++func wrapLines(text string, width int) []string {
++	if width > 0 {
++		text = wordWrap(text, width)
++		text = ansi.Hardwrap(text, width, true)
++	}
++	return strings.Split(text, "\n")
++}
++
++// blocks are the paragraphs of the question on screen, wrapped and not yet
++// clipped.
++func (f *questionForm) blocks(asker string, width int) [][]string {
++	q := f.question()
++	head := asker + " asks"
++	if n := len(f.questions); n > 1 {
++		head += fmt.Sprintf(" (%d/%d)", f.at+1, n)
++	}
++	if q.Header != "" {
++		head += " · " + visibleText(q.Header)
++	}
++	blocks := [][]string{wrapLines(head, width), wrapLines(visibleText(q.Text), width)}
++	if q.Note != "" {
++		blocks = append(blocks, wrapLines(visibleText(q.Note), width))
++	}
++	return blocks
++}
++
++// optionRows draws the option list in at most budget lines: descriptions are
++// dropped from the rows not highlighted, then the list scrolls.
++func (f *questionForm) optionRows(width, budget int) []string {
++	q := f.question()
++	draw := func(i int, describe bool) []string {
++		marker := "  "
++		if i == f.cursor {
++			marker = "› "
++		}
++		label, description, chosen := "Other…", "", false
++		if i < len(q.Options) {
++			o := q.Options[i]
++			label, description, chosen = visibleText(o.Label), visibleText(o.Description), f.picked[f.at][i]
++		} else if typed := f.typed[f.at]; typed != "" {
++			chosen = true
++			if !q.Secret {
++				label = "Other: " + visibleText(typed)
++			}
++		}
++		box := ""
++		if q.MultiSelect {
++			box = "[ ] "
++			if chosen {
++				box = "[x] "
++			}
++		}
++		text := fmt.Sprintf("%s%d) %s", box, i+1, label)
++		if description != "" && describe {
++			text += " — " + description
++		}
++		lines := wrapLines(text, max(0, width-2))
++		if budget > 0 && len(lines) > budget {
++			lines = append(lines[:budget-1:budget-1], "⋯")
++		}
++		for n := range lines {
++			if n > 0 {
++				marker = "  "
++			}
++			lines[n] = marker + lines[n]
++		}
++		return lines
++	}
++
++	var rows [][]string
++	for _, describeAll := range []bool{true, false} {
++		rows = rows[:0]
++		total := 0
++		for i := range f.rows() {
++			rows = append(rows, draw(i, describeAll || i == f.cursor))
++			total += len(rows[i])
++		}
++		if budget <= 0 || total <= budget {
++			return slices.Concat(rows...)
++		}
++	}
++
++	from, to, total := f.cursor, f.cursor+1, len(rows[f.cursor])
++	for {
++		switch {
++		case to < len(rows) && total+len(rows[to]) <= budget-2:
++			total += len(rows[to])
++			to++
++		case from > 0 && total+len(rows[from-1]) <= budget-2:
++			from--
++			total += len(rows[from])
++		default:
++			var lines []string
++			if from > 0 {
++				lines = append(lines, helpStyle.Render(fmt.Sprintf("⋯ %d more above", from)))
++			}
++			lines = append(lines, slices.Concat(rows[from:to]...)...)
++			if to < len(rows) {
++				lines = append(lines, helpStyle.Render(fmt.Sprintf("⋯ %d more below", len(rows)-to)))
++			}
++			return lines
++		}
++	}
++}
++
++// lines draws the question on screen. rows caps each paragraph (0 means no
++// cap); blocked, when not empty, says why the form does not have the keys.
++func (f *questionForm) lines(asker string, width, rows int, blocked string) []string {
++	var lines []string
++	for _, b := range f.blocks(asker, width) {
++		lines = append(lines, clipBlock(b, rows)...)
++	}
++	if f.rows() > 0 {
++		budget := 0
++		if rows > 0 {
++			budget = max(6, rows*2)
++		}
++		lines = append(lines, f.optionRows(width, budget)...)
++	}
++	if f.typing {
++		f.input.SetWidth(max(0, width-4))
++		lines = append(lines, f.input.View())
++	}
++	if f.hint != "" {
++		lines = append(lines, errorStyle.Render(f.hint))
++	}
++
++	var keys []string
++	q := f.question()
++	switch {
++	case blocked != "":
++		keys = []string{blocked}
++	case f.typing:
++		if q.Secret {
++			keys = []string{"input is hidden"}
++		}
++		escape := "esc to skip"
++		if len(q.Options) > 0 {
++			escape = "esc back to the options"
++		}
++		keys = append(keys, "enter to confirm", escape)
++	case q.MultiSelect:
++		keys = []string{"↑↓ move", "space toggle", "enter confirm", "esc skip"}
++	default:
++		keys = []string{"↑↓ move", "enter choose", "esc skip"}
++	}
++	if blocked == "" && f.at > 0 {
++		keys = append(keys, "shift+tab previous")
++	}
++	return append(lines, wrapLines(helpStyle.Render(strings.Join(keys, " · ")), width)...)
++}
+diff --git a/internal/tui/questions.go b/internal/tui/questions.go
+new file mode 100644
+index 0000000..5880229
+--- /dev/null
++++ b/internal/tui/questions.go
+@@ -0,0 +1,277 @@
++package tui
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"slices"
++	"strings"
++	"time"
++
++	tea "charm.land/bubbletea/v2"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// Gateway questions, answered from the ask panel. Like approvals, those of
++// this session join the ask queue and those of other sessions wait in
++// m.otherAsks and are only announced.
++
++const questionAsk = "question" // pendingAsk.kind of a gateway question
++
++// questionsLoadedMsg carries the pending list. held is what the model held
++// when the list was requested: only those can be dropped for being absent
++// from it.
++type questionsLoadedMsg struct {
++	held     []string
++	requests []backend.QuestionRequest
++	err      error
++}
++
++// formSentMsg carries the outcome of submitting or skipping a form.
++type formSentMsg struct {
++	ask *pendingAsk
++	err error
++}
++
++// loadQuestions lists the pending questions, or returns nil when this
++// connection has none to list.
++func (m *chatModel) loadQuestions() tea.Cmd {
++	qb, ok := m.backend.(backend.QuestionBackend)
++	if !ok || m.transcript {
++		return nil
++	}
++	var held []string
++	for _, p := range slices.Concat([]*pendingAsk{m.ask}, m.askQueue, m.otherAsks) {
++		if p != nil && p.kind == questionAsk {
++			held = append(held, p.requestID)
++		}
++	}
++	return func() tea.Msg {
++		requests, err := qb.QuestionsList(context.Background())
++		return questionsLoadedMsg{held: held, requests: requests, err: err}
++	}
++}
++
++func (m *chatModel) applyQuestions(msg questionsLoadedMsg) {
++	if msg.err != nil {
++		m.notifyError(fmt.Sprintf("could not load pending questions: %v", msg.err))
++		m.updateViewport()
++		return
++	}
++	for _, id := range msg.held {
++		if !slices.ContainsFunc(msg.requests, func(r backend.QuestionRequest) bool { return r.ID == id }) {
++			m.closeQuestion(id, "question no longer pending")
++		}
++	}
++	for _, r := range msg.requests {
++		m.addQuestion(r)
++	}
++	m.applyLayout()
++	m.updateViewport()
++}
++
++// handleQuestionEvent applies a requested or resolved event.
++func (m *chatModel) handleQuestionEvent(ev backend.QuestionEvent) {
++	id := ev.Request.ID
++	if ev.Requested {
++		m.addQuestion(ev.Request)
++		m.applyLayout()
++		m.updateViewport()
++		return
++	}
++	note := "question withdrawn"
++	switch ev.Status {
++	case backend.QuestionAnswered:
++		note = "question answered elsewhere"
++	case backend.QuestionCancelled:
++		note = "question skipped elsewhere or withdrawn"
++	case backend.QuestionExpired:
++		note = "question expired before it was answered"
++	}
++	// The event for this chat's own answer needs no note.
++	if m.resolving[id] {
++		note = ""
++	}
++	m.closedQuestions.add(id)
++	m.closeQuestion(id, note)
++}
++
++// addQuestion files a pending question request.
++func (m *chatModel) addQuestion(r backend.QuestionRequest) {
++	qb, ok := m.backend.(backend.QuestionBackend)
++	if !ok || m.transcript || m.resolving[r.ID] || m.closedQuestions.contains(r.ID) || m.findQuestion(r.ID) != nil {
++		return
++	}
++	form := newQuestionForm(r.Questions,
++		func(ctx context.Context, answers map[string][]string) error {
++			return qb.QuestionAnswer(ctx, r.ID, answers)
++		},
++		func(ctx context.Context) error { return qb.QuestionSkip(ctx, r.ID) })
++	p := &pendingAsk{kind: questionAsk, sessionKey: r.SessionKey, requestID: r.ID, form: form}
++	m.fileAsk(p)
++}
++
++// fileAsk queues p if this session can answer it and announces it if not.
++func (m *chatModel) fileAsk(p *pendingAsk) {
++	if eventBelongsToSession(p.sessionKey, m.sessionKey, m.agentID) {
++		m.enqueueAsk(p)
++	} else {
++		m.otherAsks = append(m.otherAsks, p)
++	}
++}
++
++func (m *chatModel) findQuestion(id string) *pendingAsk {
++	for _, p := range slices.Concat([]*pendingAsk{m.ask}, m.askQueue, m.otherAsks) {
++		if p != nil && p.kind == questionAsk && p.requestID == id {
++			return p
++		}
++	}
++	return nil
++}
++
++// closeQuestion drops a question without answering it. If it was on screen,
++// note records why it went.
++func (m *chatModel) closeQuestion(id, note string) {
++	match := func(p *pendingAsk) bool { return p.kind == questionAsk && p.requestID == id }
++	m.otherAsks = slices.DeleteFunc(m.otherAsks, match)
++	if shown := m.removeAsks(match); shown != nil && note != "" {
++		m.insertNote(chatMessage{role: "system", content: note + ": " + shown.form.title(0)})
++	}
++	m.applyLayout()
++	m.updateViewport()
++}
++
++// formBlocked says why the form on screen does not have the keyboard, or ""
++// when it does. As with other asks, a typed draft keeps it.
++func (m *chatModel) formBlocked() string {
++	switch {
++	case m.pendingConfirm != nil || m.pendingNavConfirm != nil:
++		return "answer the (y/n) prompt first"
++	case strings.TrimSpace(m.textarea.Value()) != "":
++		return "send or clear the draft to answer"
++	}
++	return ""
++}
++
++// formHasKeys reports whether the form on screen takes the keyboard.
++func (m *chatModel) formHasKeys() bool {
++	return m.ask != nil && m.ask.form != nil && m.formBlocked() == ""
++}
++
++// formTyping reports whether keys and pastes go to the form's input field.
++func (m *chatModel) formTyping() bool {
++	return m.formHasKeys() && m.ask.form.typing
++}
++
++// extendSecretHold restarts the hold on a secret that has just swallowed input,
++// so what is still being typed for the composer never reaches the field.
++func (m *chatModel) extendSecretHold() {
++	if m.ask.form.question().Secret {
++		m.ask.holdUntil = time.Now().Add(askKeyHold)
++	}
++}
++
++// handleFormKey routes a keystroke to the form on screen.
++func (m *chatModel) handleFormKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
++	if !m.formHasKeys() {
++		return false, nil
++	}
++	form := m.ask.form
++	if key := msg.String(); time.Now().Before(m.ask.holdUntil) {
++		if form.typing && key != "ctrl+c" || !form.typing && form.isFormKey(key) {
++			m.extendSecretHold()
++			return true, nil
++		}
++	}
++	consumed, outcome, cmd := form.handleKey(msg)
++	switch outcome {
++	case formSubmit:
++		return true, m.sendForm(false)
++	case formSkip:
++		return true, m.sendForm(true)
++	}
++	if consumed {
++		m.spillAsk()
++		m.applyLayout()
++		m.updateViewport()
++	}
++	return consumed, cmd
++}
++
++// handleFormPaste takes a paste meant for the form. With a draft in the
++// composer it is the draft's.
++func (m *chatModel) handleFormPaste(content string) bool {
++	if m.ask == nil || m.ask.form == nil || strings.TrimSpace(m.textarea.Value()) != "" {
++		return false
++	}
++	if !m.formTyping() {
++		// Behind a (y/n) prompt a secret still keeps pastes from the composer.
++		return m.ask.form.question().Secret
++	}
++	if time.Now().Before(m.ask.holdUntil) {
++		m.extendSecretHold()
++		return true
++	}
++	m.ask.form.paste(content)
++	m.applyLayout()
++	m.updateViewport()
++	return true
++}
++
++// sendForm submits or skips the form on screen.
++func (m *chatModel) sendForm(skip bool) tea.Cmd {
++	p := m.ask
++	form := p.form
++	if m.resolving == nil {
++		m.resolving = map[string]bool{}
++	}
++	m.resolving[p.requestID] = true
++	m.ask = nil
++	note := "skipped: " + form.title(0)
++	if !skip {
++		note = "answered: " + form.summary()
++	}
++	m.insertNote(chatMessage{role: "system", content: note})
++	m.showNextAsk()
++	m.applyLayout()
++	m.updateViewport()
++
++	answers := form.answers()
++	return func() tea.Msg {
++		var err error
++		if skip {
++			err = form.skip(context.Background())
++		} else {
++			err = form.submit(context.Background(), answers)
++		}
++		return formSentMsg{ask: p, err: form.scrub(err)}
++	}
++}
++
++func (m *chatModel) applyFormSent(msg formSentMsg) {
++	id := msg.ask.requestID
++	delete(m.resolving, id)
++	switch {
++	case msg.err == nil:
++		m.closedQuestions.add(id)
++		return
++	case errors.Is(msg.err, backend.ErrQuestionGone):
++		m.closedQuestions.add(id)
++		m.insertNote(chatMessage{role: "system", errMsg: fmt.Sprintf(
++			"your answer was not applied: the question had already been answered or had expired (%s)",
++			msg.ask.form.title(0))})
++	default:
++		m.insertNote(chatMessage{role: "system", errMsg: fmt.Sprintf("could not answer the question: %v", msg.err)})
++		if !m.closedQuestions.contains(id) && m.findQuestion(id) == nil {
++			msg.ask.form.forgetSecrets()
++			if eventBelongsToSession(msg.ask.sessionKey, m.sessionKey, m.agentID) {
++				m.requeueAsk(msg.ask)
++			} else {
++				m.otherAsks = append(m.otherAsks, msg.ask)
++			}
++		}
++	}
++	m.applyLayout()
++	m.updateViewport()
++}
+diff --git a/internal/tui/questions_test.go b/internal/tui/questions_test.go
+new file mode 100644
+index 0000000..95aaf9d
+--- /dev/null
++++ b/internal/tui/questions_test.go
+@@ -0,0 +1,606 @@
++package tui
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"fmt"
++	"log/slog"
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/client"
++)
++
++type questionBackend struct {
++	*approvalBackend
++	listed   []backend.QuestionRequest
++	answered []map[string][]string
++	skipped  []string
++	sendErr  error
++}
++
++func (b *questionBackend) QuestionsList(context.Context) ([]backend.QuestionRequest, error) {
++	return b.listed, nil
++}
++
++func (b *questionBackend) QuestionAnswer(_ context.Context, _ string, answers map[string][]string) error {
++	b.answered = append(b.answered, answers)
++	return b.sendErr
++}
++
++func (b *questionBackend) QuestionSkip(_ context.Context, id string) error {
++	b.skipped = append(b.skipped, id)
++	return b.sendErr
++}
++
++func newQuestionChat(t *testing.T) (chatModel, *questionBackend) {
++	t.Helper()
++	b := &questionBackend{approvalBackend: newApprovalBackend()}
++	m := newAskTestModel(t, b)
++	m.setSize(80, 40)
++	return m, b
++}
++
++// questionRequested builds a question.requested event.
++func questionRequested(id string, questions ...map[string]any) GatewayEventMsg {
++	return approvalEvent("question.requested", map[string]any{
++		"id": id, "sessionKey": "live1", "questions": questions, "status": "pending",
++	})
++}
++
++func questionResolved(id, status string) GatewayEventMsg {
++	return approvalEvent("question.resolved", map[string]any{"id": id, "status": status})
++}
++
++func choiceQuestion(id string, multi bool, labels ...string) map[string]any {
++	var options []map[string]any
++	for _, label := range labels {
++		options = append(options, map[string]any{"label": label, "description": "about " + label})
++	}
++	return map[string]any{
++		"questionId": id, "header": "H " + id, "question": "Which " + id + "?",
++		"options": options, "multiSelect": multi, "isOther": true,
++	}
++}
++
++func secretQuestion() map[string]any {
++	return map[string]any{
++		"questionId": "key", "header": "API key", "question": "Enter the key", "options": []any{},
++		"isSecret":    true,
++		"secretStore": map[string]any{"name": "SERVICE_KEY", "kind": "secret", "allowedHosts": []string{"api.example.com"}},
++	}
++}
++
++// press sends keys once any hold-off has lapsed, returning the last command.
++func press(m chatModel, keys ...tea.KeyPressMsg) (chatModel, tea.Cmd) {
++	var cmd tea.Cmd
++	for _, key := range keys {
++		if m.ask != nil {
++			m.ask.holdUntil = time.Time{}
++		}
++		m, cmd = m.Update(key)
++	}
++	return m, cmd
++}
++
++func keyOf(code rune) tea.KeyPressMsg {
++	if code == tea.KeySpace {
++		return tea.KeyPressMsg{Code: code, Text: " "}
++	}
++	if code < 0x80 && code >= 0x20 {
++		return tea.KeyPressMsg{Code: code, Text: string(code)}
++	}
++	return tea.KeyPressMsg{Code: code}
++}
++
++func typeText(text string) []tea.KeyPressMsg {
++	var keys []tea.KeyPressMsg
++	for _, r := range text {
++		keys = append(keys, tea.KeyPressMsg{Code: r, Text: string(r)})
++	}
++	return keys
++}
++
++// finish runs the command that submits or skips, and applies its result.
++func finish(t *testing.T, m chatModel, cmd tea.Cmd) chatModel {
++	t.Helper()
++	if cmd == nil {
++		t.Fatal("nothing was sent")
++	}
++	return send(m, cmd())
++}
++
++func TestQuestions_SeveralAreAnsweredTogether(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1",
++		choiceQuestion("target", false, "Staging", "Production"),
++		choiceQuestion("checks", true, "Unit", "Lint", "Vet"),
++	))
++
++	panel := panelText(m)
++	for _, want := range []string{"(1/2)", "H target", "Which target?", "Staging — about Staging", "Other…", "esc skip"} {
++		if !strings.Contains(panel, want) {
++			t.Errorf("panel lacks %q:\n%s", want, panel)
++		}
++	}
++
++	m, cmd := press(m, keyOf(tea.KeyDown), keyOf(tea.KeyEnter))
++	if cmd != nil || len(b.answered) != 0 {
++		t.Fatal("sent before every question was answered")
++	}
++	if !strings.Contains(panelText(m), "(2/2)") {
++		t.Fatalf("second question not shown:\n%s", panelText(m))
++	}
++
++	// Tick two options, add a custom one, then confirm.
++	m, _ = press(m, keyOf('1'), keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeySpace), keyOf('4'))
++	m, _ = press(m, typeText("race")...)
++	m, _ = press(m, keyOf(tea.KeyEnter))
++	if !strings.Contains(panelText(m), "[x] 4) Other: race") {
++		t.Fatalf("custom choice not ticked:\n%s", panelText(m))
++	}
++	m, _ = press(m, keyOf(tea.KeyUp))
++	m, cmd = press(m, keyOf(tea.KeyEnter))
++	m = finish(t, m, cmd)
++
++	want := map[string][]string{"target": {"Production"}, "checks": {"Unit", "Vet", "race"}}
++	if len(b.answered) != 1 || !reflect.DeepEqual(b.answered[0], want) {
++		t.Fatalf("answers = %v", b.answered)
++	}
++	if m.ask != nil {
++		t.Error("panel still open")
++	}
++	if got := transcriptText(m); !strings.Contains(got, "answered: H target: Production; H checks: Unit, Vet, race") {
++		t.Errorf("transcript = %q", got)
++	}
++}
++
++func TestQuestions_PreviousQuestionKeepsItsChoice(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1",
++		choiceQuestion("a", false, "One", "Two"),
++		choiceQuestion("b", false, "Three", "Four"),
++	))
++	m, _ = press(m, keyOf('2'), keyOf(tea.KeyLeft))
++	if !strings.Contains(panelText(m), "› 2) Two") {
++		t.Fatalf("previous choice not highlighted:\n%s", panelText(m))
++	}
++	m, cmd := press(m, keyOf(tea.KeyEnter), keyOf('1'))
++	finish(t, m, cmd)
++	want := map[string][]string{"a": {"Two"}, "b": {"Three"}}
++	if len(b.answered) != 1 || !reflect.DeepEqual(b.answered[0], want) {
++		t.Fatalf("answers = %v", b.answered)
++	}
++}
++
++func TestQuestions_OtherFieldAndSkip(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++
++	m, _ = press(m, keyOf('3'))
++	m, _ = press(m, typeText("qa 2")...)
++	// The first esc only leaves the field.
++	m, cmd := press(m, keyOf(tea.KeyEsc))
++	if cmd != nil || m.ask == nil || m.ask.form.typing {
++		t.Fatal("esc in the Other field did not return to the options")
++	}
++	if m.textarea.Value() != "" {
++		t.Errorf("composer = %q", m.textarea.Value())
++	}
++	m, cmd = press(m, keyOf(tea.KeyEsc))
++	m = finish(t, m, cmd)
++	if len(b.skipped) != 1 || len(b.answered) != 0 {
++		t.Fatalf("skipped = %v, answered = %v", b.skipped, b.answered)
++	}
++	if !strings.Contains(transcriptText(m), "skipped: H target") {
++		t.Errorf("transcript = %q", transcriptText(m))
++	}
++}
++
++func TestQuestions_WithoutOptionsTakesText(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1", map[string]any{"questionId": "name", "question": "Name?", "options": []any{}}))
++	m, cmd := press(m, keyOf(tea.KeyEnter))
++	if cmd != nil || !strings.Contains(panelText(m), "type an answer first") {
++		t.Fatal("an empty answer was accepted")
++	}
++	m, _ = press(m, typeText("blue 1")...)
++	m = send(m, tea.PasteMsg{Content: " green\n"})
++	m, cmd = press(m, keyOf(tea.KeyEnter))
++	finish(t, m, cmd)
++	want := map[string][]string{"name": {"blue 1 green"}}
++	if len(b.answered) != 1 || !reflect.DeepEqual(b.answered[0], want) {
++		t.Fatalf("answers = %v", b.answered)
++	}
++}
++
++func TestQuestions_SecretIsKeptOutOfEverything(t *testing.T) {
++	const secret = "s3cr3t-Value"
++	var log bytes.Buffer
++	previous := slog.Default()
++	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
++	t.Cleanup(func() { slog.SetDefault(previous) })
++
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1", secretQuestion()))
++
++	panel := panelText(m)
++	for _, want := range []string{"Saved to the gateway secret store as SERVICE_KEY", "Allowed hosts: api.example.com", "input is hidden"} {
++		if !strings.Contains(panel, want) {
++			t.Errorf("panel lacks %q:\n%s", want, panel)
++		}
++	}
++
++	m, _ = press(m, typeText(secret[:6])...)
++	m = send(m, tea.PasteMsg{Content: secret[6:] + "\n"})
++	if view := ansi.Strip(m.View()); strings.Contains(view, secret[:6]) || strings.Contains(view, secret[6:]) {
++		t.Errorf("secret on screen:\n%s", view)
++	}
++	if !strings.Contains(panelText(m), strings.Repeat("*", len(secret))) {
++		t.Errorf("no masked input:\n%s", panelText(m))
++	}
++	m, cmd := press(m, keyOf(tea.KeyEnter))
++	m = finish(t, m, cmd)
++
++	if len(b.answered) != 1 || !reflect.DeepEqual(b.answered[0], map[string][]string{"key": {secret}}) {
++		t.Fatalf("answers = %v", b.answered)
++	}
++	if m.textarea.Value() != "" {
++		t.Errorf("composer = %q", m.textarea.Value())
++	}
++	if !strings.Contains(transcriptText(m), "answered: API key: (hidden)") {
++		t.Errorf("transcript = %q", transcriptText(m))
++	}
++	everything := transcriptText(m) + ansi.Strip(m.View()) + log.String() + fmt.Sprintf("%+v %v", m.messages, m.pendingMessages)
++	for _, part := range []string{secret, secret[:6], secret[6:]} {
++		if strings.Contains(everything, part) {
++			t.Errorf("%q kept somewhere", part)
++		}
++	}
++	// Typing is not logged key by key either.
++	if strings.Contains(log.String(), "string=s ") {
++		t.Errorf("key presses logged:\n%s", log.String())
++	}
++}
++
++func TestQuestions_SecretRefusesSeveralLines(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, questionRequested("q1", secretQuestion()))
++	m.ask.holdUntil = time.Time{}
++	m = send(m, tea.PasteMsg{Content: "line one\nline two"})
++	if m.ask.form.input.Value() != "" || m.textarea.Value() != "" {
++		t.Fatalf("multi-line paste kept: field %q, composer %q", m.ask.form.input.Value(), m.textarea.Value())
++	}
++	if !strings.Contains(panelText(m), hintOneLine) {
++		t.Errorf("panel = %s", panelText(m))
++	}
++}
++
++func TestQuestions_PasteNeverReachesComposerBehindASecret(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, questionRequested("q1", secretQuestion()))
++	m.pendingConfirm = &pendingConfirmation{}
++	m = send(m, tea.PasteMsg{Content: "s3cr3t"})
++	if m.textarea.Value() != "" || m.ask.form.input.Value() != "" {
++		t.Fatalf("composer %q, field %q", m.textarea.Value(), m.ask.form.input.Value())
++	}
++	if !strings.Contains(panelText(m), "answer the (y/n) prompt first") {
++		t.Errorf("panel = %q", panelText(m))
++	}
++}
++
++func TestQuestions_FailedSecretIsScrubbedAndAskedAgain(t *testing.T) {
++	m, b := newQuestionChat(t)
++	b.sendErr = errors.New("store rejected value s3cr3t")
++	m = send(m, questionRequested("q1", secretQuestion()))
++	m, _ = press(m, typeText("s3cr3t")...)
++	m, cmd := press(m, keyOf(tea.KeyEnter))
++	m = finish(t, m, cmd)
++
++	got := transcriptText(m)
++	if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "could not answer the question: store rejected value (hidden)") {
++		t.Errorf("transcript = %q", got)
++	}
++	if m.ask == nil || m.ask.form.input.Value() != "" || m.ask.form.typed[0] != "" {
++		t.Fatal("question not asked again with an empty field")
++	}
++}
++
++func TestQuestions_FailedAnswerKeepsChoices(t *testing.T) {
++	m, b := newQuestionChat(t)
++	b.sendErr = errors.New("timeout")
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++	m, cmd := press(m, keyOf('2'))
++	m = finish(t, m, cmd)
++	if m.ask == nil || !strings.Contains(panelText(m), "› 2) Production") {
++		t.Fatalf("question not restored:\n%s", panelText(m))
++	}
++}
++
++func TestQuestions_GoneAnswerIsReported(t *testing.T) {
++	m, b := newQuestionChat(t)
++	b.sendErr = fmt.Errorf("%w: question 'q1' is already answered", backend.ErrQuestionGone)
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++	m, cmd := press(m, keyOf('1'))
++	m = finish(t, m, cmd)
++	if m.ask != nil || !strings.Contains(transcriptText(m), "your answer was not applied") {
++		t.Errorf("ask = %v, transcript = %q", m.ask, transcriptText(m))
++	}
++}
++
++func TestQuestions_EndedElsewhere(t *testing.T) {
++	for status, note := range map[string]string{
++		"answered":  "question answered elsewhere",
++		"cancelled": "question skipped elsewhere or withdrawn",
++		"expired":   "question expired before it was answered",
++	} {
++		m, _ := newQuestionChat(t)
++		event := questionRequested("q1", choiceQuestion("target", false, "Staging", "Production"))
++		m = send(m, event, questionResolved("q1", status))
++		if m.ask != nil || !strings.Contains(transcriptText(m), note+": H target") {
++			t.Errorf("%s: ask = %v, transcript = %q", status, m.ask, transcriptText(m))
++		}
++		// A late replay does not bring it back.
++		if m = send(m, event); m.ask != nil {
++			t.Errorf("%s: revived", status)
++		}
++	}
++}
++
++func TestQuestions_OwnResolutionAddsNoNote(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++	m, cmd := press(m, keyOf('1'))
++	m = send(m, questionResolved("q1", "answered"))
++	m = finish(t, m, cmd)
++	if got := transcriptText(m); strings.Contains(got, "elsewhere") {
++		t.Errorf("transcript = %q", got)
++	}
++}
++
++func TestQuestions_ListedOnOpenAndReconnect(t *testing.T) {
++	m, b := newQuestionChat(t)
++	request := func(id string) backend.QuestionRequest {
++		return backend.QuestionRequest{ID: id, SessionKey: "live1", Questions: []backend.Question{{ID: "n", Text: "Name " + id + "?", Custom: true}}}
++	}
++	b.listed = []backend.QuestionRequest{request("q1")}
++	m = send(m, m.loadQuestions()())
++	if m.ask == nil || m.ask.requestID != "q1" {
++		t.Fatal("pending question not shown on open")
++	}
++
++	// Answered and replaced while the connection was down.
++	b.listed = []backend.QuestionRequest{request("q2")}
++	m.connState = ConnStateMsg{Status: client.StatusReconnecting}
++	cmd := m.applyConnState(ConnStateMsg{Status: client.StatusConnected})
++	if cmd == nil {
++		t.Fatal("reconnect listed nothing")
++	}
++	msg := cmd()
++	if batch, ok := msg.(tea.BatchMsg); ok {
++		for _, c := range batch {
++			m = send(m, c())
++		}
++	} else {
++		m = send(m, msg)
++	}
++	if m.ask == nil || m.ask.requestID != "q2" || len(m.askQueue) != 0 {
++		t.Fatalf("ask = %+v, queued %d", m.ask, len(m.askQueue))
++	}
++	if !strings.Contains(transcriptText(m), "question no longer pending") {
++		t.Errorf("transcript = %q", transcriptText(m))
++	}
++}
++
++func TestQuestions_OtherSessionIsAnnounced(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, approvalEvent("question.requested", map[string]any{
++		"id": "q1", "sessionKey": "agent:librarian:elsewhere",
++		"questions": []any{choiceQuestion("target", false, "Staging", "Production")},
++	}))
++	if m.ask != nil {
++		t.Fatal("answerable from another session")
++	}
++	if got := panelText(m); !strings.Contains(got, "1 question waiting in another session") {
++		t.Errorf("panel = %q", got)
++	}
++	m = send(m, execRequest("e1", map[string]any{"sessionKey": "agent:librarian:elsewhere"}))
++	if got := panelText(m); !strings.Contains(got, "2 requests waiting in another session") {
++		t.Errorf("panel = %q", got)
++	}
++	m = send(m, questionResolved("q1", "answered"))
++	if got := panelText(m); !strings.Contains(got, "1 approval waiting") {
++		t.Errorf("panel = %q", got)
++	}
++}
++
++func TestQuestions_KeysHeldWhenItAppears(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++	for _, key := range []tea.KeyPressMsg{keyOf('1'), keyOf(tea.KeyEnter), keyOf(tea.KeyEsc)} {
++		var cmd tea.Cmd
++		if m, cmd = m.Update(key); cmd != nil {
++			t.Fatalf("%q answered during the hold", key.String())
++		}
++	}
++	if m.ask == nil || len(b.answered)+len(b.skipped) != 0 || m.textarea.Value() != "" {
++		t.Fatal("held keys had an effect")
++	}
++}
++
++func TestQuestions_DraftKeepsTheKeys(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m.textarea.SetValue("draft")
++	m = send(m, questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")))
++	m, _ = press(m, keyOf('1'))
++	m = send(m, tea.PasteMsg{Content: " pasted"})
++	if m.ask == nil || !strings.Contains(m.textarea.Value(), "1") || !strings.Contains(m.textarea.Value(), "pasted") {
++		t.Fatalf("composer = %q", m.textarea.Value())
++	}
++	if !strings.Contains(panelText(m), "send or clear the draft to answer") {
++		t.Errorf("panel = %q", panelText(m))
++	}
++}
++
++func TestQuestions_SecretLeavesADraftTheKeys(t *testing.T) {
++	m, b := newQuestionChat(t)
++	m.textarea.SetValue("draft")
++	m = send(m, questionRequested("q1", secretQuestion()))
++	m, _ = press(m, keyOf('x'))
++	m = send(m, tea.PasteMsg{Content: " pasted"})
++
++	if got := m.textarea.Value(); !strings.Contains(got, "x") || !strings.Contains(got, "pasted") {
++		t.Fatalf("composer = %q", got)
++	}
++	if m.ask.form.input.Value() != "" || len(b.answered) != 0 {
++		t.Fatalf("field = %q, answers = %v", m.ask.form.input.Value(), b.answered)
++	}
++	if !strings.Contains(panelText(m), "send or clear the draft to answer") {
++		t.Errorf("panel = %q", panelText(m))
++	}
++}
++
++func TestQuestions_EmptyingTheComposerHoldsTheSecretsKeys(t *testing.T) {
++	for name, tc := range map[string]struct {
++		block func(*chatModel)
++		free  tea.KeyPressMsg
++	}{
++		"draft sent":   {func(m *chatModel) { m.textarea.SetValue("draft") }, keyOf(tea.KeyEnter)},
++		"draft erased": {func(m *chatModel) { m.textarea.SetValue("d") }, tea.KeyPressMsg{Code: tea.KeyBackspace}},
++		"prompt answered": {func(m *chatModel) {
++			m.pendingConfirm = &pendingConfirmation{}
++			m.textarea.SetValue("n")
++		}, keyOf(tea.KeyEnter)},
++	} {
++		t.Run(name, func(t *testing.T) {
++			m, b := newQuestionChat(t)
++			tc.block(&m)
++			m = send(m, questionRequested("q1", secretQuestion()))
++			m.ask.holdUntil = time.Time{}
++			m = send(m, tc.free)
++			if m.textarea.Value() != "" {
++				t.Fatalf("composer = %q", m.textarea.Value())
++			}
++
++			for _, msg := range []tea.Msg{keyOf('a'), tea.PasteMsg{Content: "for the draft"}, keyOf(tea.KeyEnter)} {
++				// About to lapse: each swallowed input has to restart it.
++				if time.Until(m.ask.holdUntil) <= 0 {
++					t.Fatal("keys not held")
++				}
++				m.ask.holdUntil = time.Now().Add(askKeyHold / 10)
++				m = send(m, msg)
++				if time.Until(m.ask.holdUntil) <= askKeyHold/2 {
++					t.Fatalf("hold not restarted by %v", msg)
++				}
++			}
++			if m.ask.form.input.Value() != "" || m.textarea.Value() != "" || len(b.answered)+len(b.skipped) != 0 {
++				t.Fatalf("field %q, composer %q, answers %v", m.ask.form.input.Value(), m.textarea.Value(), b.answered)
++			}
++
++			m, _ = press(m, typeText("s3cr3t")...)
++			m, cmd := press(m, keyOf(tea.KeyEnter))
++			finish(t, m, cmd)
++			if len(b.answered) != 1 || !reflect.DeepEqual(b.answered[0], map[string][]string{"key": {"s3cr3t"}}) {
++				t.Fatalf("answers = %v", b.answered)
++			}
++		})
++	}
++}
++
++func TestQuestions_PasteIsHeldWhenASecretAppears(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, questionRequested("q1", secretQuestion()), tea.PasteMsg{Content: "for the draft"})
++	if m.ask.form.input.Value() != "" || m.textarea.Value() != "" {
++		t.Fatalf("field %q, composer %q", m.ask.form.input.Value(), m.textarea.Value())
++	}
++}
++
++func TestQuestions_QueueBehindApproval(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m,
++		execRequest("e1", nil),
++		questionRequested("q1", choiceQuestion("target", false, "Staging", "Production")),
++	)
++	if shownID(m) != "e1" || len(m.askQueue) != 1 {
++		t.Fatalf("shown %q, queued %d", shownID(m), len(m.askQueue))
++	}
++	m, _ = answer(m, 'y')
++	if m.ask == nil || m.ask.requestID != "q1" {
++		t.Fatal("question not shown after the approval")
++	}
++}
++
++func TestQuestions_LongContentStaysReadable(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m.setSize(60, 24)
++	var labels []string
++	for i := range 30 {
++		labels = append(labels, fmt.Sprintf("choice-%02d", i))
++	}
++	question := choiceQuestion("many", false, labels...)
++	question["question"] = strings.Repeat("a long line of background\n", 20) + "the actual question?"
++	m = send(m, questionRequested("q1", question))
++
++	if !strings.Contains(transcriptText(m), "Question in full:") {
++		t.Error("long question not written to the transcript")
++	}
++	for range 20 {
++		m, _ = press(m, keyOf(tea.KeyDown))
++	}
++	panel := panelText(m)
++	for _, want := range []string{"lines hidden", "the actual question?", "› 21) choice-20", "more above", "more below"} {
++		if !strings.Contains(panel, want) {
++			t.Errorf("panel lacks %q:\n%s", want, panel)
++		}
++	}
++	if rows := strings.Count(panel, "\n") + 1; rows > 24 {
++		t.Errorf("panel is %d rows", rows)
++	}
++}
++
++func TestQuestions_ControlCharactersAreSpelledOut(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	question := choiceQuestion("a", false, "ok\x1b[2J", "No")
++	question["question"] = "Proceed?\u202e"
++	m = send(m, questionRequested("q1", question))
++	panel := panelText(m)
++	if !strings.Contains(panel, `ok\u{1b}[2J`) || !strings.Contains(panel, `Proceed?\u{202e}`) {
++		t.Errorf("panel = %q", panel)
++	}
++}
++
++func TestQuestions_RoutedToChatFromAnotherView(t *testing.T) {
++	for _, msg := range []tea.Msg{
++		questionRequested("q1", choiceQuestion("a", false, "One", "Two")),
++		questionResolved("q1", "answered"),
++		questionsLoadedMsg{},
++		formSentMsg{},
++		formPasteMsg{},
++	} {
++		if !isAskTraffic(msg) {
++			t.Errorf("%T not routed", msg)
++		}
++	}
++}
++
++func TestQuestions_ClipboardReadGoesToItsForm(t *testing.T) {
++	m, _ := newQuestionChat(t)
++	m = send(m, questionRequested("q1", secretQuestion()))
++	type clipboard string
++	form := m.ask.form
++	m = send(m, formPasteMsg{form: form, msg: clipboard("pasted")})
++	if form.input.Value() != "pasted" {
++		t.Errorf("field = %q", form.input.Value())
++	}
++	m = send(m, questionResolved("q1", "answered"), formPasteMsg{form: form, msg: clipboard("late")})
++	if strings.Contains(m.textarea.Value(), "late") {
++		t.Errorf("composer = %q", m.textarea.Value())
++	}
++}

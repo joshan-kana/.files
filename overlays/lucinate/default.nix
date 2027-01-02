@@ -28,6 +28,7 @@ in
           ../../patches/lucinate/openclaw-approvals.patch
           ../../patches/lucinate/openclaw-permission-modes.patch
           ../../patches/lucinate/slash-commands.patch
+          ../../patches/lucinate/openclaw-questions.patch
         ];
         ldflags = [
           "-s"
