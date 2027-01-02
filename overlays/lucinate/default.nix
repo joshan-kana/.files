@@ -27,6 +27,7 @@ in
           ../../patches/lucinate/history-truncation.patch
           ../../patches/lucinate/openclaw-approvals.patch
           ../../patches/lucinate/openclaw-permission-modes.patch
+          ../../patches/lucinate/slash-commands.patch
         ];
         ldflags = [
           "-s"

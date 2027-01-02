@@ -1,0 +1,2000 @@
+diff --git a/internal/backend/commands.go b/internal/backend/commands.go
+new file mode 100644
+index 0000000..de10946
+--- /dev/null
++++ b/internal/backend/commands.go
+@@ -0,0 +1,40 @@
++package backend
++
++import "context"
++
++// CommandBackend is implemented by backends that run slash commands of
++// their own, built in or registered by plugins. The TUI forwards the
++// ones it does not handle itself.
++type CommandBackend interface {
++	// Commands lists what the backend advertises for a session.
++	Commands(ctx context.Context, agentID, sessionKey string) ([]Command, error)
++
++	// RunCommand runs one command line, exactly as the user typed it.
++	// idempotencyKey becomes the run id of a reply that arrives as chat
++	// events.
++	RunCommand(ctx context.Context, sessionKey, line, idempotencyKey string) (*CommandResult, error)
++}
++
++// Command is one advertised slash command.
++type Command struct {
++	// Name is the command token including its leading slash.
++	Name string
++	// Aliases are further tokens that run the same command.
++	Aliases     []string
++	Description string
++}
++
++// CommandResult says how a command's reply reaches the client. When RunID
++// is set the reply arrives as chat events for that run and the other
++// fields are empty; otherwise the result is the whole reply.
++type CommandResult struct {
++	RunID string
++	// Notice is a side note shown ahead of the reply.
++	Notice string
++	// Output is the reply text.
++	Output string
++	// Prompt is a message to submit as a normal turn.
++	Prompt string
++	// Prefill is text to put in the composer for the user to edit.
++	Prefill string
++}
+diff --git a/internal/backend/hermes/commands.go b/internal/backend/hermes/commands.go
+new file mode 100644
+index 0000000..8d09422
+--- /dev/null
++++ b/internal/backend/hermes/commands.go
+@@ -0,0 +1,213 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"slices"
++	"strings"
++	"unicode"
++
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
++)
++
++// maxAliasHops bounds a chain of quick-command aliases.
++const maxAliasHops = 4
++
++// terminalOnlyCategory groups the commands Hermes's own TUI runs itself;
++// no gateway RPC answers them.
++const terminalOnlyCategory = "TUI"
++
++// commandCatalog is the part of commands.catalog this client reads.
++type commandCatalog struct {
++	// Pairs is [name, description] for every command, skills included.
++	Pairs [][]string `json:"pairs"`
++	// Canon maps a lower-cased name or alias to the canonical name.
++	Canon    map[string]string `json:"canon"`
++	Commands map[string]struct {
++		// SlashExec is false for a command only a client-local handler
++		// can run.
++		SlashExec *bool `json:"slash_exec"`
++	} `json:"commands"`
++	Categories []struct {
++		Name  string     `json:"name"`
++		Pairs [][]string `json:"pairs"`
++	} `json:"categories"`
++}
++
++// commandReply is the result of slash.exec and command.dispatch: plain
++// output, or a directive named by Type.
++type commandReply struct {
++	Output  string `json:"output"`
++	Warning string `json:"warning"`
++	Type    string `json:"type"`
++	Target  string `json:"target"`
++	Message string `json:"message"`
++	Notice  string `json:"notice"`
++}
++
++// Commands lists the gateway's catalogue: built-ins, quick commands,
++// plugin commands and skills.
++func (b *Backend) Commands(ctx context.Context, agentID, sessionKey string) ([]backend.Command, error) {
++	cli, err := b.client()
++	if err != nil {
++		return nil, err
++	}
++	// Scope the catalogue to the session without resuming one: listing
++	// must not change which session is attached.
++	params := map[string]string{}
++	profile := profileFor(agentID)
++	b.mu.Lock()
++	if sess, ok := b.sessions[sessionKey]; ok {
++		params["session_id"] = sess.live
++		if sess.profile != "" {
++			profile = sess.profile
++		}
++	}
++	b.mu.Unlock()
++	if profile != "" {
++		params["profile"] = profile
++	}
++	var res commandCatalog
++	if err := cli.Call(ctx, "commands.catalog", params, &res); err != nil {
++		return nil, commandError(err)
++	}
++	return res.commands(), nil
++}
++
++func (c commandCatalog) commands() []backend.Command {
++	skip := map[string]bool{}
++	for _, category := range c.Categories {
++		if category.Name != terminalOnlyCategory {
++			continue
++		}
++		for _, pair := range category.Pairs {
++			if len(pair) > 0 {
++				skip[pair[0]] = true
++			}
++		}
++	}
++	aliases := map[string][]string{}
++	for alias, name := range c.Canon {
++		if alias != strings.ToLower(name) {
++			aliases[name] = append(aliases[name], alias)
++		}
++	}
++	var out []backend.Command
++	for _, pair := range c.Pairs {
++		if len(pair) == 0 || skip[pair[0]] {
++			continue
++		}
++		name := pair[0]
++		if meta, ok := c.Commands[name]; ok && meta.SlashExec != nil && !*meta.SlashExec {
++			continue
++		}
++		command := backend.Command{Name: name, Aliases: aliases[name]}
++		slices.Sort(command.Aliases)
++		if len(pair) > 1 {
++			command.Description = pair[1]
++		}
++		out = append(out, command)
++	}
++	return out
++}
++
++// RunCommand runs one command line with slash.exec and follows whatever
++// directive the gateway answers with. The reply is returned inline, so the
++// idempotency key is unused.
++func (b *Backend) RunCommand(ctx context.Context, sessionKey, line, _ string) (*backend.CommandResult, error) {
++	sess, err := b.resolve(ctx, sessionKey)
++	if err != nil {
++		return nil, err
++	}
++	cli, err := b.client()
++	if err != nil {
++		return nil, err
++	}
++	for range maxAliasHops {
++		reply, err := execSlash(ctx, cli, sess, line)
++		if err != nil {
++			return nil, commandError(err)
++		}
++		if reply.Type != "alias" {
++			return reply.result()
++		}
++		target := strings.TrimPrefix(strings.TrimSpace(reply.Target), "/")
++		if target == "" {
++			return nil, fmt.Errorf("the gateway returned an alias with no target")
++		}
++		_, arg := splitCommandLine(line)
++		line = strings.TrimSpace("/" + target + " " + arg)
++	}
++	return nil, fmt.Errorf("command alias chain is too long")
++}
++
++// execSlash calls slash.exec, falling back to command.dispatch for the
++// commands a standalone dashboard refuses to run there (skills).
++func execSlash(ctx context.Context, cli *rpc.Client, sess *session, line string) (commandReply, error) {
++	params := map[string]string{"session_id": sess.live, "command": line}
++	if sess.profile != "" {
++		params["profile"] = sess.profile
++	}
++	var reply commandReply
++	err := cli.Call(ctx, "slash.exec", params, &reply)
++	var rpcErr *rpc.RPCError
++	if errors.As(err, &rpcErr) && rpcErr.Code == 4018 && strings.Contains(rpcErr.Message, "command.dispatch") {
++		name, arg := splitCommandLine(line)
++		delete(params, "command")
++		params["name"] = strings.TrimPrefix(name, "/")
++		params["arg"] = arg
++		err = cli.Call(ctx, "command.dispatch", params, &reply)
++	}
++	return reply, err
++}
++
++func (r commandReply) result() (*backend.CommandResult, error) {
++	result := &backend.CommandResult{Notice: ansi.Strip(strings.TrimSpace(strings.Join([]string{r.Notice, r.Warning}, "\n")))}
++	switch r.Type {
++	case "", "exec", "plugin":
++		result.Output = ansi.Strip(r.Output)
++	case "send", "skill":
++		if r.Message == "" {
++			return nil, fmt.Errorf("the gateway returned no prompt to submit")
++		}
++		result.Prompt = r.Message
++	case "prefill":
++		result.Prefill = r.Message
++	default:
++		return nil, fmt.Errorf("unsupported command reply %q", r.Type)
++	}
++	return result, nil
++}
++
++// splitCommandLine separates the command token from its arguments, which
++// are returned as typed.
++func splitCommandLine(line string) (name, arg string) {
++	i := strings.IndexFunc(line, unicode.IsSpace)
++	if i < 0 {
++		return line, ""
++	}
++	return line[:i], strings.TrimLeftFunc(line[i:], unicode.IsSpace)
++}
++
++// commandError adds the gateway's detail to a refusal, whose message alone
++// is only a reason code.
++func commandError(err error) error {
++	var rpcErr *rpc.RPCError
++	if !errors.As(err, &rpcErr) || len(rpcErr.Data) == 0 {
++		return err
++	}
++	var data struct {
++		Detail string `json:"detail"`
++	}
++	if json.Unmarshal(rpcErr.Data, &data) != nil || data.Detail == "" {
++		return err
++	}
++	return fmt.Errorf("%w: %s", err, data.Detail)
++}
++
++var _ backend.CommandBackend = (*Backend)(nil)
+diff --git a/internal/backend/hermes/commands_test.go b/internal/backend/hermes/commands_test.go
+new file mode 100644
+index 0000000..53b2b8e
+--- /dev/null
++++ b/internal/backend/hermes/commands_test.go
+@@ -0,0 +1,169 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"reflect"
++	"strings"
++	"testing"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++func commandTestBackend(t *testing.T) (*fakeGateway, *Backend, string) {
++	t.Helper()
++	g := newFakeGateway(t, "tok")
++	g.on("session.create", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"session_id": "live1", "stored_session_id": "stored1"})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	key, err := b.CreateSession(context.Background(), syntheticAgentID, "")
++	if err != nil {
++		t.Fatalf("CreateSession: %v", err)
++	}
++	return g, b, key
++}
++
++func (g *fakeGateway) fail(id uint64, code int, message string, data any) {
++	g.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message, "data": data}})
++}
++
++func callParams(t *testing.T, g *fakeGateway, method string) map[string]string {
++	t.Helper()
++	var params map[string]string
++	if err := json.Unmarshal(g.waitCall(method).Params, &params); err != nil {
++		t.Fatalf("decode %s params: %v", method, err)
++	}
++	return params
++}
++
++func TestCommandsReadsCatalogue(t *testing.T) {
++	g, b, key := commandTestBackend(t)
++	g.on("commands.catalog", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{
++			"pairs": [][]string{
++				{"/background", "Run in the background"},
++				{"/browser", "Client-side browser"},
++				{"/logs", "Show logs"},
++				{"/permission", "Show or set this session's permission mode"},
++				{"/review-pr", "A skill"},
++			},
++			"canon": map[string]string{
++				"/background": "/background", "/bg": "/background", "/btw": "/background",
++				"/permission": "/permission",
++			},
++			"commands": map[string]any{
++				"/background": map[string]any{"slash_exec": true},
++				"/browser":    map[string]any{"slash_exec": false},
++				"/permission": map[string]any{"argument_mode": "mixed"},
++			},
++			"categories": []map[string]any{{"name": "TUI", "pairs": [][]string{{"/logs", "Show logs"}}}},
++		})
++	})
++
++	got, err := b.Commands(context.Background(), syntheticAgentID, key)
++	if err != nil {
++		t.Fatalf("Commands: %v", err)
++	}
++	want := []backend.Command{
++		{Name: "/background", Aliases: []string{"/bg", "/btw"}, Description: "Run in the background"},
++		{Name: "/permission", Description: "Show or set this session's permission mode"},
++		{Name: "/review-pr", Description: "A skill"},
++	}
++	if !reflect.DeepEqual(got, want) {
++		t.Errorf("commands = %#v, want %#v", got, want)
++	}
++	if params := callParams(t, g, "commands.catalog"); params["session_id"] != "live1" {
++		t.Errorf("params = %v", params)
++	}
++}
++
++func TestRunCommandReplies(t *testing.T) {
++	tests := []struct {
++		name  string
++		reply map[string]any
++		want  backend.CommandResult
++	}{
++		{"output", map[string]any{"output": "Permission mode: read-only."}, backend.CommandResult{Output: "Permission mode: read-only."}},
++		{"plugin directive", map[string]any{"type": "exec", "output": "done"}, backend.CommandResult{Output: "done"}},
++		{"ansi and warning", map[string]any{"output": "\x1b[1mbold\x1b[0m", "warning": "careful"}, backend.CommandResult{Output: "bold", Notice: "careful"}},
++		{"skill", map[string]any{"type": "skill", "message": "expanded", "notice": "loading"}, backend.CommandResult{Prompt: "expanded", Notice: "loading"}},
++		{"send", map[string]any{"type": "send", "message": "queued prompt"}, backend.CommandResult{Prompt: "queued prompt"}},
++		{"prefill", map[string]any{"type": "prefill", "message": "edit me"}, backend.CommandResult{Prefill: "edit me"}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			g, b, key := commandTestBackend(t)
++			g.on("slash.exec", func(id uint64, _ json.RawMessage) { g.respond(id, tt.reply) })
++			got, err := b.RunCommand(context.Background(), key, "/Permission s /Some/Dir", "run-1")
++			if err != nil {
++				t.Fatalf("RunCommand: %v", err)
++			}
++			if !reflect.DeepEqual(*got, tt.want) {
++				t.Errorf("result = %#v, want %#v", *got, tt.want)
++			}
++			params := callParams(t, g, "slash.exec")
++			if params["command"] != "/Permission s /Some/Dir" || params["session_id"] != "live1" {
++				t.Errorf("params = %v", params)
++			}
++		})
++	}
++}
++
++func TestRunCommandFallsBackToDispatchForSkills(t *testing.T) {
++	g, b, key := commandTestBackend(t)
++	g.on("slash.exec", func(id uint64, _ json.RawMessage) {
++		g.fail(id, 4018, "skill command: use command.dispatch for /review-pr", nil)
++	})
++	g.on("command.dispatch", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"type": "skill", "message": "expanded"})
++	})
++
++	got, err := b.RunCommand(context.Background(), key, "/review-pr  Fix The Bug", "run-1")
++	if err != nil {
++		t.Fatalf("RunCommand: %v", err)
++	}
++	if got.Prompt != "expanded" {
++		t.Errorf("result = %#v", got)
++	}
++	params := callParams(t, g, "command.dispatch")
++	if params["name"] != "review-pr" || params["arg"] != "Fix The Bug" {
++		t.Errorf("params = %v", params)
++	}
++}
++
++func TestRunCommandFollowsAlias(t *testing.T) {
++	g, b, key := commandTestBackend(t)
++	g.on("slash.exec", func(id uint64, raw json.RawMessage) {
++		if strings.Contains(string(raw), `"/pp `) {
++			g.respond(id, map[string]any{"type": "alias", "target": "/permission"})
++			return
++		}
++		g.respond(id, map[string]any{"output": "ok"})
++	})
++
++	got, err := b.RunCommand(context.Background(), key, "/pp Status", "run-1")
++	if err != nil {
++		t.Fatalf("RunCommand: %v", err)
++	}
++	if got.Output != "ok" {
++		t.Errorf("result = %#v", got)
++	}
++	callParams(t, g, "slash.exec")
++	if params := callParams(t, g, "slash.exec"); params["command"] != "/permission Status" {
++		t.Errorf("params = %v", params)
++	}
++}
++
++func TestRunCommandRefusalShowsDetail(t *testing.T) {
++	g, b, key := commandTestBackend(t)
++	g.on("slash.exec", func(id uint64, _ json.RawMessage) {
++		g.fail(id, 4001, "unsupported_command", map[string]any{"reason": "unsupported_command", "detail": "Run it in a terminal."})
++	})
++
++	_, err := b.RunCommand(context.Background(), key, "/backup", "run-1")
++	if err == nil || !strings.Contains(err.Error(), "unsupported_command") || !strings.Contains(err.Error(), "Run it in a terminal.") {
++		t.Errorf("error = %v", err)
++	}
++}
+diff --git a/internal/backend/hermes/rpc/client.go b/internal/backend/hermes/rpc/client.go
+index b4a2b60..88d4b37 100644
+--- a/internal/backend/hermes/rpc/client.go
++++ b/internal/backend/hermes/rpc/client.go
+@@ -48,6 +48,8 @@ func (e *UpgradeError) Error() string {
+ type RPCError struct {
+ 	Code    int    `json:"code"`
+ 	Message string `json:"message"`
++	// Data carries the gateway's structured detail, when it sends any.
++	Data json.RawMessage `json:"data,omitempty"`
+ }
+ 
+ func (e *RPCError) Error() string {
+diff --git a/internal/backend/openclaw/commands.go b/internal/backend/openclaw/commands.go
+new file mode 100644
+index 0000000..7314537
+--- /dev/null
++++ b/internal/backend/openclaw/commands.go
+@@ -0,0 +1,50 @@
++package openclaw
++
++import (
++	"context"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// Commands lists the agent's text commands, including those registered by
++// plugins and skills.
++func (b *Backend) Commands(ctx context.Context, agentID, sessionKey string) ([]backend.Command, error) {
++	result, err := b.client.CommandsList(ctx, agentID)
++	if err != nil {
++		return nil, err
++	}
++	out := make([]backend.Command, 0, len(result.Commands))
++	for _, entry := range result.Commands {
++		names := entry.TextAliases
++		if len(names) == 0 {
++			if entry.Name == "" {
++				continue
++			}
++			names = []string{"/" + entry.Name}
++		}
++		out = append(out, backend.Command{
++			Name:        names[0],
++			Aliases:     names[1:],
++			Description: entry.Description,
++		})
++	}
++	return out, nil
++}
++
++// RunCommand sends the line as chat text, which is how the gateway runs
++// commands. It bypasses ChatSend because the skill catalogue prefixed to
++// a session's first message would stop the text being a command.
++func (b *Backend) RunCommand(ctx context.Context, sessionKey, line, idempotencyKey string) (*backend.CommandResult, error) {
++	result, err := b.client.ChatSend(ctx, sessionKey, line, idempotencyKey)
++	if err != nil {
++		return nil, err
++	}
++	// Only a stop command is answered in the acknowledgement itself,
++	// which names the runs it aborted instead of starting one.
++	if result.RunID == "" {
++		return &backend.CommandResult{Output: "Stop requested."}, nil
++	}
++	return &backend.CommandResult{RunID: result.RunID}, nil
++}
++
++var _ backend.CommandBackend = (*Backend)(nil)
+diff --git a/internal/backend/openclaw/commands_test.go b/internal/backend/openclaw/commands_test.go
+new file mode 100644
+index 0000000..36b5f88
+--- /dev/null
++++ b/internal/backend/openclaw/commands_test.go
+@@ -0,0 +1,152 @@
++package openclaw
++
++import (
++	"context"
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/a3tai/openclaw-go/identity"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/gorilla/websocket"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++// newCommandTestBackend connects a backend to a fake gateway that answers
++// every request with respond and records what it was asked.
++func newCommandTestBackend(t *testing.T, respond func(method string, params json.RawMessage) any) (*Backend, <-chan protocol.Request) {
++	t.Helper()
++	requests := make(chan protocol.Request, 8)
++	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		conn, err := upgrader.Upgrade(w, r, nil)
++		if err != nil {
++			t.Errorf("upgrade: %v", err)
++			return
++		}
++		defer conn.Close()
++
++		challenge, _ := protocol.MarshalEvent("connect.challenge", protocol.ConnectChallenge{Nonce: "n", Ts: time.Now().UnixMilli()})
++		_ = conn.WriteMessage(websocket.TextMessage, challenge)
++		for connected := false; ; {
++			_, message, err := conn.ReadMessage()
++			if err != nil {
++				return
++			}
++			var request protocol.Request
++			if err := json.Unmarshal(message, &request); err != nil {
++				t.Errorf("decode request: %v", err)
++				return
++			}
++			var payload any
++			if !connected {
++				connected = true
++				payload = protocol.HelloOK{Type: "hello-ok", Protocol: protocol.ProtocolVersion, Policy: protocol.HelloPolicy{TickIntervalMs: 15000}}
++			} else {
++				requests <- request
++				payload = respond(request.Method, request.Params)
++			}
++			data, _ := protocol.MarshalResponse(request.ID, payload)
++			_ = conn.WriteMessage(websocket.TextMessage, data)
++		}
++	}))
++	t.Cleanup(srv.Close)
++
++	store, err := identity.NewStore(t.TempDir())
++	if err != nil {
++		t.Fatalf("identity.NewStore: %v", err)
++	}
++	if _, err := store.LoadOrGenerate(); err != nil {
++		t.Fatalf("LoadOrGenerate: %v", err)
++	}
++	if err := store.SaveDeviceToken("preset-token"); err != nil {
++		t.Fatalf("SaveDeviceToken: %v", err)
++	}
++	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/"
++	gatewayClient := client.NewWithIdentityStore(&config.Config{GatewayURL: srv.URL, WSURL: wsURL}, store)
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	t.Cleanup(cancel)
++	if err := gatewayClient.Connect(ctx); err != nil {
++		t.Fatalf("Connect: %v", err)
++	}
++	t.Cleanup(func() { _ = gatewayClient.Close() })
++	return New(gatewayClient), requests
++}
++
++func TestCommandsListsTextAliases(t *testing.T) {
++	b, requests := newCommandTestBackend(t, func(string, json.RawMessage) any {
++		return map[string]any{"commands": []map[string]any{
++			{"name": "think", "textAliases": []string{"/think", "/t"}, "description": "Set thinking", "source": "native"},
++			{"name": "policy", "textAliases": []string{"/policy"}, "description": "Approvals", "source": "plugin"},
++			{"name": "bare", "description": "No aliases", "source": "native"},
++		}}
++	})
++
++	got, err := b.Commands(context.Background(), "main", "agent:main:main")
++	if err != nil {
++		t.Fatalf("Commands: %v", err)
++	}
++	want := []backend.Command{
++		{Name: "/think", Aliases: []string{"/t"}, Description: "Set thinking"},
++		{Name: "/policy", Aliases: []string{}, Description: "Approvals"},
++		{Name: "/bare", Aliases: []string{}, Description: "No aliases"},
++	}
++	if !reflect.DeepEqual(got, want) {
++		t.Errorf("commands = %#v, want %#v", got, want)
++	}
++
++	request := <-requests
++	if request.Method != "commands.list" {
++		t.Fatalf("method = %q", request.Method)
++	}
++	var params map[string]any
++	_ = json.Unmarshal(request.Params, &params)
++	if params["agentId"] != "main" || params["scope"] != "text" {
++		t.Errorf("params = %v", params)
++	}
++}
++
++func TestRunCommandSendsLineVerbatim(t *testing.T) {
++	b, requests := newCommandTestBackend(t, func(string, json.RawMessage) any {
++		return map[string]any{"runId": "run-1", "status": "started"}
++	})
++	skills := []backend.SkillCatalogEntry{{Name: "review", Description: "Code review"}}
++
++	got, err := b.RunCommand(context.Background(), "agent:main:main", "/Policy s /Some/Dir", "run-1")
++	if err != nil {
++		t.Fatalf("RunCommand: %v", err)
++	}
++	if got.RunID != "run-1" || got.Output != "" {
++		t.Errorf("result = %#v", got)
++	}
++
++	request := <-requests
++	var params protocol.ChatSendParams
++	_ = json.Unmarshal(request.Params, &params)
++	if request.Method != "chat.send" || params.Message != "/Policy s /Some/Dir" || params.IdempotencyKey != "run-1" {
++		t.Errorf("request = %s %s", request.Method, request.Params)
++	}
++	if catalog := b.takePendingCatalog("agent:main:main", skills); catalog == "" {
++		t.Error("a command must leave the skill catalogue for the first message")
++	}
++}
++
++func TestRunCommandStopAnsweredInAcknowledgement(t *testing.T) {
++	b, _ := newCommandTestBackend(t, func(string, json.RawMessage) any {
++		return map[string]any{"ok": true, "aborted": false, "runIds": []string{}}
++	})
++	got, err := b.RunCommand(context.Background(), "main", "/stop", "run-1")
++	if err != nil {
++		t.Fatalf("RunCommand: %v", err)
++	}
++	if got.RunID != "" || got.Output == "" {
++		t.Errorf("expected an inline reply, got %#v", got)
++	}
++}
+diff --git a/internal/client/client.go b/internal/client/client.go
+index a182a9c..44a59c4 100644
+--- a/internal/client/client.go
++++ b/internal/client/client.go
+@@ -643,6 +643,23 @@ func (c *Client) ModelsList(ctx context.Context) (*protocol.ModelsListResult, er
+ 	return gw.ModelsList(ctx)
+ }
+ 
++// CommandsList returns the agent's slash commands, named by their text
++// aliases.
++func (c *Client) CommandsList(ctx context.Context, agentID string) (*protocol.CommandsListResult, error) {
++	gw, ctx, cancel, err := c.rpc(ctx)
++	if err != nil {
++		return nil, err
++	}
++	defer cancel()
++	scope := "text"
++	includeArgs := false
++	params := protocol.CommandsListParams{Scope: &scope, IncludeArgs: &includeArgs}
++	if agentID != "" {
++		params.AgentID = &agentID
++	}
++	return gw.CommandsList(ctx, params)
++}
++
+ // SessionPatchModel changes the model for a session.
+ func (c *Client) SessionPatchModel(ctx context.Context, sessionKey, modelID string) error {
+ 	gw, ctx, cancel, err := c.rpc(ctx)
+diff --git a/internal/tui/app.go b/internal/tui/app.go
+index b9d2df0..8aff94b 100644
+--- a/internal/tui/app.go
++++ b/internal/tui/app.go
+@@ -884,6 +884,13 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+ 		m.chatModel, cmd = m.chatModel.Update(msg)
+ 		return m, cmd
+ 
++	case backendCommandsMsg, backendCommandResultMsg:
++		// Forward to the chat model regardless of which view is active:
++		// a command started before an overlay opened must still settle.
++		var cmd tea.Cmd
++		m.chatModel, cmd = m.chatModel.Update(msg)
++		return m, cmd
++
+ 	case showCronsMsg:
+ 		cron, ok := m.backend.(backend.CronBackend)
+ 		if !ok {
+diff --git a/internal/tui/backendcommands.go b/internal/tui/backendcommands.go
+new file mode 100644
+index 0000000..d921179
+--- /dev/null
++++ b/internal/tui/backendcommands.go
+@@ -0,0 +1,393 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"log/slog"
++	"slices"
++	"strings"
++	"time"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// Slash commands the backend provides: listing them, forwarding the ones
++// the user types, and settling each reply however it arrives.
++
++const (
++	// backendCommandTimeout bounds a command whose reply comes back in the
++	// RPC itself; some, such as a context compression, take minutes.
++	backendCommandTimeout = 10 * time.Minute
++	// backendCommandListTimeout bounds reading the catalogue, which input
++	// can be waiting on.
++	backendCommandListTimeout = 30 * time.Second
++)
++
++// eventChatSideResult carries the answer to a side question, which the
++// gateway keeps out of the run's final chat event.
++const eventChatSideResult = "chat.side_result"
++
++// pendingBackendCommand is a forwarded command still awaiting its reply.
++type pendingBackendCommand struct {
++	line string
++	// id matches the RPC result to this command.
++	id string
++	// runID matches chat events. It is set before the command is sent,
++	// because the terminal event can be processed before the
++	// acknowledgement.
++	runID string
++	// streamed is set once the run produced a delta, after which the turn
++	// finalises like any other.
++	streamed bool
++	cancel   context.CancelFunc
++}
++
++// backendCommandsMsg delivers a catalogue listing. line is the input
++// waiting on it, or "" for a background load.
++type backendCommandsMsg struct {
++	sessionKey string
++	line       string
++	commands   []backend.Command
++	err        error
++}
++
++// backendCommandResultMsg delivers what RunCommand returned.
++type backendCommandResultMsg struct {
++	id     string
++	result *backend.CommandResult
++	err    error
++}
++
++// commandToken is the lower-cased first word of a command line.
++func commandToken(line string) string {
++	fields := strings.Fields(line)
++	if len(fields) == 0 {
++		return ""
++	}
++	return strings.ToLower(fields[0])
++}
++
++// ownsSlashToken reports whether a built-in or local skill claims token,
++// which keeps the backend's command of the same name out of reach.
++func (m *chatModel) ownsSlashToken(token string) bool {
++	token = strings.ToLower(token)
++	if slices.Contains(slashCommands, token) {
++		return true
++	}
++	return slices.ContainsFunc(m.skills, func(s agentSkill) bool {
++		return strings.EqualFold("/"+s.Name, token)
++	})
++}
++
++// hasBackendCommand reports whether token names, or aliases, a command the
++// backend advertises.
++func (m *chatModel) hasBackendCommand(token string) bool {
++	if m.ownsSlashToken(token) {
++		return false
++	}
++	matches := func(name string) bool { return strings.EqualFold(name, token) }
++	return slices.ContainsFunc(m.backendCommands, func(c backend.Command) bool {
++		return matches(c.Name) || slices.ContainsFunc(c.Aliases, matches)
++	})
++}
++
++// listedBackendCommands returns the advertised commands whose names no
++// built-in or local skill claims.
++func (m *chatModel) listedBackendCommands() []backend.Command {
++	var out []backend.Command
++	seen := map[string]bool{}
++	for _, c := range m.backendCommands {
++		name := strings.ToLower(c.Name)
++		if seen[name] || m.ownsSlashToken(name) {
++			continue
++		}
++		seen[name] = true
++		out = append(out, c)
++	}
++	return out
++}
++
++// matchingBackendCommands returns the completion candidates for prefix.
++func (m *chatModel) matchingBackendCommands(prefix string) []string {
++	lower := strings.ToLower(prefix)
++	var out []string
++	for _, c := range m.listedBackendCommands() {
++		if name := strings.ToLower(c.Name); strings.HasPrefix(name, lower) {
++			out = append(out, name)
++		}
++	}
++	return out
++}
++
++// backendCommandHelp is the /help section listing the backend's commands.
++func (m *chatModel) backendCommandHelp() string {
++	commands := m.listedBackendCommands()
++	if len(commands) == 0 {
++		return ""
++	}
++	var b strings.Builder
++	b.WriteString("\n\nBackend commands:")
++	for _, c := range commands {
++		b.WriteString("\n" + c.Name)
++		if description := strings.Join(strings.Fields(c.Description), " "); description != "" {
++			b.WriteString(" — " + description)
++		}
++	}
++	return b.String()
++}
++
++// loadBackendCommands reads the catalogue. It is a nil cmd on backends
++// without commands of their own.
++func (m chatModel) loadBackendCommands(line string) tea.Cmd {
++	b, ok := m.backend.(backend.CommandBackend)
++	if !ok {
++		return nil
++	}
++	agentID, sessionKey := m.agentID, m.sessionKey
++	return func() tea.Msg {
++		ctx, cancel := context.WithTimeout(context.Background(), backendCommandListTimeout)
++		defer cancel()
++		commands, err := b.Commands(ctx, agentID, sessionKey)
++		return backendCommandsMsg{sessionKey: sessionKey, line: line, commands: commands, err: err}
++	}
++}
++
++// handleBackendCommands stores a listing and, when input was waiting on
++// it, forwards that input or reports it unknown.
++func (m *chatModel) handleBackendCommands(msg backendCommandsMsg) tea.Cmd {
++	if msg.sessionKey != m.sessionKey {
++		return nil
++	}
++	if msg.err != nil {
++		slog.Debug("list backend commands failed", "err", msg.err)
++	} else {
++		m.backendCommands = msg.commands
++	}
++	if msg.line == "" {
++		return nil
++	}
++	token := commandToken(msg.line)
++	if m.hasBackendCommand(token) {
++		return m.submitBackendCommand(msg.line)
++	}
++	errMsg := fmt.Sprintf("unknown command: %s (try /help)", token)
++	if msg.err != nil {
++		errMsg += fmt.Sprintf("\ncould not list backend commands: %v", msg.err)
++	}
++	m.appendMessage(chatMessage{role: "system", errMsg: errMsg})
++	m.updateViewport()
++	return nil
++}
++
++// submitBackendCommand forwards line now, or queues it behind the running
++// turn.
++func (m *chatModel) submitBackendCommand(line string) tea.Cmd {
++	if m.sending {
++		m.pendingMessages = append(m.pendingMessages, line)
++		m.applyLayout()
++		m.updateViewport()
++		m.viewport.GotoBottom()
++		return nil
++	}
++	return m.startBackendCommand(line)
++}
++
++// startBackendCommand shows the typed line with a pending reply and sends
++// it to the backend.
++func (m *chatModel) startBackendCommand(line string) tea.Cmd {
++	b, ok := m.backend.(backend.CommandBackend)
++	if !ok {
++		return nil
++	}
++	m.appendMessage(chatMessage{role: "user", content: line})
++	m.resetToolActivity()
++	m.appendMessage(chatMessage{role: "assistant", streaming: true, awaitingDelta: true})
++	m.sending = true
++	m.updateViewport()
++	m.viewport.GotoBottom()
++
++	id := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
++	ctx, cancel := context.WithTimeout(context.Background(), backendCommandTimeout)
++	m.command = &pendingBackendCommand{line: line, id: id, runID: id, cancel: cancel}
++	sessionKey := m.sessionKey
++	run := func() tea.Msg {
++		defer cancel()
++		result, err := b.RunCommand(ctx, sessionKey, line, id)
++		return backendCommandResultMsg{id: id, result: result, err: err}
++	}
++	return tea.Batch(run, m.ensureSpinnerTicking())
++}
++
++// handleBackendCommandResult applies what RunCommand returned: either the
++// run whose events carry the reply, or the reply itself.
++func (m *chatModel) handleBackendCommandResult(msg backendCommandResultMsg) tea.Cmd {
++	// A command already settled by its events, or cancelled, has nothing
++	// left to apply.
++	if m.command == nil || m.command.id != msg.id {
++		return nil
++	}
++	if msg.err != nil {
++		m.replaceCommandPlaceholder(chatMessage{
++			role:   "system",
++			errMsg: fmt.Sprintf("%s failed: %v", commandToken(m.command.line), msg.err),
++		})
++		return m.settleBackendCommand()
++	}
++	result := msg.result
++	if result.RunID != "" {
++		m.runID = result.RunID
++		m.command.runID = result.RunID
++		return nil
++	}
++
++	var rows []chatMessage
++	if result.Notice != "" {
++		rows = append(rows, chatMessage{role: "system", content: result.Notice})
++	}
++	switch {
++	case result.Prompt != "":
++		// The command becomes an ordinary turn under the typed line.
++		m.command = nil
++		m.replaceCommandPlaceholder(append(rows, chatMessage{role: "assistant", streaming: true, awaitingDelta: true})...)
++		m.updateViewport()
++		return tea.Batch(m.sendMessage(result.Prompt), m.ensureSpinnerTicking())
++	case result.Prefill != "":
++		if m.textarea.Value() == "" {
++			setTextareaToValueWithCursor(&m.textarea, result.Prefill, len(result.Prefill))
++		} else {
++			rows = append(rows, chatMessage{role: "system", content: result.Prefill})
++		}
++	case result.Output != "":
++		rows = append(rows, chatMessage{role: "system", content: result.Output})
++	case result.Notice == "":
++		rows = append(rows, chatMessage{role: "system", content: "(no output)"})
++	}
++	m.replaceCommandPlaceholder(rows...)
++	return m.settleBackendCommand()
++}
++
++// handleBackendCommandEvent settles a command from the terminal chat event
++// of a run that streamed nothing. handled is false for every other event,
++// which takes the ordinary turn path.
++func (m *chatModel) handleBackendCommandEvent(ev protocol.ChatEvent) (handled bool, cmd tea.Cmd) {
++	if m.command == nil || m.command.streamed || ev.RunID != m.command.runID {
++		return false, nil
++	}
++	var reply chatMessage
++	switch ev.State {
++	case "final":
++		text := extractTextFromMessage(ev.Message)
++		if text == "" {
++			// The run is left open: a side result can follow its final,
++			// and should the gateway stream under it after all, that
++			// reply is still shown.
++			m.replaceCommandPlaceholder(chatMessage{role: "system", content: "(no reply)", emptyRunID: ev.RunID})
++			return true, m.settleBackendCommand()
++		}
++		reply = chatMessage{role: "assistant", content: text}
++		m.finalisedRuns.add(ev.RunID)
++	case "error":
++		errMsg := ev.ErrorMessage
++		if errMsg == "" {
++			errMsg = "gateway returned an error"
++		}
++		reply = chatMessage{role: "system", errMsg: errMsg}
++		m.finalisedRuns.add(ev.RunID)
++	case "aborted":
++		reply = chatMessage{role: "system", content: "[aborted]"}
++		m.finalisedRuns.add(ev.RunID)
++	default:
++		return false, nil
++	}
++	m.replaceCommandPlaceholder(reply)
++	return true, m.settleBackendCommand()
++}
++
++// handleSideResult shows the answer of a forwarded side question. The
++// run's own final event carries no message and can arrive on either side
++// of this one.
++func (m *chatModel) handleSideResult(ev protocol.Event) tea.Cmd {
++	var side struct {
++		RunID   string `json:"runId"`
++		Text    string `json:"text"`
++		IsError bool   `json:"isError"`
++	}
++	if err := json.Unmarshal(ev.Payload, &side); err != nil {
++		slog.Debug("side result parse error", "err", err)
++		return nil
++	}
++	reply := chatMessage{role: "assistant", content: side.Text}
++	if side.IsError {
++		reply = chatMessage{role: "system", errMsg: side.Text}
++	}
++	if m.command != nil && side.RunID == m.command.runID {
++		m.finalisedRuns.add(side.RunID)
++		m.replaceCommandPlaceholder(reply)
++		return m.settleBackendCommand()
++	}
++	for i := len(m.messages) - 1; i >= 0; i-- {
++		if side.RunID != "" && m.messages[i].emptyRunID == side.RunID {
++			reply.gen = m.messages[i].gen
++			m.messages[i] = reply
++			m.updateViewport()
++			break
++		}
++	}
++	return nil
++}
++
++// settleBackendCommand ends the pending command and moves on to whatever
++// is queued. History is deliberately not refreshed: a gateway can send
++// the requester private text live and keep a redacted copy, which would
++// replace the reply before it has been read.
++func (m *chatModel) settleBackendCommand() tea.Cmd {
++	m.command = nil
++	m.runID = ""
++	m.bumpGen()
++	// A command can change the model or compact the session.
++	cmds := []tea.Cmd{m.loadStats(), m.loadContextUsage()}
++	if cmd := m.drainQueueSkipRefresh(); cmd != nil {
++		cmds = append(cmds, cmd)
++	}
++	if !m.sending {
++		if cmd := m.maybeAdvanceRoutine(); cmd != nil {
++			cmds = append(cmds, cmd)
++		}
++	}
++	m.applyLayout()
++	m.updateViewport()
++	return tea.Batch(cmds...)
++}
++
++// abandonBackendCommand forgets a pending command without waiting for it.
++func (m *chatModel) abandonBackendCommand(rows ...chatMessage) {
++	if m.command == nil {
++		return
++	}
++	m.command.cancel()
++	m.finalisedRuns.add(m.command.runID)
++	m.replaceCommandPlaceholder(rows...)
++	m.command = nil
++}
++
++// replaceCommandPlaceholder swaps the pending reply for rows. It searches
++// backwards because commands handled locally may have added rows after it.
++func (m *chatModel) replaceCommandPlaceholder(rows ...chatMessage) {
++	for i := len(m.messages) - 1; i >= 0; i-- {
++		row := m.messages[i]
++		if row.role == "assistant" && row.streaming && row.awaitingDelta {
++			for j := range rows {
++				rows[j].gen = row.gen
++			}
++			m.messages = slices.Replace(m.messages, i, i+1, rows...)
++			return
++		}
++	}
++	for _, row := range rows {
++		m.appendMessage(row)
++	}
++}
+diff --git a/internal/tui/backendcommands_test.go b/internal/tui/backendcommands_test.go
+new file mode 100644
+index 0000000..5555af8
+--- /dev/null
++++ b/internal/tui/backendcommands_test.go
+@@ -0,0 +1,599 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"slices"
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++// commandBackend is a fakeBackend with slash commands of its own.
++type commandBackend struct {
++	*fakeBackend
++	commands []backend.Command
++	listErr  error
++	lists    int
++
++	// ran records each forwarded line; reply answers it, defaulting to
++	// the run-id shape a gateway that streams events returns.
++	ran    []string
++	runIDs []string
++	reply  *backend.CommandResult
++	runErr error
++
++	sent []string
++}
++
++func (b *commandBackend) Commands(context.Context, string, string) ([]backend.Command, error) {
++	b.lists++
++	return b.commands, b.listErr
++}
++
++func (b *commandBackend) RunCommand(_ context.Context, _, line, id string) (*backend.CommandResult, error) {
++	b.ran = append(b.ran, line)
++	b.runIDs = append(b.runIDs, id)
++	if b.runErr != nil {
++		return nil, b.runErr
++	}
++	if b.reply != nil {
++		return b.reply, nil
++	}
++	return &backend.CommandResult{RunID: id}, nil
++}
++
++func (b *commandBackend) ChatSend(_ context.Context, _ string, params backend.ChatSendParams) (*protocol.ChatSendResult, error) {
++	b.sent = append(b.sent, params.Message)
++	return &protocol.ChatSendResult{RunID: "turn-run"}, nil
++}
++
++func newCommandBackend() *commandBackend {
++	return &commandBackend{
++		fakeBackend: newFakeBackend(),
++		commands: []backend.Command{
++			{Name: "/policy", Description: "Current-chat approvals,\nScratch and access level"},
++			{Name: "/permission", Aliases: []string{"/perm"}, Description: "Session permission mode"},
++			{Name: "/reset", Description: "Gateway reset"},
++			{Name: "/review", Description: "Gateway review"},
++		},
++	}
++}
++
++func newCommandChatModel(t *testing.T, b backend.Backend, initialMessage string) chatModel {
++	t.Helper()
++	m := newChatModel(b, "main", "agent-1", "Agent", "model", config.Preferences{}, false, "test", initialMessage, false)
++	m.setSize(100, 40)
++	m.historyLoading = false
++	if cb, ok := b.(*commandBackend); ok {
++		m.backendCommands = cb.commands
++	}
++	return m
++}
++
++// runCmds executes a command tree and returns the messages the chat model
++// would receive from it, leaving out the spinner's own ticks.
++func runCmds(cmd tea.Cmd) []tea.Msg {
++	if cmd == nil {
++		return nil
++	}
++	switch msg := cmd().(type) {
++	case tea.BatchMsg:
++		var out []tea.Msg
++		for _, c := range msg {
++			out = append(out, runCmds(c)...)
++		}
++		return out
++	case nil, spinnerTickMsg:
++		return nil
++	default:
++		return []tea.Msg{msg}
++	}
++}
++
++// pump feeds the command-related results of cmd back into the model.
++func pump(m chatModel, cmd tea.Cmd) chatModel {
++	for _, msg := range runCmds(cmd) {
++		switch msg.(type) {
++		case backendCommandsMsg, backendCommandResultMsg, chatSentMsg:
++			var next tea.Cmd
++			m, next = m.Update(msg)
++			m = pump(m, next)
++		}
++	}
++	return m
++}
++
++func submitLine(m chatModel, text string) (chatModel, tea.Cmd) {
++	m.textarea.SetValue(text)
++	return m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
++}
++
++func deliver(m chatModel, ev protocol.Event) (chatModel, tea.Cmd) {
++	return m.Update(GatewayEventMsg(ev))
++}
++
++func finalMessage(text string) json.RawMessage {
++	raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": []map[string]string{{"type": "text", "text": text}}})
++	return raw
++}
++
++func transcript(m chatModel) string {
++	var b strings.Builder
++	for _, msg := range m.messages {
++		b.WriteString(msg.role + ": " + msg.content + msg.errMsg)
++		if msg.streaming {
++			b.WriteString(" (pending)")
++		}
++		b.WriteString("\n")
++	}
++	return b.String()
++}
++
++func assertTranscript(t *testing.T, m chatModel, want string) {
++	t.Helper()
++	if got := transcript(m); got != want {
++		t.Errorf("transcript:\n%s\nwant:\n%s", got, want)
++	}
++}
++
++func TestBackendCommand_ForwardedVerbatimAndSettledByDeltaLessFinal(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/Policy s /Some/Dir With Space")
++	if !m.sending {
++		t.Fatal("expected the command to be pending")
++	}
++	m = pump(m, cmd)
++	if len(b.ran) != 1 || b.ran[0] != "/Policy s /Some/Dir With Space" {
++		t.Fatalf("forwarded %q", b.ran)
++	}
++
++	m, _ = deliver(m, makeChatEvent("final", b.runIDs[0], 1, finalMessage("Scratch active.\nUse /policy n.")))
++
++	assertTranscript(t, m, "user: /Policy s /Some/Dir With Space\nassistant: Scratch active.\nUse /policy n.\n")
++	if m.sending || m.command != nil || m.runID != "" {
++		t.Errorf("command did not settle: sending=%v command=%v runID=%q", m.sending, m.command, m.runID)
++	}
++	if m.hasStreamingMessage() {
++		t.Error("spinner would keep running")
++	}
++}
++
++func TestBackendCommand_EventBeforeAcknowledgement(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++
++	m, _ = deliver(m, makeChatEvent("final", m.command.runID, 1, finalMessage("Policy: block.")))
++	m = pump(m, cmd) // the late acknowledgement
++
++	assertTranscript(t, m, "user: /policy\nassistant: Policy: block.\n")
++	if m.sending || m.runID != "" {
++		t.Errorf("late acknowledgement reopened the turn: sending=%v runID=%q", m.sending, m.runID)
++	}
++}
++
++func TestBackendCommand_FinalWithoutMessage(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++
++	m, _ = deliver(m, makeChatEvent("final", b.runIDs[0], 1, nil))
++
++	assertTranscript(t, m, "user: /policy\nsystem: (no reply)\n")
++	if m.sending {
++		t.Error("still sending")
++	}
++}
++
++func TestBackendCommand_OtherRunsFinalIgnored(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++
++	m, _ = deliver(m, makeChatEvent("final", "someone-else", 1, nil))
++
++	if !m.sending || m.command == nil {
++		t.Error("another run's final must not settle the command")
++	}
++}
++
++func TestBackendCommand_StreamedRunFinalisesAsATurn(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++
++	m, _ = deliver(m, makeChatEvent("delta", b.runIDs[0], 1, json.RawMessage(`"Working"`)))
++	m, refresh := deliver(m, makeChatEvent("final", b.runIDs[0], 2, finalMessage("Working")))
++
++	assertTranscript(t, m, "user: /policy\nassistant: Working\n")
++	if m.command != nil {
++		t.Error("command left pending")
++	}
++	refreshed := slices.ContainsFunc(runCmds(refresh), func(msg tea.Msg) bool {
++		_, ok := msg.(historyRefreshMsg)
++		return ok
++	})
++	if !refreshed {
++		t.Error("a streamed command turn must refresh history like any turn")
++	}
++}
++
++func TestBackendCommand_DeltaLessReplyDoesNotRefreshHistory(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++
++	_, after := deliver(m, makeChatEvent("final", b.runIDs[0], 1, finalMessage("private code")))
++
++	for _, msg := range runCmds(after) {
++		if _, ok := msg.(historyRefreshMsg); ok {
++			t.Error("history refresh would replace the live reply")
++		}
++	}
++}
++
++func TestBackendCommand_ErrorAndAbortEvents(t *testing.T) {
++	for name, tt := range map[string]struct {
++		event func(runID string) protocol.Event
++		want  string
++	}{
++		"error":   {func(id string) protocol.Event { return makeChatEventWithError("error", id, "boom") }, "system: boom\n"},
++		"aborted": {func(id string) protocol.Event { return makeChatEvent("aborted", id, 1, nil) }, "system: [aborted]\n"},
++	} {
++		t.Run(name, func(t *testing.T) {
++			b := newCommandBackend()
++			m := newCommandChatModel(t, b, "")
++			m, cmd := submitLine(m, "/policy")
++			m = pump(m, cmd)
++
++			m, _ = deliver(m, tt.event(b.runIDs[0]))
++
++			assertTranscript(t, m, "user: /policy\n"+tt.want)
++			if m.sending {
++				t.Error("still sending")
++			}
++		})
++	}
++}
++
++func TestBackendCommand_InlineReplies(t *testing.T) {
++	for name, tt := range map[string]struct {
++		result backend.CommandResult
++		want   string
++	}{
++		"output":    {backend.CommandResult{Output: "Permission mode: read-only."}, "system: Permission mode: read-only.\n"},
++		"notice":    {backend.CommandResult{Notice: "careful", Output: "done"}, "system: careful\nsystem: done\n"},
++		"no output": {backend.CommandResult{}, "system: (no output)\n"},
++	} {
++		t.Run(name, func(t *testing.T) {
++			b := newCommandBackend()
++			b.reply = &tt.result
++			m := newCommandChatModel(t, b, "")
++
++			m, cmd := submitLine(m, "/perm Status")
++			m = pump(m, cmd)
++
++			assertTranscript(t, m, "user: /perm Status\n"+tt.want)
++			if m.sending || m.command != nil {
++				t.Error("command did not settle")
++			}
++			if b.ran[0] != "/perm Status" {
++				t.Errorf("an alias is forwarded as typed, got %q", b.ran[0])
++			}
++		})
++	}
++}
++
++func TestBackendCommand_PromptReplyIsSubmittedAsATurn(t *testing.T) {
++	b := newCommandBackend()
++	b.reply = &backend.CommandResult{Prompt: "expanded skill body", Notice: "Loading skill"}
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/permission")
++	m = pump(m, cmd)
++
++	if len(b.sent) != 1 || b.sent[0] != "expanded skill body" {
++		t.Fatalf("sent %q", b.sent)
++	}
++	assertTranscript(t, m, "user: /permission\nsystem: Loading skill\nassistant:  (pending)\n")
++	if !m.sending || m.runID != "turn-run" || m.command != nil {
++		t.Errorf("expected an ordinary turn: sending=%v runID=%q command=%v", m.sending, m.runID, m.command)
++	}
++}
++
++func TestBackendCommand_PrefillReply(t *testing.T) {
++	b := newCommandBackend()
++	b.reply = &backend.CommandResult{Prefill: "edit this prompt"}
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/permission")
++	m = pump(m, cmd)
++
++	if got := m.textarea.Value(); got != "edit this prompt" {
++		t.Errorf("composer = %q", got)
++	}
++	if m.sending || len(b.sent) != 0 {
++		t.Error("a prefill must not be submitted")
++	}
++}
++
++func TestBackendCommand_RunError(t *testing.T) {
++	b := newCommandBackend()
++	b.runErr = errors.New("unsupported_command")
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++
++	assertTranscript(t, m, "user: /policy\nsystem: /policy failed: unsupported_command\n")
++	if m.sending {
++		t.Error("still sending")
++	}
++}
++
++// The gateway delivers a side result and the run's empty final in either
++// order.
++func TestBackendCommand_SideResult(t *testing.T) {
++	for name, finalFirst := range map[string]bool{"before the final": false, "after the final": true} {
++		t.Run(name, func(t *testing.T) {
++			b := newCommandBackend()
++			m := newCommandChatModel(t, b, "")
++			m, cmd := submitLine(m, "/policy")
++			m = pump(m, cmd)
++
++			payload, _ := json.Marshal(map[string]any{"kind": "btw", "runId": b.runIDs[0], "sessionKey": "main", "text": "Side answer."})
++			events := []protocol.Event{
++				{EventName: eventChatSideResult, Payload: payload},
++				makeChatEvent("final", b.runIDs[0], 2, nil),
++			}
++			if finalFirst {
++				slices.Reverse(events)
++			}
++			for _, ev := range events {
++				m, _ = deliver(m, ev)
++			}
++
++			assertTranscript(t, m, "user: /policy\nassistant: Side answer.\n")
++			if m.sending {
++				t.Error("still sending")
++			}
++		})
++	}
++}
++
++func TestBackendCommand_CancelBeforeReply(t *testing.T) {
++	b := newCommandBackend()
++	b.reply = &backend.CommandResult{Output: "late"}
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/permission")
++
++	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
++	m = pump(m, cmd) // the reply that arrives after Esc
++
++	assertTranscript(t, m, "user: /permission\nsystem: Stopped waiting for /permission — the gateway may still complete it.\n")
++	if m.sending || m.command != nil {
++		t.Error("still pending")
++	}
++}
++
++func TestBackendCommand_DisconnectClearsPending(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m.connState = ConnStateMsg{Status: client.StatusConnected}
++	m, _ = submitLine(m, "/permission")
++
++	m.applyConnState(ConnStateMsg{Status: client.StatusDisconnected})
++
++	if m.sending || m.command != nil || m.hasStreamingMessage() {
++		t.Errorf("still pending:\n%s", transcript(m))
++	}
++	if m.applyConnState(ConnStateMsg{Status: client.StatusConnected}) == nil {
++		t.Error("expected the catalogue to be re-read after reconnecting")
++	}
++}
++
++func TestBackendCommand_LocalRowsAfterPlaceholder(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "/policy")
++	m = pump(m, cmd)
++	m, _ = submitLine(m, "/think") // handled locally while the command is pending
++
++	m, _ = deliver(m, makeChatEvent("final", b.runIDs[0], 1, finalMessage("Policy: block.")))
++
++	if m.hasStreamingMessage() || m.sending {
++		t.Errorf("placeholder left behind:\n%s", transcript(m))
++	}
++	if m.messages[1].content != "Policy: block." {
++		t.Errorf("reply should replace the placeholder:\n%s", transcript(m))
++	}
++}
++
++func TestBackendCommand_UnknownRelistsThenReports(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/nope hello")
++	m = pump(m, cmd)
++
++	assertTranscript(t, m, "system: unknown command: /nope (try /help)\n")
++	if b.lists != 1 || len(b.ran) != 0 || len(b.sent) != 0 || m.sending {
++		t.Errorf("lists=%d ran=%v sent=%v sending=%v", b.lists, b.ran, b.sent, m.sending)
++	}
++}
++
++func TestBackendCommand_UnknownReportsListFailure(t *testing.T) {
++	b := newCommandBackend()
++	b.listErr = errors.New("missing scope")
++	m := newCommandChatModel(t, b, "")
++
++	m, cmd := submitLine(m, "/nope")
++	m = pump(m, cmd)
++
++	if got := transcript(m); !strings.Contains(got, "unknown command: /nope") || !strings.Contains(got, "missing scope") {
++		t.Errorf("transcript:\n%s", got)
++	}
++	if !m.hasBackendCommand("/policy") {
++		t.Error("a failed re-list must keep the loaded catalogue")
++	}
++}
++
++func TestBackendCommand_FoundOnRelist(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m.backendCommands = nil // not loaded yet, or added since
++
++	m, cmd := submitLine(m, "/policy status")
++	m = pump(m, cmd)
++
++	if len(b.ran) != 1 || b.ran[0] != "/policy status" {
++		t.Errorf("forwarded %q\n%s", b.ran, transcript(m))
++	}
++}
++
++func TestBackendCommand_PrecedenceOfBuiltInsAndSkills(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m.skills = []agentSkill{{Name: "review", Body: "Review it."}}
++
++	handled, _ := m.handleSlashCommand("/review the diff")
++	if handled {
++		t.Error("a local skill takes precedence over a backend command")
++	}
++	handled, cmd := m.handleSlashCommand("/reset now")
++	if !handled || cmd != nil || len(b.ran) != 0 {
++		t.Error("a built-in with an unexpected argument must not be forwarded")
++	}
++	if got := transcript(m); !strings.Contains(got, "unknown command: /reset") {
++		t.Errorf("transcript:\n%s", got)
++	}
++}
++
++func TestBackendCommand_NoCapabilityUnchanged(t *testing.T) {
++	m := newCommandChatModel(t, newFakeBackend(), "")
++
++	handled, cmd := m.handleSlashCommand("/policy")
++
++	if !handled || cmd != nil {
++		t.Fatal("expected an immediate local answer")
++	}
++	assertTranscript(t, m, "system: unknown command: /policy (try /help)\n")
++}
++
++func TestBackendCommand_QueuedBehindATurn(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++	m, cmd := submitLine(m, "hello")
++	m = pump(m, cmd)
++	m, _ = deliver(m, makeChatEvent("delta", "turn-run", 1, json.RawMessage(`"Hi"`)))
++
++	m, _ = submitLine(m, "/Policy status")
++	if len(b.ran) != 0 || len(m.pendingMessages) != 1 {
++		t.Fatalf("expected the command to queue: ran=%v queued=%v", b.ran, m.pendingMessages)
++	}
++
++	m, after := deliver(m, makeChatEvent("final", "turn-run", 2, finalMessage("Hi")))
++	m = pump(m, after)
++
++	if len(b.ran) != 1 || b.ran[0] != "/Policy status" || len(b.sent) != 1 {
++		t.Errorf("ran=%v sent=%v", b.ran, b.sent)
++	}
++	m, _ = deliver(m, makeChatEvent("final", b.runIDs[0], 1, finalMessage("Policy: block.")))
++	if m.sending {
++		t.Error("still sending")
++	}
++}
++
++func TestBackendCommand_AutoSubmitStaysLiteral(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "/policy")
++
++	m, cmd := m.Update(historyLoadedMsg{})
++	m = pump(m, cmd)
++
++	if len(b.ran) != 0 || len(b.sent) != 1 || b.sent[0] != "/policy" {
++		t.Errorf("ran=%v sent=%v", b.ran, b.sent)
++	}
++}
++
++func TestBackendCommand_Help(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++
++	m, _ = submitLine(m, "/help")
++
++	help := m.messages[len(m.messages)-1].content
++	if !strings.Contains(help, "Backend commands:\n/policy — Current-chat approvals, Scratch and access level\n/permission — Session permission mode\n/review — Gateway review") {
++		t.Errorf("help:\n%s", help)
++	}
++	if strings.Contains(help, "Gateway reset") {
++		t.Error("a command a built-in shadows must not be listed")
++	}
++}
++
++func TestBackendCommand_Completion(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++
++	m.textarea.SetValue("/pol")
++	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
++	if got := m.textarea.Value(); got != "/policy" {
++		t.Errorf("completed to %q", got)
++	}
++
++	m.textarea.SetValue("run /pol")
++	if ctx, ok := m.completionAtCursor(); ok && len(ctx.candidates) != 0 {
++		t.Errorf("backend commands offered mid-message: %v", ctx.candidates)
++	}
++	if _, suffix := m.slashCommandHint("/rev", 4); suffix != "iew" {
++		t.Errorf("hint suffix = %q", suffix)
++	}
++	if _, suffix := m.slashCommandHint("run /rev", 8); suffix != "" {
++		t.Errorf("mid-message hint = %q", suffix)
++	}
++}
++
++func TestBackendCommand_PendingRendersTypedLine(t *testing.T) {
++	b := newCommandBackend()
++	m := newCommandChatModel(t, b, "")
++
++	m, _ = submitLine(m, "/policy status")
++
++	if view := ansi.Strip(m.View()); !strings.Contains(view, "/policy status") {
++		t.Errorf("view:\n%s", view)
++	}
++}
++
++func TestAppModel_ForwardsCommandResultWhileAnOverlayIsOpen(t *testing.T) {
++	b := newCommandBackend()
++	b.reply = &backend.CommandResult{Output: "done"}
++	chat := newCommandChatModel(t, b, "")
++	chat, cmd := submitLine(chat, "/permission")
++	app := AppModel{state: viewConfig, chatModel: chat, backend: b}
++
++	for _, msg := range runCmds(cmd) {
++		if result, ok := msg.(backendCommandResultMsg); ok {
++			next, _ := app.Update(result)
++			app = next.(AppModel)
++		}
++	}
++
++	if app.chatModel.sending || app.chatModel.command != nil {
++		t.Error("the chat behind the overlay did not settle")
++	}
++}
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index 2f3a968..772e235 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -100,7 +100,9 @@ func connectionBadge(s ConnStateMsg) string {
+ // applyConnState updates the chat view in response to a connection-state
+ // transition: stores the new state, and on Connected→non-Connected
+ // transitions during a streaming reply, clears the stale streaming
+-// placeholder so the input is usable again.
++// placeholder so the input is usable again. The returned command re-reads
++// approvals and, after a reconnect, the backend's slash commands, which may
++// have changed.
+ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 	prev := m.connState
+ 	m.connState = next
+@@ -113,6 +115,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 			// Drop the stale spinner placeholder if a turn was in flight.
+ 			// The gateway will not deliver any further deltas after a restart;
+ 			// holding the placeholder forever would lock the input.
++			m.abandonBackendCommand()
+ 			m.removeThinkingPlaceholder()
+ 			m.sending = false
+ 			m.runID = ""
+@@ -129,6 +132,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 				content: "Reconnected to gateway.",
+ 			})
+ 			m.updateViewport()
++			return tea.Batch(m.loadBackendCommands(""), m.loadApprovals())
+ 		}
+ 	case client.StatusAuthFailed:
+ 		errLine := "Reconnect failed: gateway rejected the device token. Quit (Ctrl+C) and restart to re-authenticate."
+@@ -186,6 +190,10 @@ type chatModel struct {
+ 	agentNames         []string // populated asynchronously by loadAgentNames; powers /agent <TAB> completion
+ 	routineNames       []string // populated by loadRoutineNames; powers /routine <TAB> completion
+ 	cronNames          []string // populated by loadCronNames (OpenClaw only); powers /cron <TAB> completion
++
++	backendCommands    []backend.Command      // slash commands the backend advertises; see backendcommands.go
++	command            *pendingBackendCommand // the forwarded command awaiting its reply
++	literalInput       string                 // the auto-submitted message, which is never run as a command
+ 	completion         completionMenuState
+ 	baseViewportHeight int // viewport height with the completion menu hidden; setSize updates it, applyLayout subtracts the menu's footprint when visible
+ 	spinnerFrame       int
+@@ -641,6 +649,7 @@ func newChatModel(b backend.Backend, sessionKey, agentID, agentName, modelID str
+ 		hideInput:          hideInput,
+ 		terminalFocused:    true,
+ 		pendingMessages:    pending,
++		literalInput:       initialMessage,
+ 		historyBrowseIndex: -1,
+ 		// Start at gen=1 so the zero value on chatMessage.gen reads as
+ 		// "older than any live turn" — server-history imports keep that
+@@ -661,6 +670,7 @@ func (m chatModel) Init() tea.Cmd {
+ 		loadRoutineNames(),
+ 		m.loadCronNames(),
+ 		m.loadApprovals(),
++		m.loadBackendCommands(""),
+ 	)
+ }
+ 
+@@ -943,6 +953,11 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		if msg.err != nil {
+ 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("clear session failed: %v", msg.err)})
+ 		} else {
++			if m.command != nil {
++				// Its events belong to the deleted session.
++				m.abandonBackendCommand()
++				m.sending = false
++			}
+ 			m.sessionKey = msg.newSessionKey
+ 			m.permissionMode = ""
+ 			cmd = m.loadPermissionMode()
+@@ -1038,6 +1053,12 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		m.cronNames = msg.names
+ 		return m, nil
+ 
++	case backendCommandsMsg:
++		return m, m.handleBackendCommands(msg)
++
++	case backendCommandResultMsg:
++		return m, m.handleBackendCommandResult(msg)
++
+ 	case startRoutineMsg:
+ 		cmd := m.startRoutine(msg.name)
+ 		m.updateViewport()
+@@ -1765,6 +1786,19 @@ func (m *chatModel) sendMessage(text string) tea.Cmd {
+ 
+ // cancelTurn aborts the active turn and clears pending messages.
+ func (m *chatModel) cancelTurn() tea.Cmd {
++	// A command the backend has not answered yet has no run to abort, so
++	// the client can only stop waiting for it.
++	if m.command != nil && m.runID == "" {
++		m.abandonBackendCommand(chatMessage{
++			role:    "system",
++			content: fmt.Sprintf("Stopped waiting for %s — the gateway may still complete it.", commandToken(m.command.line)),
++		})
++		m.pendingMessages = nil
++		m.sending = false
++		m.applyLayout()
++		m.updateViewport()
++		return nil
++	}
+ 	if !m.sending || m.runID == "" {
+ 		m.notify("Nothing to cancel.")
+ 		m.updateViewport()
+@@ -1775,6 +1809,7 @@ func (m *chatModel) cancelTurn() tea.Cmd {
+ 	runID := m.runID
+ 	m.pendingMessages = nil
+ 	m.runID = ""
++	m.command = nil
+ 	m.sending = false
+ 	// Stop streaming immediately so the spinner stops.
+ 	if len(m.messages) > 0 {
+@@ -1844,6 +1879,17 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
+ 	// reclaims that row whichever send path we take below.
+ 	m.applyLayout()
+ 
++	// Unknown slash input is rejected before it can be queued, so a queued
++	// slash line that no built-in or skill claims is a backend command.
++	literal := m.literalInput != "" && text == m.literalInput
++	if literal {
++		m.literalInput = ""
++	}
++	if _, ok := m.backend.(backend.CommandBackend); ok && !literal &&
++		strings.HasPrefix(text, "/") && !m.ownsSlashToken(commandToken(text)) {
++		return m.startBackendCommand(text)
++	}
++
+ 	if strings.HasPrefix(text, "!!") {
+ 		command := strings.TrimSpace(text[2:])
+ 		if command == "" {
+diff --git a/internal/tui/commands.go b/internal/tui/commands.go
+index 574fe0c..d858264 100644
+--- a/internal/tui/commands.go
++++ b/internal/tui/commands.go
+@@ -209,11 +209,16 @@ func (m *chatModel) agentNameHint(value string, cursorByte int) (token, suffix s
+ // (including the leading '/'), suffix is the remainder that Tab would insert.
+ // Both are empty when no hint applies.
+ func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffix string) {
+-	_, prefix, ok := findSlashTokenAt(value, cursorByte)
++	start, prefix, ok := findSlashTokenAt(value, cursorByte)
+ 	if !ok {
+ 		return "", ""
+ 	}
+ 	match := m.completeSlashCommand(prefix)
++	if match == "" && strings.TrimSpace(value[:start]) == "" {
++		if backendMatches := m.matchingBackendCommands(prefix); len(backendMatches) > 0 {
++			match = backendMatches[0]
++		}
++	}
+ 	if match == "" || match == strings.ToLower(prefix) {
+ 		return "", ""
+ 	}
+@@ -364,6 +369,7 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd)
+ 		if len(m.skills) > 0 {
+ 			helpText += fmt.Sprintf("\n\n%d agent skill(s) available — type /skills to list", len(m.skills))
+ 		}
++		helpText += m.backendCommandHelp()
+ 		m.appendMessage(chatMessage{
+ 			role:    "system",
+ 			content: helpText,
+@@ -491,8 +497,8 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd)
+ 
+ 	// Slash-prefixed input that isn't a built-in: if the first token names a
+ 	// known skill, delegate to the regular send path so expandSkillReferences
+-	// wraps it in a <local-agent-skill> envelope. Otherwise emit an
+-	// unknown-command error.
++	// wraps it in a <local-agent-skill> envelope. Otherwise forward it when
++	// the backend provides it, and emit an unknown-command error when not.
+ 	if strings.HasPrefix(command, "/") {
+ 		firstToken := command
+ 		if idx := strings.IndexByte(command, ' '); idx >= 0 {
+@@ -505,6 +511,17 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd)
+ 			}
+ 		}
+ 
++		// A built-in typed with arguments it does not take stays local.
++		token := commandToken(command)
++		if _, ok := m.backend.(backend.CommandBackend); ok && !m.ownsSlashToken(token) {
++			if m.hasBackendCommand(token) {
++				return true, m.submitBackendCommand(text)
++			}
++			// The catalogue may still be loading or be out of date, so
++			// read it again before calling the command unknown.
++			return true, m.loadBackendCommands(text)
++		}
++
+ 		m.appendMessage(chatMessage{
+ 			role:   "system",
+ 			errMsg: fmt.Sprintf("unknown command: %s (try /help)", firstToken),
+diff --git a/internal/tui/completion.go b/internal/tui/completion.go
+index 3875edc..d60e1d6 100644
+--- a/internal/tui/completion.go
++++ b/internal/tui/completion.go
+@@ -175,11 +175,17 @@ func (m *chatModel) completionAtCursor() (completionContext, bool) {
+ 	value := m.textarea.Value()
+ 	cursorByte := textareaCursorByteOffset(&m.textarea)
+ 	if start, prefix, ok := findSlashTokenAt(value, cursorByte); ok {
++		candidates := m.matchingSlashCommands(prefix)
++		// A backend command only runs as the whole message, unlike a
++		// skill, which may be referenced mid-sentence.
++		if strings.TrimSpace(value[:start]) == "" {
++			candidates = append(candidates, m.matchingBackendCommands(prefix)...)
++		}
+ 		return completionContext{
+ 			start:      start,
+ 			cursorByte: cursorByte,
+ 			prefix:     prefix,
+-			candidates: m.matchingSlashCommands(prefix),
++			candidates: candidates,
+ 		}, true
+ 	}
+ 	if start, prefix, ok := findAgentArgAt(value, cursorByte); ok {
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index 2182b5c..6d75e37 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -232,6 +232,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 
+ 	case protocol.EventAgent:
+ 		return m.handleAgentEvent(ev)
++
++	case eventChatSideResult:
++		return m.handleSideResult(ev)
+ 	}
+ 
+ 	if ev.EventName != protocol.EventChat {
+@@ -267,11 +270,18 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 		return nil
+ 	}
+ 
++	if handled, cmd := m.handleBackendCommandEvent(chatEv); handled {
++		return cmd
++	}
++
+ 	switch chatEv.State {
+ 	case "delta":
+ 		if !m.applyDelta(chatEv, ev.Payload) {
+ 			return nil
+ 		}
++		if m.command != nil && chatEv.RunID == m.command.runID {
++			m.command.streamed = true
++		}
+ 		m.updateViewport()
+ 		return m.ensureSpinnerTicking()
+ 
+@@ -302,6 +312,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 			slog.Debug("final ignored: no streaming assistant message")
+ 			return nil
+ 		}
++		m.command = nil
+ 		// Capture the merge boundary *before* bumping so the just-
+ 		// finalised turn is on the history-side of any refresh issued
+ 		// from here on; subsequent appends (drained queue, auto-
+@@ -360,6 +371,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 	case "error":
+ 		slog.Debug("chat error", "message", chatEv.ErrorMessage)
+ 		m.runID = ""
++		m.command = nil
+ 		m.finalisedRuns.add(chatEv.RunID)
+ 		// Drop the tool strip: a tool left mid-run would otherwise keep the
+ 		// spinner ticking forever and freeze a running glyph in the strip.
+@@ -401,6 +413,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 	case "aborted":
+ 		slog.Debug("chat aborted")
+ 		m.runID = ""
++		m.command = nil
+ 		m.finalisedRuns.add(chatEv.RunID)
+ 		// Same as the error branch — clear any mid-run tool so the strip
+ 		// and spinner don't stick after cancellation.
+diff --git a/internal/tui/messages.go b/internal/tui/messages.go
+index fb5d986..4f3bc89 100644
+--- a/internal/tui/messages.go
++++ b/internal/tui/messages.go
+@@ -25,6 +25,10 @@ type chatMessage struct {
+ 	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time
+ 	capped        bool  // history could only supply a preview of this message
+ 
++	// emptyRunID is set on a "(no reply)" row: the command run whose side
++	// result may still replace it.
++	emptyRunID string
++
+ 	// gen is the chatModel.gen counter at the moment this row was
+ 	// appended. It partitions the message list into a "history-side"
+ 	// portion (rows whose gen ≤ the refresh boundary, replaced from
