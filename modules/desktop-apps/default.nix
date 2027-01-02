@@ -221,7 +221,8 @@ in
 
   thunderbird = _: {
     home = _: {
-      home.packages = [ (if isDarwin then pkgs.thunderbird-bin else pkgs.thunderbird) ];
+      home.packages =
+        lib.optionals isDarwin [ pkgs.thunderbird-bin ] ++ lib.optionals isLinux [ pkgs.thunderbird ];
     };
   };
 
@@ -576,7 +577,8 @@ in
 
   ghostty = { pkgs, ... }: {
     home = _: {
-      home.packages = [ (if isDarwin then pkgs.ghostty-bin else pkgs.ghostty) ];
+      home.packages =
+        lib.optionals isDarwin [ pkgs.ghostty-bin ] ++ lib.optionals isLinux [ pkgs.ghostty ];
     };
   };
 
