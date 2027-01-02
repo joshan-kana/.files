@@ -1,0 +1,1048 @@
+diff --git a/internal/backend/fullmessage.go b/internal/backend/fullmessage.go
+new file mode 100644
+index 0000000..4acf19d
+--- /dev/null
++++ b/internal/backend/fullmessage.go
+@@ -0,0 +1,25 @@
++package backend
++
++import (
++	"context"
++	"encoding/json"
++)
++
++// FullMessageBackend is implemented by backends whose ChatHistory caps long
++// messages for transport and can return a single transcript entry whole.
++type FullMessageBackend interface {
++	// ChatMessageGet fetches one entry. sessionID is the value ChatHistory
++	// reported and may be empty. An entry the server cannot return is not
++	// an error: the result carries OK=false and the reason.
++	ChatMessageGet(ctx context.Context, sessionKey, sessionID, messageID string) (*ChatMessageResult, error)
++}
++
++// ChatMessageResult is the answer to ChatMessageGet.
++type ChatMessageResult struct {
++	OK bool `json:"ok"`
++	// Message is the entry in the same shape as a ChatHistory message.
++	Message json.RawMessage `json:"message,omitempty"`
++	// UnavailableReason is "not_found", "oversized" or "not_visible" when
++	// OK is false.
++	UnavailableReason string `json:"unavailableReason,omitempty"`
++}
+diff --git a/internal/backend/openclaw/fullmessage.go b/internal/backend/openclaw/fullmessage.go
+new file mode 100644
+index 0000000..656837a
+--- /dev/null
++++ b/internal/backend/openclaw/fullmessage.go
+@@ -0,0 +1,25 @@
++package openclaw
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// --- FullMessageBackend ---
++
++func (b *Backend) ChatMessageGet(ctx context.Context, sessionKey, sessionID, messageID string) (*backend.ChatMessageResult, error) {
++	raw, err := b.client.ChatMessageGet(ctx, sessionKey, sessionID, messageID)
++	if err != nil {
++		return nil, err
++	}
++	var result backend.ChatMessageResult
++	if err := json.Unmarshal(raw, &result); err != nil {
++		return nil, fmt.Errorf("parse chat message: %w", err)
++	}
++	return &result, nil
++}
++
++var _ backend.FullMessageBackend = (*Backend)(nil)
+diff --git a/internal/backend/openclaw/fullmessage_test.go b/internal/backend/openclaw/fullmessage_test.go
+new file mode 100644
+index 0000000..b822d78
+--- /dev/null
++++ b/internal/backend/openclaw/fullmessage_test.go
+@@ -0,0 +1,132 @@
++package openclaw
++
++import (
++	"context"
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/a3tai/openclaw-go/identity"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/gorilla/websocket"
++
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++// newScriptedBackend connects a backend to a fake gateway that answers every
++// request after the handshake with reply.
++func newScriptedBackend(t *testing.T, reply func(protocol.Request) ([]byte, error)) *Backend {
++	t.Helper()
++	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		conn, err := upgrader.Upgrade(w, r, nil)
++		if err != nil {
++			t.Errorf("upgrade: %v", err)
++			return
++		}
++		defer conn.Close()
++		challenge, _ := protocol.MarshalEvent("connect.challenge", protocol.ConnectChallenge{Nonce: "n", Ts: time.Now().UnixMilli()})
++		if err := conn.WriteMessage(websocket.TextMessage, challenge); err != nil {
++			return
++		}
++		connected := false
++		for {
++			_, message, err := conn.ReadMessage()
++			if err != nil {
++				return
++			}
++			var request protocol.Request
++			if err := json.Unmarshal(message, &request); err != nil {
++				t.Errorf("decode request: %v", err)
++				return
++			}
++			var response []byte
++			if !connected {
++				connected = true
++				response, err = protocol.MarshalResponse(request.ID, protocol.HelloOK{
++					Type:     "hello-ok",
++					Protocol: protocol.ProtocolVersion,
++					Policy:   protocol.HelloPolicy{TickIntervalMs: 15000},
++				})
++			} else {
++				response, err = reply(request)
++			}
++			if err != nil {
++				t.Errorf("encode response: %v", err)
++				return
++			}
++			if err := conn.WriteMessage(websocket.TextMessage, response); err != nil {
++				return
++			}
++		}
++	}))
++	t.Cleanup(srv.Close)
++
++	store, err := identity.NewStore(t.TempDir())
++	if err != nil {
++		t.Fatalf("identity.NewStore: %v", err)
++	}
++	if err := store.SaveDeviceToken("preset-token"); err != nil {
++		t.Fatalf("SaveDeviceToken: %v", err)
++	}
++	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/"
++	c := client.NewWithIdentityStore(&config.Config{GatewayURL: srv.URL, WSURL: wsURL}, store)
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	t.Cleanup(cancel)
++	if err := c.Connect(ctx); err != nil {
++		t.Fatalf("Connect: %v", err)
++	}
++	t.Cleanup(func() { _ = c.Close() })
++	return New(c)
++}
++
++func TestBackendChatMessageGet(t *testing.T) {
++	var method string
++	var params map[string]any
++	b := newScriptedBackend(t, func(r protocol.Request) ([]byte, error) {
++		method, params = r.Method, nil
++		if err := json.Unmarshal(r.Params, &params); err != nil {
++			return nil, err
++		}
++		switch params["messageId"] {
++		case "whole":
++			return protocol.MarshalResponse(r.ID, json.RawMessage(`{"ok":true,"message":{"role":"assistant","content":"all of it"}}`))
++		case "big":
++			return protocol.MarshalResponse(r.ID, json.RawMessage(`{"ok":false,"unavailableReason":"oversized"}`))
++		}
++		return protocol.MarshalErrorResponse(r.ID, protocol.ErrorPayload{Code: "INVALID_REQUEST", Message: "unknown method"})
++	})
++	ctx := context.Background()
++
++	got, err := b.ChatMessageGet(ctx, "key", "sid", "whole")
++	if err != nil {
++		t.Fatalf("ChatMessageGet: %v", err)
++	}
++	if method != "chat.message.get" {
++		t.Errorf("method = %q", method)
++	}
++	if want := map[string]any{"sessionKey": "key", "sessionId": "sid", "messageId": "whole"}; !reflect.DeepEqual(params, want) {
++		t.Errorf("params = %v, want %v", params, want)
++	}
++	if !got.OK || string(got.Message) != `{"role":"assistant","content":"all of it"}` {
++		t.Errorf("result = %+v", got)
++	}
++
++	got, err = b.ChatMessageGet(ctx, "key", "", "big")
++	if err != nil || got.OK || got.UnavailableReason != "oversized" {
++		t.Errorf("unavailable: result = %+v, err = %v", got, err)
++	}
++	// The gateway rejects an empty sessionId, so it must be left out.
++	if _, sent := params["sessionId"]; sent {
++		t.Errorf("params = %v, want no sessionId", params)
++	}
++
++	if _, err := b.ChatMessageGet(ctx, "key", "sid", "nope"); err == nil || !strings.Contains(err.Error(), "unknown method") {
++		t.Errorf("rejected request: err = %v", err)
++	}
++}
+diff --git a/internal/client/chat_message.go b/internal/client/chat_message.go
+new file mode 100644
+index 0000000..d597bbb
+--- /dev/null
++++ b/internal/client/chat_message.go
+@@ -0,0 +1,36 @@
++package client
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++)
++
++// ChatMessageGet retrieves one whole transcript entry, for messages that
++// chat.history capped. The pinned SDK has no typed call for it.
++func (c *Client) ChatMessageGet(ctx context.Context, sessionKey, sessionID, messageID string) (json.RawMessage, error) {
++	gw, ctx, cancel, err := c.rpc(ctx)
++	if err != nil {
++		return nil, err
++	}
++	defer cancel()
++	// The gateway rejects unknown and empty params.
++	params := map[string]any{
++		"sessionKey": sessionKey,
++		"messageId":  messageID,
++	}
++	if sessionID != "" {
++		params["sessionId"] = sessionID
++	}
++	resp, err := gw.Send(ctx, "chat.message.get", params)
++	if err != nil {
++		return nil, fmt.Errorf("chat message get: %w", err)
++	}
++	if !resp.OK {
++		if resp.Error != nil {
++			return nil, fmt.Errorf("chat message get: %s: %s", resp.Error.Code, resp.Error.Message)
++		}
++		return nil, fmt.Errorf("chat message get: request failed")
++	}
++	return resp.Payload, nil
++}
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index 69024a2..7ade5e4 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -202,6 +202,11 @@ type chatModel struct {
+ 	recorder           *transcriptRecorder // non-nil while /record on is active; closed and cleared on /record off, session switch, or quit
+ 	activeTools        []toolActivity      // tools invoked during the current turn, in call order; rendered in the ephemeral strip above the input and cleared at the start of the next turn
+ 	ask                *pendingAsk         // a gateway approval/clarify question waiting for an answer; rendered above the input
++
++	fullMessages *fullMessageCache // whole entries already fetched for capped history messages
++	// refreshedBoundary is the newest refresh merged so far. Fetching whole
++	// entries can make an older refresh finish after a newer one.
++	refreshedBoundary uint64
+ }
+ 
+ // pendingAsk is one approval/clarify question the gateway is blocked on.
+@@ -617,6 +622,7 @@ func newChatModel(b backend.Backend, sessionKey, agentID, agentName, modelID str
+ 		modelID:            modelID,
+ 		prefs:              prefs,
+ 		historyLimit:       prefs.HistoryLimit,
++		fullMessages:       &fullMessageCache{},
+ 		historyLoading:     true,
+ 		hideInput:          hideInput,
+ 		terminalFocused:    true,
+@@ -1027,14 +1033,17 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		return m, nil
+ 
+ 	case historyRefreshMsg:
+-		if msg.err == nil && len(msg.messages) > 0 {
++		if msg.err == nil && len(msg.messages) > 0 && msg.boundary >= m.refreshedBoundary {
++			m.refreshedBoundary = msg.boundary
+ 			// Merge: replace history-side rows with server-canonical
+ 			// state, preserve the live tail (rows whose gen exceeds
+ 			// the boundary captured at refresh-issue time). This makes
+ 			// it safe to refresh mid-routine, mid-queue-drain, and
+ 			// while a tool card is in flight — scenarios where the old
+ 			// wholesale-replace would have wiped live state.
+-			m.mergeHistoryRefresh(msg.messages, msg.boundary)
++			if m.keepFullText(msg.messages, msg.boundary) {
++				m.mergeHistoryRefresh(msg.messages, msg.boundary)
++			}
+ 			m.recordCanonical(msg.messages)
+ 			m.applyLayout()
+ 			m.updateViewport()
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index 51cafc6..32cd18c 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -300,6 +300,11 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
+ 			if last.role == "assistant" && last.streaming && !last.awaitingDelta {
+ 				last.streaming = false
+ 				last.thinking = extractThinkingFromMessage(chatEv.Message)
++				// Deltas are throttled, so the last one can stop short of the
++				// reply the final event carries.
++				if full := extractTextFromMessage(chatEv.Message); len(full) > len(last.content) && strings.HasPrefix(full, last.content) {
++					last.content = full
++				}
+ 				finalised = true
+ 				assistantContent = last.content
+ 				m.finalisedRuns.add(chatEv.RunID)
+diff --git a/internal/tui/events_test.go b/internal/tui/events_test.go
+index f7cc6a7..e69ab9e 100644
+--- a/internal/tui/events_test.go
++++ b/internal/tui/events_test.go
+@@ -2365,3 +2365,22 @@ func TestSummariseArgs_TruncatesLongValues(t *testing.T) {
+ 		t.Errorf("expected truncation ellipsis at end, got %q", got)
+ 	}
+ }
++
++func TestFinalEvent_CompletesStreamedReply(t *testing.T) {
++	tests := []struct{ name, final, want string }{
++		{"extends the last delta", "Hello, world", "Hello, world"},
++		{"shorter", "Hel", "Hello"},
++		{"different", "Something else entirely", "Hello"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			m := newTestChatModel()
++			m.appendMessage(chatMessage{role: "assistant", content: "Hello", streaming: true})
++			raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": []chatContentBlock{{Type: "text", Text: tt.final}}})
++			m.handleEvent(makeChatEvent("final", "run-1", 1, raw))
++			if got := m.messages[0].content; got != tt.want {
++				t.Errorf("content = %q, want %q", got, tt.want)
++			}
++		})
++	}
++}
+diff --git a/internal/tui/history.go b/internal/tui/history.go
+index 7a05fd0..160c6b1 100644
+--- a/internal/tui/history.go
++++ b/internal/tui/history.go
+@@ -14,13 +14,17 @@ import (
+ 
+ // historyResponse is the structure of the chat.history RPC response.
+ type historyResponse struct {
+-	Messages []historyMessage `json:"messages"`
++	SessionID string           `json:"sessionId"`
++	Messages  []historyMessage `json:"messages"`
+ }
+ 
+ type historyMessage struct {
+ 	Role      string             `json:"role"`
+ 	Content   []chatContentBlock `json:"content"`
+ 	Timestamp int64              `json:"timestamp,omitempty"` // unix millis, when present
++	Meta      historyMeta        `json:"__openclaw"`
++
++	marker string // set when a capped entry could not be fetched whole
+ }
+ 
+ // UnmarshalJSON normalizes the message's content field, which the gateway
+@@ -35,6 +39,7 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
+ 		Role      string          `json:"role"`
+ 		Content   json.RawMessage `json:"content"`
+ 		Timestamp int64           `json:"timestamp,omitempty"`
++		Meta      json.RawMessage `json:"__openclaw"`
+ 	}
+ 	if err := json.Unmarshal(data, &raw); err != nil {
+ 		return err
+@@ -42,6 +47,13 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
+ 	hm.Role = raw.Role
+ 	hm.Timestamp = raw.Timestamp
+ 	hm.Content = nil
++	hm.Meta = historyMeta{}
++	// Odd metadata only means the entry is not treated as capped.
++	if len(raw.Meta) > 0 {
++		if err := json.Unmarshal(raw.Meta, &hm.Meta); err != nil {
++			hm.Meta = historyMeta{}
++		}
++	}
+ 	if len(raw.Content) == 0 {
+ 		return nil
+ 	}
+@@ -69,8 +81,9 @@ func (m chatModel) loadHistory() tea.Cmd {
+ 	b := m.backend
+ 	renderer := m.renderer
+ 	limit := m.historyLimit
++	cache := m.fullMessages
+ 	return func() tea.Msg {
+-		msgs, err := fetchHistory(b, sessionKey, renderer, limit)
++		msgs, err := fetchHistory(b, sessionKey, renderer, limit, cache)
+ 		return historyLoadedMsg{messages: msgs, err: err}
+ 	}
+ }
+@@ -92,13 +105,14 @@ func (m chatModel) refreshHistoryAt(boundary uint64) tea.Cmd {
+ 	b := m.backend
+ 	renderer := m.renderer
+ 	limit := m.historyLimit
++	cache := m.fullMessages
+ 	return func() tea.Msg {
+-		msgs, err := fetchHistory(b, sessionKey, renderer, limit)
++		msgs, err := fetchHistory(b, sessionKey, renderer, limit, cache)
+ 		return historyRefreshMsg{messages: msgs, boundary: boundary, err: err}
+ 	}
+ }
+ 
+-func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRenderer, limit int) ([]chatMessage, error) {
++func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRenderer, limit int, cache *fullMessageCache) ([]chatMessage, error) {
+ 	raw, err := b.ChatHistory(context.Background(), sessionKey, limit)
+ 	if err != nil {
+ 		return nil, err
+@@ -107,6 +121,7 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
+ 	if err := json.Unmarshal(raw, &resp); err != nil {
+ 		return nil, err
+ 	}
++	resolveCappedMessages(b, sessionKey, resp.SessionID, resp.Messages, cache)
+ 	var msgs []chatMessage
+ 	for _, hm := range resp.Messages {
+ 		role := hm.Role
+@@ -132,6 +147,11 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
+ 			text = stripInternalContextBlocks(text)
+ 			text = stripLocalAgentSkillBlocks(text)
+ 			text = stripSystemLines(text)
++			// Stripping an envelope the cap left unclosed also removes the
++			// marker, and possibly everything. Keep the row and say why.
++			if hm.marker != "" && !strings.Contains(text, strings.TrimPrefix(hm.marker, "\n")) {
++				text = strings.TrimSpace(text + hm.marker)
++			}
+ 			if text == "" {
+ 				continue
+ 			}
+@@ -145,7 +165,7 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
+ 				rendered = true
+ 			}
+ 		}
+-		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp})
++		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp, capped: hm.Meta.textCapped()})
+ 	}
+ 	return msgs, nil
+ }
+diff --git a/internal/tui/history_full.go b/internal/tui/history_full.go
+new file mode 100644
+index 0000000..37073a0
+--- /dev/null
++++ b/internal/tui/history_full.go
+@@ -0,0 +1,240 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"log/slog"
++	"slices"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// Markers the gateway writes into a chat.history entry it capped.
++const (
++	gatewayTruncatedMarker  = "\n...(truncated)..."
++	gatewayOversizedMessage = "[chat.history omitted: message too large]"
++)
++
++// Markers that replace the gateway's when the whole entry cannot be shown.
++const (
++	truncatedLoadFailedMarker  = "\n...(truncated; the full message could not be loaded)..."
++	truncatedTooLargeMarker    = "\n...(truncated; the full message is too large to show)..."
++	truncatedUnavailableMarker = "\n...(truncated; the full message is not available)..."
++)
++
++const (
++	fullMessageConcurrency = 4
++	// fullMessageBudget bounds all the fetches of one history load, so a
++	// silent transport cannot hold history back one request timeout at a time.
++	fullMessageBudget = 30 * time.Second
++)
++
++// historyMeta is the part of an entry's __openclaw envelope that says the
++// gateway capped it.
++type historyMeta struct {
++	ID             string `json:"id"`
++	Truncated      bool   `json:"truncated"`
++	TruncatedField string `json:"truncatedField"`
++}
++
++// textCapped reports whether text that history shows was cut. "details" and
++// "activity" mean only tool blocks were.
++func (h historyMeta) textCapped() bool {
++	return h.Truncated && h.TruncatedField != "details" && h.TruncatedField != "activity"
++}
++
++type fullMessageKey struct {
++	sessionKey, sessionID, messageID string
++}
++
++// fullMessage is a settled answer for one capped entry: either its whole
++// content, or the marker explaining why there is none.
++type fullMessage struct {
++	content []chatContentBlock
++	meta    historyMeta
++	marker  string
++}
++
++// fullMessageCache keeps settled answers for the life of a chat view. It is
++// shared by the history commands, which run concurrently. A nil cache is
++// valid and remembers nothing.
++type fullMessageCache struct {
++	mu      sync.Mutex
++	entries map[fullMessageKey]fullMessage
++}
++
++func (c *fullMessageCache) get(k fullMessageKey) (fullMessage, bool) {
++	if c == nil {
++		return fullMessage{}, false
++	}
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	v, ok := c.entries[k]
++	return v, ok
++}
++
++func (c *fullMessageCache) put(k fullMessageKey, v fullMessage) {
++	if c == nil {
++		return
++	}
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.entries == nil {
++		c.entries = map[fullMessageKey]fullMessage{}
++	}
++	c.entries[k] = v
++}
++
++// resolveCappedMessages replaces the content of every capped user or
++// assistant entry with the whole one. An entry that cannot be fetched keeps
++// its preview, with the gateway's marker swapped for one giving the reason.
++func resolveCappedMessages(b backend.Backend, sessionKey, sessionID string, msgs []historyMessage, cache *fullMessageCache) {
++	getter, ok := b.(backend.FullMessageBackend)
++	if !ok {
++		return
++	}
++	var capped []int
++	for i, hm := range msgs {
++		if (hm.Role == "user" || hm.Role == "assistant") && hm.Meta.textCapped() && hm.Meta.ID != "" {
++			capped = append(capped, i)
++		}
++	}
++	if len(capped) == 0 {
++		return
++	}
++
++	ctx, cancel := context.WithTimeout(context.Background(), fullMessageBudget)
++	defer cancel()
++	slots := make(chan struct{}, fullMessageConcurrency)
++	var wg sync.WaitGroup
++	// Newest first, so the budget is spent on what is on screen.
++	for _, i := range slices.Backward(capped) {
++		hm := &msgs[i]
++		key := fullMessageKey{sessionKey: sessionKey, sessionID: sessionID, messageID: hm.Meta.ID}
++		if full, ok := cache.get(key); ok {
++			full.apply(hm)
++			continue
++		}
++		slots <- struct{}{}
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			defer func() { <-slots }()
++			full, settled := fetchFullMessage(ctx, getter, key, *hm)
++			if settled {
++				cache.put(key, full)
++			}
++			full.apply(hm)
++		}()
++	}
++	wg.Wait()
++}
++
++// fetchFullMessage asks for one entry. settled is false when the request
++// itself failed, so that a later refresh tries again.
++func fetchFullMessage(ctx context.Context, getter backend.FullMessageBackend, key fullMessageKey, preview historyMessage) (full fullMessage, settled bool) {
++	if ctx.Err() != nil {
++		return fullMessage{marker: truncatedLoadFailedMarker}, false
++	}
++	res, err := getter.ChatMessageGet(ctx, key.sessionKey, key.sessionID, key.messageID)
++	if err != nil || res == nil {
++		slog.Debug("full message fetch failed", "id", key.messageID, "err", err)
++		return fullMessage{marker: truncatedLoadFailedMarker}, false
++	}
++	if !res.OK {
++		if res.UnavailableReason == "oversized" {
++			return fullMessage{marker: truncatedTooLargeMarker}, true
++		}
++		return fullMessage{marker: truncatedUnavailableMarker}, true
++	}
++	var hm historyMessage
++	if err := json.Unmarshal(res.Message, &hm); err != nil {
++		slog.Debug("full message parse failed", "id", key.messageID, "err", err)
++		return fullMessage{marker: truncatedUnavailableMarker}, true
++	}
++	// Never trade the preview for something that says less.
++	if hm.Role != preview.Role || len(hm.text()) < len(previewBody(preview.text())) {
++		return fullMessage{marker: truncatedUnavailableMarker}, true
++	}
++	return fullMessage{content: hm.Content, meta: hm.Meta}, true
++}
++
++func (f fullMessage) apply(hm *historyMessage) {
++	if f.marker == "" {
++		hm.Content = f.content
++		hm.Meta = f.meta
++		return
++	}
++	content := slices.Clone(hm.Content)
++	for i := range content {
++		content[i].Text = strings.ReplaceAll(content[i].Text, gatewayTruncatedMarker, f.marker)
++	}
++	hm.Content = content
++	hm.marker = f.marker
++}
++
++func (hm historyMessage) text() string {
++	var parts []string
++	for _, block := range hm.Content {
++		if block.Type == "text" && block.Text != "" {
++			parts = append(parts, block.Text)
++		}
++	}
++	return strings.Join(parts, "\n")
++}
++
++// previewBody returns the part of a capped text that is really the message:
++// everything before the first marker, or nothing for a placeholder.
++func previewBody(text string) string {
++	if text == gatewayOversizedMessage {
++		return ""
++	}
++	for _, marker := range []string{gatewayTruncatedMarker, truncatedLoadFailedMarker, truncatedTooLargeMarker, truncatedUnavailableMarker} {
++		// Envelope stripping trims the text, which can leave the marker
++		// without its leading newline.
++		if i := strings.Index(text, strings.TrimPrefix(marker, "\n")); i >= 0 {
++			text = text[:i]
++		}
++	}
++	return strings.TrimSpace(text)
++}
++
++// keepFullText stops a refresh shortening text already on screen: a server row
++// that is still a preview takes the longer on-screen row that it starts. It
++// reports false, meaning leave the screen as it is, when the screen holds more
++// but not as a row that can be taken: a streamed turn that history splits into
++// several entries, or a placeholder with no text to pair by.
++func (m *chatModel) keepFullText(server []chatMessage, boundary uint64) bool {
++	unpaired := m.messages
++	for i, row := range slices.Backward(server) {
++		if !row.capped {
++			continue
++		}
++		body := previewBody(messageSourceText(row))
++		// A placeholder shown unchanged since an earlier load loses nothing.
++		if body == "" && slices.ContainsFunc(m.messages, func(old chatMessage) bool {
++			return old.role == row.role && old.timestampMs == row.timestampMs && old.content == row.content
++		}) {
++			continue
++		}
++		for j, old := range slices.Backward(unpaired) {
++			have := messageSourceText(old)
++			if old.gen > boundary || old.role != row.role || len(have) <= len(body) || !strings.Contains(have, body) {
++				continue
++			}
++			holdsNext := i+1 < len(server) && server[i+1].role == row.role &&
++				strings.Contains(have, previewBody(messageSourceText(server[i+1])))
++			if body == "" || holdsNext || !strings.HasPrefix(have, body) {
++				return false
++			}
++			old.gen, old.timestampMs = 0, row.timestampMs
++			server[i] = old
++			unpaired = unpaired[:j]
++			break
++		}
++	}
++	return true
++}
+diff --git a/internal/tui/history_full_test.go b/internal/tui/history_full_test.go
+new file mode 100644
+index 0000000..9d537f3
+--- /dev/null
++++ b/internal/tui/history_full_test.go
+@@ -0,0 +1,331 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"os"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// cappingBackend serves a scripted history and answers chat.message.get from
++// a map of whole entries.
++type cappingBackend struct {
++	*fakeBackend
++
++	mu       sync.Mutex
++	whole    map[string]string // message id → whole entry JSON
++	reasons  map[string]string // message id → unavailableReason
++	err      error
++	calls    []string
++	inFlight int
++	peak     int
++	delay    time.Duration
++}
++
++func (c *cappingBackend) ChatMessageGet(_ context.Context, sessionKey, sessionID, messageID string) (*backend.ChatMessageResult, error) {
++	c.mu.Lock()
++	c.calls = append(c.calls, sessionKey+"/"+sessionID+"/"+messageID)
++	c.inFlight++
++	c.peak = max(c.peak, c.inFlight)
++	err, reason, whole := c.err, c.reasons[messageID], c.whole[messageID]
++	c.mu.Unlock()
++	time.Sleep(c.delay)
++	c.mu.Lock()
++	c.inFlight--
++	c.mu.Unlock()
++	switch {
++	case err != nil:
++		return nil, err
++	case reason != "":
++		return &backend.ChatMessageResult{UnavailableReason: reason}, nil
++	}
++	return &backend.ChatMessageResult{OK: true, Message: json.RawMessage(whole)}, nil
++}
++
++func newCappingBackend(history ...string) *cappingBackend {
++	fb := newFakeBackend()
++	fb.chatHistoryHook = func(context.Context, string, int) (json.RawMessage, error) {
++		return json.RawMessage(`{"sessionId":"sid","messages":[` + strings.Join(history, ",") + `]}`), nil
++	}
++	return &cappingBackend{fakeBackend: fb, whole: map[string]string{}, reasons: map[string]string{}}
++}
++
++func entry(role, id, text string) string {
++	meta := map[string]any{"id": id}
++	if strings.HasSuffix(text, gatewayTruncatedMarker) || text == gatewayOversizedMessage {
++		meta["truncated"] = true
++		meta["reason"] = "display-cap"
++	}
++	raw, _ := json.Marshal(map[string]any{
++		"role":       role,
++		"content":    []chatContentBlock{{Type: "text", Text: text}},
++		"__openclaw": meta,
++	})
++	return string(raw)
++}
++
++// longMessage returns a whole message and the preview history would carry.
++func longMessage(label string) (whole, preview string) {
++	whole = label + " starts " + strings.Repeat("and goes on ", 40) + label + " ends"
++	return whole, whole[:100] + gatewayTruncatedMarker
++}
++
++func fetchAll(t *testing.T, b backend.Backend, cache *fullMessageCache) []chatMessage {
++	t.Helper()
++	msgs, err := fetchHistory(b, "sess", nil, 50, cache)
++	if err != nil {
++		t.Fatalf("fetchHistory: %v", err)
++	}
++	return msgs
++}
++
++func contents(msgs []chatMessage) []string {
++	var out []string
++	for _, m := range msgs {
++		out = append(out, m.role+": "+m.content)
++	}
++	return out
++}
++
++func assertContents(t *testing.T, got []chatMessage, want ...string) {
++	t.Helper()
++	if g := contents(got); fmt.Sprintf("%q", g) != fmt.Sprintf("%q", want) {
++		t.Errorf("messages =\n%q\nwant\n%q", g, want)
++	}
++}
++
++func TestFetchHistory_CappedMessagesFetchedWholeAndCached(t *testing.T) {
++	question, questionPreview := longMessage("question")
++	answer, answerPreview := longMessage("answer")
++	b := newCappingBackend(entry("user", "u1", questionPreview), entry("assistant", "a1", answerPreview))
++	// The gateway sends user content as a plain string.
++	b.whole["u1"] = fmt.Sprintf(`{"role":"user","content":%q}`, question)
++	b.whole["a1"] = entry("assistant", "a1", answer)
++	cache := &fullMessageCache{}
++
++	for range 2 {
++		assertContents(t, fetchAll(t, b, cache), "user: "+question, "assistant: "+answer)
++	}
++	if len(b.calls) != 2 {
++		t.Errorf("calls = %v, want one per message", b.calls)
++	}
++	for _, call := range b.calls {
++		if !strings.HasPrefix(call, "sess/sid/") {
++			t.Errorf("call %q did not carry session key and id", call)
++		}
++	}
++}
++
++func TestFetchHistory_UnavailableKeepsMarkedPreview(t *testing.T) {
++	whole, preview := longMessage("answer")
++	body := strings.TrimSuffix(preview, gatewayTruncatedMarker)
++	tests := []struct {
++		name      string
++		setup     func(*cappingBackend)
++		marker    string
++		wantCalls int // after two loads
++	}{
++		{"oversized", func(b *cappingBackend) { b.reasons["a1"] = "oversized" }, truncatedTooLargeMarker, 1},
++		{"not found", func(b *cappingBackend) { b.reasons["a1"] = "not_found" }, truncatedUnavailableMarker, 1},
++		{"request failed", func(b *cappingBackend) { b.err = errors.New("boom") }, truncatedLoadFailedMarker, 2},
++		{"shorter answer", func(b *cappingBackend) { b.whole["a1"] = entry("assistant", "a1", whole[:20]) }, truncatedUnavailableMarker, 1},
++		{"no message", func(b *cappingBackend) {}, truncatedUnavailableMarker, 1},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			b := newCappingBackend(entry("assistant", "a1", preview))
++			tt.setup(b)
++			cache := &fullMessageCache{}
++			for range 2 {
++				msgs := fetchAll(t, b, cache)
++				assertContents(t, msgs, "assistant: "+body+tt.marker)
++				if len(msgs) == 1 && !msgs[0].capped {
++					t.Error("preview not marked capped")
++				}
++			}
++			if len(b.calls) != tt.wantCalls {
++				t.Errorf("calls = %d, want %d", len(b.calls), tt.wantCalls)
++			}
++		})
++	}
++}
++
++func TestFetchHistory_UserPreviewStrippedToNothingKeepsMarkedRow(t *testing.T) {
++	// The cap cut the envelope's end, so stripping removes everything.
++	b := newCappingBackend(entry("user", "u1", internalContextBegin+"\nplumbing"+gatewayTruncatedMarker))
++	b.err = errors.New("boom")
++	assertContents(t, fetchAll(t, b, nil), "user: "+strings.TrimPrefix(truncatedLoadFailedMarker, "\n"))
++}
++
++func TestFetchHistory_OnlyTextCapsAreFetched(t *testing.T) {
++	b := newCappingBackend(
++		`{"role":"assistant","content":"short","__openclaw":{"id":"a1","truncated":true,"truncatedField":"details"}}`,
++		`{"role":"assistant","content":"brief","__openclaw":{"id":"a2","truncated":true,"truncatedField":"activity"}}`,
++		`{"role":"assistant","content":"odd","__openclaw":"not an object"}`,
++	)
++	assertContents(t, fetchAll(t, b, nil), "assistant: short", "assistant: brief", "assistant: odd")
++	if len(b.calls) != 0 {
++		t.Errorf("calls = %v, want none", b.calls)
++	}
++}
++
++func TestFetchHistory_BoundsConcurrentFetches(t *testing.T) {
++	var history []string
++	_, preview := longMessage("answer")
++	for i := range 12 {
++		history = append(history, entry("assistant", fmt.Sprintf("a%d", i), preview))
++	}
++	b := newCappingBackend(history...)
++	b.delay = 20 * time.Millisecond
++	fetchAll(t, b, nil)
++	if len(b.calls) != 12 || b.peak != fullMessageConcurrency {
++		t.Errorf("calls = %d, peak = %d; want 12 and %d", len(b.calls), b.peak, fullMessageConcurrency)
++	}
++}
++
++// refresh loads history from b and merges it the way the post-turn refresh
++// does, with every row already on screen belonging to finished turns.
++func refresh(t *testing.T, m *chatModel, b *cappingBackend) {
++	t.Helper()
++	m.backend = b
++	boundary := m.bumpGen()
++	*m, _ = m.Update(m.refreshHistoryAt(boundary)())
++}
++
++func screenWith(rows ...chatMessage) *chatModel {
++	m := newTestChatModel()
++	m.fullMessages = &fullMessageCache{}
++	for _, row := range rows {
++		m.appendMessage(row)
++	}
++	return m
++}
++
++func TestHistoryRefresh_NeverShortensStreamedReply(t *testing.T) {
++	withTempDataDir(t)
++	whole, preview := longMessage("answer")
++	b := newCappingBackend(entry("user", "u1", "tell me"), entry("assistant", "a1", preview))
++	b.err = errors.New("boom")
++	m := screenWith(chatMessage{role: "user", content: "tell me"}, chatMessage{role: "assistant", content: whole})
++	rec, err := newTranscriptRecorder("sess", "test", "model", "conn", time.Now())
++	if err != nil {
++		t.Fatal(err)
++	}
++	m.recorder = rec
++
++	refresh(t, m, b)
++	refresh(t, m, b)
++
++	assertContents(t, m.messages, "user: tell me", "assistant: "+whole)
++	m.stopRecording()
++	body, err := os.ReadFile(rec.path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(string(body), whole) || strings.Contains(string(body), "truncated") {
++		t.Errorf("recording should hold the streamed reply:\n%s", body)
++	}
++}
++
++func TestHistoryRefresh_LeavesScreenWhenPreviewCannotBeTaken(t *testing.T) {
++	whole, preview := longMessage("capped")
++	tests := []struct {
++		name     string
++		replies  []string // history's assistant entries for the one streamed turn
++		streamed string
++	}{
++		{"split turn, last entry capped", []string{"First part.", preview}, "First part.\n\n" + whole},
++		{"split turn, first entry capped", []string{preview, "Last part."}, whole + "\n\nLast part."},
++		{"placeholder", []string{gatewayOversizedMessage}, whole},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			history := []string{entry("user", "u1", "go")}
++			for i, reply := range tt.replies {
++				history = append(history, entry("assistant", fmt.Sprintf("a%d", i), reply))
++			}
++			b := newCappingBackend(history...)
++			b.err = errors.New("boom")
++			m := screenWith(chatMessage{role: "user", content: "go"}, chatMessage{role: "assistant", content: tt.streamed})
++
++			refresh(t, m, b)
++
++			assertContents(t, m.messages, "user: go", "assistant: "+tt.streamed)
++		})
++	}
++}
++
++func TestHistoryRefresh_PlaceholderAlreadyShownDoesNotBlock(t *testing.T) {
++	placeholder := entry("assistant", "a1", gatewayOversizedMessage)
++	b := newCappingBackend(placeholder, entry("user", "u2", "next"), entry("assistant", "a2", "Done."))
++	b.reasons["a1"] = "oversized"
++	m := screenWith(
++		chatMessage{role: "assistant", content: gatewayOversizedMessage},
++		chatMessage{role: "user", content: "next"},
++		chatMessage{role: "assistant", content: "Done, as streamed."},
++	)
++
++	refresh(t, m, b)
++
++	assertContents(t, m.messages, "assistant: "+gatewayOversizedMessage, "user: next", "assistant: Done.")
++}
++
++func TestHistoryRefresh_PairsRepliesInOrder(t *testing.T) {
++	first, preview := longMessage("answer")
++	second := first + " with a second ending"
++	other, otherPreview := longMessage("elsewhere")
++	b := newCappingBackend(
++		entry("user", "u1", "one"), entry("assistant", "a1", preview),
++		entry("user", "u2", "two"), entry("assistant", "a2", preview),
++		entry("user", "u3", "from another client"), entry("assistant", "a3", otherPreview),
++	)
++	b.err = errors.New("boom")
++	m := screenWith(
++		chatMessage{role: "user", content: "one"}, chatMessage{role: "assistant", content: first},
++		chatMessage{role: "user", content: "two"}, chatMessage{role: "assistant", content: second},
++	)
++
++	refresh(t, m, b)
++
++	assertContents(t, m.messages,
++		"user: one", "assistant: "+first,
++		"user: two", "assistant: "+second,
++		"user: from another client",
++		"assistant: "+other[:100]+truncatedLoadFailedMarker,
++	)
++}
++
++func TestExport_AfterRefreshHoldsWholeReply(t *testing.T) {
++	withTempDataDir(t)
++	whole, preview := longMessage("answer")
++	b := newCappingBackend(entry("user", "u1", "tell me"), entry("assistant", "a1", preview))
++	b.whole["a1"] = entry("assistant", "a1", whole)
++	m := screenWith(chatMessage{role: "user", content: "tell me"}, chatMessage{role: "assistant", content: whole})
++
++	refresh(t, m, b)
++	m.handleExportCommand("/export")
++
++	note := m.messages[len(m.messages)-1].content
++	body, err := os.ReadFile(strings.TrimPrefix(note, "Exported transcript: "))
++	if err != nil {
++		t.Fatalf("read export %q: %v", note, err)
++	}
++	if !strings.Contains(string(body), whole) || strings.Contains(string(body), "truncated") {
++		t.Errorf("export should hold the whole reply:\n%s", body)
++	}
++}
++
++func TestHistoryRefresh_LateOlderRefreshIsIgnored(t *testing.T) {
++	m := screenWith()
++	newer := []chatMessage{{role: "user", content: "one"}, {role: "user", content: "two"}}
++	*m, _ = m.Update(historyRefreshMsg{messages: newer, boundary: 2})
++	*m, _ = m.Update(historyRefreshMsg{messages: newer[:1], boundary: 1})
++	assertContents(t, m.messages, "user: one", "user: two")
++}
+diff --git a/internal/tui/history_test.go b/internal/tui/history_test.go
+index 8a031e4..e59ca72 100644
+--- a/internal/tui/history_test.go
++++ b/internal/tui/history_test.go
+@@ -224,7 +224,7 @@ func TestFetchHistory_StringContentTurn(t *testing.T) {
+ 		},
+ 	}
+ 
+-	msgs, err := fetchHistory(fb, "sess", nil, 50)
++	msgs, err := fetchHistory(fb, "sess", nil, 50, nil)
+ 	if err != nil {
+ 		t.Fatalf("fetchHistory returned error: %v", err)
+ 	}
+@@ -255,7 +255,7 @@ func TestFetchHistory_MixedStringAndBlockTurns(t *testing.T) {
+ 		},
+ 	}
+ 
+-	msgs, err := fetchHistory(fb, "sess", nil, 50)
++	msgs, err := fetchHistory(fb, "sess", nil, 50, nil)
+ 	if err != nil {
+ 		t.Fatalf("fetchHistory returned error: %v", err)
+ 	}
+diff --git a/internal/tui/messages.go b/internal/tui/messages.go
+index 98f0143..fb5d986 100644
+--- a/internal/tui/messages.go
++++ b/internal/tui/messages.go
+@@ -23,6 +23,7 @@ type chatMessage struct {
+ 	errMsg        string
+ 	rendered      bool  // true if content has been glamour-rendered (contains ANSI codes)
+ 	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time
++	capped        bool  // history could only supply a preview of this message
+ 
+ 	// gen is the chatModel.gen counter at the moment this row was
+ 	// appended. It partitions the message list into a "history-side"
