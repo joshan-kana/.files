@@ -1,0 +1,2414 @@
+diff --git a/internal/backend/backend.go b/internal/backend/backend.go
+index 3eba935..33ca800 100644
+--- a/internal/backend/backend.go
++++ b/internal/backend/backend.go
+@@ -366,7 +366,7 @@ type RoomsBackend interface {
+ }
+ 
+ // AskBackend lets the user answer a question the agent asks mid-turn (an
+-// approval or a clarification) instead of the backend declining it on
++// approval, a clarification, or a password or secret) instead of the backend declining it on
+ // their behalf. The backend surfaces each ask as an agent event with
+ // stream "ask" and receives the answer here.
+ type AskBackend interface {
+@@ -381,9 +381,18 @@ type AskResponse struct {
+ 	// opaque to the client: the backend uses it to find the pending ask
+ 	// (for Hermes it is the server request's JSON-RPC id).
+ 	Token  string
+-	Kind   string // "approval" | "clarify"
++	Kind   string // "approval" | "clarify" | "sudo" | "secret"
+ 	Choice string // approval: one of the payload's offered choices
+-	Answer string // clarify: the user's answer ("" is a valid skip)
++	// Answers are the values of the ask's questions, keyed by question ID;
++	// nil skips them. They may hold secrets and must not be logged.
++	Answers map[string][]string
++}
++
++// AskRestoreBackend reports the asks a session is still blocked on, as the
++// "ask" events that raised them, so they survive a reconnect. A failure may
++// come with the events that could be gathered.
++type AskRestoreBackend interface {
++	PendingAsks(ctx context.Context, sessionKey string) ([]protocol.Event, error)
+ }
+ 
+ // CompactBackend exposes server-side context compaction behind
+diff --git a/internal/backend/hermes/asks.go b/internal/backend/hermes/asks.go
+new file mode 100644
+index 0000000..8e76bb1
+--- /dev/null
++++ b/internal/backend/hermes/asks.go
+@@ -0,0 +1,675 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"log/slog"
++	"slices"
++	"strings"
++	"time"
++
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
++)
++
++// Asks are what the agent is blocked on: approval, clarify, sudo and secret.
++// The gateway sends each as a JSON-RPC request whose response is the answer,
++// lists the ones still open when a session is resumed, and keeps approvals in
++// a queue of their own that can be read with approval.pending.
++//
++// A dashboard relaying to a separate session owner sends approval and clarify
++// as prompts instead: an approval.request / clarify.request event, listed
++// under "prompts" on resume and answered by RPC. It rewrites them into server
++// requests only for a socket that has already sent an older request shape, so
++// both forms arrive and either may name the same prompt.
++
++// answerKey is the question ID of a sudo or secret request.
++const answerKey = "value"
++
++// relayPrefix starts the request id the dashboard mints when it rewrites a
++// prompt into a server request; the rest is the prompt id.
++const relayPrefix = "relay-prompt-"
++
++// clarifyQuestion is one entry of a server→client clarify request's
++// questions array.
++type clarifyQuestion struct {
++	QID         string   `json:"qid"`
++	Question    string   `json:"question"`
++	Choices     []string `json:"choices"`
++	MultiSelect bool     `json:"multi_select"`
++}
++
++// serverAskParams is the params object of an inbound ask, and one entry of
++// approval.pending. The gateway's live shape uses request_id (older casts
++// used prompt_id); both are accepted. Everything except the id is optional so
++// one missing key never fails the whole request.
++type serverAskParams struct {
++	SessionID   string            `json:"session_id"`
++	PromptID    string            `json:"prompt_id"`
++	RequestID   string            `json:"request_id"`
++	Command     string            `json:"command"`
++	Description string            `json:"description"`
++	Question    string            `json:"question"`
++	Choices     []string          `json:"choices"`
++	Cwd         string            `json:"cwd"`
++	Questions   []clarifyQuestion `json:"questions"`
++	// Answers holds clarify answers already locked, on a replayed request.
++	Answers map[string]*string `json:"answers"`
++	// EnvVar and Prompt describe a secret request.
++	EnvVar string `json:"env_var"`
++	Prompt string `json:"prompt"`
++	// These shape the choices of an approval that names none.
++	AllowSession   *bool `json:"allow_session"`
++	AllowPermanent *bool `json:"allow_permanent"`
++	SmartDenied    bool  `json:"smart_denied"`
++}
++
++// id returns the ask's stable payload id, falling back to the JSON-RPC
++// request id when the payload carries neither prompt_id nor request_id.
++func (p serverAskParams) id(rpcID json.RawMessage) string {
++	if p.PromptID != "" {
++		return p.PromptID
++	}
++	if p.RequestID != "" {
++		return p.RequestID
++	}
++	if id, relayed := strings.CutPrefix(unquoteID(rpcID), relayPrefix); relayed {
++		return id
++	}
++	return "rpc-" + unquoteID(rpcID)
++}
++
++func unquoteID(rpcID json.RawMessage) string { return strings.Trim(string(rpcID), `"`) }
++
++// approvalChoices are the choices the gateway offers for an approval that
++// does not list them, as in approval.pending.
++func (p serverAskParams) approvalChoices() []string {
++	if len(p.Choices) > 0 {
++		return p.Choices
++	}
++	choices := []string{"once"}
++	if !p.SmartDenied && (p.AllowSession == nil || *p.AllowSession) {
++		choices = append(choices, "session")
++		if p.AllowPermanent == nil || *p.AllowPermanent {
++			choices = append(choices, "always")
++		}
++	}
++	return append(choices, "deny")
++}
++
++// openRequest is one unanswered server request in a resume snapshot.
++type openRequest struct {
++	ID     json.RawMessage `json:"id"`
++	Method string          `json:"method"`
++	Params json.RawMessage `json:"params"`
++}
++
++// ownerPrompt is an approval or clarify prompt of a session owner, as its
++// event payload and as an entry of a resume's "prompts".
++type ownerPrompt struct {
++	Kind        string          `json:"kind"`
++	PromptID    string          `json:"prompt_id"`
++	Generation  json.RawMessage `json:"execution_generation"`
++	Command     string          `json:"command"`
++	Description string          `json:"description"`
++	Question    string          `json:"question"`
++	Choices     []string        `json:"choices"`
++	MultiSelect bool            `json:"multi_select"`
++}
++
++// ask is the prompt as a pending ask of the live session.
++func (p ownerPrompt) ask(live, kind string) *pendingAsk {
++	params := serverAskParams{SessionID: live, PromptID: p.PromptID, Command: p.Command, Description: p.Description, Choices: p.Choices}
++	if kind == "clarify" {
++		params.Questions = []clarifyQuestion{{QID: p.PromptID, Question: p.Question, Choices: p.Choices, MultiSelect: p.MultiSelect}}
++	}
++	pa := newPendingAsk(nil, kind, params)
++	pa.generation = p.Generation
++	return pa
++}
++
++// pendingAsk is one ask the backend has forwarded to the client and is
++// waiting on. done is closed when it is answered or withdrawn, stopping the
++// timeout watcher.
++type pendingAsk struct {
++	// rpcID is the request id exactly as the gateway sent it (a JSON
++	// string "srq-…" on the live gateway), so the answer can echo it. It
++	// is empty for an owner's prompt and for an approval known only from
++	// approval.pending, which are answered by RPC.
++	rpcID json.RawMessage
++	// generation is the turn an owner's prompt belongs to, which the
++	// answer has to name.
++	generation  json.RawMessage
++	method      string // "approval" | "clarify" | "sudo" | "secret"
++	requestID   string
++	sessionID   string // live session handle
++	command     string
++	description string
++	question    string
++	choices     []string
++	cwd         string
++	questions   []clarifyQuestion
++	locked      map[string]*string
++	envVar      string
++	prompt      string
++	seq         int // arrival order
++	timer       *time.Timer
++	done        chan struct{}
++}
++
++func newPendingAsk(rpcID json.RawMessage, method string, p serverAskParams) *pendingAsk {
++	pa := &pendingAsk{
++		rpcID:       rpcID,
++		method:      method,
++		requestID:   p.id(rpcID),
++		sessionID:   p.SessionID,
++		command:     p.Command,
++		description: p.Description,
++		question:    p.Question,
++		choices:     p.Choices,
++		cwd:         p.Cwd,
++		locked:      p.Answers,
++		envVar:      p.EnvVar,
++		prompt:      p.Prompt,
++	}
++	if method == "clarify" {
++		pa.questions = p.Questions
++		if len(pa.questions) == 0 {
++			pa.questions = []clarifyQuestion{{QID: "q0", Question: p.Question, Choices: p.Choices}}
++		}
++		pa.question, pa.choices = "", nil
++	}
++	return pa
++}
++
++func (pa *pendingAsk) key() string {
++	if len(pa.rpcID) == 0 {
++		return "rpc:" + pa.requestID
++	}
++	return string(pa.rpcID)
++}
++
++// asked are the clarify questions still to be answered.
++func (pa *pendingAsk) asked() []clarifyQuestion {
++	return slices.DeleteFunc(slices.Clone(pa.questions), func(q clarifyQuestion) bool {
++		_, locked := pa.locked[q.QID]
++		return locked
++	})
++}
++
++// form is the ask as questions for the client's question panel; approvals
++// have none.
++func (pa *pendingAsk) form() []backend.Question {
++	switch pa.method {
++	case "clarify":
++		var out []backend.Question
++		for _, q := range pa.asked() {
++			question := backend.Question{
++				ID:          q.QID,
++				Text:        q.Question,
++				MultiSelect: q.MultiSelect && len(q.Choices) > 0,
++				Custom:      len(q.Choices) > 0,
++			}
++			for _, c := range q.Choices {
++				question.Options = append(question.Options, backend.QuestionOption{Label: c})
++			}
++			out = append(out, question)
++		}
++		return out
++	case "sudo":
++		q := backend.Question{ID: answerKey, Header: "sudo password", Text: "Enter the sudo password for the Hermes host.", Secret: true}
++		if pa.command != "" {
++			q.Note = "Command: " + pa.command
++		}
++		return []backend.Question{q}
++	case "secret":
++		q := backend.Question{ID: answerKey, Header: pa.envVar, Text: pa.prompt, Secret: true}
++		if pa.envVar != "" {
++			q.Note = "Hermes stores the value as " + pa.envVar + "."
++		}
++		return []backend.Question{q}
++	}
++	return nil
++}
++
++// askAgentEvent builds the "ask" agent event for one pending request. The
++// Data keys are the TUI's contract; empty optional fields are omitted.
++func askAgentEvent(pa *pendingAsk, sessionKey string) protocol.Event {
++	data := map[string]any{
++		"sessionKey": sessionKey,
++		"requestId":  pa.requestID,
++		"token":      string(pa.rpcID),
++		"kind":       pa.method,
++	}
++	if form := pa.form(); len(form) > 0 {
++		data["questions"] = form
++	} else {
++		for k, v := range map[string]string{
++			"command": pa.command, "description": pa.description,
++			"cwd": pa.cwd, "question": pa.question,
++		} {
++			if v != "" {
++				data[k] = v
++			}
++		}
++		if len(pa.choices) > 0 {
++			data["choices"] = pa.choices
++		}
++	}
++	return protocol.Event{
++		EventName: protocol.EventAgent,
++		Payload:   mustMarshal(protocol.AgentEvent{Stream: "ask", Data: data}),
++	}
++}
++
++// askKeyLocked is the session key the client knows a live handle by.
++func (b *Backend) askKeyLocked(live string) string {
++	if s := b.sessions[b.active]; s != nil && s.live == live {
++		return b.active
++	}
++	for key, s := range b.sessions {
++		if s.live == live {
++			return key
++		}
++	}
++	return live
++}
++
++// handleServerRequest answers one server→client JSON-RPC request. The
++// gateway sends approval/clarify/sudo/secret here after the client
++// advertised server_requests; an unknown method is answered -32601 so the
++// gateway settles it at once instead of waiting for a callback that will
++// never come.
++func (b *Backend) handleServerRequest(cli *rpc.Client, req rpc.Request) {
++	switch req.Method {
++	case "approval", "clarify", "sudo", "secret":
++		var p serverAskParams
++		_ = json.Unmarshal(req.Params, &p)
++		pa := newPendingAsk(req.ID, req.Method, p)
++		b.mu.Lock()
++		b.trackAskLocked(pa)
++		ev := askAgentEvent(pa, b.askKeyLocked(pa.sessionID))
++		b.mu.Unlock()
++		b.emit(ev)
++	default:
++		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method); err != nil {
++			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
++		}
++	}
++}
++
++// trackAskLocked files pa and arms its timeout. An ask already held is only
++// moved to the session handle pa names.
++func (b *Backend) trackAskLocked(pa *pendingAsk) {
++	delete(b.answeredAsks, pa.requestID)
++	if held := b.pendingAsks[pa.key()]; held != nil {
++		held.sessionID = pa.sessionID
++		if len(pa.generation) > 0 {
++			held.generation = pa.generation
++		}
++		return
++	}
++	// The newer form of the same ask says how it is to be answered now.
++	if held := b.takeAskLocked("", pa.requestID); held != nil {
++		pa.seq = held.seq
++		if len(pa.generation) == 0 && len(pa.rpcID) == 0 {
++			pa.generation = held.generation
++		}
++	}
++	if pa.seq == 0 {
++		b.askSeq++
++		pa.seq = b.askSeq
++	}
++	pa.timer = time.NewTimer(b.askTimeout)
++	pa.done = make(chan struct{})
++	b.pendingAsks[pa.key()] = pa
++	go b.watchAskTimeout(pa, pa.timer, pa.done)
++}
++
++// watchAskTimeout denies/cancels an ask nobody answered within askTimeout,
++// so a turn blocked on a question the user walked away from cannot hang.
++// An answered or withdrawn ask closes done and the watcher returns.
++func (b *Backend) watchAskTimeout(pa *pendingAsk, timer *time.Timer, done <-chan struct{}) {
++	select {
++	case <-timer.C:
++	case <-done:
++		return
++	}
++	b.mu.Lock()
++	if b.pendingAsks[pa.key()] != pa || pa.timer != timer {
++		b.mu.Unlock()
++		return
++	}
++	delete(b.pendingAsks, pa.key())
++	cli := b.cli
++	notice := b.tr.InjectSystemLine(pa.sessionID, askTimeoutNotice(pa.method))
++	b.mu.Unlock()
++
++	b.emit(notice)
++	if cli == nil {
++		return
++	}
++	if err := b.respondServerAsk(context.Background(), cli, pa, "deny", nil); err != nil {
++		slog.Debug("ask timeout respond failed", "err", err, "request_id", pa.requestID)
++	}
++}
++
++// askTimeoutNotice is the transcript line for an ask that expired
++// unanswered.
++func askTimeoutNotice(method string) string {
++	outcome := "skipped"
++	if method == "approval" {
++		outcome = "denied"
++	}
++	return fmt.Sprintf("Hermes's %s request timed out — %s.", method, outcome)
++}
++
++func (b *Backend) dropAskLocked(pa *pendingAsk) {
++	delete(b.pendingAsks, pa.key())
++	pa.timer.Stop()
++	close(pa.done)
++}
++
++// takeAskLocked removes an ask from the pending set and reports it. It
++// matches on the JSON-RPC id first, then on the payload's request id.
++func (b *Backend) takeAskLocked(rpcID, requestID string) *pendingAsk {
++	if rpcID != "" {
++		if pa, ok := b.pendingAsks[rpcID]; ok {
++			b.dropAskLocked(pa)
++			return pa
++		}
++	}
++	if requestID != "" {
++		for _, pa := range b.pendingAsks {
++			if pa.requestID == requestID {
++				b.dropAskLocked(pa)
++				return pa
++			}
++		}
++	}
++	return nil
++}
++
++// cancelAskLocked drops every pending ask a request.cancel names, by its
++// JSON-RPC id or its payload id, and returns them.
++func (b *Backend) cancelAskLocked(id string) []*pendingAsk {
++	var gone []*pendingAsk
++	prompt := strings.TrimPrefix(id, relayPrefix)
++	for _, pa := range b.pendingAsks {
++		if pa.requestID == prompt || unquoteID(pa.rpcID) == id {
++			b.dropAskLocked(pa)
++			gone = append(gone, pa)
++		}
++	}
++	return gone
++}
++
++// RespondAsk answers a pending ask. One that is no longer pending (expired,
++// withdrawn, or answered twice) is reported as backend.ErrQuestionGone and
++// not sent. An ask whose answer could not be sent stays pending. The answer
++// is never logged.
++func (b *Backend) RespondAsk(ctx context.Context, resp backend.AskResponse) error {
++	b.mu.Lock()
++	pa := b.takeAskLocked(resp.Token, resp.RequestID)
++	cli := b.cli
++	if pa != nil {
++		b.answeredAsks[pa.requestID] = true
++	}
++	b.mu.Unlock()
++	if pa == nil {
++		slog.Debug("ask answer dropped: no pending ask", "request_id", resp.RequestID, "token", resp.Token)
++		return backend.ErrQuestionGone
++	}
++	err := fmt.Errorf("hermes gateway not connected")
++	if cli != nil {
++		err = b.respondServerAsk(ctx, cli, pa, resp.Choice, resp.Answers)
++	}
++	if err != nil && !errors.Is(err, backend.ErrQuestionGone) {
++		b.mu.Lock()
++		if !b.closed {
++			b.trackAskLocked(pa)
++		}
++		b.mu.Unlock()
++	}
++	return err
++}
++
++// respondServerAsk sends the answer to one pending ask. Approval returns
++// {"choice": …} with a choice that must be among the offered ones (anything
++// else becomes deny); clarify returns
++// {"answers": {qid: text|null}, "outcome": submitted|cancelled}, a
++// multi-select answer being a JSON array in a string; sudo and secret return
++// {"value": …}, empty to skip. Nil answers skip.
++func (b *Backend) respondServerAsk(ctx context.Context, cli *rpc.Client, pa *pendingAsk, choice string, answers map[string][]string) error {
++	first := func(id string) string {
++		if v := answers[id]; len(v) > 0 {
++			return v[0]
++		}
++		return ""
++	}
++	switch pa.method {
++	case "approval":
++		choice = validatedChoice(choice, pa.choices)
++		if len(pa.rpcID) > 0 {
++			return cli.Respond(pa.rpcID, map[string]any{"choice": choice})
++		}
++		return b.respondByCall(ctx, cli, pa, "approval.respond", "choice", choice)
++	case "clarify":
++		out := map[string]any{}
++		for _, q := range pa.asked() {
++			values := answers[q.QID]
++			switch {
++			case len(values) == 0:
++				out[q.QID] = nil
++			case q.MultiSelect && len(q.Choices) > 0:
++				out[q.QID] = string(mustMarshal(values))
++			default:
++				out[q.QID] = values[0]
++			}
++		}
++		if len(pa.rpcID) == 0 {
++			// A prompt is one question; the empty answer skips it.
++			text, _ := out[pa.requestID].(string)
++			return b.respondByCall(ctx, cli, pa, "clarify.respond", "answer", text)
++		}
++		outcome := "submitted"
++		if answers == nil {
++			outcome = "cancelled"
++		}
++		return cli.Respond(pa.rpcID, map[string]any{"answers": out, "outcome": outcome})
++	case "sudo", "secret":
++		return cli.Respond(pa.rpcID, map[string]any{"value": first(answerKey)})
++	default:
++		return fmt.Errorf("hermes: unknown ask method %q", pa.method)
++	}
++}
++
++// respondByCall answers an ask that has no request to respond to. An owner's
++// prompt is named by prompt id and generation, a queued approval by request id.
++func (b *Backend) respondByCall(ctx context.Context, cli *rpc.Client, pa *pendingAsk, method, field, value string) error {
++	params := map[string]any{"session_id": pa.sessionID, field: value}
++	if len(pa.generation) > 0 {
++		params["prompt_id"], params["execution_generation"] = pa.requestID, pa.generation
++	} else {
++		params["request_id"] = pa.requestID
++	}
++	var res struct {
++		Resolved *int   `json:"resolved"`
++		Status   string `json:"status"`
++	}
++	ctx, cancel := context.WithTimeout(ctx, b.opts.ConnectTimeout)
++	defer cancel()
++	if err := cli.Call(ctx, method, params, &res); err != nil {
++		return err
++	}
++	if res.Status == "already_resolved" || res.Resolved != nil && *res.Resolved == 0 {
++		return backend.ErrQuestionGone
++	}
++	return nil
++}
++
++// handlePromptEvent takes on or withdraws the prompt an owner's event names,
++// and reports whether the notification was one.
++func (b *Backend) handlePromptEvent(n rpc.Notification) bool {
++	var env eventEnvelope
++	if n.Method != "event" || json.Unmarshal(n.Params, &env) != nil {
++		return false
++	}
++	kind, what, _ := strings.Cut(env.Type, ".")
++	if kind != "approval" && kind != "clarify" || what != "request" && what != "settled" {
++		return false
++	}
++	var p ownerPrompt
++	_ = json.Unmarshal(env.Payload, &p)
++	if p.PromptID == "" {
++		return true
++	}
++	if len(p.Generation) == 0 {
++		var outer ownerPrompt
++		_ = json.Unmarshal(n.Params, &outer)
++		p.Generation = outer.Generation
++	}
++	var events []protocol.Event
++	b.mu.Lock()
++	if what == "settled" {
++		for _, pa := range b.cancelAskLocked(p.PromptID) {
++			events = append(events, askCancelEvent("", b.askKeyLocked(pa.sessionID), pa.requestID))
++		}
++	} else {
++		pa := p.ask(env.SessionID, kind)
++		b.trackAskLocked(pa)
++		events = append(events, askAgentEvent(pa, b.askKeyLocked(pa.sessionID)))
++	}
++	b.mu.Unlock()
++	for _, ev := range events {
++		b.emit(ev)
++	}
++	return true
++}
++
++// validatedChoice returns choice when the gateway offered it, otherwise
++// deny. The gateway forces a deny for an unknown choice anyway, so make the
++// contract explicit rather than sending a value it will discard.
++func validatedChoice(choice string, choices []string) string {
++	if len(choices) == 0 {
++		if choice == "" {
++			return "deny"
++		}
++		return choice
++	}
++	for _, c := range choices {
++		if strings.EqualFold(c, choice) {
++			return c
++		}
++	}
++	return "deny"
++}
++
++// asksOfLocked are the pending asks of one live session, oldest first.
++func (b *Backend) asksOfLocked(live string) []*pendingAsk {
++	var out []*pendingAsk
++	for _, pa := range b.pendingAsks {
++		if pa.sessionID == live {
++			out = append(out, pa)
++		}
++	}
++	slices.SortFunc(out, func(x, y *pendingAsk) int { return x.seq - y.seq })
++	return out
++}
++
++// adoptOpenLocked takes on the prompts and open requests of a resume
++// snapshot, filed under the session handle the resume returned.
++func (b *Backend) adoptOpenLocked(live string, prompts []ownerPrompt, open []openRequest) {
++	for _, p := range prompts {
++		if p.PromptID != "" && (p.Kind == "approval" || p.Kind == "clarify") {
++			b.trackAskLocked(p.ask(live, p.Kind))
++		}
++	}
++	for _, r := range open {
++		switch r.Method {
++		case "approval", "clarify", "sudo", "secret":
++			var p serverAskParams
++			_ = json.Unmarshal(r.Params, &p)
++			p.SessionID = live
++			b.trackAskLocked(newPendingAsk(r.ID, r.Method, p))
++		}
++	}
++}
++
++// reconcileAsksLocked applies the snapshot of a session resumed after a
++// reconnect. before holds the asks that were pending before the resume; those
++// the snapshot no longer lists are withdrawn. It returns the cancel events to
++// emit.
++func (b *Backend) reconcileAsksLocked(before []*pendingAsk, live string, prompts []ownerPrompt, open []openRequest) []protocol.Event {
++	b.adoptOpenLocked(live, prompts, open)
++	var events []protocol.Event
++	for _, pa := range before {
++		if b.pendingAsks[pa.key()] != pa {
++			continue // answered meanwhile, or replaced by what the snapshot listed
++		}
++		listed := slices.ContainsFunc(prompts, func(p ownerPrompt) bool { return p.PromptID == pa.requestID }) ||
++			slices.ContainsFunc(open, func(r openRequest) bool { return string(r.ID) == string(pa.rpcID) })
++		if listed {
++			pa.sessionID = live
++			continue
++		}
++		if len(pa.rpcID) == 0 && len(pa.generation) == 0 {
++			pa.sessionID = live // approval.pending decides whether it is still there
++			continue
++		}
++		b.dropAskLocked(pa)
++		events = append(events, askCancelEvent("", b.askKeyLocked(live), pa.requestID))
++	}
++	return events
++}
++
++// PendingAsks returns the events for every ask the session is blocked on,
++// including approvals that only approval.pending reports. The events are
++// returned even when that call fails.
++func (b *Backend) PendingAsks(ctx context.Context, sessionKey string) ([]protocol.Event, error) {
++	b.mu.Lock()
++	cli := b.cli
++	var live string
++	if s := b.sessions[sessionKey]; s != nil {
++		live = s.live
++	}
++	b.mu.Unlock()
++	if cli == nil || live == "" {
++		return nil, nil
++	}
++	var res struct {
++		Approvals []serverAskParams `json:"approvals"`
++	}
++	err := cli.Call(ctx, "approval.pending", map[string]string{"session_id": live}, &res)
++
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	var events []protocol.Event
++	if err == nil {
++		held := b.asksOfLocked(live)
++		for _, p := range res.Approvals {
++			id := p.PromptID + p.RequestID
++			if id == "" || b.answeredAsks[id] ||
++				slices.ContainsFunc(held, func(pa *pendingAsk) bool { return pa.requestID == id }) {
++				continue
++			}
++			p.SessionID, p.Choices = live, p.approvalChoices()
++			b.trackAskLocked(newPendingAsk(nil, "approval", p))
++		}
++		for _, pa := range held {
++			listed := slices.ContainsFunc(res.Approvals, func(p serverAskParams) bool { return p.PromptID+p.RequestID == pa.requestID })
++			if pa.method == "approval" && len(pa.rpcID) == 0 && !listed {
++				b.dropAskLocked(pa)
++				events = append(events, askCancelEvent("", sessionKey, pa.requestID))
++			}
++		}
++	}
++	for _, pa := range b.asksOfLocked(live) {
++		events = append(events, askAgentEvent(pa, sessionKey))
++	}
++	return events, err
++}
+diff --git a/internal/backend/hermes/asks_test.go b/internal/backend/hermes/asks_test.go
+new file mode 100644
+index 0000000..f6cb8c8
+--- /dev/null
++++ b/internal/backend/hermes/asks_test.go
+@@ -0,0 +1,370 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// askDataOf decodes an ask event's data.
++func askDataOf(t *testing.T, ev protocol.Event) (data struct {
++	SessionKey string             `json:"sessionKey"`
++	RequestID  string             `json:"requestId"`
++	Token      string             `json:"token"`
++	Kind       string             `json:"kind"`
++	Choices    []string           `json:"choices"`
++	Questions  []backend.Question `json:"questions"`
++}) {
++	t.Helper()
++	var ae protocol.AgentEvent
++	if err := json.Unmarshal(ev.Payload, &ae); err != nil || ae.Stream != "ask" {
++		t.Fatalf("not an ask event: %s", ev.Payload)
++	}
++	raw, _ := json.Marshal(ae.Data)
++	if err := json.Unmarshal(raw, &data); err != nil {
++		t.Fatalf("decode ask data: %v", err)
++	}
++	return data
++}
++
++// askResult waits for the response to request id and decodes its result.
++func askResult(t *testing.T, g *fakeGateway, id any) map[string]any {
++	t.Helper()
++	res := g.waitResponse(id)
++	var out map[string]any
++	if err := json.Unmarshal(res.Result, &out); err != nil {
++		t.Fatalf("decode response %s: %v", res.Result, err)
++	}
++	return out
++}
++
++func answerAskOf(b *Backend, id, token string, answers map[string][]string) error {
++	return b.RespondAsk(context.Background(), backend.AskResponse{RequestID: id, Token: token, Answers: answers})
++}
++
++func TestHermesClarify_EveryQuestionAnswered(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	params := map[string]any{
++		"session_id": "live1",
++		"questions": []map[string]any{
++			{"qid": "q0", "question": "Which file?", "choices": []string{"a.go", "b.go"}},
++			{"qid": "q1", "question": "Which envs?", "choices": []string{"dev", "prod"}, "multi_select": true},
++			{"qid": "q2", "question": "Anything else?"},
++			{"qid": "q3", "question": "Already locked"},
++		},
++		"answers": map[string]any{"q3": "done"},
++	}
++
++	g.request("srq-1", "clarify", params)
++	data := askDataOf(t, nextAskEvent(t, b))
++	if len(data.Questions) != 3 {
++		t.Fatalf("questions = %+v, want the locked one left out", data.Questions)
++	}
++	if q := data.Questions[1]; !q.MultiSelect || !q.Custom || len(q.Options) != 2 {
++		t.Fatalf("multi-select question = %+v", q)
++	}
++	if q := data.Questions[2]; q.Custom || q.MultiSelect || len(q.Options) != 0 {
++		t.Fatalf("free-text question = %+v", q)
++	}
++	if err := answerAskOf(b, data.RequestID, data.Token, map[string][]string{
++		"q0": {"b.go"}, "q1": {"dev", "prod"}, "q2": {"no"},
++	}); err != nil {
++		t.Fatalf("RespondAsk: %v", err)
++	}
++	out := askResult(t, g, "srq-1")
++	answers, _ := out["answers"].(map[string]any)
++	if out["outcome"] != "submitted" || len(answers) != 3 || answers["q0"] != "b.go" ||
++		answers["q1"] != `["dev","prod"]` || answers["q2"] != "no" {
++		t.Fatalf("response = %+v", out)
++	}
++
++	g.request("srq-2", "clarify", params)
++	data = askDataOf(t, nextAskEvent(t, b))
++	if err := answerAskOf(b, data.RequestID, data.Token, nil); err != nil {
++		t.Fatalf("skip: %v", err)
++	}
++	out = askResult(t, g, "srq-2")
++	answers, _ = out["answers"].(map[string]any)
++	if out["outcome"] != "cancelled" || len(answers) != 3 || answers["q0"] != nil {
++		t.Fatalf("skip response = %+v", out)
++	}
++}
++
++func TestHermesSudoAndSecret_MaskedQuestionAndValue(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++
++	for _, tc := range []struct {
++		id, method, note string
++		params           map[string]any
++		answers          map[string][]string
++		want             string
++	}{
++		{"srq-1", "sudo", "Command: sudo true", map[string]any{"command": "sudo true"}, map[string][]string{"value": {" pw "}}, " pw "},
++		{"srq-2", "secret", "Hermes stores the value as API_KEY.", map[string]any{"env_var": "API_KEY", "prompt": "Key?"}, map[string][]string{"value": {"k"}}, "k"},
++		{"srq-3", "sudo", "", map[string]any{}, nil, ""},
++	} {
++		tc.params["session_id"] = "live1"
++		g.request(tc.id, tc.method, tc.params)
++		data := askDataOf(t, nextAskEvent(t, b))
++		if data.Kind != tc.method || len(data.Questions) != 1 || !data.Questions[0].Secret || data.Questions[0].Note != tc.note {
++			t.Fatalf("%s ask = %+v", tc.id, data)
++		}
++		g.assertNoResponse(t, tc.id, 50*time.Millisecond)
++		if err := answerAskOf(b, data.RequestID, data.Token, tc.answers); err != nil {
++			t.Fatalf("RespondAsk: %v", err)
++		}
++		if out := askResult(t, g, tc.id); out["value"] != tc.want {
++			t.Fatalf("%s value = %q", tc.id, out["value"])
++		}
++	}
++}
++
++func TestHermesAsk_CancelByRequestID(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++
++	g.request("srq-1", "sudo", map[string]any{"session_id": "live1"})
++	data := askDataOf(t, nextAskEvent(t, b))
++	g.push(map[string]any{"type": "request.cancel", "session_id": "live1",
++		"payload": map[string]any{"id": "srq-1", "method": "sudo", "reason": "timeout"}})
++	cancel := askDataOf(t, nextAskEvent(t, b))
++	if cancel.Kind != "cancel" || cancel.RequestID != data.RequestID {
++		t.Fatalf("cancel = %+v, raised %+v", cancel, data)
++	}
++	if err := answerAskOf(b, data.RequestID, data.Token, map[string][]string{"value": {"pw"}}); !errors.Is(err, backend.ErrQuestionGone) {
++		t.Fatalf("late answer = %v", err)
++	}
++	g.assertNoResponse(t, "srq-1", 50*time.Millisecond)
++}
++
++func TestHermesAsk_FailedSendStaysPending(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++
++	g.request("srq-1", "sudo", map[string]any{"session_id": "live1"})
++	data := askDataOf(t, nextAskEvent(t, b))
++	b.mu.Lock()
++	cli := b.cli
++	b.cli = nil
++	b.mu.Unlock()
++	answers := map[string][]string{"value": {"pw"}}
++	if err := answerAskOf(b, data.RequestID, data.Token, answers); err == nil {
++		t.Fatal("send without a connection succeeded")
++	}
++	b.mu.Lock()
++	b.cli = cli
++	b.mu.Unlock()
++	if err := answerAskOf(b, data.RequestID, data.Token, answers); err != nil {
++		t.Fatalf("retry: %v", err)
++	}
++	if out := askResult(t, g, "srq-1"); out["value"] != "pw" {
++		t.Fatalf("response = %+v", out)
++	}
++}
++
++// A session opened by its stored id runs under another live handle; its asks
++// must carry the key the TUI knows.
++func TestHermesAsk_RestoredOnResume(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	g.on("session.resume", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{
++			"session_id": "live9", "stored_session_id": "stored9",
++			"open_requests": []map[string]any{
++				{"id": "srq-c", "method": "clarify", "params": map[string]any{
++					"session_id": "live9", "questions": []map[string]any{{"qid": "q0", "question": "Which?"}}}},
++				{"id": "srq-a", "method": "approval", "params": map[string]any{
++					"session_id": "live9", "request_id": "ap1", "command": "ls", "choices": []string{"once", "deny"}}},
++			},
++		})
++	})
++	g.on("approval.pending", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"approvals": []map[string]any{
++			{"request_id": "ap1", "command": "ls"},
++			{"request_id": "ap2", "command": "rm x", "allow_permanent": false},
++		}})
++	})
++	resolved := 1
++	g.on("approval.respond", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"resolved": resolved})
++	})
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	ctx := context.Background()
++	if _, err := b.resolve(ctx, "stored9"); err != nil {
++		t.Fatalf("resolve: %v", err)
++	}
++
++	pending := func() map[string]string {
++		t.Helper()
++		events, err := b.PendingAsks(ctx, "stored9")
++		if err != nil {
++			t.Fatalf("PendingAsks: %v", err)
++		}
++		out := map[string]string{}
++		for _, ev := range events {
++			d := askDataOf(t, ev)
++			if d.SessionKey != "stored9" {
++				t.Fatalf("session key = %q", d.SessionKey)
++			}
++			out[d.RequestID] = d.Token
++		}
++		if len(out) != len(events) {
++			t.Fatalf("an ask is listed twice: %d events, %v", len(events), out)
++		}
++		return out
++	}
++	got := pending()
++	if len(got) != 3 || got["rpc-srq-c"] != `"srq-c"` || got["ap1"] != `"srq-a"` || got["ap2"] != "" {
++		t.Fatalf("pending = %v", got)
++	}
++
++	// The queue-only approval is answered by RPC with the offered choices.
++	err := b.RespondAsk(ctx, backend.AskResponse{RequestID: "ap2", Kind: "approval", Choice: "session"})
++	if err != nil {
++		t.Fatalf("RespondAsk: %v", err)
++	}
++	var p map[string]any
++	_ = json.Unmarshal(g.waitCall("approval.respond").Params, &p)
++	if p["session_id"] != "live9" || p["request_id"] != "ap2" || p["choice"] != "session" {
++		t.Fatalf("approval.respond params = %v", p)
++	}
++	// A list answered before the server settled it does not revive it.
++	if got := pending(); len(got) != 2 {
++		t.Fatalf("pending after answering = %v", got)
++	}
++
++	resolved = 0
++	b.mu.Lock()
++	delete(b.answeredAsks, "ap2")
++	b.mu.Unlock()
++	pending()
++	err = b.RespondAsk(ctx, backend.AskResponse{RequestID: "ap2", Kind: "approval", Choice: "once"})
++	if !errors.Is(err, backend.ErrQuestionGone) {
++		t.Fatalf("resolved 0 = %v", err)
++	}
++}
++
++// After a reconnect, what the resume snapshot no longer lists is withdrawn
++// and what it still lists stays answerable.
++func TestHermesAsk_ReconnectReconciles(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	onCreateSession(g)
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	ctx := context.Background()
++	key, err := b.CreateSession(ctx, syntheticAgentID, "")
++	if err != nil {
++		t.Fatalf("CreateSession: %v", err)
++	}
++	for _, id := range []string{"srq-kept", "srq-gone"} {
++		g.request(id, "sudo", map[string]any{"session_id": key})
++		nextAskEvent(t, b)
++	}
++	g.on("session.resume", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"session_id": "live2", "open_requests": []map[string]any{
++			{"id": "srq-kept", "method": "sudo", "params": map[string]any{"session_id": "live2"}},
++		}})
++	})
++
++	b.mu.Lock()
++	cli := b.cli
++	b.mu.Unlock()
++	b.resumeActive(ctx, cli)
++
++	gone := askDataOf(t, nextAskEvent(t, b))
++	if gone.Kind != "cancel" || gone.RequestID != "rpc-srq-gone" || gone.SessionKey != key {
++		t.Fatalf("withdrawn = %+v", gone)
++	}
++	events, err := b.PendingAsks(ctx, key)
++	if len(events) != 1 {
++		t.Fatalf("pending = %d (%v)", len(events), err)
++	}
++	if d := askDataOf(t, events[0]); d.RequestID != "rpc-srq-kept" || d.SessionKey != key {
++		t.Fatalf("pending = %+v", d)
++	}
++}
++
++// A session owner behind the dashboard sends prompts as events, lists them on
++// resume and takes the answer by RPC.
++func TestHermesOwnerPrompts_AnswerRestoreAndSettle(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	onCreateSession(g)
++	status := "resolved"
++	for _, method := range []string{"clarify.respond", "approval.respond"} {
++		g.on(method, func(id uint64, _ json.RawMessage) {
++			g.respond(id, map[string]any{"status": status})
++		})
++	}
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	ctx := context.Background()
++	key, err := b.CreateSession(ctx, syntheticAgentID, "")
++	if err != nil {
++		t.Fatalf("CreateSession: %v", err)
++	}
++
++	g.push(map[string]any{"type": "clarify.request", "session_id": key, "payload": map[string]any{
++		"prompt_id": "c1", "execution_generation": 3, "question": "Which?", "choices": []string{"a", "b"}, "multi_select": true}})
++	data := askDataOf(t, nextAskEvent(t, b))
++	if data.Kind != "clarify" || data.RequestID != "c1" || !data.Questions[0].MultiSelect {
++		t.Fatalf("ask = %+v", data)
++	}
++	if err := answerAskOf(b, data.RequestID, data.Token, map[string][]string{"c1": {"a", "b"}}); err != nil {
++		t.Fatalf("RespondAsk: %v", err)
++	}
++	var p map[string]any
++	_ = json.Unmarshal(g.waitCall("clarify.respond").Params, &p)
++	if p["session_id"] != key || p["prompt_id"] != "c1" || p["execution_generation"] != 3.0 || p["answer"] != `["a","b"]` {
++		t.Fatalf("clarify.respond params = %v", p)
++	}
++
++	// Rewritten into a server request, then restored as a prompt after a
++	// reconnect: one ask, answered by RPC on the new socket.
++	g.request("relay-prompt-a1", "approval", map[string]any{"session_id": key, "request_id": "a1", "command": "ls", "choices": []string{"once", "deny"}})
++	first := askDataOf(t, nextAskEvent(t, b))
++	g.request("relay-prompt-c2", "clarify", map[string]any{"session_id": key, "questions": []map[string]any{{"qid": "c2", "question": "Why?"}}})
++	if d := askDataOf(t, nextAskEvent(t, b)); d.RequestID != "c2" {
++		t.Fatalf("relayed clarify = %+v", d)
++	}
++	g.on("session.resume", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"session_id": key, "prompts": []map[string]any{
++			{"kind": "approval", "prompt_id": "a1", "execution_generation": 3, "command": "ls", "choices": []string{"once", "deny"}},
++		}})
++	})
++	b.mu.Lock()
++	cli := b.cli
++	b.mu.Unlock()
++	b.resumeActive(ctx, cli)
++	if gone := askDataOf(t, nextAskEvent(t, b)); gone.Kind != "cancel" || gone.RequestID != "c2" {
++		t.Fatalf("withdrawn = %+v", gone)
++	}
++	status = "already_resolved"
++	err = b.RespondAsk(ctx, backend.AskResponse{RequestID: "a1", Token: first.Token, Kind: "approval", Choice: "once"})
++	if !errors.Is(err, backend.ErrQuestionGone) {
++		t.Fatalf("already resolved = %v", err)
++	}
++	_ = json.Unmarshal(g.waitCall("approval.respond").Params, &p)
++	if p["prompt_id"] != "a1" || p["execution_generation"] != 3.0 || p["choice"] != "once" {
++		t.Fatalf("approval.respond params = %v", p)
++	}
++	g.assertNoResponse(t, "relay-prompt-a1", 50*time.Millisecond)
++
++	g.push(map[string]any{"type": "clarify.request", "session_id": key, "payload": map[string]any{"prompt_id": "c3", "question": "?"}})
++	nextAskEvent(t, b)
++	g.push(map[string]any{"type": "clarify.settled", "session_id": key, "payload": map[string]any{"prompt_id": "c3"}})
++	if d := askDataOf(t, nextAskEvent(t, b)); d.Kind != "cancel" || d.RequestID != "c3" {
++		t.Fatalf("settled = %+v", d)
++	}
++}
+diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
+index 561bf8e..478e4bf 100644
+--- a/internal/backend/hermes/backend.go
++++ b/internal/backend/hermes/backend.go
+@@ -83,64 +83,6 @@ type Options struct {
+ 	AskTimeout time.Duration
+ }
+ 
+-// clarifyQuestion is one entry of a server→client clarify request's
+-// questions array.
+-type clarifyQuestion struct {
+-	QID         string   `json:"qid"`
+-	Question    string   `json:"question"`
+-	Choices     []string `json:"choices"`
+-	MultiSelect bool     `json:"multi_select"`
+-}
+-
+-// serverAskParams is the params object of an inbound approval or clarify
+-// request. The gateway's live shape uses request_id (older casts used
+-// prompt_id); both are accepted. Everything except the id is optional so
+-// one missing key never fails the whole request.
+-type serverAskParams struct {
+-	SessionID   string            `json:"session_id"`
+-	PromptID    string            `json:"prompt_id"`
+-	RequestID   string            `json:"request_id"`
+-	Command     string            `json:"command"`
+-	Description string            `json:"description"`
+-	Question    string            `json:"question"`
+-	Choices     []string          `json:"choices"`
+-	Cwd         string            `json:"cwd"`
+-	Questions   []clarifyQuestion `json:"questions"`
+-}
+-
+-// id returns the ask's stable payload id, falling back to the JSON-RPC
+-// request id when the payload carries neither prompt_id nor request_id.
+-func (p serverAskParams) id(rpcID json.RawMessage) string {
+-	if p.PromptID != "" {
+-		return p.PromptID
+-	}
+-	if p.RequestID != "" {
+-		return p.RequestID
+-	}
+-	return "rpc-" + strings.Trim(string(rpcID), `"`)
+-}
+-
+-// pendingAsk is one server→client ask the backend has forwarded to the
+-// client and is waiting on. The answer is the JSON-RPC response for
+-// rpcID. done is closed when it is answered or withdrawn, stopping the
+-// timeout watcher.
+-type pendingAsk struct {
+-	// rpcID is the request id exactly as the gateway sent it (a JSON
+-	// string "srq-…" on the live gateway), so the answer can echo it.
+-	rpcID       json.RawMessage
+-	method      string // "approval" | "clarify"
+-	requestID   string
+-	sessionID   string
+-	command     string
+-	description string
+-	question    string
+-	choices     []string
+-	cwd         string
+-	questions   []clarifyQuestion
+-	timer       *time.Timer
+-	done        chan struct{}
+-}
+-
+ // session tracks the two id-spaces the gateway exposes: the short live
+ // handle (used by prompt.submit / session.history / session.usage /
+ // session.interrupt during a connection) and the timestamped stored id
+@@ -173,8 +115,10 @@ type Backend struct {
+ 
+ 	claimTimeout   time.Duration // how long an abort waits for its turn to start
+ 	askTimeout     time.Duration
+-	pendingAsks    map[string]*pendingAsk // raw JSON-RPC request id → outstanding ask
+-	serverRequests []string               // what client.capabilities reported the gateway will send us
++	pendingAsks    map[string]*pendingAsk // pendingAsk.key → outstanding ask
++	answeredAsks   map[string]bool        // request ids answered, which a stale approval list must not revive
++	askSeq         int
++	serverRequests []string // what client.capabilities reported the gateway will send us
+ }
+ 
+ // New constructs a Backend. BaseURL defaults to the local dashboard
+@@ -201,6 +145,8 @@ func New(opts Options) (*Backend, error) {
+ 		askTimeout:   opts.AskTimeout,
+ 		claimTimeout: defaultClaimTimeout,
+ 		pendingAsks:  make(map[string]*pendingAsk),
++
++		answeredAsks: make(map[string]bool),
+ 	}, nil
+ }
+ 
+@@ -356,291 +302,23 @@ func (b *Backend) pump(cli *rpc.Client) {
+ // handleNotification translates one server push and drops any withdrawn
+ // ask it reports.
+ func (b *Backend) handleNotification(n rpc.Notification) {
+-	b.mu.Lock()
+-	events, cancel := b.tr.Translate(n)
+-	if cancel != nil {
+-		b.cancelAskLocked(cancel.RequestID)
+-	}
+-	b.mu.Unlock()
+-	for _, ev := range events {
+-		b.emit(ev)
+-	}
+-}
+-
+-// handleServerRequest answers one server→client JSON-RPC request. The
+-// gateway sends approval/clarify/sudo/secret here after the client
+-// advertised server_requests; an unknown method (and the two input kinds
+-// this client does not own) is answered -32601 so the gateway settles it
+-// at once instead of waiting for a callback that will never come.
+-func (b *Backend) handleServerRequest(cli *rpc.Client, req rpc.Request) {
+-	switch req.Method {
+-	case "approval":
+-		b.startApproval(cli, req)
+-	case "clarify":
+-		b.startClarify(cli, req)
+-	case "sudo", "secret":
+-		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method+" input is not supported by this client"); err != nil {
+-			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
+-		}
+-		// Say so in the transcript: the turn carries on without the input,
+-		// and the user should know why.
+-		var p serverAskParams
+-		_ = json.Unmarshal(req.Params, &p)
+-		b.mu.Lock()
+-		notice := b.tr.InjectSystemLine(p.SessionID, declinedInputNotice(req.Method))
+-		b.mu.Unlock()
+-		b.emit(notice)
+-	default:
+-		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method); err != nil {
+-			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
+-		}
+-	}
+-}
+-
+-// startApproval forwards one approval request to the client and arms its
+-// timeout. The user's answer is the JSON-RPC response for req.ID.
+-func (b *Backend) startApproval(cli *rpc.Client, req rpc.Request) {
+-	var p serverAskParams
+-	_ = json.Unmarshal(req.Params, &p)
+-	pa := &pendingAsk{
+-		rpcID:       req.ID,
+-		method:      "approval",
+-		requestID:   p.id(req.ID),
+-		sessionID:   p.SessionID,
+-		command:     p.Command,
+-		description: p.Description,
+-		question:    p.Question,
+-		choices:     p.Choices,
+-		cwd:         p.Cwd,
+-		timer:       time.NewTimer(b.askTimeout),
+-		done:        make(chan struct{}),
+-	}
+-	b.mu.Lock()
+-	b.pendingAsks[string(req.ID)] = pa
+-	key := b.tr.sessionKey(pa.sessionID)
+-	b.mu.Unlock()
+-	go b.watchAskTimeout(cli, pa)
+-	b.emit(askAgentEvent(pa, key))
+-}
+-
+-// startClarify forwards one clarify request. The gateway sends a
+-// questions array; this client renders a single-question panel (the first
+-// question) and answers the rest null.
+-func (b *Backend) startClarify(cli *rpc.Client, req rpc.Request) {
+-	var p serverAskParams
+-	_ = json.Unmarshal(req.Params, &p)
+-	questions := p.Questions
+-	if len(questions) == 0 && p.Question != "" {
+-		questions = []clarifyQuestion{{QID: "q0", Question: p.Question, Choices: p.Choices}}
+-	}
+-	pa := &pendingAsk{
+-		rpcID:     req.ID,
+-		method:    "clarify",
+-		requestID: p.id(req.ID),
+-		sessionID: p.SessionID,
+-		questions: questions,
+-		timer:     time.NewTimer(b.askTimeout),
+-		done:      make(chan struct{}),
+-	}
+-	if len(questions) > 0 {
+-		pa.question = questions[0].Question
+-		pa.choices = questions[0].Choices
+-	}
+-	b.mu.Lock()
+-	b.pendingAsks[string(req.ID)] = pa
+-	key := b.tr.sessionKey(pa.sessionID)
+-	b.mu.Unlock()
+-	go b.watchAskTimeout(cli, pa)
+-	b.emit(askAgentEvent(pa, key))
+-}
+-
+-// askAgentEvent builds the "ask" agent event for one pending request. The
+-// Data keys are the TUI's contract; empty optional fields are omitted.
+-func askAgentEvent(pa *pendingAsk, sessionKey string) protocol.Event {
+-	data := map[string]any{
+-		"sessionKey": sessionKey,
+-		"requestId":  pa.requestID,
+-		"token":      string(pa.rpcID),
+-		"kind":       pa.method,
+-	}
+-	if pa.command != "" {
+-		data["command"] = pa.command
+-	}
+-	if pa.description != "" {
+-		data["description"] = pa.description
+-	}
+-	if pa.cwd != "" {
+-		data["cwd"] = pa.cwd
+-	}
+-	if pa.question != "" {
+-		data["question"] = pa.question
+-	}
+-	if len(pa.choices) > 0 {
+-		data["choices"] = pa.choices
+-	}
+-	if len(pa.questions) > 0 {
+-		qs := make([]map[string]any, 0, len(pa.questions))
+-		for _, q := range pa.questions {
+-			qm := map[string]any{"qid": q.QID, "question": q.Question, "multiSelect": q.MultiSelect}
+-			if len(q.Choices) > 0 {
+-				qm["choices"] = q.Choices
+-			}
+-			qs = append(qs, qm)
+-		}
+-		data["questions"] = qs
+-	}
+-	return protocol.Event{
+-		EventName: protocol.EventAgent,
+-		Payload:   mustMarshal(protocol.AgentEvent{Stream: "ask", Data: data}),
+-	}
+-}
+-
+-// watchAskTimeout denies/cancels an ask nobody answered within askTimeout,
+-// so a turn blocked on a question the user walked away from cannot hang.
+-// An answered or withdrawn ask closes done and the watcher returns.
+-func (b *Backend) watchAskTimeout(cli *rpc.Client, pa *pendingAsk) {
+-	select {
+-	case <-pa.timer.C:
+-	case <-pa.done:
++	if b.handlePromptEvent(n) {
+ 		return
+ 	}
+ 	b.mu.Lock()
+-	key := string(pa.rpcID)
+-	if b.pendingAsks[key] != pa {
+-		b.mu.Unlock()
+-		return
+-	}
+-	delete(b.pendingAsks, key)
+-	notice := b.tr.InjectSystemLine(pa.sessionID, askTimeoutNotice(pa.method))
+-	b.mu.Unlock()
+-
+-	b.emit(notice)
+-	if err := b.respondServerAsk(cli, pa, "deny", ""); err != nil {
+-		slog.Debug("ask timeout respond failed", "err", err, "request_id", pa.requestID)
+-	}
+-}
+-
+-// askTimeoutNotice is the transcript line for an ask that expired
+-// unanswered.
+-func askTimeoutNotice(method string) string {
+-	return fmt.Sprintf("Hermes's %s request timed out — %s.", method, map[string]string{
+-		"approval": "denied",
+-		"clarify":  "skipped",
+-	}[method])
+-}
+-
+-// declinedInputNotice is the transcript line for a sudo or secret request,
+-// which this client declines because it has no password or secret input.
+-func declinedInputNotice(method string) string {
+-	return fmt.Sprintf("Hermes asked for %s input — declined; lucinate cannot enter passwords or secrets. "+
+-		"Configure the profile so the task does not need it.", method)
+-}
+-
+-// takeAskLocked removes an ask from the pending set and reports it. It
+-// matches on the JSON-RPC id first, then on the payload's request id (the
+-// only key a request.cancel notification carries).
+-func (b *Backend) takeAskLocked(rpcID, requestID string) *pendingAsk {
+-	if rpcID != "" {
+-		if pa, ok := b.pendingAsks[rpcID]; ok {
+-			delete(b.pendingAsks, rpcID)
+-			pa.timer.Stop()
+-			close(pa.done)
+-			return pa
+-		}
+-	}
+-	if requestID != "" {
+-		for id, pa := range b.pendingAsks {
+-			if pa.requestID == requestID {
+-				delete(b.pendingAsks, id)
+-				pa.timer.Stop()
+-				close(pa.done)
+-				return pa
++	events, cancel := b.tr.Translate(n)
++	if cancel != nil {
++		if gone := b.cancelAskLocked(cancel.RequestID); len(gone) > 0 {
++			events = nil
++			for _, pa := range gone {
++				events = append(events, askCancelEvent("", b.askKeyLocked(pa.sessionID), pa.requestID))
+ 			}
+ 		}
+ 	}
+-	return nil
+-}
+-
+-// cancelAskLocked drops every pending ask matching requestID. request.cancel
+-// names only the payload id, so the panel's rpc id is not needed.
+-func (b *Backend) cancelAskLocked(requestID string) {
+-	for id, pa := range b.pendingAsks {
+-		if pa.requestID != requestID {
+-			continue
+-		}
+-		delete(b.pendingAsks, id)
+-		pa.timer.Stop()
+-		close(pa.done)
+-	}
+-}
+-
+-// RespondAsk answers a pending ask. An answer for an ask that is no longer
+-// pending (expired, withdrawn, or answered twice) is logged and dropped
+-// rather than sent again.
+-func (b *Backend) RespondAsk(ctx context.Context, resp backend.AskResponse) error {
+-	b.mu.Lock()
+-	pa := b.takeAskLocked(resp.Token, resp.RequestID)
+-	cli := b.cli
+ 	b.mu.Unlock()
+-	if pa == nil {
+-		slog.Debug("ask answer dropped: no pending ask", "request_id", resp.RequestID, "token", resp.Token)
+-		return nil
+-	}
+-	if cli == nil {
+-		return fmt.Errorf("hermes gateway not connected")
+-	}
+-	return b.respondServerAsk(cli, pa, resp.Choice, resp.Answer)
+-}
+-
+-// respondServerAsk writes the JSON-RPC response for one pending ask.
+-// Approval returns {"choice": …} with a choice that must be among the
+-// offered ones (anything else becomes deny); clarify returns
+-// {"answers": {qid: text|null}, "outcome": submitted|cancelled}.
+-func (b *Backend) respondServerAsk(cli *rpc.Client, pa *pendingAsk, choice, answer string) error {
+-	switch pa.method {
+-	case "approval":
+-		return cli.Respond(pa.rpcID, map[string]any{"choice": validatedChoice(choice, pa.choices)})
+-	case "clarify":
+-		answers := make(map[string]any, len(pa.questions))
+-		outcome := "submitted"
+-		if answer == "" {
+-			outcome = "cancelled"
+-		}
+-		if len(pa.questions) == 0 {
+-			answers["q0"] = nil
+-			if answer != "" {
+-				answers["q0"] = answer
+-			}
+-		}
+-		for i, q := range pa.questions {
+-			if i == 0 && answer != "" {
+-				answers[q.QID] = answer
+-			} else {
+-				answers[q.QID] = nil
+-			}
+-		}
+-		return cli.Respond(pa.rpcID, map[string]any{"answers": answers, "outcome": outcome})
+-	default:
+-		return fmt.Errorf("hermes: unknown ask method %q", pa.method)
+-	}
+-}
+-
+-// validatedChoice returns choice when the gateway offered it, otherwise
+-// deny. The gateway forces a deny for an unknown choice anyway, so make the
+-// contract explicit rather than sending a value it will discard.
+-func validatedChoice(choice string, choices []string) string {
+-	if len(choices) == 0 {
+-		if choice == "" {
+-			return "deny"
+-		}
+-		return choice
+-	}
+-	for _, c := range choices {
+-		if strings.EqualFold(c, choice) {
+-			return c
+-		}
++	for _, ev := range events {
++		b.emit(ev)
+ 	}
+-	return "deny"
+ }
+ 
+ // advertiseServerRequests tells the gateway this client can answer
+@@ -763,6 +441,15 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
+ 	b.mu.Lock()
+ 	key := b.active
+ 	sess := b.sessions[key]
++	var before []*pendingAsk
++	params := map[string]any{}
++	if sess != nil {
++		before = b.asksOfLocked(sess.live)
++		params["session_id"] = sess.stored
++		if sess.profile != "" {
++			params["profile"] = sess.profile
++		}
++	}
+ 	b.mu.Unlock()
+ 	if sess == nil || sess.stored == "" {
+ 		return
+@@ -770,7 +457,7 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
+ 	callCtx, cancel := context.WithTimeout(ctx, b.opts.ConnectTimeout)
+ 	defer cancel()
+ 	var res sessionCreateResult
+-	if err := cli.Call(callCtx, "session.resume", map[string]string{"session_id": sess.stored}, &res); err != nil {
++	if err := cli.Call(callCtx, "session.resume", params, &res); err != nil {
+ 		return
+ 	}
+ 	b.mu.Lock()
+@@ -779,7 +466,11 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
+ 	if res.StoredSessionID != "" {
+ 		sess.stored = res.StoredSessionID
+ 	}
++	events := b.reconcileAsksLocked(before, res.SessionID, res.Prompts, res.OpenRequests)
+ 	b.mu.Unlock()
++	for _, ev := range events {
++		b.emit(ev)
++	}
+ }
+ 
+ // client returns the live rpc client or a retryable error.
+@@ -882,6 +573,9 @@ type sessionCreateResult struct {
+ 		Model       string `json:"model"`
+ 		ProfileName string `json:"profile_name"`
+ 	} `json:"info"`
++	// Prompts and OpenRequests are what is still unanswered, on a resume.
++	Prompts      []ownerPrompt `json:"prompts"`
++	OpenRequests []openRequest `json:"open_requests"`
+ }
+ 
+ // sessionListEntry is one row of session.list. The id is the stored
+@@ -1023,6 +717,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
+ 	if profile != "" {
+ 		b.profile = profile
+ 	}
++	b.adoptOpenLocked(res.SessionID, res.Prompts, res.OpenRequests)
+ 	b.mu.Unlock()
+ 	return sess, nil
+ }
+diff --git a/internal/backend/hermes/backend_test.go b/internal/backend/hermes/backend_test.go
+index e786dd1..e715acf 100644
+--- a/internal/backend/hermes/backend_test.go
++++ b/internal/backend/hermes/backend_test.go
+@@ -3,6 +3,7 @@ package hermes
+ import (
+ 	"context"
+ 	"encoding/json"
++	"errors"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"strings"
+@@ -648,9 +649,16 @@ func TestChatAbort_SurfacesAborted(t *testing.T) {
+ 	waitChatEvent(t, b, "aborted")
+ }
+ 
+-// waitAskEvent reads events until an ask-stream agent event arrives and
+-// returns its data map.
++// waitAskEvent returns the data map of the next ask event.
+ func waitAskEvent(t *testing.T, b *Backend) map[string]any {
++	t.Helper()
++	var ae protocol.AgentEvent
++	_ = json.Unmarshal(nextAskEvent(t, b).Payload, &ae)
++	return ae.Data
++}
++
++// nextAskEvent reads events until an ask-stream agent event arrives.
++func nextAskEvent(t *testing.T, b *Backend) protocol.Event {
+ 	t.Helper()
+ 	deadline := time.After(5 * time.Second)
+ 	for {
+@@ -663,7 +671,7 @@ func waitAskEvent(t *testing.T, b *Backend) map[string]any {
+ 			if json.Unmarshal(ev.Payload, &ae) != nil || ae.Stream != "ask" {
+ 				continue
+ 			}
+-			return ae.Data
++			return ev
+ 		case <-deadline:
+ 			t.Fatalf("timed out waiting for an ask event")
+ 		}
+@@ -865,66 +873,6 @@ func TestServerRequest_ChoiceOutsideOfferedBecomesDeny(t *testing.T) {
+ 	}
+ }
+ 
+-// clarify carries questions[]; the answer is {answers:{qid:text}, outcome}.
+-func TestServerRequest_ClarifyAnswered(t *testing.T) {
+-	g := newFakeGateway(t, "tok")
+-	b := newTestBackend(t, g, "tok")
+-	connectBackend(t, b)
+-
+-	g.request(9, "clarify", map[string]any{
+-		"session_id": "live1",
+-		"questions": []map[string]any{
+-			{"qid": "q0", "question": "Which file?", "choices": []string{"main.go", "README.md"}, "multi_select": false},
+-		},
+-	})
+-	data := waitAskEvent(t, b)
+-	if data["kind"] != "clarify" || data["token"] != "9" {
+-		t.Fatalf("ask data = %+v", data)
+-	}
+-	if data["question"] != "Which file?" {
+-		t.Fatalf("question = %v", data["question"])
+-	}
+-	if _, ok := data["questions"].([]any); !ok {
+-		t.Fatalf("questions missing: %+v", data)
+-	}
+-	g.assertNoResponse(t, 9, 100*time.Millisecond)
+-
+-	if err := b.RespondAsk(context.Background(), backend.AskResponse{
+-		SessionKey: "live1", RequestID: "rpc-9", Token: rawID(9), Kind: "clarify", Answer: "README.md",
+-	}); err != nil {
+-		t.Fatalf("RespondAsk: %v", err)
+-	}
+-	res := g.waitResponse(9)
+-	var out struct {
+-		Answers map[string]any `json:"answers"`
+-		Outcome string         `json:"outcome"`
+-	}
+-	_ = json.Unmarshal(res.Result, &out)
+-	if out.Outcome != "submitted" || out.Answers["q0"] != "README.md" {
+-		t.Fatalf("clarify response = %s", res.Result)
+-	}
+-}
+-
+-// sudo/secret are answered -32601 at once so the gateway does not wait, and
+-// no panel is raised.
+-func TestServerRequest_SudoFastFails(t *testing.T) {
+-	for _, method := range []string{"sudo", "secret"} {
+-		t.Run(method, func(t *testing.T) {
+-			g := newFakeGateway(t, "tok")
+-			b := newTestBackend(t, g, "tok")
+-			connectBackend(t, b)
+-
+-			g.request(10, method, map[string]any{"prompt_id": "p3", "session_id": "live1"})
+-			res := g.waitResponse(10)
+-			if res.Error == nil || res.Error.Code != -32601 {
+-				t.Fatalf("%s response = %+v", method, res)
+-			}
+-			waitSystemNotice(t, b, method+" input — declined")
+-			assertNoAskEvent(t, b, 100*time.Millisecond)
+-		})
+-	}
+-}
+-
+ // An unanswered ask is answered deny/cancelled once the shortened timeout
+ // fires, and a late answer is dropped.
+ func TestServerRequest_TimeoutResponds(t *testing.T) {
+@@ -950,8 +898,8 @@ func TestServerRequest_TimeoutResponds(t *testing.T) {
+ 
+ 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
+ 		RequestID: "p4", Token: rawID(11), Kind: "approval", Choice: "once",
+-	}); err != nil {
+-		t.Fatalf("late RespondAsk should be a no-op: %v", err)
++	}); !errors.Is(err, backend.ErrQuestionGone) {
++		t.Fatalf("late RespondAsk = %v", err)
+ 	}
+ 	g.assertNoResponse(t, 11, 100*time.Millisecond)
+ }
+@@ -974,8 +922,8 @@ func TestServerRequest_CancelDropsPending(t *testing.T) {
+ 
+ 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
+ 		RequestID: "p5", Token: rawID(12), Kind: "approval", Choice: "once",
+-	}); err != nil {
+-		t.Fatalf("RespondAsk: %v", err)
++	}); !errors.Is(err, backend.ErrQuestionGone) {
++		t.Fatalf("RespondAsk = %v", err)
+ 	}
+ 	g.assertNoResponse(t, 12, 100*time.Millisecond)
+ }
+diff --git a/internal/backend/hermes/translate.go b/internal/backend/hermes/translate.go
+index f17cf8f..757b52a 100644
+--- a/internal/backend/hermes/translate.go
++++ b/internal/backend/hermes/translate.go
+@@ -1,6 +1,7 @@
+ package hermes
+ 
+ import (
++	"cmp"
+ 	"encoding/json"
+ 	"strings"
+ 
+@@ -282,15 +283,15 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 	case "request.cancel":
+ 		// The gateway withdrew an open ask: tell the client to close the
+ 		// panel for that id. The backend also drops its pending entry.
++		// id is the JSON-RPC id of the request; the other two name it by
++		// payload id on older gateways.
+ 		var p struct {
++			ID        string `json:"id"`
+ 			PromptID  string `json:"prompt_id"`
+ 			RequestID string `json:"request_id"`
+ 		}
+ 		_ = json.Unmarshal(env.Payload, &p)
+-		id := p.PromptID
+-		if id == "" {
+-			id = p.RequestID
+-		}
++		id := cmp.Or(p.ID, p.PromptID, p.RequestID)
+ 		if id == "" {
+ 			return nil, nil
+ 		}
+diff --git a/internal/tui/approvals_test.go b/internal/tui/approvals_test.go
+index dcd7ab9..8eb4b04 100644
+--- a/internal/tui/approvals_test.go
++++ b/internal/tui/approvals_test.go
+@@ -268,9 +268,10 @@ func TestAsk_HermesAsksQueue(t *testing.T) {
+ 	if m.ask == nil || m.ask.requestID != "req2" {
+ 		t.Fatalf("ask = %+v, want the queued clarify", m.ask)
+ 	}
++	m.ask.holdUntil = time.Time{}
+ 	m, cmd = answer(m, '1')
+ 	cmd()
+-	if m.ask != nil || len(b.responses) != 2 || b.responses[1].Answer != "main.go" {
++	if m.ask != nil || len(b.responses) != 2 || b.responses[1].Answers["q0"][0] != "main.go" {
+ 		t.Fatalf("ask=%+v responses=%+v", m.ask, b.responses)
+ 	}
+ }
+diff --git a/internal/tui/askqueue.go b/internal/tui/askqueue.go
+index c14d027..6b72ae8 100644
+--- a/internal/tui/askqueue.go
++++ b/internal/tui/askqueue.go
+@@ -24,7 +24,7 @@ const askKeyHold = 500 * time.Millisecond
+ // question.
+ func isAskTraffic(msg tea.Msg) bool {
+ 	switch msg := msg.(type) {
+-	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
++	case askAnsweredMsg, asksLoadedMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
+ 		questionsLoadedMsg, formSentMsg, formPasteMsg:
+ 		return true
+ 	case GatewayEventMsg:
+@@ -52,7 +52,13 @@ func (a *pendingAsk) sameAs(b *pendingAsk) bool {
+ 	if a.form != nil || b.form != nil {
+ 		return a.form != nil && b.form != nil && a.kind == b.kind && a.requestID == b.requestID
+ 	}
+-	return a.requestID == b.requestID && a.token == b.token
++	// A restored approval has no token until its open request is seen again.
++	return a.requestID == b.requestID && (a.requestID != "" || a.token == b.token)
++}
++
++// holdsAsk reports whether p is on screen or waiting.
++func (m *chatModel) holdsAsk(p *pendingAsk) bool {
++	return m.ask != nil && m.ask.sameAs(p) || slices.ContainsFunc(m.askQueue, p.sameAs)
+ }
+ 
+ // enqueueAsk shows p, or puts it behind the question already on screen. A
+@@ -64,7 +70,7 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
+ 	}
+ 	for _, have := range held {
+ 		if have.sameAs(p) {
+-			p.answer, p.holdUntil = have.answer, have.holdUntil
++			p.holdUntil = have.holdUntil
+ 			if have.form != nil {
+ 				p.form = have.form // keeps what has been answered so far
+ 			}
+@@ -138,3 +144,6 @@ func isLiveRow(msg chatMessage) bool {
+ func isPendingExecRow(msg chatMessage) bool {
+ 	return msg.role == "system" && (msg.content == "running..." || msg.content == "running on gateway...")
+ }
++
++// holdAsk restarts the key hold on the question on screen.
++func (m *chatModel) holdAsk() { m.ask.holdUntil = time.Now().Add(askKeyHold) }
+diff --git a/internal/tui/asks.go b/internal/tui/asks.go
+new file mode 100644
+index 0000000..02c2add
+--- /dev/null
++++ b/internal/tui/asks.go
+@@ -0,0 +1,70 @@
++package tui
++
++import (
++	"context"
++	"fmt"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// asksLoadedMsg carries the asks the session is still blocked on.
++type asksLoadedMsg struct {
++	events []protocol.Event
++	err    error
++}
++
++// loadAsks lists the session's pending asks, or returns nil when this
++// connection cannot.
++func (m *chatModel) loadAsks() tea.Cmd {
++	rb, ok := m.backend.(backend.AskRestoreBackend)
++	if !ok || m.transcript {
++		return nil
++	}
++	sessionKey := m.sessionKey
++	return func() tea.Msg {
++		events, err := rb.PendingAsks(context.Background(), sessionKey)
++		return asksLoadedMsg{events: events, err: err}
++	}
++}
++
++// applyAsks files restored asks as if they had just arrived. One already held
++// is left as it is; one that is new has its answer keys held.
++func (m *chatModel) applyAsks(msg asksLoadedMsg) tea.Cmd {
++	if msg.err != nil {
++		m.notifyError(fmt.Sprintf("could not load pending asks: %v", msg.err))
++		m.updateViewport()
++	}
++	shown := m.ask
++	var cmds []tea.Cmd
++	for _, ev := range msg.events {
++		cmds = append(cmds, m.handleEvent(ev))
++	}
++	if m.ask != nil && m.ask != shown {
++		m.holdAsk()
++		m.updateViewport()
++	}
++	return tea.Batch(cmds...)
++}
++
++// askForm is the question form of an ask that is answered with text or
++// options, or nil when the connection cannot answer.
++func (m *chatModel) askForm(ad askEventData) *questionForm {
++	b, ok := m.backend.(backend.AskBackend)
++	if !ok {
++		return nil
++	}
++	respond := func(ctx context.Context, answers map[string][]string) error {
++		return b.RespondAsk(ctx, backend.AskResponse{
++			SessionKey: ad.SessionKey,
++			RequestID:  ad.RequestID,
++			Token:      ad.Token,
++			Kind:       ad.Kind,
++			Answers:    answers,
++		})
++	}
++	return newQuestionForm(ad.Questions, respond,
++		func(ctx context.Context) error { return respond(ctx, nil) })
++}
+diff --git a/internal/tui/asks_test.go b/internal/tui/asks_test.go
+index 6629331..ed0ee1f 100644
+--- a/internal/tui/asks_test.go
++++ b/internal/tui/asks_test.go
+@@ -78,16 +78,17 @@ func approvalData(withAlways bool) map[string]any {
+ }
+ 
+ func clarifyData(choices []string) map[string]any {
+-	data := map[string]any{
++	q := backend.Question{ID: "q0", Text: "Which file should I edit?", Custom: len(choices) > 0}
++	for _, c := range choices {
++		q.Options = append(q.Options, backend.QuestionOption{Label: c})
++	}
++	return map[string]any{
+ 		"sessionKey": "live1",
+ 		"requestId":  "req2",
++		"token":      "8",
+ 		"kind":       "clarify",
+-		"question":   "Which file should I edit?",
+-	}
+-	if choices != nil {
+-		data["choices"] = choices
++		"questions":  []backend.Question{q},
+ 	}
+-	return data
+ }
+ 
+ func TestAskApproval_YesAllowsOnce(t *testing.T) {
+@@ -245,69 +246,6 @@ func TestAskApproval_AlwaysOnlyWhenOffered(t *testing.T) {
+ 	})
+ }
+ 
+-func TestAskClarify_ChoiceByNumber(t *testing.T) {
+-	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
+-	m := newAskTestModel(t, fb)
+-	m = feedAsk(t, m, clarifyData([]string{"main.go", "README.md"}))
+-
+-	m, cmd := pressKey(m, '2', "2")
+-	if cmd == nil {
+-		t.Fatal("no respond command")
+-	}
+-	_ = cmd()
+-	if len(fb.responses) != 1 || fb.responses[0].Answer != "README.md" || fb.responses[0].Kind != "clarify" {
+-		t.Fatalf("responses = %+v", fb.responses)
+-	}
+-	if line := lastSystemLine(m); line != "answered: README.md" {
+-		t.Fatalf("transcript line = %q", line)
+-	}
+-}
+-
+-func TestAskClarify_FreeTextAndEsc(t *testing.T) {
+-	t.Run("free text", func(t *testing.T) {
+-		fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
+-		m := newAskTestModel(t, fb)
+-		m = feedAsk(t, m, clarifyData(nil))
+-
+-		for _, r := range []rune("main.go") {
+-			m, _ = pressKey(m, r, string(r))
+-		}
+-		if m.ask == nil || m.ask.answer != "main.go" {
+-			t.Fatalf("answer buffer = %+v", m.ask)
+-		}
+-		if m.textarea.Value() != "" {
+-			t.Fatalf("composer was edited: %q", m.textarea.Value())
+-		}
+-
+-		m, cmd := pressKey(m, tea.KeyEnter, "")
+-		if cmd == nil {
+-			t.Fatal("no respond command")
+-		}
+-		_ = cmd()
+-		if len(fb.responses) != 1 || fb.responses[0].Answer != "main.go" {
+-			t.Fatalf("responses = %+v", fb.responses)
+-		}
+-	})
+-
+-	t.Run("esc skips with empty answer", func(t *testing.T) {
+-		fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
+-		m := newAskTestModel(t, fb)
+-		m = feedAsk(t, m, clarifyData(nil))
+-
+-		m, cmd := pressKey(m, tea.KeyEsc, "")
+-		if cmd == nil {
+-			t.Fatal("no respond command")
+-		}
+-		_ = cmd()
+-		if len(fb.responses) != 1 || fb.responses[0].Answer != "" {
+-			t.Fatalf("responses = %+v", fb.responses)
+-		}
+-	})
+-}
+-
+-// A typed draft is the user's work: while the composer is non-empty every
+-// key, answer keys included, goes to the textarea as normal. No answer is
+-// sent and the panel stays open.
+ func TestAskApproval_DraftIsNotEaten(t *testing.T) {
+ 	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
+ 	m := newAskTestModel(t, fb)
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index 8e4d784..221c7f3 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -144,9 +144,9 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
+ 		m.updateViewport()
+ 	}
+ 	if next.Status == client.StatusConnected {
+-		// Approvals and questions may have come or gone while the connection
+-		// was down.
+-		return tea.Batch(m.loadApprovals(), m.loadQuestions())
++		// Asks, approvals and questions may have come or gone while the
++		// connection was down.
++		return tea.Batch(m.loadAsks(), m.loadApprovals(), m.loadQuestions())
+ 	}
+ 	return nil
+ }
+@@ -236,20 +236,17 @@ type chatModel struct {
+ 	closedQuestions finalisedRunSet // the same for question IDs
+ }
+ 
+-// pendingAsk is one approval/clarify question the gateway is blocked on.
+-// answer holds the free-text clarify buffer — deliberately separate from
+-// the composer so nothing typed here can land in the user's draft.
++// pendingAsk is one question the gateway is blocked on.
+ type pendingAsk struct {
+ 	sessionKey  string
+ 	requestID   string
+ 	token       string // opaque; echoed back to the backend in the answer
+-	kind        string // "approval" | "clarify"
++	kind        string // "approval" | "clarify" | "sudo" | "secret" | questionAsk
+ 	question    string
+ 	choices     []string
+ 	command     string
+ 	description string
+ 	cwd         string
+-	answer      string
+ 	approval    *backend.Approval // set for a gateway exec or plugin approval
+ 	form        *questionForm     // set for a set of questions answered together
+ 	deadline    time.Time         // when the approval expires; zero if unknown
+@@ -894,9 +891,10 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		// what they'd see typing it themselves.
+ 		if len(m.pendingMessages) > 0 && !m.sending {
+ 			m.sending = true
+-			return m, m.drainQueue()
++			return m, tea.Batch(m.drainQueue(), m.loadAsks())
+ 		}
+-		return m, nil
++		// Only now is the session attached, so its asks can be listed.
++		return m, m.loadAsks()
+ 
+ 	case agentSwitchFailedMsg:
+ 		m.appendMessage(chatMessage{role: "system", errMsg: msg.err.Error()})
+@@ -1135,6 +1133,9 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		}
+ 		return m, nil
+ 
++	case asksLoadedMsg:
++		return m, m.applyAsks(msg)
++
+ 	case approvalsLoadedMsg:
+ 		return m, m.applyApprovals(msg)
+ 
+@@ -1620,80 +1621,39 @@ func (m *chatModel) handleAskKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+ 		case "y", "a", "s", "n", "esc":
+ 			return true, nil
+ 		}
+-		if ask.kind == "clarify" {
+-			return true, nil
+-		}
+ 	}
+ 	if ask.approval != nil {
+ 		return m.handleApprovalKey(key)
+ 	}
+ 
+-	switch ask.kind {
+-	case "approval":
+-		var choice, label string
+-		switch key {
+-		case "y":
+-			choice, label = ask.choiceFor("once"), "allow once"
+-		case "a":
+-			if !ask.offersAlways() {
+-				return false, nil
+-			}
+-			choice, label = ask.choiceFor("always"), "allow always"
+-		case "s":
+-			if !ask.offersSession() {
+-				return false, nil
+-			}
+-			choice, label = ask.choiceFor("session"), "allow for session"
+-		case "n", "esc":
+-			choice, label = ask.choiceFor("deny"), "deny"
+-		default:
++	if ask.kind != "approval" {
++		return false, nil
++	}
++	var choice, label string
++	switch key {
++	case "y":
++		choice, label = ask.choiceFor("once"), "allow once"
++	case "a":
++		if !ask.offersAlways() {
+ 			return false, nil
+ 		}
+-		return true, m.answerAsk(choice, label)
+-
+-	case "clarify":
+-		if len(ask.choices) > 0 {
+-			if key == "esc" {
+-				return true, m.answerAsk("", "")
+-			}
+-			if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+-				idx := int(key[0] - '1')
+-				if idx >= len(ask.choices) {
+-					return false, nil
+-				}
+-				choice := ask.choices[idx]
+-				return true, m.answerAsk(choice, choice)
+-			}
++		choice, label = ask.choiceFor("always"), "allow always"
++	case "s":
++		if !ask.offersSession() {
+ 			return false, nil
+ 		}
+-
+-		// Free text: the buffer lives on the ask, never in the composer.
+-		switch key {
+-		case "esc":
+-			return true, m.answerAsk("", "")
+-		case "enter":
+-			return true, m.answerAsk(ask.answer, ask.answer)
+-		case "backspace":
+-			if ask.answer != "" {
+-				_, size := utf8.DecodeLastRuneInString(ask.answer)
+-				ask.answer = ask.answer[:len(ask.answer)-size]
+-				m.updateViewport()
+-			}
+-			return true, nil
+-		}
+-		if t := msg.Text; t != "" && !strings.HasPrefix(key, "ctrl+") && !strings.HasPrefix(key, "alt+") {
+-			ask.answer += t
+-			m.updateViewport()
+-			return true, nil
+-		}
++		choice, label = ask.choiceFor("session"), "allow for session"
++	case "n", "esc":
++		choice, label = ask.choiceFor("deny"), "deny"
++	default:
+ 		return false, nil
+ 	}
+-	return false, nil
++	return true, m.answerAsk(choice, label)
+ }
+ 
+ // answerAsk closes the panel, records what was answered, and sends the
+ // answer through the backend's optional AskBackend capability.
+-func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
++func (m *chatModel) answerAsk(choice, label string) tea.Cmd {
+ 	ask := m.ask
+ 	m.ask = nil
+ 
+@@ -1719,11 +1679,7 @@ func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
+ 		RequestID:  ask.requestID,
+ 		Token:      ask.token,
+ 		Kind:       ask.kind,
+-	}
+-	if ask.kind == "approval" {
+-		resp.Choice = answer
+-	} else {
+-		resp.Answer = answer
++		Choice:     choice,
+ 	}
+ 	return func() tea.Msg {
+ 		return askAnsweredMsg{err: b.RespondAsk(context.Background(), resp)}
+@@ -1751,7 +1707,7 @@ func (m *chatModel) renderAskPanel() string {
+ 		lines = m.approvalPanelLines()
+ 	} else if m.ask.form != nil {
+ 		lines = m.ask.form.lines(m.askerName(), m.width, m.askBlockRows(), m.formBlocked())
+-	} else if m.ask.kind == "approval" {
++	} else {
+ 		var line string
+ 		switch {
+ 		case m.ask.command != "":
+@@ -1777,27 +1733,6 @@ func (m *chatModel) renderAskPanel() string {
+ 		}
+ 		keys = append(keys, "n deny")
+ 		lines = append(lines, helpStyle.Render(strings.Join(keys, " · ")))
+-	} else {
+-		question := m.ask.question
+-		if question == "" {
+-			question = m.askerName() + " asks a question."
+-		}
+-		lines = append(lines, m.wrapAskLine(question))
+-		if len(m.ask.choices) > 0 {
+-			var b strings.Builder
+-			for i, choice := range m.ask.choices {
+-				if i > 0 {
+-					b.WriteString("  ")
+-				}
+-				fmt.Fprintf(&b, "%d) %s", i+1, choice)
+-			}
+-			lines = append(lines, m.wrapAskLine(b.String()))
+-		} else {
+-			if m.ask.answer != "" {
+-				lines = append(lines, "› "+m.ask.answer)
+-			}
+-			lines = append(lines, helpStyle.Render("type your answer, enter to send · esc to skip"))
+-		}
+ 	}
+ 	if n := len(m.askQueue); n > 0 {
+ 		lines = append(lines, helpStyle.Render(fmt.Sprintf("%d more waiting", n)))
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index 88fc7d8..52d26f0 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -38,20 +38,22 @@ type toolEventData struct {
+ }
+ 
+ // askEventData is the shape of the AgentEvent.Data map for stream=="ask"
+-// events — the gateway's approval/clarify questions the user answers from
+-// the panel above the composer.
++// events — the gateway's asks the user answers from the panel above the
++// composer.
+ type askEventData struct {
+ 	SessionKey string `json:"sessionKey"`
+ 	RequestID  string `json:"requestId"`
+ 	// Token is opaque: the backend uses it to find the pending ask, so it
+ 	// is echoed back unchanged in the answer.
+ 	Token       string   `json:"token"`
+-	Kind        string   `json:"kind"` // "approval" | "clarify" | "cancel"
++	Kind        string   `json:"kind"` // "approval" | "clarify" | "sudo" | "secret" | "cancel"
+ 	Question    string   `json:"question"`
+ 	Choices     []string `json:"choices"`
+ 	Command     string   `json:"command"`
+ 	Description string   `json:"description"`
+ 	Cwd         string   `json:"cwd"`
++	// Questions are set for every kind but approval.
++	Questions []backend.Question `json:"questions"`
+ }
+ 
+ // toolResultPayload mirrors the gateway's ToolResult shape just enough to
+@@ -597,7 +599,7 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
+ 		// The gateway withdrew the ask (request.cancel): drop it, on screen
+ 		// or still queued. Without an id it means the one on screen.
+ 		shown := m.ask
+-		m.removeAsks(func(p *pendingAsk) bool {
++		gone := m.removeAsks(func(p *pendingAsk) bool {
+ 			if p.approval != nil {
+ 				return false
+ 			}
+@@ -606,6 +608,9 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
+ 			}
+ 			return p.requestID == ad.RequestID
+ 		})
++		if gone != nil && gone.form != nil {
++			m.insertNote(chatMessage{role: "system", content: "no longer waiting for an answer: " + gone.form.title(0)})
++		}
+ 		m.applyLayout()
+ 		m.updateViewport()
+ 		return nil
+@@ -614,7 +619,7 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
+ 		return nil
+ 	}
+ 	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "token", ad.Token, "session", ad.SessionKey)
+-	m.enqueueAsk(&pendingAsk{
++	p := &pendingAsk{
+ 		sessionKey:  ad.SessionKey,
+ 		requestID:   ad.RequestID,
+ 		token:       ad.Token,
+@@ -624,7 +629,13 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
+ 		command:     ad.Command,
+ 		description: ad.Description,
+ 		cwd:         ad.Cwd,
+-	})
++	}
++	if len(ad.Questions) > 0 {
++		if p.form = m.askForm(ad); p.form == nil {
++			return nil
++		}
++	}
++	m.enqueueAsk(p)
+ 	m.applyLayout()
+ 	m.updateViewport()
+ 	return nil
+diff --git a/internal/tui/hermes_asks_test.go b/internal/tui/hermes_asks_test.go
+new file mode 100644
+index 0000000..090c904
+--- /dev/null
++++ b/internal/tui/hermes_asks_test.go
+@@ -0,0 +1,177 @@
++package tui
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"log/slog"
++	"strings"
++	"testing"
++	"time"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++const hermesTestSecret = "hunter2-zq"
++
++func hermesSecretData(kind, id string) map[string]any {
++	return map[string]any{
++		"sessionKey": "live1", "requestId": id, "token": id, "kind": kind,
++		"questions": []backend.Question{{ID: "value", Header: "sudo password", Text: "Enter it.", Secret: true}},
++	}
++}
++
++func typeHermesText(m chatModel, text string) chatModel {
++	for _, r := range text {
++		m, _ = pressKey(m, r, string(r))
++	}
++	return m
++}
++
++func runHermesCmd(m chatModel, cmd tea.Cmd) chatModel {
++	if cmd != nil {
++		m, _ = m.Update(cmd())
++	}
++	return m
++}
++
++// everythingShown is every place a value could be kept on screen or on disk.
++func everythingShown(m chatModel, logs *bytes.Buffer) string {
++	var b strings.Builder
++	b.WriteString(m.renderAskPanel())
++	b.WriteString(m.textarea.Value())
++	for _, msg := range m.messages {
++		b.WriteString(msg.content + msg.errMsg)
++	}
++	b.WriteString(logs.String())
++	return b.String()
++}
++
++func TestHermesSecret_MaskedAndKeptNowhere(t *testing.T) {
++	var logs bytes.Buffer
++	previous := slog.Default()
++	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
++	t.Cleanup(func() { slog.SetDefault(previous) })
++
++	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
++	fb.err = errors.New("write failed near " + hermesTestSecret)
++	m := feedAsk(t, newAskTestModel(t, fb), hermesSecretData("sudo", "rpc-1"))
++
++	// Keys typed as the field appears are swallowed, not taken as the secret.
++	m = typeHermesText(m, "abc")
++	if m.ask.form.input.Value() != "" || m.textarea.Value() != "" {
++		t.Fatalf("held keys reached field %q or composer %q", m.ask.form.input.Value(), m.textarea.Value())
++	}
++	m.ask.holdUntil = time.Time{}
++	m = typeHermesText(m, hermesTestSecret)
++	if panel := m.renderAskPanel(); strings.Contains(panel, hermesTestSecret) || !strings.Contains(panel, "input is hidden") {
++		t.Fatalf("panel = %q", panel)
++	}
++	m, cmd := pressKey(m, tea.KeyEnter, "")
++	m = runHermesCmd(m, cmd)
++
++	if len(fb.responses) != 1 || fb.responses[0].Answers["value"][0] != hermesTestSecret || fb.responses[0].Kind != "sudo" {
++		t.Fatalf("responses = %+v", fb.responses)
++	}
++	if all := everythingShown(m, &logs); strings.Contains(all, hermesTestSecret) {
++		t.Fatalf("secret kept:\n%s", all)
++	}
++	// The failed send asks again with an empty field.
++	if m.ask == nil || m.ask.form.input.Value() != "" {
++		t.Fatalf("ask = %+v", m.ask)
++	}
++
++	fb.err = nil
++	m.ask.holdUntil = time.Time{}
++	m, cmd = pressKey(m, tea.KeyEsc, "")
++	m = runHermesCmd(m, cmd)
++	if m.ask != nil || len(fb.responses) != 2 || fb.responses[1].Answers != nil {
++		t.Fatalf("skip: ask=%+v responses=%+v", m.ask, fb.responses)
++	}
++}
++
++func TestHermesSecret_DraftKeepsTheKeyboard(t *testing.T) {
++	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
++	m := newAskTestModel(t, fb)
++	m.textarea.SetValue("draft")
++	m = feedAsk(t, m, hermesSecretData("secret", "rpc-1"))
++	m.ask.holdUntil = time.Time{}
++
++	m = typeHermesText(m, "x")
++	m, _ = pressKey(m, tea.KeyEnter, "")
++
++	if m.ask == nil || m.ask.form.input.Value() != "" || len(fb.responses) != 0 {
++		t.Fatalf("draft typing reached the secret: %+v %+v", m.ask, fb.responses)
++	}
++}
++
++func TestHermesAsks_QueueAndWithdraw(t *testing.T) {
++	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
++	m := feedAsk(t, newAskTestModel(t, fb), clarifyData([]string{"a", "b"}))
++	m = feedAsk(t, m, hermesSecretData("sudo", "rpc-s"))
++	m = feedAsk(t, m, approvalData(false))
++	if m.ask.kind != "clarify" || len(m.askQueue) != 2 {
++		t.Fatalf("ask=%+v queued=%d", m.ask, len(m.askQueue))
++	}
++
++	m = feedAsk(t, m, map[string]any{"sessionKey": "live1", "requestId": "req2", "kind": "cancel"})
++	if m.ask.requestID != "rpc-s" || len(m.askQueue) != 1 || len(fb.responses) != 0 {
++		t.Fatalf("ask=%+v queued=%d", m.ask, len(m.askQueue))
++	}
++	if line := lastSystemLine(m); !strings.Contains(line, "no longer waiting") {
++		t.Fatalf("note = %q", line)
++	}
++	if time.Until(m.ask.holdUntil) <= 0 {
++		t.Fatal("promoted ask is not held")
++	}
++}
++
++type restoringAskBackend struct {
++	*askRecordingBackend
++	pending []map[string]any
++	asked   []string
++}
++
++func (r *restoringAskBackend) PendingAsks(_ context.Context, sessionKey string) ([]protocol.Event, error) {
++	r.asked = append(r.asked, sessionKey)
++	var events []protocol.Event
++	for _, data := range r.pending {
++		events = append(events, hermesAskEvent(data))
++	}
++	return events, nil
++}
++
++func TestHermesAsks_RestoredAfterHistoryAndReconnect(t *testing.T) {
++	rb := &restoringAskBackend{
++		askRecordingBackend: &askRecordingBackend{fakeBackend: newFakeBackend()},
++		pending:             []map[string]any{approvalData(false)},
++	}
++	m := newAskTestModel(t, rb)
++	m, cmd := m.Update(historyLoadedMsg{})
++	m = runHermesCmd(m, cmd)
++	if m.ask == nil || m.ask.requestID != "req1" || len(rb.asked) != 1 || rb.asked[0] != "live1" {
++		t.Fatalf("ask=%+v asked=%v", m.ask, rb.asked)
++	}
++	m, cmd = pressKey(m, 'y', "y")
++	if cmd != nil || m.ask == nil {
++		t.Fatal("a restored approval took a key during the hold")
++	}
++
++	// A reconnect lists it again, now without a token, beside a new one.
++	restored := approvalData(false)
++	restored["token"] = ""
++	rb.pending = []map[string]any{restored, hermesSecretData("sudo", "rpc-s")}
++	m = runHermesCmd(m, m.loadAsks())
++	if m.ask.requestID != "req1" || len(m.askQueue) != 1 {
++		t.Fatalf("ask=%+v queued=%d", m.ask, len(m.askQueue))
++	}
++}
++
++func hermesAskEvent(data map[string]any) protocol.Event {
++	payload, _ := json.Marshal(protocol.AgentEvent{Stream: "ask", Data: data})
++	return protocol.Event{EventName: protocol.EventAgent, Payload: payload}
++}
+diff --git a/internal/tui/questions.go b/internal/tui/questions.go
+index 5880229..f9df5f4 100644
+--- a/internal/tui/questions.go
++++ b/internal/tui/questions.go
+@@ -263,7 +263,7 @@ func (m *chatModel) applyFormSent(msg formSentMsg) {
+ 			msg.ask.form.title(0))})
+ 	default:
+ 		m.insertNote(chatMessage{role: "system", errMsg: fmt.Sprintf("could not answer the question: %v", msg.err)})
+-		if !m.closedQuestions.contains(id) && m.findQuestion(id) == nil {
++		if !m.closedQuestions.contains(id) && m.findQuestion(id) == nil && !m.holdsAsk(msg.ask) {
+ 			msg.ask.form.forgetSecrets()
+ 			if eventBelongsToSession(msg.ask.sessionKey, m.sessionKey, m.agentID) {
+ 				m.requeueAsk(msg.ask)
