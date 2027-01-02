@@ -23,6 +23,7 @@ in
           ../../patches/lucinate/streaming-deltas.patch
           ../../patches/lucinate/session-browser-loading.patch
           ../../patches/lucinate/session-browser-esc.patch
+          ../../patches/lucinate/hermes-abort.patch
         ];
         ldflags = [
           "-s"
