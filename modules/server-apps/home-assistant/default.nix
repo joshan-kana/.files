@@ -75,8 +75,8 @@ in
       "A+ ${configDir} - - - - g:${appData.group.name}:rwX,d:g:${appData.group.name}:rwx"
     ];
 
-    # Tuya Local's device YAML is rewritten by marketplace updates, so patch
-    # the Breville fan speed range before Home Assistant loads it.
+    # Tuya Local is rewritten by marketplace updates, so patch the Breville fan
+    # speed range and fan speed/power DPS ordering before Home Assistant loads them.
     services.home-assistant.preStart = ''
       file=${configDir}/custom_components/tuya_local/devices/breville_airdynamic3d_fan.yaml
       if [ -f "$file" ] && ! ${pkgs.gnused}/bin/sed -n \
@@ -87,6 +87,14 @@ in
         ${pkgs.gnused}/bin/sed -E \
           '/^[[:space:]]*-[[:space:]]*id:[[:space:]]*3[[:space:]]*$/,/^[[:space:]]*-[[:space:]]*id:/ s/^([[:space:]]*max:[[:space:]]*)[0-9]+/\13/' "$file" > "$tmp"
         ${pkgs.coreutils}/bin/mv "$tmp" "$file"
+      fi
+
+      file=${configDir}/custom_components/tuya_local/fan.py
+      patch=${../../../patches/tuya-local/fan-speed-order.patch}
+      if [ -f "$file" ] && ! ${pkgs.gnugrep}/bin/grep -q \
+        'self._speed_dps.get_values_to_set(self._device, percentage, values_to_set)' "$file" \
+        && ${pkgs.patch}/bin/patch --dry-run --forward --batch --silent "$file" < "$patch"; then
+        ${pkgs.patch}/bin/patch --forward --batch --silent --no-backup-if-mismatch "$file" < "$patch"
       fi
     '';
   };
