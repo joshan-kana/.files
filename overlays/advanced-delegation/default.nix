@@ -4,12 +4,12 @@ _: {
       _final: prev:
       let
         version = "1.4.0";
-        rev = "8fc7b928c80c1401b52ff7b0228e80e0437b05c0";
+        rev = "d03e252e8e5a3f6d0ab5816e1023a74f5b91f2e5";
         src = prev.fetchFromGitHub {
           owner = "NousResearch";
           repo = "hermes-official-plugins";
           inherit rev;
-          hash = "sha256-khIS8y05MWulpusRXvIunYEIbAInSkF5N0oOixV0IBk=";
+          hash = "sha256-CZZDImBkut3C5E/v3IHVW2kt6IZhmjiCUqLmn3FKMyE=";
         };
       in
       {

@@ -1,19 +1,19 @@
 _:
 let
   release = {
-    version = "0.3.2";
-    hash = "sha256-lCAUBeTWNB/ydG7tFiWl/ONpMB8rCBoyRZjK013YC44=";
+    version = "0.3.10";
+    hash = "sha256-VfjAiZhmTwSb1DdFXg6cPqI6IXoz0OVj14b/s4wZkGU=";
   };
   debRevision = "1";
   linuxPackages = {
     x86_64-linux = {
       debArch = "amd64";
-      hash = "sha256-3PERSQGRM4l92n3tc+PD+bvIopCLyQ/D3g2CeG1T6+o=";
+      hash = "sha256-YvQ5+p8Le6hwn6gUekCXTsWyk94wxG2bYk0zWGMJbLQ=";
     };
   };
   sourcePackages = {
     aarch64-linux = {
-      srcHash = "sha256-P+HSQmgXuGJG/vNnMjsoQY3Ndb0og++xGM56T6VP24w=";
+      srcHash = "sha256-eSOBVYfmJsE0WhI8uF8fyyJzrLdYNv4al4abhDY3w28=";
       mermaidOwner = "orestesgaolin";
       mermaidRepo = "mermaid";
       mermaidRev = "fd086a904abdc98f4d2761d04c5ec98f07ad85ae";
@@ -23,8 +23,8 @@ let
       katexRev = "fdb0a3dc2ccf11b392687913a27c03f2e06f9447";
       katexHash = "sha256-pnPq2ZJ82/p3Jbf6BoRsxD9vhO40vktwV0WyjF70jbA=";
       sqliteHash = "sha256-Tqnfwfbrk4Hukv77yobA2L7rogeZyUjohHyiMx7VP7A=";
-      noticesHash = "sha256-2Wh1JSFzpfm5QZHaMeuDleweASXdEgyK2tcB0/UIpVU=";
-      cargoHash = "sha256-L1W+/3kDIHH8v4PduBNMsr0frBWTuVfBCbqfFTBEh+U=";
+      noticesHash = "sha256-BawRU3kog1I0cwmlspY14S9Gdur/BSaWCJ+koa6FhH8=";
+      cargoHash = "sha256-oKxmMJewsTfHLT0iqQxUahRmSWa/dMlCK1425OjMwIQ=";
     };
   };
   workspaceLock = builtins.fromJSON (builtins.readFile ./pubspec-lock.json);

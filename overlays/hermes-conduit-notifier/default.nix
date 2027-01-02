@@ -3,13 +3,13 @@ _: {
     (
       _final: prev:
       let
-        version = "0.362.1";
-        rev = "44a5af213ffee78aea912694a1b370b53954a81b";
+        version = "0.367.0";
+        rev = "f6c6e303d7078490a08309994468532c97456678";
         src = prev.fetchFromGitHub {
           owner = "kaishi00";
           repo = "hermes-conduit-notifier";
           inherit rev;
-          hash = "sha256-K8xnec67FREMidlzW4LFTU0KTrnA1EPCP5v35YIzCFo=";
+          hash = "sha256-QjVIPg8qYN0N9fh2+BvsaI3V/37kTphlJGmzOZWlJ5c=";
         };
       in
       {

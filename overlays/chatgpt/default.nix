@@ -10,12 +10,12 @@ _: {
         inherit (prev.stdenv) hostPlatform;
         inherit (hostPlatform) system isDarwin isLinux;
         release = {
-          version = "26.1218.102019";
-          hash = "sha256-g8FOYr9JMLS9xbTJiYttTbOJ29nByXaoi0g3r++Tcs0=";
+          version = "26.1218.151242";
+          hash = "sha256-yjfvdlgmB/HZDuTl0BqcGQ92SJSjfNhHSzVj0HxxN+4=";
         };
         linuxHashes = {
-          x86_64 = "sha256-2hDRCa6fkWWlMbFfpha9KeyGd/zHLyd+DbdsaPLM+pM=";
-          aarch64 = "sha256-RbF6tdeuKiKdoluntJ5rC8A4oDsOxpeG73ps/e6lzVw=";
+          x86_64 = "sha256-NWcYyQD7o1V4BENDYAI4JUzQJmBroOOc9K2MVu2ysv8=";
+          aarch64 = "sha256-DmA8x6KNYBJ7QLmeTYYAKZxczOE9NGDSC/KUQj+VgD8=";
         };
         inherit (release) version;
         linuxArch = hostPlatform.parsed.cpu.name;
