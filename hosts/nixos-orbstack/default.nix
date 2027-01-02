@@ -1,4 +1,5 @@
 {
+  config,
   editScope,
   inputs,
   lib,
@@ -15,7 +16,7 @@ lib.recursiveUpdate (import ../../profiles/minimal.nix { inherit lib moduleRegis
 
   my = {
     paths.repoPath = inputs.self.darwinConfigurations.mac.config.my.paths.repoPath;
-    services.ollama.url = "http://host.orb.internal:11434/v1";
+    services.ollama.url = "http://host.orb.internal:${toString config.my.services.ollama.port}/v1";
     scopes = {
       nix.builders.orbstack.enable = false;
       system.boot.loader.enable = false;

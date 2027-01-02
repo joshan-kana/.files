@@ -62,7 +62,7 @@ in
     mac = _: {
       nix.buildMachines = [
         {
-          hostName = "mac.home";
+          hostName = config.my.networking.macHost;
           protocol = "ssh-ng";
           sshUser = inputs.self.darwinConfigurations.mac.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
@@ -76,7 +76,7 @@ in
     orbstack = _: {
       nix.buildMachines = [
         {
-          hostName = "mac.home:32223";
+          hostName = "${config.my.networking.macHost}:32223";
           protocol = "ssh-ng";
           sshUser = inputs.self.nixosConfigurations.nixos-orbstack.config.my.users.primary.name;
           sshKey = nixBuilderSecret;
@@ -91,7 +91,7 @@ in
     server = _: {
       nix.buildMachines = [
         {
-          hostName = "nixos-server.home";
+          hostName = config.my.networking.serverHost;
           protocol = "ssh-ng";
           sshUser = inputs.self.nixosConfigurations.nixos-server.config.my.users.primary.name;
           sshKey = nixBuilderSecret;

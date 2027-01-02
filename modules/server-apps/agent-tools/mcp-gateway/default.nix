@@ -1,11 +1,13 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }:
 
 let
   inherit (config.my) server;
+  mcpPort = config.my.serverApps.agentTools.mcpGateway.port;
   settings = {
     config = {
       adminAddr = "127.0.0.1:15000";
@@ -13,7 +15,7 @@ let
       statsAddr = "127.0.0.1:15020";
     };
     mcp = {
-      port = 4444;
+      port = mcpPort;
       policies = {
         apiKey = {
           mode = "strict";
@@ -54,7 +56,7 @@ let
         }
         {
           name = "agent-mail";
-          mcp.host = "http://127.0.0.1:8765/mcp/";
+          mcp.host = "http://127.0.0.1:${toString config.my.serverApps.agentTools.agentMail.port}/mcp/";
           policies.requestHeaderModifier.set.Host = "127.0.0.1";
         }
         {
@@ -83,7 +85,7 @@ let
         }
         {
           name = "n8n";
-          mcp.host = "http://${server.lan.serverIp}:5678/mcp-server/http";
+          mcp.host = "http://${server.lan.serverIp}:${toString config.my.serverApps.n8n.port}/mcp-server/http";
           policies.backendAuth.key = {
             value = "$N8N_AUTHORIZATION";
             location.header = {
@@ -153,6 +155,12 @@ let
   '';
 in
 {
+  options.my.serverApps.agentTools.mcpGateway.port = lib.mkOption {
+    type = lib.types.port;
+    default = 4444;
+    description = "Loopback TCP port serving the AgentGateway MCP endpoint.";
+  };
+
   systemd.services.agentgateway = {
     description = "AgentGateway MCP gateway";
     wantedBy = [ "multi-user.target" ];
@@ -195,7 +203,7 @@ in
         --yes \
         --https=443 \
         --set-path=/mcp \
-        http://127.0.0.1:4444/mcp
+        http://127.0.0.1:${toString mcpPort}/mcp
     '';
     serviceConfig = {
       Type = "oneshot";
@@ -224,5 +232,5 @@ in
     };
   };
 
-  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ 4444 ];
+  networking.firewall.interfaces.${server.lan.interface}.allowedTCPPorts = [ mcpPort ];
 }

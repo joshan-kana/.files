@@ -1,12 +1,18 @@
-{ config, ... }:
+{ config, lib, ... }:
 
 let
   inherit (config.my) server;
   inherit (server.storage) appData;
   agentMailRoot = "${appData.root}/agent-mail";
-  agentMailPort = 8765;
+  agentMailPort = config.my.serverApps.agentTools.agentMail.port;
 in
 {
+  options.my.serverApps.agentTools.agentMail.port = lib.mkOption {
+    type = lib.types.port;
+    default = 8765;
+    description = "TCP port serving the Agent Mail HTTP endpoint.";
+  };
+
   virtualisation.oci-containers.containers.agent-mail = {
     image = "ghcr.io/dicklesworthstone/mcp_agent_mail_rust:latest";
     cmd = [
