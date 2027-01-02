@@ -31,6 +31,7 @@ in
           ../../patches/lucinate/openclaw-questions.patch
           ../../patches/lucinate/attachments.patch
           ../../patches/lucinate/openclaw-live-updates.patch
+          ../../patches/lucinate/tool-output.patch
         ];
         ldflags = [
           "-s"
