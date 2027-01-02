@@ -3,12 +3,12 @@
 # includes the upstream fix (https://github.com/openclaw/openclaw/pull/232132).
 _final: prev:
 let
-  version = "2026.12.25";
+  version = "2026.12.27";
   src = prev.fetchFromGitHub {
     owner = "openclaw";
     repo = "openclaw";
     tag = "v${version}";
-    hash = "sha256-UbVVZw++A9GqqINRAKo6NSw2v78rb9KB1iB9engLldg=";
+    hash = "sha256-rkXkX5Zs92i3NLuRJ2MuoD6b4+5YNYOp4lk+OkZU17U=";
   };
 in
 prev.lib.optionalAttrs (prev ? openclaw-gateway) {
@@ -24,7 +24,7 @@ prev.lib.optionalAttrs (prev ? openclaw-gateway) {
       };
       base = prev.openclaw-gateway.override {
         gatewaySrc = src;
-        pnpmDepsHash = "sha256-IxHN5MUY1On7QfNoEBoHe424tLCuBcaO9zA7GJmA75s=";
+        pnpmDepsHash = "sha256-jdKB61X74YZa8IFDcdCWNPy05+q+YlIpKNySDBIOAhY=";
       };
       # nix-openclaw's normalization omits lockfile.ctimeNs, making this FOD hash non-reproducible.
       pnpmDeps = base.pnpmDeps.overrideAttrs (old: {
