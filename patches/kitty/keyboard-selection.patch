@@ -16,7 +16,7 @@ index 407a62c..9f26e78 100644
          pass
  
 diff --git a/kitty/screen.c b/kitty/screen.c
-index 683c54a..727c500 100644
+index 683c54a..10b1207 100644
 --- a/kitty/screen.c
 +++ b/kitty/screen.c
 @@ -61,6 +61,8 @@ clear_selection(Selections *selections) {
@@ -49,7 +49,7 @@ index 683c54a..727c500 100644
  static PyObject *
  resize(Screen *self, PyObject *args) {
      unsigned int a = 1, b = 1;
-@@ -6494,6 +6510,199 @@ screen_selection_range_for_word(
+@@ -6494,6 +6510,200 @@ screen_selection_range_for_word(
  #undef is_ok
  }
  
@@ -206,7 +206,8 @@ index 683c54a..727c500 100644
 +    int caret_y = (int)s->end.y - (int)s->end_scrolled_by;
 +    if (caret_y < min_y) caret_y = min_y;
 +    else if (caret_y > max_y) caret_y = max_y;
-+    index_type caret_p = keyboard_boundary_point(&s->end);
++    index_type raw_p = keyboard_boundary_point(&s->end);
++    index_type caret_p = raw_p;
 +    index_type width = keyboard_line_width(self, caret_y);
 +    if (caret_p > width) caret_p = width;
 +    bool horizontal = true;
@@ -219,7 +220,7 @@ index 683c54a..727c500 100644
 +    else if (strcmp(mode, "up") == 0 || strcmp(mode, "down") == 0) {
 +        horizontal = false;
 +        if (!self->selections.caret_pref_valid) {
-+            self->selections.caret_pref = (unsigned int)caret_p;
++            self->selections.caret_pref = (unsigned int)MIN(raw_p, (index_type)self->columns);
 +            self->selections.caret_pref_valid = true;
 +        }
 +        int target = caret_y + (strcmp(mode, "up") == 0 ? -1 : 1);
@@ -249,7 +250,7 @@ index 683c54a..727c500 100644
  void
  screen_history_scroll_to_absolute(Screen *self, double target_scrolled_by) {
      if (self->linebuf != self->main_linebuf || isnan(target_scrolled_by)) return;
-@@ -6658,6 +6867,8 @@ screen_start_selection(Screen *self, index_type x, index_type y, bool in_left_ha
+@@ -6658,6 +6868,8 @@ screen_start_selection(Screen *self, index_type x, index_type y, bool in_left_ha
      self->selections.count = 1;
      self->selections.in_progress = true;
      self->selections.extend_mode = extend_mode;
@@ -258,7 +259,7 @@ index 683c54a..727c500 100644
      self->selections.items[0].last_rendered.y = INT_MAX;
      A(start.x, x);
      A(end.x, x);
-@@ -7792,7 +8003,7 @@ static PyMethodDef methods[] = {
+@@ -7792,7 +8004,7 @@ static PyMethodDef methods[] = {
      MND(as_text, METH_VARARGS) MND(as_text_non_visual, METH_VARARGS) MND(as_text_for_history_buf, METH_VARARGS) MND(as_text_alternate, METH_VARARGS)
          MND(cmd_output, METH_VARARGS) MND(tab, METH_NOARGS) MND(backspace, METH_NOARGS) MND(linefeed, METH_NOARGS) MND(carriage_return, METH_NOARGS)
              MND(set_tab_stop, METH_NOARGS) MND(clear_tab_stop, METH_VARARGS) MND(reset_tab_stops, METH_NOARGS) MND(start_selection, METH_VARARGS)
@@ -290,46 +291,46 @@ index 01dd6bb..85a5868 100644
      bool ended, start_extended_selection, set_as_nearest_extend;
  } SelectionUpdate;
 diff --git a/kitty/window.py b/kitty/window.py
-index 0253679..d390766 100644
+index 0253679..11e6adb 100644
 --- a/kitty/window.py
 +++ b/kitty/window.py
 @@ -2870,6 +2870,47 @@ def pass_selection_to_program(self, *args: str) -> None:
      def clear_selection(self) -> None:
          self.screen.clear_selection()
  
-+    @ac('cp', 'Select all text in the terminal window including scrollback')
++    @ac('cp', 'Select all text in the terminal window, including scrollback on the main screen')
 +    def select_all(self) -> None:
 +        self.screen.select_all()
 +
-+    @ac('cp', 'Extend the current selection one cell left; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one cell left; captured while a selection exists, passed to the program otherwise')
 +    def select_left(self) -> bool | None:
 +        return self._adjust_selection('left')
 +
-+    @ac('cp', 'Extend the current selection one cell right; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one cell right; captured while a selection exists, passed to the program otherwise')
 +    def select_right(self) -> bool | None:
 +        return self._adjust_selection('right')
 +
-+    @ac('cp', 'Extend the current selection one line up; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one line up; captured while a selection exists, passed to the program otherwise')
 +    def select_up(self) -> bool | None:
 +        return self._adjust_selection('up')
 +
-+    @ac('cp', 'Extend the current selection one line down; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one line down; captured while a selection exists, passed to the program otherwise')
 +    def select_down(self) -> bool | None:
 +        return self._adjust_selection('down')
 +
-+    @ac('cp', 'Extend the current selection one word left; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one word left; captured while a selection exists, passed to the program otherwise')
 +    def select_word_left(self) -> bool | None:
 +        return self._adjust_selection('word_left')
 +
-+    @ac('cp', 'Extend the current selection one word right; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection one word right; captured while a selection exists, passed to the program otherwise')
 +    def select_word_right(self) -> bool | None:
 +        return self._adjust_selection('word_right')
 +
-+    @ac('cp', 'Extend the current selection to the start of the line; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection to the start of the line; captured while a selection exists, passed to the program otherwise')
 +    def select_line_start(self) -> bool | None:
 +        return self._adjust_selection('line_start')
 +
-+    @ac('cp', 'Extend the current selection to the end of the line; the key is passed to the program if there is no selection')
++    @ac('cp', 'Extend the current selection to the end of the line; captured while a selection exists, passed to the program otherwise')
 +    def select_line_end(self) -> bool | None:
 +        return self._adjust_selection('line_end')
 +
@@ -341,3 +342,49 @@ index 0253679..d390766 100644
      def scroll_fractional_lines(self, amt: float) -> bool | None:
          "Scroll fractionally, negative values are up and positive values are down"
          if self.screen.is_main_linebuf():
+diff --git a/kitty_tests/screen.py b/kitty_tests/screen.py
+index e929672..661071f 100644
+--- a/kitty_tests/screen.py
++++ b/kitty_tests/screen.py
+@@ -14,6 +14,41 @@
+ 
+ 
+ class TestScreen(BaseTest):
++    def test_keyboard_selection(self) -> None:
++        s = self.create_screen(cols=10, lines=4, scrollback=20)
++        parse_bytes(s, b'alpha\r\nbeta\r\ngamma\r\ndelta\r\nepsilon\r\nzeta\r\n')
++        self.assertFalse(s.adjust_selection('left'))
++        s.select_all()
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsilon\n', 'zeta'))
++        s.adjust_selection('up')
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsi'))
++        s.adjust_selection('down')
++        s.adjust_selection('word_left')
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsilon'))
++        s.adjust_selection('word_right')
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsilon\n', 'zeta'))
++        s.adjust_selection('line_start')
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsilon'))
++        s.adjust_selection('line_end')
++        self.ae(s.text_for_selection(False, True), ('alpha\n', 'beta\n', 'gamma\n', 'delta\n', 'epsilon\n', 'zeta'))
++        s.clear_selection()
++        self.assertFalse(s.adjust_selection('right'))
++
++    def test_keyboard_selection_preferred_column(self) -> None:
++        s = self.create_screen(cols=10, lines=2, scrollback=0)
++        parse_bytes(s, b'a\r\nbcdefghij')
++        s.start_selection(0, 0)
++        s.update_selection(8, 0, False, True)
++        s.adjust_selection('down')
++        self.ae(s.text_for_selection(False, True), ('a\n', 'bcdefghij'))
++
++    def test_keyboard_selection_alternate_screen(self) -> None:
++        s = self.create_screen(cols=10, lines=3, scrollback=20)
++        parse_bytes(s, b'alpha\r\nbeta\r\ngamma\r\ndelta\r\n')
++        parse_bytes(s, b'\x1b[?1049halt')
++        s.select_all()
++        self.ae(s.text_for_selection(False, True), ('alt',))
++
+     def test_wide_character_after_scaled_text_collision(self) -> None:
+         for lines in (2, 4):
+             with self.subTest(lines=lines):
