@@ -18,7 +18,7 @@ let
   knownHostsFile = "${config.users.users.${primary.name}.home}/.ssh/known_hosts";
   remoteAuthAgentSocket = "/run/chatgpt-shell-access/remote-sudo-agent.sock";
 
-  macHost = "mac.home";
+  macHost = config.my.networking.macHost;
   parallelsHost = "nixos-arm-parallels.home";
 
   remoteTargets = {

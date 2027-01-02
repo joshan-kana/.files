@@ -71,6 +71,12 @@ in
       description = "Client-facing DNS host name used to reach services hosted on the always-on server.";
     };
 
+    networking.macHost = mkOption {
+      type = types.str;
+      default = "mac.home";
+      description = "Client-facing DNS host name of the Mac workstation.";
+    };
+
     networking.cachePort = mkOption {
       type = types.port;
       default = 8080;
@@ -211,9 +217,15 @@ in
       description = "Default browser executable used by desktop integrations.";
     };
 
+    services.ollama.port = mkOption {
+      type = types.port;
+      default = 11434;
+      description = "Port used by the Ollama listener and client endpoint.";
+    };
+
     services.ollama.url = mkOption {
       type = types.str;
-      default = "http://localhost:11434/v1";
+      default = "http://localhost:${toString config.my.services.ollama.port}/v1";
       description = "OpenAI-compatible Ollama endpoint used by local tools.";
     };
 

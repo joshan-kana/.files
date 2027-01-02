@@ -6,14 +6,15 @@
 }:
 
 let
-  inherit (config.my) server;
+  inherit (config.my) networking server;
   inherit (config.my.users) primary;
   gatewayPort = 18789;
   # Isolated widget sandbox host (defaults to the gateway port + 1).
   sandboxPort = gatewayPort + 1;
+  ollamaPort = config.my.services.ollama.port;
   internalTlsDir = "${server.secretsDir}/internal-tls";
-  openclawTlsCert = "${internalTlsDir}/nixos-server.home.crt";
-  openclawTlsKey = "${internalTlsDir}/nixos-server.home.key";
+  openclawTlsCert = "${internalTlsDir}/${networking.serverHost}.crt";
+  openclawTlsKey = "${internalTlsDir}/${networking.serverHost}.key";
   openclawUser = "openclaw";
   openclawStateDir = "${server.storage.appData.root}/openclaw";
   openclawConfigFile = "${openclawStateDir}/openclaw.json";
@@ -181,8 +182,8 @@ in
       BindPaths = [ "${mappedHome}:${primaryHome}" ];
       LoadCredential = [
         "${sshCredentialName}:${sshKeySecret}"
-        "nixos-server.home.crt:${openclawTlsCert}"
-        "nixos-server.home.key:${openclawTlsKey}"
+        "${networking.serverHost}.crt:${openclawTlsCert}"
+        "${networking.serverHost}.key:${openclawTlsKey}"
       ];
       UMask = "0077";
     };
@@ -220,11 +221,11 @@ in
 
       upstream openclaw_ollama {
         zone openclaw_ollama 64k;
-        server mac.home:11434 resolve;
+        server ${networking.macHost}:${toString ollamaPort} resolve;
       }
 
       server {
-        listen 127.0.0.1:11434;
+        listen 127.0.0.1:${toString ollamaPort};
         server_name ollama-proxy;
 
         location / {

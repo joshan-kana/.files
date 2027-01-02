@@ -46,7 +46,7 @@ lib.recursiveUpdate (import ../../profiles/workstation.nix { inherit lib moduleR
               LocalCommand = "/usr/bin/ssh-add --apple-use-keychain ~/.ssh/nixos-pi-sudo >/dev/null 2>&1";
             };
             nixos-server = {
-              HostName = "nixos-server.home";
+              HostName = config.my.networking.serverHost;
               User = inputs.self.nixosConfigurations.nixos-server.config.my.users.primary.name;
               ForwardAgent = true;
               PermitLocalCommand = true;

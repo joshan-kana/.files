@@ -1,11 +1,17 @@
-{ config, ... }:
+{ config, lib, ... }:
 
 let
   inherit (config.my) server;
-  hostPort = 5678;
+  hostPort = config.my.serverApps.n8n.port;
   n8nSecret = "${server.secretsDir}/n8n.env";
 in
 {
+  options.my.serverApps.n8n.port = lib.mkOption {
+    type = lib.types.port;
+    default = 5678;
+    description = "Host port publishing the n8n HTTP interface.";
+  };
+
   virtualisation.oci-containers.containers.n8n = {
     image = "docker.io/n8nio/n8n:latest";
 

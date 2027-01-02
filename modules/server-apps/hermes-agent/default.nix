@@ -11,7 +11,7 @@ let
   hermesUser = "hermes";
   webappPort = 9120;
   webhookPort = 8644;
-  webappHost = "nixos-server.home";
+  webappHost = config.my.networking.serverHost;
   internalTlsDir = "${server.secretsDir}/internal-tls";
   hermesTlsCert = "${internalTlsDir}/${webappHost}.crt";
   hermesTlsKey = "${internalTlsDir}/${webappHost}.key";
@@ -216,7 +216,7 @@ in
     ];
 
     mcpServers.agent-tools = {
-      url = "http://127.0.0.1:4444/mcp";
+      url = "http://127.0.0.1:${toString config.my.serverApps.agentTools.mcpGateway.port}/mcp";
       headers.Authorization = "Bearer \${HERMES_CLIENT_API_KEY}";
     };
 

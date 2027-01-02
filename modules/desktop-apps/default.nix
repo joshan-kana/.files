@@ -386,7 +386,7 @@ in
     (
       lib.optionalAttrs isLinux {
         networking.firewall.allowedTCPPorts = [
-          11434
+          config.my.services.ollama.port
           11435
         ];
       }
@@ -402,7 +402,7 @@ in
           RunAtLoad = true;
           KeepAlive = true;
           # Preserve the previous IPv4/IPv6 LAN listener.
-          EnvironmentVariables.OLLAMA_HOST = "[::]:11434";
+          EnvironmentVariables.OLLAMA_HOST = "[::]:${toString config.my.services.ollama.port}";
         };
       }
     );
