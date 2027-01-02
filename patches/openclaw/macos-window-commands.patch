@@ -1,0 +1,273 @@
+diff --git a/apps/.i18n/native-source.json b/apps/.i18n/native-source.json
+index 1dd6c5f1..f7d7ce87 100644
+--- a/apps/.i18n/native-source.json
++++ b/apps/.i18n/native-source.json
+@@ -6221,11 +6221,13 @@
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.5359d0e71320e788","source":"Open Downloads"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.cf5cdb8c89e57ea2","source":"About OpenClaw"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.9c60d46ba33836b2","source":"Back"},
++    {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.08c9209294c40fe9","source":"Close Window"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.91ed29ffffd541e0","source":"Command Palette…"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.84997b336f2091f5","source":"Connection…"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.92bf6491280e006a","source":"Forward"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.15944dfde379d8b4","source":"New Gateway Window…"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.ede310e680a0a931","source":"New Thread"},
++    {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.bd6973964208a282","source":"New Window"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.9e5d17774e2e15d6","source":"Settings…"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-call","surface":"apple","id":"native.apple.2d12e01fc2bab388","source":"Systems"},
+     {"path":"apps/macos/Sources/OpenClaw/MenuBar.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.aeeb3568e9fcd8bb","source":"Choose Retry when maintenance finishes."},
+diff --git a/apps/macos/Sources/OpenClaw/AppNavigationActions+WindowCommands.swift b/apps/macos/Sources/OpenClaw/AppNavigationActions+WindowCommands.swift
+new file mode 100644
+index 0000000000000..9e77c1a6f53b0
+--- /dev/null
++++ b/apps/macos/Sources/OpenClaw/AppNavigationActions+WindowCommands.swift
+@@ -0,0 +1,52 @@
++import AppKit
++
++extension AppNavigationActions {
++    /// Opens another window for the frontmost Gateway without showing the Gateway picker.
++    static func newWindow() {
++        let generation = self.presentationGeneration
++        if let source = self.selectedGatewayTarget {
++            self.openGateway(source, newWindow: true)
++            return
++        }
++        Task { @MainActor in
++            do {
++                let entries = try await DashboardGatewayCatalog.loadEntries()
++                guard generation == self.presentationGeneration else { return }
++                guard !entries.isEmpty else {
++                    AppNavigationActions.openConnection()
++                    return
++                }
++                let preferred = MacGatewaySelectionPreferences.shared.target
++                guard
++                    let target = AppNavigationActions.newWindowTarget(
++                        entries: entries, preferred: preferred)
++                else { return }
++                self.openGateway(target, newWindow: true)
++            } catch {
++                guard generation == self.presentationGeneration else { return }
++                let alert = NSAlert(error: error)
++                alert.messageText = "Could Not Open Gateway Window"
++                AppActivation.shared.presentAlert(alert)
++            }
++        }
++    }
++
++    /// Resolves the fallback Gateway from the catalog: the preferred target when present, otherwise the first entry.
++    static func newWindowTarget(
++        entries: [DashboardGatewayEntry],
++        preferred: DashboardGatewayTarget) -> DashboardGatewayTarget?
++    {
++        let preferredID = preferred.bridgeID
++        let entry = entries.first { $0.id == preferredID } ?? entries.first
++        return entry.flatMap { DashboardGatewayTarget(bridgeID: $0.id) }
++    }
++
++    /// Closes the focused window without first asking a hosted page to close a panel.
++    static func closeWindow() {
++        self.closeWindow(keyWindow: NSApp.keyWindow, mainWindow: NSApp.mainWindow)
++    }
++
++    static func closeWindow(keyWindow: NSWindow?, mainWindow: NSWindow?) {
++        (keyWindow ?? mainWindow)?.performClose(nil)
++    }
++}
+diff --git a/apps/macos/Sources/OpenClaw/MenuBar.swift b/apps/macos/Sources/OpenClaw/MenuBar.swift
+index 4d8fda1c..9c27c60d 100644
+--- a/apps/macos/Sources/OpenClaw/MenuBar.swift
++++ b/apps/macos/Sources/OpenClaw/MenuBar.swift
+@@ -99,6 +99,11 @@ struct OpenClawApp: App {
+         }
+         .commands {
+             CommandGroup(replacing: .newItem) {
++                Button("New Window") {
++                    AppNavigationActions.newWindow()
++                }
++                .keyboardShortcut("n", modifiers: [.command, .shift])
++
+                 Button("New Gateway Window…") {
+                     AppNavigationActions.newGatewayWindow()
+                 }
+@@ -110,6 +115,12 @@ struct OpenClawApp: App {
+                     .keyboardShortcut("n", modifiers: .command)
+                 }
+             }
++            CommandGroup(after: .saveItem) {
++                Button("Close Window") {
++                    AppNavigationActions.closeWindow()
++                }
++                .keyboardShortcut("w", modifiers: [.command, .shift])
++            }
+             CommandGroup(replacing: .appSettings) {
+                 Button("Settings…") {
+                     AppNavigationActions.openSettings()
+diff --git a/apps/macos/Tests/OpenClawIPCTests/AppNavigationWindowCommandsTests.swift b/apps/macos/Tests/OpenClawIPCTests/AppNavigationWindowCommandsTests.swift
+new file mode 100644
+index 00000000..5458c091
+--- /dev/null
++++ b/apps/macos/Tests/OpenClawIPCTests/AppNavigationWindowCommandsTests.swift
+@@ -0,0 +1,29 @@
++import Foundation
++import Testing
++@testable import OpenClaw
++
++@Suite
++@MainActor
++struct AppNavigationWindowCommandsTests {
++    @Test func `new window target follows the frontmost gateway and falls back to catalog order`() {
++        let entries = [
++            self.entry("primary", isPrimary: true),
++            self.entry("profile:studio"),
++        ]
++        #expect(
++            AppNavigationActions.newWindowTarget(entries: entries, preferred: .profile("studio")) ==
++                .profile("studio"))
++        #expect(AppNavigationActions.newWindowTarget(entries: entries, preferred: .local) == .primary)
++        #expect(AppNavigationActions.newWindowTarget(entries: [], preferred: .primary) == nil)
++    }
++
++    private func entry(_ id: String, isPrimary: Bool = false) -> DashboardGatewayEntry {
++        DashboardGatewayEntry(
++            id: id,
++            name: id,
++            kind: "remote",
++            isPrimary: isPrimary,
++            canPromote: false,
++            health: .unknown)
++    }
++}
+diff --git a/apps/macos/Tests/OpenClawIPCTests/DashboardCloseShortcutTests.swift b/apps/macos/Tests/OpenClawIPCTests/DashboardCloseShortcutTests.swift
+index 00b6a0b4ef4bd..ceae21ef7ff0f 100644
+--- a/apps/macos/Tests/OpenClawIPCTests/DashboardCloseShortcutTests.swift
++++ b/apps/macos/Tests/OpenClawIPCTests/DashboardCloseShortcutTests.swift
+@@ -140,6 +140,46 @@ struct DashboardCloseShortcutTests {
+         #expect(!window.isVisible)
+     }
+ 
++    @Test func `close window command closes the window without asking the focused panel`() async throws {
++        let server = try await DashboardHTTPFixture.start()
++        defer { server.stop() }
++        let controller = self.makeController(server: server)
++        defer { controller.closeDashboard() }
++        try await controller.waitForDocumentLoad()
++        let window = try #require(controller.window)
++        try await controller.webView.evaluateJavaScript("""
++        window.addEventListener('openclaw:native-close-focused-panel', event => event.preventDefault());
++        """)
++        AppNavigationActions.closeWindow(keyWindow: window, mainWindow: nil)
++        try await TestWait.state("close window command") { !window.isVisible }
++        #expect(!window.isVisible)
++    }
++
++    @Test func `close window command closes the focused window rather than the main window`() {
++        _ = AppKitTestSupport.application
++        let main = self.closableWindow(origin: NSPoint(x: 100, y: 100))
++        let focused = self.closableWindow(origin: NSPoint(x: 160, y: 160))
++        main.orderFront(nil)
++        focused.orderFront(nil)
++        defer {
++            main.close()
++            focused.close()
++        }
++        AppNavigationActions.closeWindow(keyWindow: focused, mainWindow: main)
++        #expect(!focused.isVisible)
++        #expect(main.isVisible)
++    }
++
++    private func closableWindow(origin: NSPoint) -> NSWindow {
++        let window = NSWindow(
++            contentRect: NSRect(origin: origin, size: NSSize(width: 240, height: 120)),
++            styleMask: [.titled, .closable],
++            backing: .buffered,
++            defer: false)
++        window.isReleasedWhenClosed = false
++        return window
++    }
++
+     private func installCloseMenu() -> NSMenu? {
+         _ = AppKitTestSupport.application
+         let previous = NSApp.mainMenu
+diff --git a/docs/platforms/mac/menu-bar.md b/docs/platforms/mac/menu-bar.md
+index ad374031..4e257afb 100644
+--- a/docs/platforms/mac/menu-bar.md
++++ b/docs/platforms/mac/menu-bar.md
+@@ -9,7 +9,8 @@ title: "Menu bar"
+ default. Enable **Native experience (Experimental)** under **Dashboard → Settings
+ → This Mac → App** to use native chat windows. The preference applies to the menu
+ bar, Dock, main **Gateways** menu, and **File → New Gateway Window…**.
+-Cmd-N opens a new session in the selected experience.
++Cmd-N opens a new session in the selected experience. Shift-Cmd-N opens another
++window for the frontmost Gateway, and Shift-Cmd-W closes the focused window.
+ Settings always opens the web Dashboard settings page. See
+ [WebChat](/platforms/mac/webchat) for switching behavior and native chat features.
+ 
+diff --git a/docs/platforms/mac/remote.md b/docs/platforms/mac/remote.md
+index d2e7bdbe..ab864f4e 100644
+--- a/docs/platforms/mac/remote.md
++++ b/docs/platforms/mac/remote.md
+@@ -23,7 +23,8 @@ capabilities and Talk Mode.
+    sign-in in your default browser, and check which account it shows. If the
+    browser does not appear, choose **Open browser**.
+ 4. Return to OpenClaw. The Gateway's dashboard opens with your account name in
+-   the sidebar footer. Open more windows from **File → New Gateway Window…**.
++   the sidebar footer. Open more windows from **File → New Window** (Shift-Cmd-N)
++   or **File → New Gateway Window…**.
+ 
+ Browser sign-in supports Cloudflare Access only. For a shared token or password,
+ expand **Token or password**. A new device may still need approval on the
+diff --git a/docs/platforms/mac/webchat.md b/docs/platforms/mac/webchat.md
+index 27688694..024fdd16 100644
+--- a/docs/platforms/mac/webchat.md
++++ b/docs/platforms/mac/webchat.md
+@@ -12,10 +12,10 @@ The macOS app uses the **Web** experience by default: the Gateway's
+ sessions sidebar, open **Dashboard → Settings → This Mac → App** and enable
+ **Native experience (Experimental)**. Turn it off to return to Web.
+ 
+-The choice applies to **Open Dashboard**, **New Gateway Window…**, Gateway menus,
+-full chat opens, and dashboard launch links. Switching hides the other
+-experience's windows and keeps their drafts. **Settings…** (Cmd-,) always opens
+-web Dashboard settings. **Connection…** and **About OpenClaw** open the native
++The choice applies to **Open Dashboard**, **New Window**, **New Gateway Window…**,
++Gateway menus, full chat opens, and dashboard launch links. Switching hides the
++other experience's windows and keeps their drafts. **Settings…** (Cmd-,) always
++opens web Dashboard settings. **Connection…** and **About OpenClaw** open the native
+ Connection window, so you can repair connectivity without a working Dashboard.
+ 
+ Saved web drafts stay with the same Gateway address and account. They are not
+@@ -198,11 +198,13 @@ to HTTPS. For Cloudflare Access, **Connect** opens your browser; see
+ - Removing a profile closes its windows and deletes its saved credentials.
+ 
+ Choose **File → New Gateway Window…** to open a new independent window for a
+-Gateway. The **Gateways** menu lists the primary Gateway, **This Mac**, and saved
+-Gateways with Command-1 through Command-9. Hold Option (or press Option-Command
+-with the digit) to open another window. Cards show health, version, endpoint,
+-latency, and window count. The Dock menu lists **Open Dashboard**, **Settings…**,
+-and every Gateway.
++Gateway. **File → New Window** (Shift-Cmd-N) opens one directly for the frontmost
++Gateway, and **File → Close Window** (Shift-Cmd-W) closes the focused window
++without closing a focused panel first. The **Gateways** menu lists the primary
++Gateway, **This Mac**, and saved Gateways with Command-1 through Command-9. Hold
++Option (or press Option-Command with the digit) to open another window. Cards
++show health, version, endpoint, latency, and window count. The Dock menu lists
++**Open Dashboard**, **Settings…**, and every Gateway.
+ 
+ The app reopens the selected Gateway after restart. In the Web experience, the
+ sidebar identity menu lists the same Gateways; Command-click or Control-click
+diff --git a/docs/web/control-ui/sessions-and-sidebar.md b/docs/web/control-ui/sessions-and-sidebar.md
+index dca5e35c..5f2eaa08 100644
+--- a/docs/web/control-ui/sessions-and-sidebar.md
++++ b/docs/web/control-ui/sessions-and-sidebar.md
+@@ -439,8 +439,9 @@ sessions keep their color.
+ 
+ These shortcuts work from the composer. Mac **Ctrl+B** and **Ctrl+K** stay
+ available for text editing. If your browser handles a chord itself, use the
+-on-screen control. In the macOS app, **File → New Gateway Window…** has no
+-shortcut.
++on-screen control. In the macOS app, **⇧⌘N** opens another window for the
++frontmost Gateway, **⇧⌘W** closes the focused window directly, and
++**File → New Gateway Window…** has no shortcut.
+ 
+ ## Command palette
+ 
