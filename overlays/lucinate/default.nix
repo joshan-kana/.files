@@ -25,6 +25,7 @@ in
           ../../patches/lucinate/session-browser-esc.patch
           ../../patches/lucinate/hermes-abort.patch
           ../../patches/lucinate/history-truncation.patch
+          ../../patches/lucinate/openclaw-approvals.patch
         ];
         ldflags = [
           "-s"
