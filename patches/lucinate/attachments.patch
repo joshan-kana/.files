@@ -1,0 +1,1695 @@
+diff --git a/internal/backend/attachments.go b/internal/backend/attachments.go
+new file mode 100644
+index 0000000..e4d6630
+--- /dev/null
++++ b/internal/backend/attachments.go
+@@ -0,0 +1,20 @@
++package backend
++
++// Attachment is a file read from this machine, sent with one chat turn.
++type Attachment struct {
++	Name     string
++	MIMEType string
++	Data     []byte
++}
++
++// AttachmentBackend is implemented by backends that can send
++// ChatSendParams.Attachments with a turn. Backends without it ignore
++// the field, so callers must check for it before staging a file.
++type AttachmentBackend interface {
++	// AttachmentLimit is the largest size in bytes accepted for one
++	// file of this name and MIME type.
++	AttachmentLimit(name, mimeType string) int64
++	// AttachmentTotalLimit bounds the files of one turn taken
++	// together; zero means there is no combined bound.
++	AttachmentTotalLimit() int64
++}
+diff --git a/internal/backend/backend.go b/internal/backend/backend.go
+index 8cfbb21..3eba935 100644
+--- a/internal/backend/backend.go
++++ b/internal/backend/backend.go
+@@ -125,8 +125,8 @@ type Backend interface {
+ }
+ 
+ // ChatSendParams bundles the variable inputs to a chat turn so the
+-// signature stays stable as new fields appear (skills today, tool
+-// schemas tomorrow). The chat layer fills these — backends decide
++// signature stays stable as new fields appear (skills and attachments
++// today, tool schemas tomorrow). The chat layer fills these — backends decide
+ // how to render them on the wire.
+ type ChatSendParams struct {
+ 	// Message is the user's typed prompt, exactly as it should be
+@@ -144,6 +144,10 @@ type ChatSendParams struct {
+ 	// about. Empty when no skills were discovered. Backends format
+ 	// it appropriately — see the Backend.ChatSend doc comment.
+ 	Skills []SkillCatalogEntry
++
++	// Attachments are sent with this turn only. Set them only for a
++	// backend that implements AttachmentBackend.
++	Attachments []Attachment
+ }
+ 
+ // SkillCatalogEntry is one entry in the skill catalog presented to
+diff --git a/internal/backend/hermes/attachments.go b/internal/backend/hermes/attachments.go
+new file mode 100644
+index 0000000..dbc7c29
+--- /dev/null
++++ b/internal/backend/hermes/attachments.go
+@@ -0,0 +1,194 @@
++package hermes
++
++import (
++	"context"
++	"encoding/base64"
++	"fmt"
++	"path/filepath"
++	"regexp"
++	"strings"
++	"time"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
++)
++
++var _ backend.AttachmentBackend = (*Backend)(nil)
++
++// The gateway's own caps on inline bytes for image.attach_bytes and
++// file.attach.
++const (
++	maxImageAttachmentBytes = 25 << 20
++	maxFileAttachmentBytes  = 256 << 20
++)
++
++const detachTimeout = 10 * time.Second
++
++// isHermesImage reports whether a file goes through image.attach_bytes.
++// The gateway picks the extension from the filename, so the name decides.
++func isHermesImage(name string) bool {
++	switch strings.ToLower(filepath.Ext(name)) {
++	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
++		return true
++	}
++	return false
++}
++
++// AttachmentLimit implements backend.AttachmentBackend.
++func (b *Backend) AttachmentLimit(name, _ string) int64 {
++	if isHermesImage(name) {
++		return maxImageAttachmentBytes
++	}
++	return maxFileAttachmentBytes
++}
++
++// AttachmentTotalLimit implements backend.AttachmentBackend. Each file is
++// uploaded in its own frame, so there is no combined bound.
++func (b *Backend) AttachmentTotalLimit() int64 { return 0 }
++
++// stagedUploads is what the files of one turn left on the gateway.
++type stagedUploads struct {
++	refs   []string          // "@file:" references to add to the prompt text
++	images []string          // queued on the session until the next prompt.submit
++	names  map[string]string // gateway basename → local name
++}
++
++// discard unqueues the images of a turn that was never submitted, so they
++// do not travel with a later message. file.attach queues nothing.
++func (s stagedUploads) discard(cli *rpc.Client, sessionID string) {
++	ctx, cancel := context.WithTimeout(context.Background(), detachTimeout)
++	defer cancel()
++	for _, path := range s.images {
++		_ = cli.Call(ctx, "image.detach", map[string]string{"session_id": sessionID, "path": path}, nil)
++	}
++}
++
++// uploadAttachments sends each file's bytes to the gateway, which may be
++// on another machine, so no local path is ever passed. On error it
++// discards what it had already queued.
++func uploadAttachments(ctx context.Context, cli *rpc.Client, sessionID string, files []backend.Attachment) (stagedUploads, error) {
++	staged := stagedUploads{names: map[string]string{}}
++	for _, f := range files {
++		encoded := base64.StdEncoding.EncodeToString(f.Data)
++		var res struct {
++			Path    string `json:"path"`
++			RefText string `json:"ref_text"`
++		}
++		var err error
++		if isHermesImage(f.Name) {
++			err = cli.Call(ctx, "image.attach_bytes", map[string]string{
++				"session_id":     sessionID,
++				"filename":       f.Name,
++				"content_base64": encoded,
++			}, &res)
++			if err == nil {
++				staged.images = append(staged.images, res.Path)
++			}
++		} else {
++			err = cli.Call(ctx, "file.attach", map[string]string{
++				"session_id": sessionID,
++				"name":       f.Name,
++				"data_url":   "data:" + f.MIMEType + ";base64," + encoded,
++			}, &res)
++			if err == nil {
++				staged.refs = append(staged.refs, res.RefText)
++			}
++		}
++		if err != nil {
++			staged.discard(cli, sessionID)
++			return stagedUploads{}, fmt.Errorf("attach %s: %w", f.Name, err)
++		}
++		staged.names[remoteBase(res.Path)] = f.Name
++	}
++	return staged, nil
++}
++
++// rememberAttachmentNames keeps the local names of uploaded files: the
++// gateway renames images, and history only reports its own paths.
++func (b *Backend) rememberAttachmentNames(names map[string]string) {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	if b.attachmentNames == nil {
++		b.attachmentNames = map[string]string{}
++	}
++	for remote, local := range names {
++		b.attachmentNames[remote] = local
++	}
++}
++
++func (b *Backend) attachmentName(remotePath string) string {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	base := remoteBase(remotePath)
++	if name := b.attachmentNames[base]; name != "" {
++		return name
++	}
++	return base
++}
++
++// remoteBase is the last element of a path on the gateway, whose
++// separator need not be this machine's.
++func remoteBase(path string) string {
++	return path[strings.LastIndexAny(path, `/\`)+1:]
++}
++
++var (
++	attachmentRefRe = regexp.MustCompile("^@(file|image):(`[^`]+`|\"[^\"]+\"|'[^']+'|\\S+)$")
++	stagedDirRe     = regexp.MustCompile(`[/\\]attachments[/\\]`)
++	contextMarkerRe = regexp.MustCompile(`\n\n--- (?:Context Warnings|Attached Context) ---\n`)
++	// imageHintRe is how a turn whose images went to the model natively
++	// records them, in place of "@image:".
++	imageHintRe = regexp.MustCompile(`^\[Image attached at: (.+)\]$`)
++)
++
++func parseAttachmentRef(line, kind string) (path string, ok bool) {
++	if m := imageHintRe.FindStringSubmatch(line); m != nil && kind == "image" {
++		return m[1], true
++	}
++	m := attachmentRefRe.FindStringSubmatch(line)
++	if m == nil || m[1] != kind {
++		return "", false
++	}
++	return strings.Trim(m[2], "`\"'"), true
++}
++
++// cutTrailingRefs removes the reference lines of one kind that end text.
++func cutTrailingRefs(text, kind string, keep func(path string) bool) (string, []string) {
++	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
++	var paths []string
++	for len(lines) > 0 {
++		last := strings.TrimSpace(lines[len(lines)-1])
++		if path, ok := parseAttachmentRef(last, kind); ok && keep(path) {
++			paths = append([]string{path}, paths...)
++		} else if last != "" && last != "[screenshot]" {
++			break
++		}
++		lines = lines[:len(lines)-1]
++	}
++	return strings.Join(lines, "\n"), paths
++}
++
++// splitAttachments separates a stored user message into what was typed
++// and the gateway paths of the files sent with it. The gateway stores the
++// "@file:" references and their expanded contents, then one line per
++// image, all as part of the message text.
++func splitAttachments(text string) (string, []string) {
++	body, images := cutTrailingRefs(text, "image", func(string) bool { return true })
++	var files []string
++	// Only an expansion that directly follows a staged reference is ours
++	// to drop; references the user typed stay as the gateway stored them.
++	ends := []int{}
++	for _, loc := range contextMarkerRe.FindAllStringIndex(body, -1) {
++		ends = append(ends, loc[0])
++	}
++	for _, end := range append(ends, len(body)) {
++		if head, paths := cutTrailingRefs(body[:end], "file", stagedDirRe.MatchString); len(paths) > 0 {
++			body, files = head, paths
++			break
++		}
++	}
++	if len(files) == 0 && len(images) == 0 {
++		return text, nil
++	}
++	return strings.TrimRight(body, "\n"), append(files, images...)
++}
+diff --git a/internal/backend/hermes/attachments_test.go b/internal/backend/hermes/attachments_test.go
+new file mode 100644
+index 0000000..1ecd2dd
+--- /dev/null
++++ b/internal/backend/hermes/attachments_test.go
+@@ -0,0 +1,160 @@
++package hermes
++
++import (
++	"context"
++	"encoding/json"
++	"strings"
++	"testing"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++var attachmentTestFiles = []backend.Attachment{
++	{Name: "shot.png", MIMEType: "image/png", Data: []byte("png")},
++	{Name: "notes.txt", MIMEType: "text/plain", Data: []byte("hi")},
++}
++
++func rejectAttachmentCall(g *fakeGateway, id uint64, message string) {
++	g.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": 5028, "message": message}})
++}
++
++func serveAttachments(g *fakeGateway) {
++	g.on("image.attach_bytes", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"attached": true, "path": "/srv/images/upload_x1.png"})
++	})
++	g.on("file.attach", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"attached": true, "path": "/srv/attachments/notes.txt",
++			"ref_text": "@file:/srv/attachments/notes.txt"})
++	})
++}
++
++func newAttachmentSession(t *testing.T, g *fakeGateway) (*Backend, string) {
++	t.Helper()
++	onCreateSession(g)
++	b := newTestBackend(t, g, "tok")
++	connectBackend(t, b)
++	key, err := b.CreateSession(context.Background(), syntheticAgentID, "")
++	if err != nil {
++		t.Fatal(err)
++	}
++	return b, key
++}
++
++func TestChatSend_UploadsAttachmentBytes(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	serveAttachments(g)
++	params := map[string]chan map[string]string{}
++	for _, method := range []string{"image.attach_bytes", "file.attach", "prompt.submit"} {
++		params[method] = make(chan map[string]string, 1)
++	}
++	b, key := newAttachmentSession(t, g)
++	for method, ch := range params {
++		g.handlersMu.Lock()
++		next := g.handlers[method]
++		g.handlersMu.Unlock()
++		g.on(method, func(id uint64, raw json.RawMessage) {
++			p := map[string]string{}
++			_ = json.Unmarshal(raw, &p)
++			ch <- p
++			if next != nil {
++				next(id, raw)
++				return
++			}
++			g.respond(id, map[string]any{"status": "streaming"})
++		})
++	}
++
++	if _, err := b.ChatSend(context.Background(), key, backend.ChatSendParams{Message: "look", Attachments: attachmentTestFiles}); err != nil {
++		t.Fatal(err)
++	}
++	image, file, submit := <-params["image.attach_bytes"], <-params["file.attach"], <-params["prompt.submit"]
++	if image["content_base64"] != "cG5n" || image["filename"] != "shot.png" {
++		t.Errorf("image params = %v", image)
++	}
++	if file["data_url"] != "data:text/plain;base64,aGk=" || file["name"] != "notes.txt" || file["path"] != "" {
++		t.Errorf("file params = %v; no local path may be sent", file)
++	}
++	if submit["text"] != "look\n\n@file:/srv/attachments/notes.txt" {
++		t.Errorf("text = %q", submit["text"])
++	}
++}
++
++// Images queue on the gateway session until a submit consumes them, so a
++// failed send must take them back off.
++func TestChatSend_FailureDetachesImages(t *testing.T) {
++	for _, failing := range []string{"file.attach", "prompt.submit"} {
++		t.Run(failing, func(t *testing.T) {
++			g := newFakeGateway(t, "tok")
++			serveAttachments(g)
++			g.on(failing, func(id uint64, _ json.RawMessage) { rejectAttachmentCall(g, id, "refused") })
++			detached := make(chan string, 1)
++			g.on("image.detach", func(id uint64, raw json.RawMessage) {
++				var p struct {
++					Path string `json:"path"`
++				}
++				_ = json.Unmarshal(raw, &p)
++				detached <- p.Path
++				g.respond(id, map[string]any{"detached": true})
++			})
++			b, key := newAttachmentSession(t, g)
++
++			_, err := b.ChatSend(context.Background(), key, backend.ChatSendParams{Message: "look", Attachments: attachmentTestFiles})
++			if err == nil || !strings.Contains(err.Error(), "refused") {
++				t.Fatalf("err = %v", err)
++			}
++			select {
++			case path := <-detached:
++				if path != "/srv/images/upload_x1.png" {
++					t.Errorf("detached %q", path)
++				}
++			default:
++				t.Error("image left queued on the session")
++			}
++			if failing == "file.attach" && g.countCall("prompt.submit") != 0 {
++				t.Error("prompt submitted without all of its files")
++			}
++		})
++	}
++}
++
++func TestSplitAttachments(t *testing.T) {
++	const ref = "@file:/h/attachments/a.txt"
++	const context = "\n\n--- Attached Context ---\n\n📄 " + ref + " (1 tokens)\n```\nbody\n```"
++	cases := []struct{ name, in, text, paths string }{
++		{"plain", "hello", "hello", ""},
++		{"file with expansion", "look\n\n" + ref + context, "look", "/h/attachments/a.txt"},
++		{"quoted workspace ref", "look\n\n@file:`.hermes/attachments/a b.txt`", "look", ".hermes/attachments/a b.txt"},
++		{"warnings", "look\n\n" + ref + "\n\n--- Context Warnings ---\n- big" + context, "look", "/h/attachments/a.txt"},
++		{"image ref after expansion", "look\n\n" + ref + context + "\n@image:/h/images/u.png", "look", "/h/attachments/a.txt /h/images/u.png"},
++		{"native image hint", "look\n\n[Image attached at: /h/n/u.png]\n[screenshot]", "look", "/h/n/u.png"},
++		{"typed reference left alone", "see @file:main.go\n\n--- Attached Context ---\n\nx", "see @file:main.go\n\n--- Attached Context ---\n\nx", ""},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			text, paths := splitAttachments(tc.in)
++			if text != tc.text || strings.Join(paths, " ") != tc.paths {
++				t.Errorf("got %q %q, want %q %q", text, paths, tc.text, tc.paths)
++			}
++		})
++	}
++}
++
++func TestChatHistory_NamesAttachedFiles(t *testing.T) {
++	g := newFakeGateway(t, "tok")
++	g.on("session.history", func(id uint64, _ json.RawMessage) {
++		g.respond(id, map[string]any{"messages": []map[string]any{
++			{"role": "user", "text": "look\n\n@file:/srv/attachments/a.txt\n@image:/srv/images/upload_x1.png"},
++		}})
++	})
++	b, key := newAttachmentSession(t, g)
++	b.rememberAttachmentNames(map[string]string{"upload_x1.png": "shot.png"})
++
++	raw, err := b.ChatHistory(context.Background(), key, 10)
++	if err != nil {
++		t.Fatal(err)
++	}
++	want := `{"messages":[{"role":"user","content":[{"type":"text","text":"look"}],"__openclaw":{"media":[{"fileName":"a.txt"},{"fileName":"shot.png"}]}}]}`
++	if string(raw) != want {
++		t.Errorf("history = %s", raw)
++	}
++}
+diff --git a/internal/backend/hermes/backend.go b/internal/backend/hermes/backend.go
+index 987b633..561bf8e 100644
+--- a/internal/backend/hermes/backend.go
++++ b/internal/backend/hermes/backend.go
+@@ -166,8 +166,10 @@ type Backend struct {
+ 	model    string              // active model reported by the gateway
+ 	profile  string              // profile name from session.create info
+ 	sessions map[string]*session // TUI-facing session key → session
+-	active   string              // key of the most recently used session
+-	closed   bool
++
++	attachmentNames map[string]string // gateway basename → local name of an uploaded file
++	active          string            // key of the most recently used session
++	closed          bool
+ 
+ 	claimTimeout   time.Duration // how long an abort waits for its turn to start
+ 	askTimeout     time.Duration
+@@ -1086,7 +1088,16 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 		runID = fmt.Sprintf("run-%d", time.Now().UnixNano())
+ 	}
+ 
++	staged, err := uploadAttachments(ctx, cli, sess.live, params.Attachments)
++	if err != nil {
++		return nil, err
++	}
++	b.rememberAttachmentNames(staged.names)
++
+ 	text := params.Message
++	if len(staged.refs) > 0 {
++		text += "\n\n" + strings.Join(staged.refs, "\n")
++	}
+ 	b.mu.Lock()
+ 	if !sess.preambled {
+ 		if preamble := skillsPreamble(params.Skills); preamble != "" {
+@@ -1102,6 +1113,7 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 		Status string `json:"status"`
+ 	}
+ 	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text, "submission_id": runID}, &res); err != nil {
++		staged.discard(cli, sess.live)
+ 		return nil, err
+ 	}
+ 	return &protocol.ChatSendResult{RunID: runID, Status: res.Status}, nil
+@@ -1199,9 +1211,16 @@ func (b *Backend) ChatHistory(ctx context.Context, sessionKey string, limit int)
+ 		Type string `json:"type"`
+ 		Text string `json:"text"`
+ 	}
++	type media struct {
++		FileName string `json:"fileName"`
++	}
++	type meta struct {
++		Media []media `json:"media"`
++	}
+ 	type outMsg struct {
+ 		Role    string  `json:"role"`
+ 		Content []block `json:"content"`
++		Meta    *meta   `json:"__openclaw,omitempty"`
+ 	}
+ 	out := struct {
+ 		Messages []outMsg `json:"messages"`
+@@ -1211,10 +1230,18 @@ func (b *Backend) ChatHistory(ctx context.Context, sessionKey string, limit int)
+ 		if text == "" || (m.Role != "user" && m.Role != "assistant") {
+ 			continue
+ 		}
+-		out.Messages = append(out.Messages, outMsg{
+-			Role:    m.Role,
+-			Content: []block{{Type: "text", Text: text}},
+-		})
++		msg := outMsg{Role: m.Role}
++		if m.Role == "user" {
++			var paths []string
++			if text, paths = splitAttachments(text); len(paths) > 0 {
++				msg.Meta = &meta{}
++				for _, path := range paths {
++					msg.Meta.Media = append(msg.Meta.Media, media{FileName: b.attachmentName(path)})
++				}
++			}
++		}
++		msg.Content = []block{{Type: "text", Text: text}}
++		out.Messages = append(out.Messages, msg)
+ 	}
+ 	return json.Marshal(out)
+ }
+diff --git a/internal/backend/openclaw/attachments.go b/internal/backend/openclaw/attachments.go
+new file mode 100644
+index 0000000..9bc02df
+--- /dev/null
++++ b/internal/backend/openclaw/attachments.go
+@@ -0,0 +1,65 @@
++package openclaw
++
++import (
++	"encoding/base64"
++	"encoding/json"
++	"strings"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++var _ backend.AttachmentBackend = (*Backend)(nil)
++
++// The gateway advertises its own ceilings in the hello's
++// policy.attachments, which the pinned SDK does not decode, so these are
++// the gateway's defaults. A gateway configured lower rejects the send
++// with its own error.
++const (
++	maxAttachmentBytes      = 20 << 20
++	maxImageAttachmentBytes = 6 << 20
++
++	defaultMaxPayload = 25 << 20
++	// frameEnvelopeSlack is what the gateway reserves in a WebSocket
++	// frame for the request around the base64 attachment data.
++	frameEnvelopeSlack = 256 << 10
++)
++
++// AttachmentLimit implements backend.AttachmentBackend.
++func (b *Backend) AttachmentLimit(_, mimeType string) int64 {
++	limit := int64(maxAttachmentBytes)
++	if strings.HasPrefix(mimeType, "image/") {
++		limit = maxImageAttachmentBytes
++	}
++	return min(limit, b.AttachmentTotalLimit())
++}
++
++// AttachmentTotalLimit implements backend.AttachmentBackend. All files of
++// a turn travel base64-encoded in one chat.send frame.
++func (b *Backend) AttachmentTotalLimit() int64 {
++	maxPayload := 0
++	if b.client != nil {
++		maxPayload = b.client.HelloMaxPayload()
++	}
++	if maxPayload <= 0 {
++		maxPayload = defaultMaxPayload
++	}
++	return max(0, int64(maxPayload-frameEnvelopeSlack)*3/4)
++}
++
++type wireAttachment struct {
++	MIMEType string `json:"mimeType"`
++	FileName string `json:"fileName"`
++	Content  string `json:"content"`
++}
++
++func encodeAttachments(files []backend.Attachment) (json.RawMessage, error) {
++	out := make([]wireAttachment, len(files))
++	for i, f := range files {
++		out[i] = wireAttachment{
++			MIMEType: f.MIMEType,
++			FileName: f.Name,
++			Content:  base64.StdEncoding.EncodeToString(f.Data),
++		}
++	}
++	return json.Marshal(out)
++}
+diff --git a/internal/backend/openclaw/attachments_test.go b/internal/backend/openclaw/attachments_test.go
+new file mode 100644
+index 0000000..f449230
+--- /dev/null
++++ b/internal/backend/openclaw/attachments_test.go
+@@ -0,0 +1,31 @@
++package openclaw
++
++import (
++	"testing"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++func TestAttachmentLimitsFitTheGatewayFrame(t *testing.T) {
++	b := &Backend{}
++	total := b.AttachmentTotalLimit()
++	if want := int64((25<<20 - 256<<10) * 3 / 4); total != want {
++		t.Fatalf("total = %d, want %d", total, want)
++	}
++	if got := b.AttachmentLimit("a.png", "image/png"); got != 6<<20 {
++		t.Errorf("image limit = %d", got)
++	}
++	if got := b.AttachmentLimit("a.bin", "application/octet-stream"); got != total {
++		t.Errorf("file limit = %d, want the frame budget %d", got, total)
++	}
++}
++
++func TestEncodeAttachments(t *testing.T) {
++	raw, err := encodeAttachments([]backend.Attachment{{Name: "a.txt", MIMEType: "text/plain", Data: []byte("hi")}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if want := `[{"mimeType":"text/plain","fileName":"a.txt","content":"aGk="}]`; string(raw) != want {
++		t.Errorf("wire = %s, want %s", raw, want)
++	}
++}
+diff --git a/internal/backend/openclaw/openclaw.go b/internal/backend/openclaw/openclaw.go
+index be725e3..5194e26 100644
+--- a/internal/backend/openclaw/openclaw.go
++++ b/internal/backend/openclaw/openclaw.go
+@@ -105,7 +105,14 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
+ 	if catalog := b.takePendingCatalog(sessionKey, params.Skills); catalog != "" {
+ 		message = catalog + "\n" + message
+ 	}
+-	return b.client.ChatSend(ctx, sessionKey, message, params.IdempotencyKey)
++	if len(params.Attachments) == 0 {
++		return b.client.ChatSend(ctx, sessionKey, message, params.IdempotencyKey)
++	}
++	attachments, err := encodeAttachments(params.Attachments)
++	if err != nil {
++		return nil, fmt.Errorf("encode attachments: %w", err)
++	}
++	return b.client.ChatSendWithAttachments(ctx, sessionKey, message, params.IdempotencyKey, attachments)
+ }
+ 
+ // takePendingCatalog returns the System:-prefixed catalog block to
+diff --git a/internal/client/client.go b/internal/client/client.go
+index 44a59c4..4b0794f 100644
+--- a/internal/client/client.go
++++ b/internal/client/client.go
+@@ -594,6 +594,21 @@ func (c *Client) CreateSession(ctx context.Context, agentID, key string) (string
+ 
+ // ChatSend sends a chat message and returns the initial ack.
+ func (c *Client) ChatSend(ctx context.Context, sessionKey, message, idemKey string) (*protocol.ChatSendResult, error) {
++	return c.ChatSendWithAttachments(ctx, sessionKey, message, idemKey, nil)
++}
++
++// attachmentSendTimeout replaces defaultRPCTimeout for a send carrying
++// files: the upload and the gateway's staging both take longer.
++const attachmentSendTimeout = 5 * time.Minute
++
++// ChatSendWithAttachments sends a message with the files in the
++// chat.send `attachments` array.
++func (c *Client) ChatSendWithAttachments(ctx context.Context, sessionKey, message, idemKey string, attachments json.RawMessage) (*protocol.ChatSendResult, error) {
++	if _, ok := ctx.Deadline(); !ok && len(attachments) > 0 {
++		var cancel context.CancelFunc
++		ctx, cancel = context.WithTimeout(ctx, attachmentSendTimeout)
++		defer cancel()
++	}
+ 	gw, ctx, cancel, err := c.rpc(ctx)
+ 	if err != nil {
+ 		return nil, err
+@@ -603,6 +618,7 @@ func (c *Client) ChatSend(ctx context.Context, sessionKey, message, idemKey stri
+ 		SessionKey:     sessionKey,
+ 		Message:        message,
+ 		IdempotencyKey: idemKey,
++		Attachments:    attachments,
+ 	})
+ }
+ 
+@@ -780,6 +796,19 @@ func (c *Client) GatewayHealth(ctx context.Context) (*protocol.HealthEvent, erro
+ 	return &h, nil
+ }
+ 
++// HelloMaxPayload returns the largest WebSocket frame the gateway said it
++// accepts, or 0 if not connected or unreported.
++func (c *Client) HelloMaxPayload() int {
++	gw, err := c.currentGW()
++	if err != nil {
++		return 0
++	}
++	if h := gw.Hello(); h != nil {
++		return h.Policy.MaxPayload
++	}
++	return 0
++}
++
+ // HelloUptimeMs returns the gateway uptime in milliseconds from the connect
+ // handshake, or 0 if not connected.
+ func (c *Client) HelloUptimeMs() int64 {
+diff --git a/internal/tui/attach.go b/internal/tui/attach.go
+new file mode 100644
+index 0000000..55ceda0
+--- /dev/null
++++ b/internal/tui/attach.go
+@@ -0,0 +1,341 @@
++package tui
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"io/fs"
++	"mime"
++	"net/http"
++	"os"
++	"path/filepath"
++	"slices"
++	"strconv"
++	"strings"
++	"syscall"
++	"unicode/utf8"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++const attachCommandPrefix = "/attach "
++
++// handleAttachmentCommand runs /attach and /detach. text keeps its
++// original case because paths are case-sensitive.
++func (m *chatModel) handleAttachmentCommand(text string) bool {
++	command, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
++	command = strings.ToLower(command)
++	if command != "/attach" && command != "/detach" {
++		return false
++	}
++	arg = strings.TrimSpace(arg)
++
++	var err error
++	ab, ok := m.backend.(backend.AttachmentBackend)
++	switch {
++	case !ok:
++		err = fmt.Errorf("%s is not available on this connection", command)
++	case command == "/detach":
++		err = m.detach(arg)
++	case arg == "":
++		err = errors.New("usage: /attach <path>")
++	default:
++		err = m.stageAttachment(ab, arg)
++	}
++	if err != nil {
++		m.appendMessage(chatMessage{role: "system", errMsg: err.Error()})
++	}
++	m.applyLayout()
++	m.updateViewport()
++	m.viewport.GotoBottom()
++	return true
++}
++
++func (m *chatModel) stageAttachment(ab backend.AttachmentBackend, arg string) error {
++	if len(arg) > 1 && (arg[0] == '"' || arg[0] == '\'') && arg[len(arg)-1] == arg[0] {
++		arg = arg[1 : len(arg)-1]
++	}
++	file, err := readAttachment(expandHomePath(arg), ab, attachmentBytes(m.attachments))
++	if err != nil {
++		return fmt.Errorf("cannot attach %s: %w", arg, err)
++	}
++	m.attachments = append(m.attachments, file)
++	return nil
++}
++
++func (m *chatModel) detach(arg string) error {
++	if len(m.attachments) == 0 {
++		return errors.New("no files are attached")
++	}
++	if arg == "" {
++		m.attachments = nil
++		return nil
++	}
++	n, err := strconv.Atoi(arg)
++	if err != nil || n < 1 || n > len(m.attachments) {
++		return fmt.Errorf("usage: /detach [1-%d]", len(m.attachments))
++	}
++	m.attachments = slices.Delete(slices.Clone(m.attachments), n-1, n)
++	return nil
++}
++
++// readAttachment loads a file for the next message. Anything but a
++// non-empty regular file within the backend's limits is refused before
++// its contents are read. stagedBytes counts against the combined limit.
++func readAttachment(path string, ab backend.AttachmentBackend, stagedBytes int64) (backend.Attachment, error) {
++	var none backend.Attachment
++	name := filepath.Base(path)
++	mimeType := mimeTypeByName(name)
++
++	check := func(info fs.FileInfo, mimeType string) error {
++		switch {
++		case !info.Mode().IsRegular():
++			return errors.New("not a regular file")
++		case info.Size() == 0:
++			return errors.New("file is empty")
++		}
++		return checkAttachmentSize(info.Size(), stagedBytes, ab, name, mimeType)
++	}
++
++	info, err := os.Stat(path)
++	if err != nil {
++		return none, pathErrorCause(err)
++	}
++	if err := check(info, mimeType); err != nil {
++		return none, err
++	}
++	// Non-blocking so that a path swapped for a FIFO cannot hang the UI
++	// before the second check rejects it.
++	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
++	if err != nil {
++		return none, pathErrorCause(err)
++	}
++	defer f.Close()
++	if info, err = f.Stat(); err != nil {
++		return none, pathErrorCause(err)
++	}
++	if err := check(info, mimeType); err != nil {
++		return none, err
++	}
++	// The file can grow after the check, so bound the read itself.
++	data, err := io.ReadAll(io.LimitReader(f, ab.AttachmentLimit(name, mimeType)+1))
++	if err != nil {
++		return none, pathErrorCause(err)
++	}
++	// Content can reveal an image the name did not, with a lower limit.
++	if sniffed := baseMIMEType(http.DetectContentType(data)); mimeType == "" || strings.HasPrefix(sniffed, "image/") {
++		mimeType = sniffed
++	}
++	if err := checkAttachmentSize(int64(len(data)), stagedBytes, ab, name, mimeType); err != nil {
++		return none, err
++	}
++	return backend.Attachment{Name: name, MIMEType: mimeType, Data: data}, nil
++}
++
++func checkAttachmentSize(size, stagedBytes int64, ab backend.AttachmentBackend, name, mimeType string) error {
++	if limit := ab.AttachmentLimit(name, mimeType); size > limit {
++		return fmt.Errorf("file is too large (%s, limit %s)", formatByteSize(size), formatByteSize(limit))
++	}
++	if total := ab.AttachmentTotalLimit(); total > 0 && stagedBytes+size > total {
++		return fmt.Errorf("attached files would exceed %s for one message", formatByteSize(total))
++	}
++	return nil
++}
++
++func pathErrorCause(err error) error {
++	var pe *fs.PathError
++	if errors.As(err, &pe) {
++		return pe.Err
++	}
++	return err
++}
++
++func mimeTypeByName(name string) string {
++	return baseMIMEType(mime.TypeByExtension(strings.ToLower(filepath.Ext(name))))
++}
++
++func baseMIMEType(v string) string {
++	base, _, _ := strings.Cut(v, ";")
++	return strings.TrimSpace(base)
++}
++
++func expandHomePath(path string) string {
++	if path != "~" && !strings.HasPrefix(path, "~/") {
++		return path
++	}
++	home, err := os.UserHomeDir()
++	if err != nil {
++		return path
++	}
++	return home + path[1:]
++}
++
++func formatByteSize(n int64) string {
++	switch {
++	case n >= 1<<20:
++		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
++	case n >= 1<<10:
++		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
++	default:
++		return fmt.Sprintf("%d B", n)
++	}
++}
++
++func attachmentBytes(files []backend.Attachment) (n int64) {
++	for _, f := range files {
++		n += int64(len(f.Data))
++	}
++	return n
++}
++
++func attachmentNames(files []backend.Attachment) []string {
++	if len(files) == 0 {
++		return nil
++	}
++	names := make([]string, len(files))
++	for i, f := range files {
++		names[i] = f.Name
++	}
++	return names
++}
++
++// attachmentLine is the transcript's record of the files sent with a
++// message.
++func attachmentLine(names []string) string {
++	return "attached: " + strings.Join(names, ", ")
++}
++
++// renderStagedFiles lists, above the input, the files waiting for the
++// next message.
++func (m *chatModel) renderStagedFiles() string {
++	if len(m.attachments) == 0 || m.hideInput {
++		return ""
++	}
++	items := make([]string, len(m.attachments))
++	for i, f := range m.attachments {
++		items[i] = fmt.Sprintf("[%d] %s (%s)", i+1, f.Name, formatByteSize(int64(len(f.Data))))
++	}
++	text := "attached to next message: " + strings.Join(items, "  ") + "  · /detach [n] removes"
++	return helpStyle.Render(wordWrap(text, max(20, m.width-4)))
++}
++
++func (m *chatModel) stagedFilesHeight() int {
++	return renderedLines(m.renderStagedFiles())
++}
++
++// takeAttachments hands the staged files to the message being submitted.
++// Shell commands are not messages, so they leave the files staged.
++func (m *chatModel) takeAttachments(text string) []backend.Attachment {
++	if strings.HasPrefix(text, "!") {
++		return nil
++	}
++	files := m.attachments
++	m.attachments = nil
++	return files
++}
++
++// The queue keeps each message's files in pendingFiles, at the same index
++// as its text in pendingMessages. These helpers keep the two in step.
++
++func (m *chatModel) queueMessage(text string, files []backend.Attachment) {
++	m.pendingFiles = append(m.queuedFiles(), files)
++	m.pendingMessages = append(m.pendingMessages, text)
++}
++
++func (m *chatModel) dequeueMessage() (string, []backend.Attachment) {
++	queued := m.queuedFiles()
++	text := m.pendingMessages[0]
++	m.pendingMessages = m.pendingMessages[1:]
++	m.pendingFiles = queued[1:]
++	return text, queued[0]
++}
++
++func (m *chatModel) unqueueLastMessage() (string, []backend.Attachment) {
++	queued := m.queuedFiles()
++	last := len(m.pendingMessages) - 1
++	text := m.pendingMessages[last]
++	m.pendingMessages = m.pendingMessages[:last]
++	m.pendingFiles = queued[:last]
++	return text, queued[last]
++}
++
++func (m *chatModel) clearQueue() {
++	m.pendingMessages = nil
++	m.pendingFiles = nil
++}
++
++// queuedFiles is pendingFiles padded or cut to the length of the queue.
++func (m *chatModel) queuedFiles() [][]backend.Attachment {
++	out := make([][]backend.Attachment, len(m.pendingMessages))
++	copy(out, m.pendingFiles)
++	return out
++}
++
++// findAttachArgAt recognises a cursor at the end of the path argument of
++// /attach. The argument is the rest of the line, spaces included.
++func findAttachArgAt(value string, byteOffset int) (start int, prefix string, ok bool) {
++	if byteOffset != len(value) || byteOffset < len(attachCommandPrefix) || strings.Contains(value, "\n") {
++		return 0, "", false
++	}
++	if !strings.EqualFold(value[:len(attachCommandPrefix)], attachCommandPrefix) {
++		return 0, "", false
++	}
++	start = len(attachCommandPrefix)
++	for start < byteOffset && value[start] == ' ' {
++		start++
++	}
++	return start, value[start:byteOffset], true
++}
++
++// matchingPaths lists the directories and regular files that extend
++// prefix, written the way the user typed it. It only reads directory
++// entries, never file contents.
++func (m *chatModel) matchingPaths(prefix string) []string {
++	if _, ok := m.backend.(backend.AttachmentBackend); !ok {
++		return nil
++	}
++	if prefix == "~" {
++		return []string{"~/"}
++	}
++	dir, base := filepath.Split(prefix)
++	readDir := expandHomePath(dir)
++	if readDir == "" {
++		readDir = "."
++	}
++	entries, err := os.ReadDir(readDir)
++	if err != nil {
++		return nil
++	}
++	var out []string
++	for _, e := range entries {
++		name := e.Name()
++		if !strings.HasPrefix(name, base) || (strings.HasPrefix(name, ".") && !strings.HasPrefix(base, ".")) {
++			continue
++		}
++		mode := e.Type()
++		if mode&fs.ModeSymlink != 0 {
++			info, err := os.Stat(filepath.Join(readDir, name))
++			if err != nil {
++				continue
++			}
++			mode = info.Mode()
++		}
++		switch {
++		case mode.IsDir():
++			out = append(out, dir+name+string(filepath.Separator))
++		case mode.IsRegular():
++			out = append(out, dir+name)
++		}
++	}
++	return out
++}
++
++// longestCommonPathPrefix is the case-sensitive common prefix of paths,
++// cut back to a whole rune.
++func longestCommonPathPrefix(paths []string) string {
++	prefix := longestCommonPrefix(paths)
++	for prefix != "" && !utf8.ValidString(prefix) {
++		prefix = prefix[:len(prefix)-1]
++	}
++	return prefix
++}
+diff --git a/internal/tui/attach_test.go b/internal/tui/attach_test.go
+new file mode 100644
+index 0000000..522ad99
+--- /dev/null
++++ b/internal/tui/attach_test.go
+@@ -0,0 +1,295 @@
++package tui
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++type attachFakeBackend struct {
++	*fakeBackend
++	sends   []backend.ChatSendParams
++	sendErr error
++	history string
++}
++
++func (b *attachFakeBackend) AttachmentLimit(_, mimeType string) int64 {
++	if strings.HasPrefix(mimeType, "image/") {
++		return 16
++	}
++	return 64
++}
++
++func (b *attachFakeBackend) AttachmentTotalLimit() int64 { return 100 }
++
++func (b *attachFakeBackend) ChatSend(_ context.Context, _ string, params backend.ChatSendParams) (*protocol.ChatSendResult, error) {
++	b.sends = append(b.sends, params)
++	return &protocol.ChatSendResult{RunID: "run-1"}, b.sendErr
++}
++
++func (b *attachFakeBackend) ChatHistory(context.Context, string, int) (json.RawMessage, error) {
++	return json.RawMessage(b.history), nil
++}
++
++func newAttachChatModel(b backend.Backend) chatModel {
++	m := newChatModel(b, "session", "agent", "test", "", config.Preferences{}, false, "", "", false)
++	m.setSize(100, 40)
++	m.historyLoading = false
++	return m
++}
++
++func enterAttachLine(m chatModel, line string) (chatModel, tea.Cmd) {
++	m.textarea.SetValue(line)
++	return m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
++}
++
++// runAttachCmd executes cmd and any batch inside it, returning the send result.
++func runAttachCmd(cmd tea.Cmd) *chatSentMsg {
++	if cmd == nil {
++		return nil
++	}
++	switch msg := cmd().(type) {
++	case chatSentMsg:
++		return &msg
++	case tea.BatchMsg:
++		for _, c := range msg {
++			if sent := runAttachCmd(c); sent != nil {
++				return sent
++			}
++		}
++	}
++	return nil
++}
++
++func writeAttachFile(t *testing.T, dir, name string, data string) string {
++	t.Helper()
++	path := filepath.Join(dir, name)
++	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	return path
++}
++
++func lastAttachError(m chatModel) string {
++	if len(m.messages) == 0 {
++		return ""
++	}
++	return m.messages[len(m.messages)-1].errMsg
++}
++
++func stagedAttachNames(m chatModel) string {
++	return strings.Join(attachmentNames(m.attachments), ",")
++}
++
++func TestAttach_StagesAndRemovesFiles(t *testing.T) {
++	dir := t.TempDir()
++	m := newAttachChatModel(&attachFakeBackend{fakeBackend: newFakeBackend()})
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, dir, "My Notes.txt", "hello"))
++	m, _ = enterAttachLine(m, "/attach '"+writeAttachFile(t, dir, "b.log", "world")+"'")
++
++	if got := stagedAttachNames(m); got != "My Notes.txt,b.log" {
++		t.Fatalf("staged = %q (%s)", got, lastAttachError(m))
++	}
++	if view := ansi.Strip(m.View()); !strings.Contains(view, "[1] My Notes.txt (5 B)") || !strings.Contains(view, "[2] b.log") {
++		t.Errorf("staged files not listed above the composer:\n%s", view)
++	}
++
++	m, _ = enterAttachLine(m, "/detach 1")
++	if got := stagedAttachNames(m); got != "b.log" {
++		t.Fatalf("after /detach 1: %q", got)
++	}
++	m, _ = enterAttachLine(m, "/detach 4")
++	if !strings.Contains(lastAttachError(m), "usage: /detach") {
++		t.Errorf("error = %q", lastAttachError(m))
++	}
++	m, _ = enterAttachLine(m, "/detach")
++	if len(m.attachments) != 0 || strings.Contains(ansi.Strip(m.View()), "attached to next message") {
++		t.Error("bare /detach should remove every staged file")
++	}
++}
++
++func TestAttach_RefusesUnsuitableFiles(t *testing.T) {
++	dir := t.TempDir()
++	cases := []struct{ name, path, want string }{
++		{"missing", filepath.Join(dir, "nope"), "no such file"},
++		{"directory", dir, "not a regular file"},
++		{"device", os.DevNull, "not a regular file"},
++		{"empty", writeAttachFile(t, dir, "empty", ""), "file is empty"},
++		{"oversized", writeAttachFile(t, dir, "big.txt", strings.Repeat("x", 65)), "too large"},
++		{"oversized image", writeAttachFile(t, dir, "big.png", strings.Repeat("x", 17)), "too large"},
++		{"image by content", writeAttachFile(t, dir, "noext", "\x89PNG\r\n\x1a\n123456789"), "too large"},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			m := newAttachChatModel(&attachFakeBackend{fakeBackend: newFakeBackend()})
++			m, _ = enterAttachLine(m, "/attach "+tc.path)
++			if len(m.attachments) != 0 || !strings.Contains(lastAttachError(m), tc.want) {
++				t.Fatalf("staged=%q error=%q, want %q", stagedAttachNames(m), lastAttachError(m), tc.want)
++			}
++		})
++	}
++}
++
++func TestAttach_RefusesOverCombinedLimit(t *testing.T) {
++	dir := t.TempDir()
++	m := newAttachChatModel(&attachFakeBackend{fakeBackend: newFakeBackend()})
++	for _, name := range []string{"a", "b"} {
++		m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, dir, name, strings.Repeat("x", 60)))
++	}
++	if stagedAttachNames(m) != "a" || !strings.Contains(lastAttachError(m), "would exceed") {
++		t.Fatalf("staged=%q error=%q", stagedAttachNames(m), lastAttachError(m))
++	}
++}
++
++func TestAttach_UnavailableWithoutBackendSupport(t *testing.T) {
++	m := newAttachChatModel(newFakeBackend())
++	for _, line := range []string{"/attach x", "/detach"} {
++		m, _ = enterAttachLine(m, line)
++		if !strings.Contains(lastAttachError(m), "not available on this connection") {
++			t.Errorf("%s: error = %q", line, lastAttachError(m))
++		}
++	}
++}
++
++func TestAttach_FilesGoWithTheNextMessageOnly(t *testing.T) {
++	b := &attachFakeBackend{fakeBackend: newFakeBackend()}
++	m := newAttachChatModel(b)
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, t.TempDir(), "a.txt", "hello"))
++
++	m, _ = enterAttachLine(m, "!true")
++	m.sending = false
++	if stagedAttachNames(m) != "a.txt" {
++		t.Fatal("a shell command must not take the staged files")
++	}
++
++	m, cmd := enterAttachLine(m, "look")
++	runAttachCmd(cmd)
++	if len(b.sends) != 1 || len(b.sends[0].Attachments) != 1 || string(b.sends[0].Attachments[0].Data) != "hello" {
++		t.Fatalf("sends = %+v", b.sends)
++	}
++	if len(m.attachments) != 0 {
++		t.Error("staged files should be cleared once sent")
++	}
++	m.updateViewport()
++	if view := ansi.Strip(m.View()); !strings.Contains(view, "attached: a.txt") {
++		t.Errorf("transcript should name the file:\n%s", view)
++	}
++}
++
++func TestAttach_QueuedMessageKeepsItsFiles(t *testing.T) {
++	dir := t.TempDir()
++	b := &attachFakeBackend{fakeBackend: newFakeBackend()}
++	m := newAttachChatModel(b)
++	m.sending, m.runID = true, "busy"
++
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, dir, "first.txt", "1"))
++	m, _ = enterAttachLine(m, "one")
++	m, _ = enterAttachLine(m, "no files")
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, dir, "later.txt", "2"))
++
++	if view := ansi.Strip(m.View()); !strings.Contains(view, "attached: first.txt") {
++		t.Errorf("queued message should name its file:\n%s", view)
++	}
++	for range 2 {
++		runAttachCmd(m.drainQueue())
++	}
++	if len(b.sends) != 2 || len(b.sends[0].Attachments) != 1 || b.sends[0].Attachments[0].Name != "first.txt" || len(b.sends[1].Attachments) != 0 {
++		t.Fatalf("sends = %+v", b.sends)
++	}
++	if stagedAttachNames(m) != "later.txt" {
++		t.Errorf("staged = %q, want the file attached after queueing", stagedAttachNames(m))
++	}
++}
++
++func TestAttach_RecallAndCancelKeepFilesWithTheirMessage(t *testing.T) {
++	dir := t.TempDir()
++	m := newAttachChatModel(&attachFakeBackend{fakeBackend: newFakeBackend()})
++	m.sending, m.runID = true, "busy"
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, dir, "a.txt", "1"))
++	m, _ = enterAttachLine(m, "one")
++
++	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
++	if m.textarea.Value() != "one" || stagedAttachNames(m) != "a.txt" {
++		t.Fatalf("recall: input=%q staged=%q", m.textarea.Value(), stagedAttachNames(m))
++	}
++
++	m, _ = enterAttachLine(m, "one edited")
++	m.cancelTurn()
++	if len(m.pendingFiles) != 0 || len(m.attachments) != 0 {
++		t.Errorf("cancel should drop queued files with their messages: %v %v", m.pendingFiles, m.attachments)
++	}
++}
++
++func TestAttach_FailedSendNamesTheFiles(t *testing.T) {
++	b := &attachFakeBackend{fakeBackend: newFakeBackend(), sendErr: errors.New("unsupported image")}
++	m := newAttachChatModel(b)
++	m, _ = enterAttachLine(m, "/attach "+writeAttachFile(t, t.TempDir(), "a.txt", "1"))
++	m, cmd := enterAttachLine(m, "look")
++	sent := runAttachCmd(cmd)
++	if sent == nil {
++		t.Fatal("no send result")
++	}
++	m, _ = m.Update(*sent)
++	var errText string
++	for _, msg := range m.messages {
++		errText += msg.errMsg
++	}
++	if !strings.Contains(errText, "unsupported image") || !strings.Contains(errText, "Not sent with a.txt") {
++		t.Errorf("error = %q", errText)
++	}
++}
++
++func TestAttach_PathCompletion(t *testing.T) {
++	dir := t.TempDir()
++	writeAttachFile(t, dir, "Report.pdf", "1")
++	writeAttachFile(t, dir, ".hidden", "1")
++	if err := os.Mkdir(filepath.Join(dir, "raw data"), 0o700); err != nil {
++		t.Fatal(err)
++	}
++	m := newAttachChatModel(&attachFakeBackend{fakeBackend: newFakeBackend()})
++	complete := func(typed string) string {
++		m.textarea.SetValue("/attach " + typed)
++		m.completion = completionMenuState{}
++		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
++		return strings.TrimPrefix(m.textarea.Value(), "/attach ")
++	}
++	sep := string(filepath.Separator)
++	for typed, want := range map[string]string{
++		dir + sep + "Rep":   dir + sep + "Report.pdf",
++		dir + sep + "rep":   dir + sep + "rep",
++		dir + sep + "raw":   dir + sep + "raw data" + sep,
++		dir + sep + ".hid":  dir + sep + ".hidden",
++		dir + sep + "none/": dir + sep + "none/",
++	} {
++		if got := complete(typed); got != want {
++			t.Errorf("Tab on %q = %q, want %q", typed, got, want)
++		}
++	}
++	if got := m.matchingPaths(dir + sep); len(got) != 2 {
++		t.Errorf("hidden files should be left out unless asked for: %v", got)
++	}
++}
++
++func TestAttach_HistoryKeepsFileNames(t *testing.T) {
++	b := &attachFakeBackend{fakeBackend: newFakeBackend(), history: `{"messages":[
++		{"role":"user","content":"look","__openclaw":{"media":[{"fileName":"a.png"},{"url":"media://x"},{"fileName":"b.txt"}]}},
++		{"role":"assistant","content":"ok"}]}`}
++	msgs, err := fetchHistory(b, "session", nil, 10, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(msgs) != 2 || strings.Join(msgs[0].attachments, ",") != "a.png,b.txt" || msgs[1].attachments != nil {
++		t.Fatalf("msgs = %+v", msgs)
++	}
++}
+diff --git a/internal/tui/backendcommands.go b/internal/tui/backendcommands.go
+index d921179..e68f4b3 100644
+--- a/internal/tui/backendcommands.go
++++ b/internal/tui/backendcommands.go
+@@ -187,7 +187,7 @@ func (m *chatModel) handleBackendCommands(msg backendCommandsMsg) tea.Cmd {
+ // turn.
+ func (m *chatModel) submitBackendCommand(line string) tea.Cmd {
+ 	if m.sending {
+-		m.pendingMessages = append(m.pendingMessages, line)
++		m.queueMessage(line, nil)
+ 		m.applyLayout()
+ 		m.updateViewport()
+ 		m.viewport.GotoBottom()
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index c903758..518178d 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -177,8 +177,10 @@ type chatModel struct {
+ 	lastEventSeq       int64           // transport seq of the latest gateway event; see trackEventSeq
+ 	gen                uint64          // generation counter stamped onto every newly-appended chatMessage; bumped after each turn finalises so the just-finalised turn can be replaced by a server-canonical refresh while the next turn's live state survives the merge
+ 	pendingMessages    []string
+-	historyBrowseIndex int    // bash-style up-arrow recall position; -1 when not browsing, 0 = most recent user message, N = N user messages back
+-	historyBrowseValue string // textarea contents last placed by history navigation; lets repeated up/down keep walking until the user edits
++	pendingFiles       [][]backend.Attachment // files of each queued message; see queueMessage
++	attachments        []backend.Attachment   // staged by /attach for the next message
++	historyBrowseIndex int                    // bash-style up-arrow recall position; -1 when not browsing, 0 = most recent user message, N = N user messages back
++	historyBrowseValue string                 // textarea contents last placed by history navigation; lets repeated up/down keep walking until the user edits
+ 	width              int
+ 	height             int
+ 	renderer           *glamour.TermRenderer
+@@ -1229,9 +1231,8 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 			// or deletion. Only when the input is empty, so multi-line cursor
+ 			// movement is preserved.
+ 			if m.textarea.Value() == "" && len(m.pendingMessages) > 0 {
+-				last := len(m.pendingMessages) - 1
+-				text := m.pendingMessages[last]
+-				m.pendingMessages = m.pendingMessages[:last]
++				text, files := m.unqueueLastMessage()
++				m.attachments = append(files, m.attachments...)
+ 				m.textarea.Reset()
+ 				m.textarea.SetValue(text)
+ 				m.textarea.CursorEnd()
+@@ -1388,7 +1389,7 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 				// Queue the message for later delivery.
+ 				m.textarea.Reset()
+ 				m.refreshCompletionMenu()
+-				m.pendingMessages = append(m.pendingMessages, text)
++				m.queueMessage(text, m.takeAttachments(text))
+ 				m.applyLayout()
+ 				m.updateViewport()
+ 				m.viewport.GotoBottom()
+@@ -1432,16 +1433,18 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 					sent = expanded
+ 				}
+ 			}
+-			m.appendMessage(chatMessage{role: "user", content: text})
++			files := m.takeAttachments(text)
++			m.appendMessage(chatMessage{role: "user", content: text, attachments: attachmentNames(files)})
+ 			m.resetToolActivity()
+ 			m.appendMessage(chatMessage{role: "assistant", streaming: true, awaitingDelta: true})
+ 			m.sending = true
+ 			if ar := m.activeRoutine; ar != nil && ar.logger != nil {
+ 				ar.logger.WriteUser(text)
+ 			}
++			m.applyLayout()
+ 			m.updateViewport()
+ 			m.viewport.GotoBottom()
+-			cmds = append(cmds, m.sendMessage(sent), m.ensureSpinnerTicking())
++			cmds = append(cmds, m.sendMessage(sent, files...), m.ensureSpinnerTicking())
+ 			return m, tea.Batch(cmds...)
+ 		}
+ 
+@@ -1487,9 +1490,13 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		if msg.err != nil {
+ 			slog.Debug("send error", "err", msg.err)
+ 			m.removeThinkingPlaceholder()
++			errMsg := msg.err.Error()
++			if len(msg.files) > 0 {
++				errMsg += fmt.Sprintf("\nNot sent with %s — /attach again to retry.", strings.Join(msg.files, ", "))
++			}
+ 			m.appendMessage(chatMessage{
+ 				role:   "assistant",
+-				errMsg: msg.err.Error(),
++				errMsg: errMsg,
+ 			})
+ 			m.updateViewport()
+ 			cmd := m.drainQueue()
+@@ -1813,7 +1820,7 @@ func (m *chatModel) askPanelHeight() int {
+ 	return lipgloss.Height(s)
+ }
+ 
+-func (m *chatModel) sendMessage(text string) tea.Cmd {
++func (m *chatModel) sendMessage(text string, files ...backend.Attachment) tea.Cmd {
+ 	sessionKey := m.sessionKey
+ 	b := m.backend
+ 	skills := m.catalogParams()
+@@ -1823,9 +1830,10 @@ func (m *chatModel) sendMessage(text string) tea.Cmd {
+ 			Message:        text,
+ 			IdempotencyKey: idemKey,
+ 			Skills:         skills,
++			Attachments:    files,
+ 		})
+ 		if err != nil {
+-			return chatSentMsg{err: err}
++			return chatSentMsg{err: err, files: attachmentNames(files)}
+ 		}
+ 		return chatSentMsg{runID: result.RunID}
+ 	}
+@@ -1840,7 +1848,7 @@ func (m *chatModel) cancelTurn() tea.Cmd {
+ 			role:    "system",
+ 			content: fmt.Sprintf("Stopped waiting for %s — the gateway may still complete it.", commandToken(m.command.line)),
+ 		})
+-		m.pendingMessages = nil
++		m.clearQueue()
+ 		m.sending = false
+ 		m.applyLayout()
+ 		m.updateViewport()
+@@ -1854,7 +1862,7 @@ func (m *chatModel) cancelTurn() tea.Cmd {
+ 	b := m.backend
+ 	sessionKey := m.sessionKey
+ 	runID := m.runID
+-	m.pendingMessages = nil
++	m.clearQueue()
+ 	m.runID = ""
+ 	m.command = nil
+ 	m.sending = false
+@@ -1920,8 +1928,7 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
+ 		return nil
+ 	}
+ 
+-	text := m.pendingMessages[0]
+-	m.pendingMessages = m.pendingMessages[1:]
++	text, files := m.dequeueMessage()
+ 	// The queued-message footer just shrank by one; reflow so the viewport
+ 	// reclaims that row whichever send path we take below.
+ 	m.applyLayout()
+@@ -1967,14 +1974,14 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
+ 			sent = expanded
+ 		}
+ 	}
+-	m.appendMessage(chatMessage{role: "user", content: text})
++	m.appendMessage(chatMessage{role: "user", content: text, attachments: attachmentNames(files)})
+ 	m.resetToolActivity()
+ 	m.appendMessage(chatMessage{role: "assistant", streaming: true, awaitingDelta: true})
+ 	if ar := m.activeRoutine; ar != nil && ar.logger != nil {
+ 		ar.logger.WriteUser(text)
+ 	}
+ 	m.updateViewport()
+-	return tea.Batch(m.sendMessage(sent), m.ensureSpinnerTicking())
++	return tea.Batch(m.sendMessage(sent, files...), m.ensureSpinnerTicking())
+ }
+ 
+ func (m *chatModel) setSize(w, h int) {
+@@ -2186,6 +2193,9 @@ func (m chatModel) cursorOffset() (x, y int, ok bool) {
+ 	if s := m.renderErrorNotifications(); s != "" {
+ 		rows += renderedLines(s)
+ 	}
++	if s := m.renderStagedFiles(); s != "" {
++		rows += renderedLines(s)
++	}
+ 	if s := m.renderNavConfirm(); s != "" {
+ 		rows += renderedLines(s)
+ 	}
+@@ -2357,6 +2367,9 @@ func (m chatModel) View() string {
+ 	if errorNotifications != "" {
+ 		parts = append(parts, errorNotifications)
+ 	}
++	if staged := m.renderStagedFiles(); staged != "" {
++		parts = append(parts, staged)
++	}
+ 	if navConfirm != "" {
+ 		parts = append(parts, navConfirm)
+ 	}
+diff --git a/internal/tui/commands.go b/internal/tui/commands.go
+index d858264..bd15c6e 100644
+--- a/internal/tui/commands.go
++++ b/internal/tui/commands.go
+@@ -53,7 +53,7 @@ type pendingNavConfirm struct {
+ // hint surfaces the picker first, "/model" before "/models" likewise.
+ // Tab now extends to the longest common prefix and the completion menu
+ // shows every candidate, so the curated order no longer rules Tab.
+-var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/permissions", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
++var slashCommands = []string{"/agents", "/agent", "/attach", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/detach", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/permissions", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
+ 
+ // thinkingLevels is the ordered list of valid thinking levels.
+ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
+@@ -65,6 +65,8 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
+ const helpBody = `/quit, /exit — quit lucinate
+ /agents — return to agent picker
+ /agent <name> — switch agent directly
++/attach <path> — attach a local file to the next message (Tab completes the path)
++/detach [n] — remove attached file n, or all of them, before sending
+ /cancel — cancel the current response (also: Esc)
+ /clear — clear chat display
+ /compact — compact session context
+@@ -209,6 +211,9 @@ func (m *chatModel) agentNameHint(value string, cursorByte int) (token, suffix s
+ // (including the leading '/'), suffix is the remainder that Tab would insert.
+ // Both are empty when no hint applies.
+ func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffix string) {
++	if _, _, ok := findAttachArgAt(value, cursorByte); ok {
++		return "", ""
++	}
+ 	start, prefix, ok := findSlashTokenAt(value, cursorByte)
+ 	if !ok {
+ 		return "", ""
+@@ -229,6 +234,9 @@ func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffi
+ // the input was handled as a command, or (false, nil) if it should be sent
+ // to the gateway.
+ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) {
++	if m.handleAttachmentCommand(text) {
++		return true, nil
++	}
+ 	command := strings.ToLower(strings.TrimSpace(text))
+ 	switch command {
+ 	case "/quit", "/exit":
+diff --git a/internal/tui/completion.go b/internal/tui/completion.go
+index d60e1d6..d828795 100644
+--- a/internal/tui/completion.go
++++ b/internal/tui/completion.go
+@@ -165,6 +165,7 @@ type completionContext struct {
+ 	cursorByte int
+ 	prefix     string
+ 	candidates []string
++	exactCase  bool // candidates are file paths, so case is significant
+ }
+ 
+ // completionAtCursor returns the active completion context at the
+@@ -174,6 +175,16 @@ type completionContext struct {
+ func (m *chatModel) completionAtCursor() (completionContext, bool) {
+ 	value := m.textarea.Value()
+ 	cursorByte := textareaCursorByteOffset(&m.textarea)
++	// Ahead of slash commands: an absolute path starts with "/" too.
++	if start, prefix, ok := findAttachArgAt(value, cursorByte); ok {
++		return completionContext{
++			start:      start,
++			cursorByte: cursorByte,
++			prefix:     prefix,
++			candidates: m.matchingPaths(prefix),
++			exactCase:  true,
++		}, true
++	}
+ 	if start, prefix, ok := findSlashTokenAt(value, cursorByte); ok {
+ 		candidates := m.matchingSlashCommands(prefix)
+ 		// A backend command only runs as the whole message, unlike a
+@@ -305,6 +316,9 @@ func (m *chatModel) handleCompletionTab(ctx completionContext) {
+ 	}
+ 
+ 	lcp := longestCommonPrefixFold(ctx.candidates)
++	if ctx.exactCase {
++		lcp = longestCommonPathPrefix(ctx.candidates)
++	}
+ 	if len(lcp) > len(ctx.prefix) {
+ 		newValue := value[:ctx.start] + lcp + value[ctx.cursorByte:]
+ 		setTextareaToValueWithCursor(&m.textarea, newValue, ctx.start+len(lcp))
+@@ -419,6 +433,7 @@ func (m *chatModel) applyLayout() {
+ 	h -= m.toolStripHeight()
+ 	h -= m.pendingHeight()
+ 	h -= m.navConfirmHeight()
++	h -= m.stagedFilesHeight()
+ 	h -= m.askPanelHeight()
+ 	if h < 1 {
+ 		h = 1
+diff --git a/internal/tui/history.go b/internal/tui/history.go
+index 160c6b1..674b3fa 100644
+--- a/internal/tui/history.go
++++ b/internal/tui/history.go
+@@ -23,6 +23,7 @@ type historyMessage struct {
+ 	Content   []chatContentBlock `json:"content"`
+ 	Timestamp int64              `json:"timestamp,omitempty"` // unix millis, when present
+ 	Meta      historyMeta        `json:"__openclaw"`
++	Files     []string           // names of the files sent with the message
+ 
+ 	marker string // set when a capped entry could not be fetched whole
+ }
+@@ -54,6 +55,12 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
+ 			hm.Meta = historyMeta{}
+ 		}
+ 	}
++	hm.Files = nil
++	for _, media := range hm.Meta.Media {
++		if media.FileName != "" {
++			hm.Files = append(hm.Files, media.FileName)
++		}
++	}
+ 	if len(raw.Content) == 0 {
+ 		return nil
+ 	}
+@@ -165,7 +172,11 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
+ 				rendered = true
+ 			}
+ 		}
+-		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp, capped: hm.Meta.textCapped()})
++		msg := chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp, capped: hm.Meta.textCapped()}
++		if role == "user" {
++			msg.attachments = hm.Files
++		}
++		msgs = append(msgs, msg)
+ 	}
+ 	return msgs, nil
+ }
+diff --git a/internal/tui/history_full.go b/internal/tui/history_full.go
+index 37073a0..c9f1915 100644
+--- a/internal/tui/history_full.go
++++ b/internal/tui/history_full.go
+@@ -38,6 +38,9 @@ type historyMeta struct {
+ 	ID             string `json:"id"`
+ 	Truncated      bool   `json:"truncated"`
+ 	TruncatedField string `json:"truncatedField"`
++	Media          []struct {
++		FileName string `json:"fileName"`
++	} `json:"media"`
+ }
+ 
+ // textCapped reports whether text that history shows was cut. "details" and
+diff --git a/internal/tui/messages.go b/internal/tui/messages.go
+index 4f3bc89..09653e7 100644
+--- a/internal/tui/messages.go
++++ b/internal/tui/messages.go
+@@ -21,9 +21,10 @@ type chatMessage struct {
+ 	pending       bool   // system-row in-progress marker; the renderer appends a spinner glyph until cleared
+ 	confirmPrompt bool   // system-row holding a y/n confirmation question; removed once the user answers
+ 	errMsg        string
+-	rendered      bool  // true if content has been glamour-rendered (contains ANSI codes)
+-	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time
+-	capped        bool  // history could only supply a preview of this message
++	rendered      bool     // true if content has been glamour-rendered (contains ANSI codes)
++	timestampMs   int64    // unix millis; only used by "separator" rows to label resume time
++	capped        bool     // history could only supply a preview of this message
++	attachments   []string // names of the files sent with a user row
+ 
+ 	// emptyRunID is set on a "(no reply)" row: the command run whose side
+ 	// result may still replace it.
+@@ -93,6 +94,7 @@ type historyRefreshMsg struct {
+ type chatSentMsg struct {
+ 	runID string
+ 	err   error
++	files []string // names of the files a failed send was carrying
+ }
+ 
+ // chatAbortMsg is returned after a cancel request is sent.
+diff --git a/internal/tui/render.go b/internal/tui/render.go
+index 9cf1c16..ac0965c 100644
+--- a/internal/tui/render.go
++++ b/internal/tui/render.go
+@@ -32,6 +32,10 @@ func (m *chatModel) updateViewport() {
+ 			prefixIndent, wrapWidth := m.writePrefix(&b, userPrefixStyle, "You")
+ 			body := wordWrap(msg.content, wrapWidth)
+ 			b.WriteString(indentMultiline(body, prefixIndent))
++			if len(msg.attachments) > 0 {
++				line := wordWrap(attachmentLine(msg.attachments), wrapWidth)
++				b.WriteString("\n" + prefixIndent + statusStyle.Render(indentMultiline(line, prefixIndent)))
++			}
+ 
+ 		case "assistant":
+ 			prefixIndent, wrapWidth := m.writePrefix(&b, assistantPrefixStyle, m.agentName)
+@@ -519,6 +523,9 @@ func (m *chatModel) renderPendingMessages() string {
+ 		// from one already sent.
+ 		prefixIndent, wrapWidth := m.writePrefix(&b, pendingPrefixStyle, "You (queued)")
+ 		body := wordWrap(text, wrapWidth)
++		if i < len(m.pendingFiles) && len(m.pendingFiles[i]) > 0 {
++			body += "\n" + wordWrap(attachmentLine(attachmentNames(m.pendingFiles[i])), wrapWidth)
++		}
+ 		b.WriteString(pendingBodyStyle.Render(indentMultiline(body, prefixIndent)))
+ 	}
+ 	return b.String()
