@@ -1,0 +1,860 @@
+diff --git a/internal/backend/openclaw/permissions.go b/internal/backend/openclaw/permissions.go
+new file mode 100644
+index 0000000..38def99
+--- /dev/null
++++ b/internal/backend/openclaw/permissions.go
+@@ -0,0 +1,17 @@
++package openclaw
++
++import (
++	"context"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++var _ backend.PermissionModeBackend = (*Backend)(nil)
++
++func (b *Backend) SessionPermissionMode(ctx context.Context, sessionKey string) (string, error) {
++	return b.client.SessionPermissionMode(ctx, sessionKey)
++}
++
++func (b *Backend) SessionPatchPermissionMode(ctx context.Context, sessionKey, mode string) error {
++	return b.client.SessionPatchPermissionMode(ctx, sessionKey, mode)
++}
+diff --git a/internal/backend/openclaw/permissions_test.go b/internal/backend/openclaw/permissions_test.go
+new file mode 100644
+index 0000000..d4d59e5
+--- /dev/null
++++ b/internal/backend/openclaw/permissions_test.go
+@@ -0,0 +1,167 @@
++package openclaw
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/a3tai/openclaw-go/identity"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/gorilla/websocket"
++
++	"github.com/lucinate-ai/lucinate/internal/client"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++// newRPCTestBackend connects a backend to a fake gateway which answers every
++// request after the handshake with reply.
++func newRPCTestBackend(t *testing.T, reply func(protocol.Request) ([]byte, error)) (*Backend, <-chan protocol.Request) {
++	t.Helper()
++	requests := make(chan protocol.Request, 1)
++	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		conn, err := upgrader.Upgrade(w, r, nil)
++		if err != nil {
++			t.Errorf("upgrade: %v", err)
++			return
++		}
++		defer conn.Close()
++
++		challenge, _ := protocol.MarshalEvent("connect.challenge", protocol.ConnectChallenge{Nonce: "n", Ts: time.Now().UnixMilli()})
++		if err := conn.WriteMessage(websocket.TextMessage, challenge); err != nil {
++			t.Errorf("write challenge: %v", err)
++			return
++		}
++		var connect protocol.Request
++		if err := conn.ReadJSON(&connect); err != nil {
++			t.Errorf("read connect: %v", err)
++			return
++		}
++		hello, _ := protocol.MarshalResponse(connect.ID, protocol.HelloOK{
++			Type:     "hello-ok",
++			Protocol: protocol.ProtocolVersion,
++			Policy:   protocol.HelloPolicy{TickIntervalMs: 15000},
++		})
++		if err := conn.WriteMessage(websocket.TextMessage, hello); err != nil {
++			t.Errorf("write hello: %v", err)
++			return
++		}
++
++		for {
++			var request protocol.Request
++			if err := conn.ReadJSON(&request); err != nil {
++				return
++			}
++			requests <- request
++			response, err := reply(request)
++			if err != nil {
++				t.Errorf("build reply: %v", err)
++				return
++			}
++			if err := conn.WriteMessage(websocket.TextMessage, response); err != nil {
++				t.Errorf("write reply: %v", err)
++				return
++			}
++		}
++	}))
++	t.Cleanup(srv.Close)
++
++	store, err := identity.NewStore(t.TempDir())
++	if err != nil {
++		t.Fatalf("identity.NewStore: %v", err)
++	}
++	if _, err := store.LoadOrGenerate(); err != nil {
++		t.Fatalf("LoadOrGenerate: %v", err)
++	}
++	if err := store.SaveDeviceToken("preset-token"); err != nil {
++		t.Fatalf("SaveDeviceToken: %v", err)
++	}
++	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/"
++	gatewayClient := client.NewWithIdentityStore(&config.Config{GatewayURL: srv.URL, WSURL: wsURL}, store)
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	t.Cleanup(cancel)
++	if err := gatewayClient.Connect(ctx); err != nil {
++		t.Fatalf("Connect: %v", err)
++	}
++	t.Cleanup(func() { _ = gatewayClient.Close() })
++	return New(gatewayClient), requests
++}
++
++func TestBackendSessionPermissionMode(t *testing.T) {
++	tests := []struct {
++		name    string
++		session any
++		want    string
++	}{
++		{name: "override set", session: map[string]any{"key": "k", "permissionMode": "guarded"}, want: "guarded"},
++		{name: "no override", session: map[string]any{"key": "k"}},
++		{name: "no row yet"},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			b, requests := newRPCTestBackend(t, func(r protocol.Request) ([]byte, error) {
++				return protocol.MarshalResponse(r.ID, map[string]any{"session": tt.session})
++			})
++			got, err := b.SessionPermissionMode(context.Background(), "k")
++			if err != nil {
++				t.Fatalf("SessionPermissionMode: %v", err)
++			}
++			if got != tt.want {
++				t.Errorf("mode = %q, want %q", got, tt.want)
++			}
++			request := <-requests
++			if request.Method != "sessions.describe" {
++				t.Errorf("method = %q, want sessions.describe", request.Method)
++			}
++		})
++	}
++}
++
++func TestBackendSessionPatchPermissionModeWireShape(t *testing.T) {
++	tests := []struct {
++		name string
++		mode string
++		want string
++	}{
++		{name: "set", mode: "read-only", want: `{"key":"k","permissionMode":"read-only"}`},
++		{name: "clear", mode: "", want: `{"key":"k","permissionMode":null}`},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			b, requests := newRPCTestBackend(t, func(r protocol.Request) ([]byte, error) {
++				return protocol.MarshalResponse(r.ID, map[string]any{"ok": true})
++			})
++			if err := b.SessionPatchPermissionMode(context.Background(), "k", tt.mode); err != nil {
++				t.Fatalf("SessionPatchPermissionMode: %v", err)
++			}
++			request := <-requests
++			if request.Method != string(protocol.MethodSessionsPatch) {
++				t.Errorf("method = %q, want %q", request.Method, protocol.MethodSessionsPatch)
++			}
++			if got := string(request.Params); got != tt.want {
++				t.Errorf("params = %s, want %s", got, tt.want)
++			}
++		})
++	}
++}
++
++func TestBackendSessionPatchPermissionModeReturnsRefusal(t *testing.T) {
++	b, _ := newRPCTestBackend(t, func(r protocol.Request) ([]byte, error) {
++		return protocol.MarshalErrorResponse(r.ID, protocol.ErrorPayload{
++			Code:    "FORBIDDEN",
++			Message: "missing scope: operator.admin",
++		})
++	})
++	err := b.SessionPatchPermissionMode(context.Background(), "k", "full")
++	if err == nil {
++		t.Fatal("expected the gateway refusal")
++	}
++	if want := "sessions.patch: FORBIDDEN: missing scope: operator.admin"; !strings.Contains(err.Error(), want) {
++		t.Errorf("error = %q, want it to contain %q", err, want)
++	}
++}
+diff --git a/internal/backend/permissions.go b/internal/backend/permissions.go
+new file mode 100644
+index 0000000..cdb365d
+--- /dev/null
++++ b/internal/backend/permissions.go
+@@ -0,0 +1,14 @@
++package backend
++
++import "context"
++
++// PermissionModes lists the session permission modes, strictest first.
++var PermissionModes = []string{"read-only", "guarded", "workspace", "full"}
++
++// PermissionModeBackend exposes the per-session permission mode behind
++// /permissions. An empty mode means the session has no override and the
++// backend's configured default applies.
++type PermissionModeBackend interface {
++	SessionPermissionMode(ctx context.Context, sessionKey string) (string, error)
++	SessionPatchPermissionMode(ctx context.Context, sessionKey, mode string) error
++}
+diff --git a/internal/client/permissions.go b/internal/client/permissions.go
+new file mode 100644
+index 0000000..937754c
+--- /dev/null
++++ b/internal/client/permissions.go
+@@ -0,0 +1,61 @@
++package client
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++
++	"github.com/a3tai/openclaw-go/protocol"
++)
++
++// SessionPermissionMode returns the session's permission mode override, or ""
++// when it has none. sessions.describe is not wrapped by the pinned SDK.
++func (c *Client) SessionPermissionMode(ctx context.Context, sessionKey string) (string, error) {
++	payload, err := c.sendSessionRPC(ctx, "sessions.describe", map[string]any{"key": sessionKey})
++	if err != nil {
++		return "", err
++	}
++	var result struct {
++		Session *struct {
++			PermissionMode string `json:"permissionMode"`
++		} `json:"session"`
++	}
++	if err := json.Unmarshal(payload, &result); err != nil {
++		return "", fmt.Errorf("sessions.describe: %w", err)
++	}
++	if result.Session == nil {
++		return "", nil
++	}
++	return result.Session.PermissionMode, nil
++}
++
++// SessionPatchPermissionMode sets the session's permission mode; "" removes
++// the override. protocol.SessionsPatchParams has no field for it, and the
++// gateway clears on an explicit null.
++func (c *Client) SessionPatchPermissionMode(ctx context.Context, sessionKey, mode string) error {
++	params := map[string]any{"key": sessionKey, "permissionMode": nil}
++	if mode != "" {
++		params["permissionMode"] = mode
++	}
++	_, err := c.sendSessionRPC(ctx, string(protocol.MethodSessionsPatch), params)
++	return adminScopeHint(err)
++}
++
++func (c *Client) sendSessionRPC(ctx context.Context, method string, params any) (json.RawMessage, error) {
++	gw, ctx, cancel, err := c.rpc(ctx)
++	if err != nil {
++		return nil, err
++	}
++	defer cancel()
++	resp, err := gw.Send(ctx, method, params)
++	if err != nil {
++		return nil, fmt.Errorf("%s: %w", method, err)
++	}
++	if !resp.OK {
++		if resp.Error == nil {
++			return nil, fmt.Errorf("%s: request refused", method)
++		}
++		return nil, fmt.Errorf("%s: %s: %s", method, resp.Error.Code, resp.Error.Message)
++	}
++	return resp.Payload, nil
++}
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index d80d1ef..2f3a968 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -197,6 +197,7 @@ type chatModel struct {
+ 	historyLimit       int
+ 	historyLoading     bool   // true while the initial history fetch is in flight; gates the placeholder in updateViewport
+ 	thinkingLevel      string // current thinking level; "" means not set / using gateway default
++	permissionMode     string // session permission mode override; "" means the gateway default
+ 	connState          ConnStateMsg
+ 	hideInput          bool   // when true, the textarea + help line are not rendered; the textarea model still receives input bytes
+ 	transcript         bool   // true when the model is rendering a cron run-log transcript: read-only, esc returns to the cron detail view that opened it
+@@ -654,6 +655,7 @@ func (m chatModel) Init() tea.Cmd {
+ 		m.loadHistory(),
+ 		m.loadStats(),
+ 		m.loadContextUsage(),
++		m.loadPermissionMode(),
+ 		func() tea.Msg { return skillsDiscoveredMsg{skills: discoverSkills()} },
+ 		m.loadAgentNames(),
+ 		loadRoutineNames(),
+@@ -924,6 +926,9 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		m.updateViewport()
+ 		return m, nil
+ 
++	case permissionModeLoadedMsg, permissionModeChangedMsg:
++		return m.handlePermissionMsg(msg)
++
+ 	case sessionCompactedMsg:
+ 		if msg.err != nil {
+ 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("compact failed: %v", msg.err)})
+@@ -934,15 +939,18 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		return m, nil
+ 
+ 	case sessionClearedMsg:
++		var cmd tea.Cmd
+ 		if msg.err != nil {
+ 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("clear session failed: %v", msg.err)})
+ 		} else {
+ 			m.sessionKey = msg.newSessionKey
++			m.permissionMode = ""
++			cmd = m.loadPermissionMode()
+ 			m.messages = nil
+ 			m.appendMessage(chatMessage{role: "system", content: "Session cleared. Starting fresh."})
+ 		}
+ 		m.updateViewport()
+-		return m, nil
++		return m, cmd
+ 
+ 	case cronResolveMsg:
+ 		switch {
+@@ -1066,7 +1074,7 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 		// History refresh fires after each completed turn — pull a
+ 		// fresh prompt-token snapshot so the % keeps up with the
+ 		// session's current context size.
+-		return m, tea.Batch(m.loadStats(), m.loadContextUsage())
++		return m, tea.Batch(m.loadStats(), m.loadContextUsage(), m.loadPermissionMode())
+ 
+ 	case askAnsweredMsg:
+ 		if msg.err != nil {
+@@ -1970,6 +1978,9 @@ func (m chatModel) headerView() string {
+ 	if m.thinkingLevel != "" && m.thinkingLevel != "off" {
+ 		left += " · think:" + m.thinkingLevel
+ 	}
++	if m.permissionMode != "" {
++		left += " · perm:" + m.permissionMode
++	}
+ 	if badge := connectionBadge(m.connState); badge != "" {
+ 		left += " · " + badge
+ 	}
+@@ -2148,6 +2159,9 @@ func (m chatModel) View() string {
+ 		if suffix == "" {
+ 			token, suffix = m.cronNameHint(value, cursorByte)
+ 		}
++		if suffix == "" {
++			token, suffix = m.permissionsArgHint(value, cursorByte)
++		}
+ 		if suffix != "" {
+ 			help = helpStyle.Render(fmt.Sprintf(" %s%s — tab to complete", token, suffix))
+ 		} else if m.hideInput {
+diff --git a/internal/tui/commands.go b/internal/tui/commands.go
+index 417ce4c..574fe0c 100644
+--- a/internal/tui/commands.go
++++ b/internal/tui/commands.go
+@@ -53,7 +53,7 @@ type pendingNavConfirm struct {
+ // hint surfaces the picker first, "/model" before "/models" likewise.
+ // Tab now extends to the longest common prefix and the completion menu
+ // shows every candidate, so the curated order no longer rules Tab.
+-var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
++var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/permissions", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
+ 
+ // thinkingLevels is the ordered list of valid thinking levels.
+ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
+@@ -80,6 +80,8 @@ const helpBody = `/quit, /exit — quit lucinate
+ /model <name> — switch model directly
+ /models — alias for /model
+ /mouse on|off — mouse capture (on, the default: wheel scrolls history, drag selects & copies; off: native terminal selection)
++/permissions — show the session permission mode
++/permissions <mode> — set it (read-only/guarded/workspace/full, or default)
+ /record on|off — toggle live transcript capture for this session (bare /record shows state)
+ /reset — delete session and start fresh
+ /routines — manage saved routines
+@@ -452,6 +454,10 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd)
+ 		return m.handleThinkCommand(text)
+ 	}
+ 
++	if command == "/permissions" || strings.HasPrefix(command, "/permissions ") {
++		return m.handlePermissionsCommand(text)
++	}
++
+ 	// /record toggles transcript capture for the current session. Bare
+ 	// /record reports state; /record on|off flips it.
+ 	if command == "/record" || strings.HasPrefix(command, "/record ") {
+diff --git a/internal/tui/completion.go b/internal/tui/completion.go
+index 04a43d9..3875edc 100644
+--- a/internal/tui/completion.go
++++ b/internal/tui/completion.go
+@@ -206,6 +206,14 @@ func (m *chatModel) completionAtCursor() (completionContext, bool) {
+ 			candidates: m.matchingCronNames(prefix),
+ 		}, true
+ 	}
++	if start, prefix, ok := findPermissionsArgAt(value, cursorByte); ok {
++		return completionContext{
++			start:      start,
++			cursorByte: cursorByte,
++			prefix:     prefix,
++			candidates: m.matchingPermissionArgs(prefix),
++		}, true
++	}
+ 	return completionContext{}, false
+ }
+ 
+diff --git a/internal/tui/permissions.go b/internal/tui/permissions.go
+new file mode 100644
+index 0000000..e4a7ae3
+--- /dev/null
++++ b/internal/tui/permissions.go
+@@ -0,0 +1,184 @@
++package tui
++
++import (
++	"context"
++	"fmt"
++	"slices"
++	"strings"
++
++	tea "charm.land/bubbletea/v2"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++)
++
++// permissionModeDefault is the argument that removes the session's override.
++const permissionModeDefault = "default"
++
++var permissionArgs = append(slices.Clone(backend.PermissionModes), permissionModeDefault)
++
++type permissionModeLoadedMsg struct {
++	sessionKey string
++	mode       string
++	report     bool // the user asked, so answer in the transcript
++	err        error
++}
++
++type permissionModeChangedMsg struct {
++	sessionKey string
++	mode       string
++	err        error
++}
++
++// loadPermissionMode refreshes the header's permission mode. It returns nil on
++// connections without permission modes.
++func (m chatModel) loadPermissionMode() tea.Cmd {
++	return m.readPermissionMode(false)
++}
++
++func (m chatModel) readPermissionMode(report bool) tea.Cmd {
++	perms, ok := m.backend.(backend.PermissionModeBackend)
++	if !ok || m.sessionKey == "" {
++		return nil
++	}
++	sessionKey := m.sessionKey
++	return func() tea.Msg {
++		mode, err := perms.SessionPermissionMode(context.Background(), sessionKey)
++		return permissionModeLoadedMsg{sessionKey: sessionKey, mode: mode, report: report, err: err}
++	}
++}
++
++// handlePermissionsCommand handles `/permissions` and `/permissions <mode>`.
++func (m *chatModel) handlePermissionsCommand(text string) (bool, tea.Cmd) {
++	perms, ok := m.backend.(backend.PermissionModeBackend)
++	if !ok {
++		m.appendMessage(chatMessage{role: "system", errMsg: "/permissions is not available on this connection"})
++		m.updateViewport()
++		return true, nil
++	}
++	fields := strings.Fields(strings.ToLower(text))
++	if len(fields) == 1 {
++		return true, m.readPermissionMode(true)
++	}
++	arg := strings.Join(fields[1:], " ")
++	if !slices.Contains(permissionArgs, arg) {
++		m.appendMessage(chatMessage{
++			role:   "system",
++			errMsg: fmt.Sprintf("unknown permission mode %q — valid modes: %s", arg, strings.Join(permissionArgs, ", ")),
++		})
++		m.updateViewport()
++		return true, nil
++	}
++
++	mode := arg
++	if mode == permissionModeDefault {
++		mode = ""
++	}
++	sessionKey := m.sessionKey
++	patch := func() tea.Msg {
++		err := perms.SessionPatchPermissionMode(context.Background(), sessionKey, mode)
++		return permissionModeChangedMsg{sessionKey: sessionKey, mode: mode, err: err}
++	}
++	if mode != "full" {
++		return true, patch
++	}
++	m.pendingConfirm = &pendingConfirmation{
++		prompt: "Give this session full access? File tools become unrestricted and commands run without review. (y/n)",
++		action: func() tea.Cmd { return patch },
++	}
++	m.appendMessage(chatMessage{role: "system", content: m.pendingConfirm.prompt, confirmPrompt: true})
++	m.updateViewport()
++	return true, nil
++}
++
++// handlePermissionMsg applies the outcome of a permission mode read or change.
++// Results for a session that is no longer current are dropped.
++func (m chatModel) handlePermissionMsg(msg tea.Msg) (chatModel, tea.Cmd) {
++	switch msg := msg.(type) {
++	case permissionModeLoadedMsg:
++		if msg.sessionKey != m.sessionKey {
++			return m, nil
++		}
++		if msg.err == nil {
++			m.permissionMode = msg.mode
++		}
++		if !msg.report {
++			return m, nil
++		}
++		if msg.err != nil {
++			m.appendMessage(chatMessage{role: "system", errMsg: msg.err.Error()})
++		} else {
++			m.appendMessage(chatMessage{
++				role: "system",
++				content: fmt.Sprintf("Permission mode: %s\nAvailable modes: %s",
++					permissionModeLabel(msg.mode), strings.Join(permissionArgs, ", ")),
++			})
++		}
++	case permissionModeChangedMsg:
++		if msg.sessionKey != m.sessionKey {
++			return m, nil
++		}
++		if msg.err != nil {
++			m.appendMessage(chatMessage{role: "system", errMsg: msg.err.Error()})
++		} else {
++			m.permissionMode = msg.mode
++			m.appendMessage(chatMessage{
++				role:    "system",
++				content: "Permission mode set to " + permissionModeLabel(msg.mode),
++			})
++		}
++	}
++	m.updateViewport()
++	return m, nil
++}
++
++func permissionModeLabel(mode string) string {
++	if mode == "" {
++		return permissionModeDefault
++	}
++	return mode
++}
++
++// findPermissionsArgAt detects whether the cursor sits at the end of the
++// argument of `/permissions <mode>` on the current line.
++func findPermissionsArgAt(value string, byteOffset int) (start int, prefix string, ok bool) {
++	if byteOffset < 0 || byteOffset > len(value) {
++		return 0, "", false
++	}
++	if byteOffset < len(value) && value[byteOffset] != '\n' {
++		return 0, "", false
++	}
++	lineStart := strings.LastIndexByte(value[:byteOffset], '\n') + 1
++	const cmd = "/permissions "
++	if byteOffset-lineStart < len(cmd) || !strings.EqualFold(value[lineStart:lineStart+len(cmd)], cmd) {
++		return 0, "", false
++	}
++	start = lineStart + len(cmd)
++	return start, value[start:byteOffset], true
++}
++
++func (m *chatModel) matchingPermissionArgs(prefix string) []string {
++	if _, ok := m.backend.(backend.PermissionModeBackend); !ok {
++		return nil
++	}
++	lower := strings.ToLower(prefix)
++	var out []string
++	for _, arg := range permissionArgs {
++		if strings.HasPrefix(arg, lower) {
++			out = append(out, arg)
++		}
++	}
++	return out
++}
++
++// permissionsArgHint returns the completion hint for `/permissions <mode>`.
++func (m *chatModel) permissionsArgHint(value string, cursorByte int) (token, suffix string) {
++	_, prefix, ok := findPermissionsArgAt(value, cursorByte)
++	if !ok {
++		return "", ""
++	}
++	matches := m.matchingPermissionArgs(prefix)
++	if len(matches) == 0 || strings.EqualFold(matches[0], prefix) {
++		return "", ""
++	}
++	return prefix, matches[0][len(prefix):]
++}
+diff --git a/internal/tui/permissions_test.go b/internal/tui/permissions_test.go
+new file mode 100644
+index 0000000..e0250e8
+--- /dev/null
++++ b/internal/tui/permissions_test.go
+@@ -0,0 +1,250 @@
++package tui
++
++import (
++	"context"
++	"errors"
++	"slices"
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/x/ansi"
++
++	"github.com/lucinate-ai/lucinate/internal/backend"
++	"github.com/lucinate-ai/lucinate/internal/config"
++)
++
++// permissionBackend adds permission modes to fakeBackend, which stands in for
++// backends without them.
++type permissionBackend struct {
++	*fakeBackend
++
++	mode     string
++	readErr  error
++	patchErr error
++	patched  []string
++}
++
++func (b *permissionBackend) SessionPermissionMode(context.Context, string) (string, error) {
++	return b.mode, b.readErr
++}
++
++func (b *permissionBackend) SessionPatchPermissionMode(_ context.Context, _, mode string) error {
++	b.patched = append(b.patched, mode)
++	return b.patchErr
++}
++
++func newPermissionModel(b backend.Backend) chatModel {
++	m := newChatModel(b, "sess", "main", "main", "", config.DefaultPreferences(), false, "", "", false)
++	m.historyLoading = false
++	m.setSize(100, 30)
++	return m
++}
++
++// submit types text into the composer, presses Enter, and feeds any permission
++// result back into the model.
++func submit(t *testing.T, m chatModel, text string) chatModel {
++	t.Helper()
++	m.textarea.SetValue(text)
++	m, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
++	return deliverPermissionMsgs(m, cmd)
++}
++
++func deliverPermissionMsgs(m chatModel, cmd tea.Cmd) chatModel {
++	if cmd == nil {
++		return m
++	}
++	switch msg := cmd().(type) {
++	case tea.BatchMsg:
++		for _, c := range msg {
++			m = deliverPermissionMsgs(m, c)
++		}
++	case permissionModeLoadedMsg, permissionModeChangedMsg:
++		m, _ = m.Update(msg)
++	}
++	return m
++}
++
++func lastMessage(m chatModel) chatMessage {
++	if len(m.messages) == 0 {
++		return chatMessage{}
++	}
++	return m.messages[len(m.messages)-1]
++}
++
++func TestPermissionsShowsCurrentMode(t *testing.T) {
++	tests := []struct {
++		mode string
++		want string
++	}{
++		{mode: "guarded", want: "Permission mode: guarded\n"},
++		{mode: "", want: "Permission mode: default\n"},
++	}
++	for _, tt := range tests {
++		b := &permissionBackend{fakeBackend: newFakeBackend(), mode: tt.mode}
++		m := submit(t, newPermissionModel(b), "/permissions")
++		got := lastMessage(m).content
++		if !strings.HasPrefix(got, tt.want) || !strings.Contains(got, "read-only, guarded, workspace, full, default") {
++			t.Errorf("mode %q: message = %q", tt.mode, got)
++		}
++		if len(b.patched) != 0 {
++			t.Errorf("mode %q: showing the mode patched %v", tt.mode, b.patched)
++		}
++	}
++}
++
++func TestPermissionsSetsMode(t *testing.T) {
++	tests := []struct {
++		input    string
++		wantSent string
++		wantSaid string
++	}{
++		{input: "/permissions read-only", wantSent: "read-only", wantSaid: "Permission mode set to read-only"},
++		{input: "/permissions Workspace", wantSent: "workspace", wantSaid: "Permission mode set to workspace"},
++		{input: "/permissions default", wantSent: "", wantSaid: "Permission mode set to default"},
++	}
++	for _, tt := range tests {
++		b := &permissionBackend{fakeBackend: newFakeBackend()}
++		m := newPermissionModel(b)
++		m.permissionMode = "guarded"
++		m = submit(t, m, tt.input)
++		if !slices.Equal(b.patched, []string{tt.wantSent}) {
++			t.Errorf("%s: patched %q, want %q", tt.input, b.patched, tt.wantSent)
++		}
++		if got := lastMessage(m).content; got != tt.wantSaid {
++			t.Errorf("%s: message = %q, want %q", tt.input, got, tt.wantSaid)
++		}
++		if m.permissionMode != tt.wantSent {
++			t.Errorf("%s: header mode = %q, want %q", tt.input, m.permissionMode, tt.wantSent)
++		}
++	}
++}
++
++func TestPermissionsRejectsUnknownMode(t *testing.T) {
++	b := &permissionBackend{fakeBackend: newFakeBackend()}
++	m := submit(t, newPermissionModel(b), "/permissions everything")
++	if !strings.Contains(lastMessage(m).errMsg, `unknown permission mode "everything"`) {
++		t.Errorf("errMsg = %q", lastMessage(m).errMsg)
++	}
++	if len(b.patched) != 0 {
++		t.Errorf("patched %q, want nothing", b.patched)
++	}
++}
++
++func TestPermissionsFullNeedsConfirmation(t *testing.T) {
++	for answer, want := range map[string][]string{"y": {"full"}, "yes": {"full"}, "n": nil, "full": nil} {
++		b := &permissionBackend{fakeBackend: newFakeBackend()}
++		m := submit(t, newPermissionModel(b), "/permissions full")
++		if len(b.patched) != 0 || !lastMessage(m).confirmPrompt {
++			t.Fatalf("%q: expected a prompt before any patch, patched %q", answer, b.patched)
++		}
++		m = submit(t, m, answer)
++		if !slices.Equal(b.patched, want) {
++			t.Errorf("%q: patched %q, want %q", answer, b.patched, want)
++		}
++		if m.pendingConfirm != nil {
++			t.Errorf("%q: confirmation still pending", answer)
++		}
++	}
++}
++
++func TestPermissionsShowsRefusalAndKeepsMode(t *testing.T) {
++	refusal := errors.New("sessions.patch: FORBIDDEN: missing scope: operator.admin")
++	b := &permissionBackend{fakeBackend: newFakeBackend(), patchErr: refusal}
++	m := newPermissionModel(b)
++	m.permissionMode = "guarded"
++	m = submit(t, submit(t, m, "/permissions full"), "y")
++	if got := lastMessage(m).errMsg; got != refusal.Error() {
++		t.Errorf("errMsg = %q, want %q", got, refusal)
++	}
++	if m.permissionMode != "guarded" {
++		t.Errorf("header mode = %q, want guarded", m.permissionMode)
++	}
++}
++
++func TestPermissionsUnavailableWithoutCapability(t *testing.T) {
++	for _, input := range []string{"/permissions", "/permissions full"} {
++		m := submit(t, newPermissionModel(newFakeBackend()), input)
++		if got := lastMessage(m).errMsg; got != "/permissions is not available on this connection" {
++			t.Errorf("%s: errMsg = %q", input, got)
++		}
++		if m.pendingConfirm != nil {
++			t.Errorf("%s: unexpected confirmation", input)
++		}
++		if m.loadPermissionMode() != nil {
++			t.Errorf("%s: expected no mode load", input)
++		}
++	}
++}
++
++func TestPermissionsMatchesOnlyItsOwnName(t *testing.T) {
++	for _, input := range []string{"/permission", "/permission list", "/permissionsx"} {
++		b := &permissionBackend{fakeBackend: newFakeBackend()}
++		m := submit(t, newPermissionModel(b), input)
++		if got := lastMessage(m).errMsg; !strings.HasPrefix(got, "unknown command: ") {
++			t.Errorf("%s: errMsg = %q, want unknown command", input, got)
++		}
++	}
++}
++
++func TestPermissionModeLoadUpdatesHeader(t *testing.T) {
++	b := &permissionBackend{fakeBackend: newFakeBackend(), mode: "full"}
++	m := newPermissionModel(b)
++
++	m = deliverPermissionMsgs(m, m.loadPermissionMode())
++	if header := ansi.Strip(m.headerView()); !strings.Contains(header, "perm:full") {
++		t.Errorf("header = %q, want perm:full", header)
++	}
++	if len(m.messages) != 0 {
++		t.Errorf("a background load added messages: %+v", m.messages)
++	}
++
++	b.readErr = errors.New("boom")
++	m = deliverPermissionMsgs(m, m.loadPermissionMode())
++	if m.permissionMode != "full" {
++		t.Errorf("failed load changed the mode to %q", m.permissionMode)
++	}
++
++	m, _ = m.Update(permissionModeLoadedMsg{sessionKey: "other", mode: "read-only"})
++	if m.permissionMode != "full" {
++		t.Errorf("stale load changed the mode to %q", m.permissionMode)
++	}
++
++	m, _ = m.Update(permissionModeLoadedMsg{sessionKey: "sess"})
++	if header := ansi.Strip(m.headerView()); strings.Contains(header, "perm:") {
++		t.Errorf("header = %q, want no permission segment", header)
++	}
++}
++
++func TestPermissionModeReloadsAfterReset(t *testing.T) {
++	b := &permissionBackend{fakeBackend: newFakeBackend(), mode: "guarded"}
++	m := newPermissionModel(b)
++	m.permissionMode = "full"
++	m, cmd := m.Update(sessionClearedMsg{newSessionKey: "next"})
++	if m.permissionMode != "" {
++		t.Errorf("mode = %q carried over to the new session", m.permissionMode)
++	}
++	m = deliverPermissionMsgs(m, cmd)
++	if m.permissionMode != "guarded" {
++		t.Errorf("mode = %q, want guarded", m.permissionMode)
++	}
++}
++
++func TestPermissionsTabCompletion(t *testing.T) {
++	tests := []struct {
++		name string
++		b    backend.Backend
++		want string
++	}{
++		{name: "supported", b: &permissionBackend{fakeBackend: newFakeBackend()}, want: "/permissions workspace"},
++		{name: "unsupported", b: newFakeBackend(), want: "/permissions w"},
++	}
++	for _, tt := range tests {
++		m := newPermissionModel(tt.b)
++		setTextareaToValueWithCursor(&m.textarea, "/permissions w", len("/permissions w"))
++		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
++		if got := m.textarea.Value(); got != tt.want {
++			t.Errorf("%s: value = %q, want %q", tt.name, got, tt.want)
++		}
++	}
++}

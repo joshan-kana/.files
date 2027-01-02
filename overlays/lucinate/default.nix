@@ -26,6 +26,7 @@ in
           ../../patches/lucinate/hermes-abort.patch
           ../../patches/lucinate/history-truncation.patch
           ../../patches/lucinate/openclaw-approvals.patch
+          ../../patches/lucinate/openclaw-permission-modes.patch
         ];
         ldflags = [
           "-s"
