@@ -1,0 +1,788 @@
+diff --git a/internal/backend/hermes/translate.go b/internal/backend/hermes/translate.go
+index d7a7b2d..f17cf8f 100644
+--- a/internal/backend/hermes/translate.go
++++ b/internal/backend/hermes/translate.go
+@@ -43,17 +43,71 @@ type toolStartPayload struct {
+ 	Context string `json:"context"`
+ }
+ 
+-// toolCompletePayload is tool.complete. Error state lives in
+-// Result.Error / Result.ExitCode — there is no isError flag.
++// toolCompletePayload is tool.complete. Result is tool-specific; servers
++// send it either as an object or as the same object encoded in a string.
++// IsError is absent from older servers.
+ type toolCompletePayload struct {
+-	ToolID string          `json:"tool_id"`
+-	Name   string          `json:"name"`
+-	Args   json.RawMessage `json:"args"`
+-	Result struct {
+-		Output   string  `json:"output"`
+-		ExitCode *int    `json:"exit_code"`
+-		Error    *string `json:"error"`
+-	} `json:"result"`
++	ToolID  string          `json:"tool_id"`
++	Name    string          `json:"name"`
++	Args    json.RawMessage `json:"args"`
++	Result  json.RawMessage `json:"result"`
++	IsError bool            `json:"is_error"`
++}
++
++// toolStatus is the part of a tool result that says whether it failed.
++type toolStatus struct {
++	ExitCode *int    `json:"exit_code"`
++	Error    *string `json:"error"`
++}
++
++// decodeToolResult unwraps a result that arrives as a string holding a JSON
++// object. Anything else is returned unchanged.
++func decodeToolResult(raw json.RawMessage) json.RawMessage {
++	var s string
++	var obj map[string]json.RawMessage
++	if json.Unmarshal(raw, &s) == nil && json.Unmarshal([]byte(s), &obj) == nil && obj != nil {
++		return json.RawMessage(s)
++	}
++	return raw
++}
++
++// toolResultBlocks splits a tool result into text blocks: the error first,
++// so the one-line card summary leads with it, then whatever textual fields
++// the result has. A result with neither is passed on as JSON.
++func toolResultBlocks(raw json.RawMessage) []map[string]string {
++	var texts []string
++	var s string
++	var obj map[string]json.RawMessage
++	switch {
++	case len(raw) == 0 || string(raw) == "null":
++	case json.Unmarshal(raw, &s) == nil:
++		texts = append(texts, s)
++	case json.Unmarshal(raw, &obj) == nil:
++		known := false
++		for _, key := range []string{"error", "output", "content", "stdout", "stderr", "diff"} {
++			var v string
++			if json.Unmarshal(obj[key], &v) != nil {
++				continue
++			}
++			// A null or empty error is no evidence that the text is here.
++			known = known || key != "error"
++			if v != "" {
++				texts = append(texts, v)
++			}
++		}
++		if !known && len(texts) == 0 {
++			texts = append(texts, string(raw))
++		}
++	default:
++		texts = append(texts, string(raw))
++	}
++	blocks := make([]map[string]string, 0, len(texts))
++	for _, text := range texts {
++		if text != "" {
++			blocks = append(blocks, map[string]string{"type": "text", "text": text})
++		}
++	}
++	return blocks
+ }
+ 
+ // Translator converts tui_gateway event notifications into the
+@@ -195,23 +249,21 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
+ 	case "tool.complete":
+ 		var p toolCompletePayload
+ 		_ = json.Unmarshal(env.Payload, &p)
+-		isError := p.Result.Error != nil && *p.Result.Error != ""
+-		if p.Result.ExitCode != nil && *p.Result.ExitCode != 0 {
++		result := decodeToolResult(p.Result)
++		var status toolStatus
++		_ = json.Unmarshal(result, &status)
++		isError := p.IsError || (status.Error != nil && *status.Error != "")
++		if status.ExitCode != nil && *status.ExitCode != 0 {
+ 			isError = true
+ 		}
+-		text := p.Result.Output
+-		if isError && p.Result.Error != nil && *p.Result.Error != "" {
+-			text = *p.Result.Error
+-		}
+ 		return []protocol.Event{toolEvent(runID, "result", map[string]any{
+ 			"phase":      "result",
+ 			"name":       p.Name,
+ 			"toolCallId": p.ToolID,
+ 			"isError":    isError,
+-			// Re-wrap into the {content:[{type,text}]} shape the TUI's
+-			// tool-error extraction expects.
++			// Re-wrap into the {content:[{type,text}]} shape the TUI reads.
+ 			"result": map[string]any{
+-				"content": []map[string]string{{"type": "text", "text": text}},
++				"content": toolResultBlocks(result),
+ 			},
+ 		})}, nil
+ 
+diff --git a/internal/backend/hermes/translate_test.go b/internal/backend/hermes/translate_test.go
+index 5f36589..16588e6 100644
+--- a/internal/backend/hermes/translate_test.go
++++ b/internal/backend/hermes/translate_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"encoding/json"
+ 	"os"
+ 	"path/filepath"
++	"slices"
+ 	"testing"
+ 
+ 	"github.com/a3tai/openclaw-go/protocol"
+@@ -277,3 +278,52 @@ func TestTranslate_GarbageTolerant(t *testing.T) {
+ 		}
+ 	}
+ }
++
++// The whole result reaches the TUI, error first, so the expanded view can
++// show a failed command's output as well as its message.
++func TestToolResultBlocks(t *testing.T) {
++	tests := []struct {
++		raw  string
++		want []string
++	}{
++		{`{"output":"","exit_code":0,"error":null}`, nil},
++		{`{"output":"partial","exit_code":1,"error":"boom"}`, []string{"boom", "partial"}},
++		{`{"content":"file body","total_lines":1}`, []string{"file body"}},
++		{`{"success":true,"diff":"-a\n+b"}`, []string{"-a\n+b"}},
++		{`{"success":false,"error":"nope"}`, []string{"nope"}},
++		{`{"matches":3}`, []string{`{"matches":3}`}},
++		{`"bare string"`, []string{"bare string"}},
++		{`[1,2]`, []string{`[1,2]`}},
++		{`null`, nil},
++	}
++	for _, tt := range tests {
++		var got []string
++		for _, b := range toolResultBlocks(json.RawMessage(tt.raw)) {
++			got = append(got, b["text"])
++		}
++		if !slices.Equal(got, tt.want) {
++			t.Errorf("toolResultBlocks(%s) = %q, want %q", tt.raw, got, tt.want)
++		}
++	}
++}
++
++// Installed servers send the result as JSON inside a string, with is_error
++// alongside; both must be read.
++func TestTranslate_ToolResultEncodedAsString(t *testing.T) {
++	tr := newTranslator()
++	for _, payload := range []string{
++		`{"tool_id":"c1","name":"terminal","is_error":false,"result":"{\"output\":\"oops\",\"exit_code\":2,\"error\":null}"}`,
++		`{"tool_id":"c1","name":"terminal","is_error":true,"result":"{\"output\":\"oops\"}"}`,
++	} {
++		events, _ := tr.Translate(rpc.Notification{Method: "event", Params: json.RawMessage(
++			`{"type":"tool.complete","session_id":"s1","payload":` + payload + `}`)})
++		if len(events) != 1 {
++			t.Fatalf("events = %d, want 1", len(events))
++		}
++		data := decodeToolData(t, events[0])
++		got, _ := json.Marshal(data["result"])
++		if data["isError"] != true || string(got) != `{"content":[{"text":"oops","type":"text"}]}` {
++			t.Errorf("payload %s: isError=%v result=%s", payload, data["isError"], got)
++		}
++	}
++}
+diff --git a/internal/tui/chat.go b/internal/tui/chat.go
+index a46ad61..8e4d784 100644
+--- a/internal/tui/chat.go
++++ b/internal/tui/chat.go
+@@ -221,6 +221,7 @@ type chatModel struct {
+ 	activeRoutine      *activeRoutine
+ 	recorder           *transcriptRecorder // non-nil while /record on is active; closed and cleared on /record off, session switch, or quit
+ 	activeTools        []toolActivity      // tools invoked during the current turn, in call order; rendered in the ephemeral strip above the input and cleared at the start of the next turn
++	toolsExpanded      bool                // alt+o: show each call's output after the transcript
+ 	ask                *pendingAsk         // a gateway approval/clarify question waiting for an answer; rendered above the input
+ 
+ 	fullMessages *fullMessageCache // whole entries already fetched for capped history messages
+@@ -1179,6 +1180,9 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
+ 			return m, cmd
+ 		}
+ 		switch msg.String() {
++		case "alt+o":
++			m.toggleToolOutput()
++			return m, nil
+ 		case "esc":
+ 			if m.pendingNavConfirm != nil {
+ 				m.pendingNavConfirm = nil
+diff --git a/internal/tui/commands.go b/internal/tui/commands.go
+index bd15c6e..31838c7 100644
+--- a/internal/tui/commands.go
++++ b/internal/tui/commands.go
+@@ -97,6 +97,7 @@ const helpBody = `/quit, /exit — quit lucinate
+ /think <level> — set thinking level (off/minimal/low/medium/high)
+ /help — show this help
+ 
++alt+o — expand/collapse tool output
+ !<command> — run command locally
+ !!<command> — run command on gateway host`
+ 
+@@ -264,6 +265,9 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd)
+ 		return true, m.cancelTurn()
+ 	case "/clear":
+ 		m.messages = nil
++		if !m.sending && !m.anyToolRunning() {
++			m.resetToolActivity()
++		}
+ 		m.updateViewport()
+ 		return true, nil
+ 	case "/compact":
+diff --git a/internal/tui/events.go b/internal/tui/events.go
+index 9d8b169..88fc7d8 100644
+--- a/internal/tui/events.go
++++ b/internal/tui/events.go
+@@ -28,12 +28,13 @@ type chatContentBlock struct {
+ // events. The openclaw-go SDK ships ClientCapToolEvents but no typed payload
+ // for the tool lifecycle, so this lives here until the SDK gains one.
+ type toolEventData struct {
+-	Phase      string          `json:"phase"` // "start", "update", "result"
+-	Name       string          `json:"name"`
+-	ToolCallID string          `json:"toolCallId"`
+-	Args       json.RawMessage `json:"args,omitempty"`
+-	Result     json.RawMessage `json:"result,omitempty"`
+-	IsError    bool            `json:"isError,omitempty"`
++	Phase         string          `json:"phase"` // "start", "update", "result"
++	Name          string          `json:"name"`
++	ToolCallID    string          `json:"toolCallId"`
++	Args          json.RawMessage `json:"args,omitempty"`
++	PartialResult json.RawMessage `json:"partialResult,omitempty"` // cumulative, on "update"
++	Result        json.RawMessage `json:"result,omitempty"`
++	IsError       bool            `json:"isError,omitempty"`
+ }
+ 
+ // askEventData is the shape of the AgentEvent.Data map for stream=="ask"
+@@ -54,9 +55,8 @@ type askEventData struct {
+ }
+ 
+ // toolResultPayload mirrors the gateway's ToolResult shape just enough to
+-// pull a one-line error message out of a failed tool result. Full output
+-// rendering is intentionally deferred — see the "expand/collapse" follow-up
+-// issue.
++// pull a one-line error message out of a failed tool result. The expanded
++// view reads the fuller shape in toolResultText.
+ type toolResultPayload struct {
+ 	Content []struct {
+ 		Type string `json:"type"`
+@@ -525,14 +525,14 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
+ 		// on one row instead of being re-rendered from the top after every
+ 		// tool call. The streaming placeholder stays put — its spinner
+ 		// reads as "the agent is working" while the strip shows on what.
+-		name := td.Name
++		name := strings.ReplaceAll(sanitiseToolText(td.Name), "\n", " ")
+ 		if name == "" {
+ 			name = "tool"
+ 		}
+ 		m.activeTools = append(m.activeTools, toolActivity{
+ 			name:     name,
+ 			callID:   td.ToolCallID,
+-			argsLine: summariseArgs(td.Args),
++			argsLine: sanitiseToolText(summariseArgs(td.Args)),
+ 			state:    "running",
+ 		})
+ 		m.applyLayout()
+@@ -540,9 +540,18 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
+ 		return m.ensureSpinnerTicking()
+ 
+ 	case "update":
+-		// Partial results are ignored in this pass; the running glyph keeps
+-		// ticking and the final phase resolves the entry. See the
+-		// expand/collapse follow-up for full output rendering.
++		if len(td.PartialResult) == 0 {
++			return nil
++		}
++		for i := range m.activeTools {
++			if m.activeTools[i].callID == td.ToolCallID && m.activeTools[i].state == "running" {
++				m.setToolOutput(i, toolResultText(td.PartialResult))
++				if m.toolsExpanded {
++					m.updateViewport()
++				}
++				break
++			}
++		}
+ 		return nil
+ 
+ 	case "result":
+@@ -556,6 +565,11 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
+ 			} else {
+ 				m.activeTools[i].state = "success"
+ 			}
++			if len(td.Result) > 0 {
++				m.setToolOutput(i, toolResultText(td.Result))
++			} else {
++				m.activeTools[i].rendered = ""
++			}
+ 			break
+ 		}
+ 		m.applyLayout()
+@@ -685,8 +699,8 @@ func extractToolErrorText(raw json.RawMessage) string {
+ 			}
+ 		}
+ 		if joined := strings.TrimSpace(strings.Join(parts, " ")); joined != "" {
+-			return truncateForArgs(joined)
++			return truncateForArgs(boundToolOutput(joined))
+ 		}
+ 	}
+-	return truncateForArgs(strings.TrimSpace(string(raw)))
++	return truncateForArgs(boundToolOutput(strings.TrimSpace(string(raw))))
+ }
+diff --git a/internal/tui/messages.go b/internal/tui/messages.go
+index 09653e7..ec28c0c 100644
+--- a/internal/tui/messages.go
++++ b/internal/tui/messages.go
+@@ -53,6 +53,10 @@ type toolActivity struct {
+ 	argsLine string // single-line summary of the tool arguments
+ 	state    string // "running", "success", "error"
+ 	errText  string // human-readable detail when state == "error"
++	output   string // sanitised, bounded output for the expanded view
++
++	rendered      string // cached wrapped output at renderedWidth
++	renderedWidth int
+ }
+ 
+ // sessionStats holds token usage stats for display.
+diff --git a/internal/tui/render.go b/internal/tui/render.go
+index ac0965c..54bad88 100644
+--- a/internal/tui/render.go
++++ b/internal/tui/render.go
+@@ -84,6 +84,12 @@ func (m *chatModel) updateViewport() {
+ 	}
+ 
+ 	content := b.String()
++	if section := m.renderToolOutputSection(contentWidth); section != "" {
++		if content != "" {
++			content += "\n"
++		}
++		content += section
++	}
+ 
+ 	// Cache the rendered lines for mouse selection (hit-testing + copy) and
+ 	// bake in the highlight while a drag is active. Coordinates are line
+diff --git a/internal/tui/tool_output.go b/internal/tui/tool_output.go
+new file mode 100644
+index 0000000..9639520
+--- /dev/null
++++ b/internal/tui/tool_output.go
+@@ -0,0 +1,218 @@
++package tui
++
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"slices"
++	"strings"
++	"unicode"
++
++	"github.com/charmbracelet/x/ansi"
++)
++
++// Bounds on the tool output held for the expanded view. Results arrive
++// uncapped from some backends, so the byte bound is applied before any
++// other processing.
++const (
++	toolOutputMaxBytes = 16 * 1024
++	toolOutputMaxLines = 200
++	toolOutputMaxCalls = 20
++	toolOutputIndent   = "    "
++)
++
++// toolResultText flattens a tool result into plain, bounded, sanitised text.
++// The gateway shape is {content:[{type,text|mimeType,bytes}], details};
++// anything else is shown as JSON.
++func toolResultText(raw json.RawMessage) string {
++	if len(raw) == 0 || string(raw) == "null" {
++		return ""
++	}
++	var s string
++	if err := json.Unmarshal(raw, &s); err == nil {
++		return boundToolOutput(s)
++	}
++	var res struct {
++		Content []struct {
++			Type     string `json:"type"`
++			Text     string `json:"text"`
++			MimeType string `json:"mimeType"`
++			Bytes    int    `json:"bytes"`
++			Data     string `json:"data"`
++		} `json:"content"`
++		Details json.RawMessage `json:"details"`
++	}
++	if err := json.Unmarshal(raw, &res); err != nil || res.Content == nil {
++		return boundToolOutput(indentJSON(raw))
++	}
++	var parts []string
++	for _, c := range res.Content {
++		switch c.Type {
++		case "text":
++			if c.Text != "" {
++				parts = append(parts, strings.TrimRight(c.Text, "\n"))
++			}
++		case "image":
++			size := c.Bytes
++			if size == 0 {
++				size = len(c.Data) * 3 / 4
++			}
++			mime := c.MimeType
++			if mime == "" {
++				mime = "image"
++			}
++			parts = append(parts, fmt.Sprintf("[%s %dkb]", mime, (size+1023)/1024))
++		default:
++			parts = append(parts, "["+c.Type+"]")
++		}
++	}
++	if len(parts) == 0 && len(res.Details) > 0 {
++		return boundToolOutput(indentJSON(res.Details))
++	}
++	return boundToolOutput(strings.Join(parts, "\n"))
++}
++
++func indentJSON(raw json.RawMessage) string {
++	var b bytes.Buffer
++	if err := json.Indent(&b, raw, "", "  "); err != nil {
++		return string(raw)
++	}
++	return b.String()
++}
++
++// boundToolOutput sanitises s and keeps at most toolOutputMaxBytes and
++// toolOutputMaxLines of it, split between the start and the end.
++func boundToolOutput(s string) string {
++	head, tail, omitted := s, "", 0
++	if len(s) > toolOutputMaxBytes {
++		half := toolOutputMaxBytes / 2
++		head, tail = s[:half], s[len(s)-half:]
++		// Prefer whole lines; a single huge line is cut mid-way instead.
++		if i := strings.LastIndexByte(head, '\n'); i >= 0 {
++			head = head[:i]
++		}
++		if i := strings.IndexByte(tail, '\n'); i >= 0 {
++			tail = tail[i+1:]
++		}
++		omitted = len(s) - len(head) - len(tail)
++	}
++	lines := sanitisedLines(head)
++	if omitted > 0 {
++		lines = append(lines, fmt.Sprintf("… %d bytes omitted …", omitted))
++		lines = append(lines, sanitisedLines(tail)...)
++	}
++	if len(lines) > toolOutputMaxLines {
++		half := toolOutputMaxLines / 2
++		cut := len(lines) - 2*half
++		kept := append([]string{}, lines[:half]...)
++		kept = append(kept, fmt.Sprintf("… %d lines omitted …", cut))
++		lines = append(kept, lines[len(lines)-half:]...)
++	}
++	return strings.Join(lines, "\n")
++}
++
++func sanitisedLines(s string) []string {
++	s = strings.TrimRight(sanitiseToolText(s), "\n")
++	if s == "" {
++		return nil
++	}
++	return strings.Split(s, "\n")
++}
++
++// sanitiseToolText makes untrusted tool text safe to draw: escape sequences
++// are removed, a carriage-return overwrite keeps only what ends up visible,
++// tabs become spaces, and other control and bidirectional-override
++// characters are dropped.
++func sanitiseToolText(s string) string {
++	s = ansi.Strip(strings.ToValidUTF8(s, "\uFFFD"))
++	s = strings.ReplaceAll(s, "\r\n", "\n")
++	if strings.ContainsRune(s, '\r') {
++		lines := strings.Split(s, "\n")
++		for i, line := range lines {
++			line = strings.TrimRight(line, "\r")
++			lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
++		}
++		s = strings.Join(lines, "\n")
++	}
++	s = strings.ReplaceAll(s, "\t", "    ")
++	return strings.Map(func(r rune) rune {
++		if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
++			return -1
++		}
++		return r
++	}, s)
++}
++
++// toggleToolOutput flips the expanded view. With no calls to show there is
++// nothing on screen to change, so the new state is announced instead.
++func (m *chatModel) toggleToolOutput() {
++	m.toolsExpanded = !m.toolsExpanded
++	if len(m.activeTools) == 0 {
++		// Replace the previous announcement rather than stacking them.
++		m.notifications = slices.DeleteFunc(m.notifications, func(n notification) bool {
++			return strings.HasPrefix(n.text, "tool output ")
++		})
++		if m.toolsExpanded {
++			m.notify("tool output expanded")
++		} else {
++			m.notify("tool output collapsed")
++		}
++	}
++	m.updateViewport()
++}
++
++// setToolOutput records a call's latest output and releases the output of
++// calls that have fallen outside the per-turn bound.
++func (m *chatModel) setToolOutput(i int, output string) {
++	m.activeTools[i].output = output
++	m.activeTools[i].rendered = ""
++	for j := 0; j < len(m.activeTools)-toolOutputMaxCalls; j++ {
++		m.activeTools[j].output = ""
++		m.activeTools[j].rendered = ""
++	}
++}
++
++// renderToolOutputSection builds the expanded view of the current turn's
++// tool calls, shown after the transcript. It returns "" while collapsed.
++func (m *chatModel) renderToolOutputSection(width int) string {
++	if !m.toolsExpanded || len(m.activeTools) == 0 {
++		return ""
++	}
++	width = max(width, 1)
++	var b strings.Builder
++	b.WriteString(statusStyle.Render(truncateToWidth("── tool output (alt+o to hide) ──", width)))
++	for i := range m.activeTools {
++		t := &m.activeTools[i]
++		b.WriteString("\n")
++		b.WriteString(renderToolLine(*t, m.spinnerFrame, width))
++		b.WriteString("\n")
++		if t.rendered == "" || t.renderedWidth != width {
++			t.rendered = renderToolBody(t, i < len(m.activeTools)-toolOutputMaxCalls, width)
++			t.renderedWidth = width
++		}
++		b.WriteString(t.rendered)
++	}
++	return b.String()
++}
++
++func renderToolBody(t *toolActivity, released bool, width int) string {
++	text := t.output
++	switch {
++	case released:
++		text = "(output not retained)"
++	case text != "":
++	case t.state == "running":
++		text = "(no output yet)"
++	default:
++		text = "(no output)"
++	}
++	indent := toolOutputIndent
++	if width <= 2*len(indent) {
++		indent = ""
++	}
++	lines := strings.Split(ansi.Hardwrap(text, width-len(indent), true), "\n")
++	for i, line := range lines {
++		lines[i] = statusStyle.Render(indent + line)
++	}
++	return strings.Join(lines, "\n")
++}
+diff --git a/internal/tui/tool_output_test.go b/internal/tui/tool_output_test.go
+new file mode 100644
+index 0000000..0e479ee
+--- /dev/null
++++ b/internal/tui/tool_output_test.go
+@@ -0,0 +1,202 @@
++package tui
++
++import (
++	"encoding/json"
++	"fmt"
++	"strings"
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/a3tai/openclaw-go/protocol"
++	"github.com/charmbracelet/x/ansi"
++)
++
++func toolOutputUpdateEvent(callID, text string) protocol.Event {
++	payload, _ := json.Marshal(protocol.AgentEvent{
++		RunID:  "run1",
++		Stream: "tool",
++		Data: map[string]any{
++			"phase":         "update",
++			"name":          "exec",
++			"toolCallId":    callID,
++			"partialResult": toolOutputResult(text),
++		},
++	})
++	return protocol.Event{EventName: protocol.EventAgent, Payload: payload}
++}
++
++func toolOutputResult(text string) json.RawMessage {
++	raw, _ := json.Marshal(map[string]any{
++		"content": []map[string]any{{"type": "text", "text": text}},
++	})
++	return raw
++}
++
++func toolOutputTestModel() *chatModel {
++	m := newTestChatModel()
++	m.viewport.SetWidth(m.width)
++	m.viewport.SetHeight(m.height)
++	return m
++}
++
++func toolOutputScreen(m *chatModel) string {
++	return ansi.Strip(strings.Join(m.selLines, "\n"))
++}
++
++func pressToolOutputKey(t *testing.T, m *chatModel) {
++	t.Helper()
++	next, _ := m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModAlt})
++	*m = next
++}
++
++func TestToolOutput_ToggleShowsAndHides(t *testing.T) {
++	m := toolOutputTestModel()
++	m.handleEvent(makeAgentToolEvent("start", "exec", "tc-1", json.RawMessage(`{"command":"ls"}`), nil, false))
++	m.handleEvent(makeAgentToolEvent("result", "exec", "tc-1", nil, toolOutputResult("alpha\nbravo"), false))
++	m.updateViewport()
++	if strings.Contains(toolOutputScreen(m), "bravo") {
++		t.Fatal("output visible while collapsed")
++	}
++
++	pressToolOutputKey(t, m)
++	got := toolOutputScreen(m)
++	for _, want := range []string{"tool output", "✓ exec", "alpha", "bravo"} {
++		if !strings.Contains(got, want) {
++			t.Errorf("expanded view lacks %q:\n%s", want, got)
++		}
++	}
++	if len(m.messages) != 0 {
++		t.Errorf("expanding added %d message rows", len(m.messages))
++	}
++
++	pressToolOutputKey(t, m)
++	if strings.Contains(toolOutputScreen(m), "bravo") {
++		t.Error("output still visible after collapsing")
++	}
++}
++
++func TestToolOutput_PartialThenFinal(t *testing.T) {
++	m := toolOutputTestModel()
++	m.toolsExpanded = true
++	m.handleEvent(makeAgentToolEvent("start", "exec", "tc-1", nil, nil, false))
++	m.handleEvent(toolOutputUpdateEvent("tc-1", "step one"))
++	if got := toolOutputScreen(m); !strings.Contains(got, "step one") {
++		t.Fatalf("partial output not shown:\n%s", got)
++	}
++
++	m.handleEvent(makeAgentToolEvent("result", "exec", "tc-1", nil, toolOutputResult("all done"), false))
++	m.handleEvent(toolOutputUpdateEvent("tc-1", "late partial"))
++	got := toolOutputScreen(m)
++	if !strings.Contains(got, "all done") || strings.Contains(got, "step one") || strings.Contains(got, "late partial") {
++		t.Errorf("final result should replace partials and stick:\n%s", got)
++	}
++}
++
++func TestToolOutput_FailureShowsWholeBodySanitised(t *testing.T) {
++	m := toolOutputTestModel()
++	m.toolsExpanded = true
++	m.handleEvent(makeAgentToolEvent("start", "exec\x1b]0;pwn\x07", "tc-1", nil, nil, false))
++	m.handleEvent(makeAgentToolEvent("result", "exec", "tc-1", nil,
++		toolOutputResult("\x1b[31mboom\x1b[0m\nsecond\x1b[2J line"), true))
++
++	got := toolOutputScreen(m)
++	for _, want := range []string{"✖ exec", "boom", "second line"} {
++		if !strings.Contains(got, want) {
++			t.Errorf("missing %q:\n%s", want, got)
++		}
++	}
++	tool := m.activeTools[0]
++	if strings.ContainsRune(tool.name+tool.errText+tool.output, '\x1b') {
++		t.Errorf("escape sequence retained: %+v", tool)
++	}
++}
++
++func TestSanitiseToolText(t *testing.T) {
++	tests := map[string]string{
++		"\x1b[1;32mok\x1b[0m":                    "ok",
++		"\x1b]52;c;aGk=\x07copied":               "copied",
++		"10%\r50%\r100%\ndone\r\n":               "100%\ndone\n",
++		"a\tb\x00\x08\u009b\u202ec":              "a    bc",
++		"bad \xff byte":                          "bad \uFFFD byte",
++		"zażółć 日本":                              "zażółć 日本",
++		"\x1b]8;;http://x\x1b\\link\x1b]8;;\x07": "link",
++	}
++	for in, want := range tests {
++		if got := sanitiseToolText(in); got != want {
++			t.Errorf("sanitiseToolText(%q) = %q, want %q", in, got, want)
++		}
++	}
++}
++
++func TestToolResultText_Shapes(t *testing.T) {
++	tests := []struct{ raw, want string }{
++		{`null`, ""},
++		{`"plain"`, "plain"},
++		{`{"content":[{"type":"text","text":"a\n"},{"type":"image","mimeType":"image/png","bytes":4000}]}`, "a\n[image/png 4kb]"},
++		{`{"content":[],"details":{"ok":true}}`, "{\n  \"ok\": true\n}"},
++		{`{"rows":2}`, "{\n  \"rows\": 2\n}"},
++	}
++	for _, tt := range tests {
++		if got := toolResultText(json.RawMessage(tt.raw)); got != tt.want {
++			t.Errorf("toolResultText(%s) = %q, want %q", tt.raw, got, tt.want)
++		}
++	}
++}
++
++func TestBoundToolOutput(t *testing.T) {
++	var lines []string
++	for i := 1; i <= 500; i++ {
++		lines = append(lines, fmt.Sprintf("line %d", i))
++	}
++	got := strings.Split(boundToolOutput(strings.Join(lines, "\n")), "\n")
++	if len(got) != toolOutputMaxLines+1 || got[0] != "line 1" || got[len(got)-1] != "line 500" || got[100] != "… 300 lines omitted …" {
++		t.Errorf("line bound: %d lines, %q / %q / %q", len(got), got[0], got[100], got[len(got)-1])
++	}
++
++	huge := "start" + strings.Repeat("x", 1<<20) + "end"
++	bounded := boundToolOutput(huge)
++	if len(bounded) > toolOutputMaxBytes+100 || !strings.HasPrefix(bounded, "start") ||
++		!strings.HasSuffix(bounded, "end") || !strings.Contains(bounded, "bytes omitted") {
++		t.Errorf("byte bound: %d bytes", len(bounded))
++	}
++}
++
++func TestToolOutput_OnlyNewestCallsRetained(t *testing.T) {
++	m := toolOutputTestModel()
++	for i := 0; i < toolOutputMaxCalls+2; i++ {
++		id := fmt.Sprintf("tc-%d", i)
++		m.handleEvent(makeAgentToolEvent("start", "exec", id, nil, nil, false))
++		m.handleEvent(makeAgentToolEvent("result", "exec", id, nil, toolOutputResult("out "+id), false))
++	}
++	if m.activeTools[0].output != "" || m.activeTools[1].output != "" || m.activeTools[2].output == "" {
++		t.Errorf("retention: %q %q %q", m.activeTools[0].output, m.activeTools[1].output, m.activeTools[2].output)
++	}
++	m.toolsExpanded = true
++	if got := m.renderToolOutputSection(76); !strings.Contains(got, "(output not retained)") {
++		t.Errorf("released calls should say so:\n%s", got)
++	}
++}
++
++func TestToolOutput_WrapsToNarrowView(t *testing.T) {
++	m := toolOutputTestModel()
++	m.toolsExpanded = true
++	m.handleEvent(makeAgentToolEvent("start", "exec", "tc-1", nil, nil, false))
++	m.handleEvent(makeAgentToolEvent("result", "exec", "tc-1", nil,
++		toolOutputResult(strings.Repeat("wide ", 40)+"\n│"+strings.Repeat("─", 90)), false))
++	for _, width := range []int{1, 7, 20} {
++		for _, line := range strings.Split(m.renderToolOutputSection(width), "\n") {
++			if w := ansi.StringWidth(line); w > width {
++				t.Errorf("width %d: line is %d wide: %q", width, w, line)
++			}
++		}
++	}
++}
++
++func TestToolOutput_ToggleWithoutToolsAnnouncesOnce(t *testing.T) {
++	m := toolOutputTestModel()
++	pressToolOutputKey(t, m)
++	pressToolOutputKey(t, m)
++	if len(m.notifications) != 1 || m.notifications[0].text != "tool output collapsed" {
++		t.Errorf("notifications = %+v", m.notifications)
++	}
++}
