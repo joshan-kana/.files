@@ -20,7 +20,11 @@
             )
             goModules
             ;
-          patches = (old.patches or [ ]) ++ [ ../../patches/kitty/smooth-cursor.patch ];
+          patches = (old.patches or [ ]) ++ [
+            ../../patches/kitty/smooth-cursor.patch
+            # Drop with the upstream pager cursor mode once kitty 1.0.0 is pinned.
+            ../../patches/kitty/keyboard-selection.patch
+          ];
           passthru = (old.passthru or { }) // {
             autoUpdate = false;
           };

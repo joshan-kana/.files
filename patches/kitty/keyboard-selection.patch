@@ -1,0 +1,343 @@
+diff --git a/kitty/fast_data_types.pyi b/kitty/fast_data_types.pyi
+index 407a62c..9f26e78 100644
+--- a/kitty/fast_data_types.pyi
++++ b/kitty/fast_data_types.pyi
+@@ -1306,6 +1306,12 @@ class Screen:
+     def update_selection(self, x: int, y: int, in_left_half_of_cell: bool = False, ended: bool = True, nearest: bool = False) -> None:
+         pass
+ 
++    def select_all(self) -> None:
++        pass
++
++    def adjust_selection(self, mode: str) -> bool:
++        pass
++
+     def set_mode(self, mode: int, private: bool = False) -> None:
+         pass
+ 
+diff --git a/kitty/screen.c b/kitty/screen.c
+index 683c54a..727c500 100644
+--- a/kitty/screen.c
++++ b/kitty/screen.c
+@@ -61,6 +61,8 @@ clear_selection(Selections *selections) {
+     selections->in_progress = false;
+     selections->extension_in_progress = false;
+     selections->extend_mode = EXTEND_CELL;
++    selections->caret_pref_valid = false;
++    selections->caret_pref = 0;
+     selections->count = 0;
+ }
+ 
+@@ -6305,6 +6307,20 @@ clear_selection_(Screen *s, PyObject *args UNUSED) {
+     Py_RETURN_NONE;
+ }
+ 
++static PyObject *
++select_all(Screen *self, PyObject *args UNUSED) {
++    screen_select_all(self);
++    Py_RETURN_NONE;
++}
++
++static PyObject *
++adjust_selection(Screen *self, PyObject *args) {
++    const char *mode;
++    if (!PyArg_ParseTuple(args, "s", &mode)) return NULL;
++    if (screen_adjust_selection(self, mode)) Py_RETURN_TRUE;
++    Py_RETURN_FALSE;
++}
++
+ static PyObject *
+ resize(Screen *self, PyObject *args) {
+     unsigned int a = 1, b = 1;
+@@ -6494,6 +6510,199 @@ screen_selection_range_for_word(
+ #undef is_ok
+ }
+ 
++// Keyboard selection {{{
++
++static index_type
++keyboard_line_width(Screen *self, int y) {
++    Line *line = checked_range_line(self, y);
++    if (!line) return 0;
++    index_type x = MIN(line->xnum, (index_type)self->columns);
++    while (x > 0 && cell_is_blank(line->cpu_cells + x - 1)) x--;
++    return x;
++}
++
++static inline index_type
++keyboard_boundary_point(const SelectionBoundary *b) {
++    return b->x + (b->in_left_half_of_cell ? 0 : 1);
++}
++
++static void
++keyboard_set_boundary(Screen *self, SelectionBoundary *b, unsigned int *scrolled_by, int range_y, index_type point) {
++    unsigned int sb = 0;
++    if (self->linebuf == self->main_linebuf && range_y < 0 && self->historybuf->count) {
++        sb = MIN((unsigned int)(-range_y), (unsigned int)self->historybuf->count);
++    }
++    b->y = (unsigned int)(range_y + (int)sb);
++    if (point > 0) {
++        b->x = (unsigned int)(point - 1);
++        b->in_left_half_of_cell = false;
++    } else {
++        b->x = 0;
++        b->in_left_half_of_cell = true;
++    }
++    *scrolled_by = sb;
++}
++
++static bool
++keyboard_cell_is_word(Screen *self, int y, index_type x) {
++    Line *line = checked_range_line(self, y);
++    if (!line || x >= MIN(line->xnum, (index_type)self->columns)) return false;
++    return is_char_ok_for_word_extension(line, x, false);
++}
++
++static void
++keyboard_char_left(Screen *self, int *y, index_type *x) {
++    int min_y = self->linebuf == self->main_linebuf ? -(int)self->historybuf->count : 0;
++    index_type w = keyboard_line_width(self, *y);
++    if (*x > w) *x = w;
++    if (*x > 0) (*x)--;
++    else if (*y > min_y) {
++        (*y)--;
++        *x = keyboard_line_width(self, *y);
++    }
++}
++
++static void
++keyboard_char_right(Screen *self, int *y, index_type *x) {
++    int max_y = (int)self->lines - 1;
++    index_type w = keyboard_line_width(self, *y);
++    if (*x > w) *x = w;
++    if (*x < w) (*x)++;
++    else if (*y < max_y) {
++        (*y)++;
++        *x = 0;
++    }
++}
++
++static void
++keyboard_word_left(Screen *self, int *y, index_type *x) {
++    int min_y = self->linebuf == self->main_linebuf ? -(int)self->historybuf->count : 0;
++    for (;;) {
++        index_type w = keyboard_line_width(self, *y);
++        if (*x > w) *x = w;
++        if (*x > 0 && keyboard_cell_is_word(self, *y, *x - 1)) {
++            while (*x > 0 && keyboard_cell_is_word(self, *y, *x - 1)) (*x)--;
++            if (*x == 0 && *y > min_y && range_line_is_continued(self, *y)) {
++                index_type pw = keyboard_line_width(self, *y - 1);
++                if (pw > 0 && keyboard_cell_is_word(self, *y - 1, pw - 1)) {
++                    (*y)--;
++                    *x = pw;
++                    continue;
++                }
++            }
++            break;
++        }
++        if (*x > 0) (*x)--;
++        else if (*y > min_y) {
++            (*y)--;
++            *x = keyboard_line_width(self, *y);
++        } else break;
++    }
++}
++
++static void
++keyboard_word_right(Screen *self, int *y, index_type *x) {
++    int max_y = (int)self->lines - 1;
++    for (;;) {
++        index_type w = keyboard_line_width(self, *y);
++        if (*x > w) *x = w;
++        if (*x < w && keyboard_cell_is_word(self, *y, *x)) {
++            while (*x < w && keyboard_cell_is_word(self, *y, *x)) (*x)++;
++            if (*x >= w && *y < max_y && range_line_is_continued(self, *y + 1) &&
++                keyboard_cell_is_word(self, *y + 1, 0)) {
++                (*y)++;
++                *x = 0;
++                continue;
++            }
++            break;
++        }
++        if (*x < w) (*x)++;
++        else if (*y < max_y) {
++            (*y)++;
++            *x = 0;
++        } else break;
++    }
++}
++
++bool
++screen_select_all(Screen *self) {
++    const int min_y = self->linebuf == self->main_linebuf ? -(int)self->historybuf->count : 0;
++    const int max_y = (int)self->lines - 1;
++    int top = min_y;
++    while (top <= max_y && keyboard_line_width(self, top) == 0) top++;
++    if (top > max_y) {
++        clear_selection(&self->selections);
++        return false;
++    }
++    int bottom = max_y;
++    while (bottom >= top && keyboard_line_width(self, bottom) == 0) bottom--;
++    screen_start_selection(self, 0, 0, true, false, EXTEND_CELL);
++    Selection *s = self->selections.items;
++    keyboard_set_boundary(self, &s->start, &s->start_scrolled_by, top, 0);
++    keyboard_set_boundary(self, &s->end, &s->end_scrolled_by, bottom, keyboard_line_width(self, bottom));
++    s->input_start = s->start;
++    s->input_current = s->end;
++    s->rectangle_select = false;
++    s->is_hyperlink = false;
++    s->adjusting_start = false;
++    self->selections.in_progress = false;
++    self->selections.extension_in_progress = false;
++    self->selections.extend_mode = EXTEND_CELL;
++    self->selections.caret_pref_valid = false;
++    self->selections.caret_pref = 0;
++    if (screen_has_selection(self)) call_boss(set_primary_selection, NULL);
++    return true;
++}
++
++bool
++screen_adjust_selection(Screen *self, const char *mode) {
++    if (!self->selections.count) return false;
++    Selection *s = self->selections.items;
++    const int min_y = self->linebuf == self->main_linebuf ? -(int)self->historybuf->count : 0;
++    const int max_y = (int)self->lines - 1;
++    int caret_y = (int)s->end.y - (int)s->end_scrolled_by;
++    if (caret_y < min_y) caret_y = min_y;
++    else if (caret_y > max_y) caret_y = max_y;
++    index_type caret_p = keyboard_boundary_point(&s->end);
++    index_type width = keyboard_line_width(self, caret_y);
++    if (caret_p > width) caret_p = width;
++    bool horizontal = true;
++    if (strcmp(mode, "left") == 0) keyboard_char_left(self, &caret_y, &caret_p);
++    else if (strcmp(mode, "right") == 0) keyboard_char_right(self, &caret_y, &caret_p);
++    else if (strcmp(mode, "word_left") == 0) keyboard_word_left(self, &caret_y, &caret_p);
++    else if (strcmp(mode, "word_right") == 0) keyboard_word_right(self, &caret_y, &caret_p);
++    else if (strcmp(mode, "line_start") == 0) caret_p = 0;
++    else if (strcmp(mode, "line_end") == 0) caret_p = keyboard_line_width(self, caret_y);
++    else if (strcmp(mode, "up") == 0 || strcmp(mode, "down") == 0) {
++        horizontal = false;
++        if (!self->selections.caret_pref_valid) {
++            self->selections.caret_pref = (unsigned int)caret_p;
++            self->selections.caret_pref_valid = true;
++        }
++        int target = caret_y + (strcmp(mode, "up") == 0 ? -1 : 1);
++        if (target >= min_y && target <= max_y) {
++            caret_y = target;
++            caret_p = MIN((index_type)self->selections.caret_pref, keyboard_line_width(self, caret_y));
++        }
++    } else return false;
++    width = keyboard_line_width(self, caret_y);
++    if (caret_p > width) caret_p = width;
++    if (horizontal) {
++        self->selections.caret_pref = (unsigned int)caret_p;
++        self->selections.caret_pref_valid = true;
++    }
++    keyboard_set_boundary(self, &s->end, &s->end_scrolled_by, caret_y, caret_p);
++    s->input_start = s->start;
++    s->input_current = s->end;
++    s->adjusting_start = false;
++    self->selections.in_progress = false;
++    self->selections.extension_in_progress = false;
++    if (screen_has_selection(self)) call_boss(set_primary_selection, NULL);
++    return true;
++}
++
++// }}}
++
+ void
+ screen_history_scroll_to_absolute(Screen *self, double target_scrolled_by) {
+     if (self->linebuf != self->main_linebuf || isnan(target_scrolled_by)) return;
+@@ -6658,6 +6867,8 @@ screen_start_selection(Screen *self, index_type x, index_type y, bool in_left_ha
+     self->selections.count = 1;
+     self->selections.in_progress = true;
+     self->selections.extend_mode = extend_mode;
++    self->selections.caret_pref_valid = false;
++    self->selections.caret_pref = 0;
+     self->selections.items[0].last_rendered.y = INT_MAX;
+     A(start.x, x);
+     A(end.x, x);
+@@ -7792,7 +8003,7 @@ static PyMethodDef methods[] = {
+     MND(as_text, METH_VARARGS) MND(as_text_non_visual, METH_VARARGS) MND(as_text_for_history_buf, METH_VARARGS) MND(as_text_alternate, METH_VARARGS)
+         MND(cmd_output, METH_VARARGS) MND(tab, METH_NOARGS) MND(backspace, METH_NOARGS) MND(linefeed, METH_NOARGS) MND(carriage_return, METH_NOARGS)
+             MND(set_tab_stop, METH_NOARGS) MND(clear_tab_stop, METH_VARARGS) MND(reset_tab_stops, METH_NOARGS) MND(start_selection, METH_VARARGS)
+-                MND(update_selection, METH_VARARGS){"clear_selection", (PyCFunction)clear_selection_, METH_NOARGS, ""},
++                MND(update_selection, METH_VARARGS) MND(select_all, METH_NOARGS) MND(adjust_selection, METH_VARARGS){"clear_selection", (PyCFunction)clear_selection_, METH_NOARGS, ""},
+     MND(reverse_index, METH_NOARGS) MND(mark_as_dirty, METH_NOARGS) MND(reload_all_gpu_data, METH_NOARGS) MND(resize, METH_VARARGS)
+         MND(ignore_bells_for, METH_VARARGS) MND(set_margins, METH_VARARGS) MND(detect_url, METH_VARARGS) MND(rescale_images, METH_NOARGS)
+             MND(current_key_encoding_flags, METH_NOARGS) MND(text_for_selection, METH_VARARGS) MND(text_for_marked_url, METH_VARARGS)
+diff --git a/kitty/screen.h b/kitty/screen.h
+index 01dd6bb..85a5868 100644
+--- a/kitty/screen.h
++++ b/kitty/screen.h
+@@ -70,6 +70,8 @@ typedef struct {
+     size_t count, capacity, last_rendered_count;
+     bool in_progress, extension_in_progress;
+     SelectionExtendMode extend_mode;
++    bool caret_pref_valid;
++    unsigned int caret_pref;
+ } Selections;
+ 
+ #define SAVEPOINTS_SZ 256
+@@ -367,6 +369,8 @@ bool screen_selection_range_for_line(Screen *self, index_type y, index_type *sta
+ bool
+ screen_selection_range_for_word(Screen *self, const index_type x, const index_type y, index_type *, index_type *, index_type *start, index_type *end, bool);
+ void screen_start_selection(Screen *self, index_type x, index_type y, bool, bool, SelectionExtendMode);
++bool screen_select_all(Screen *self);
++bool screen_adjust_selection(Screen *self, const char *mode);
+ typedef struct SelectionUpdate {
+     bool ended, start_extended_selection, set_as_nearest_extend;
+ } SelectionUpdate;
+diff --git a/kitty/window.py b/kitty/window.py
+index 0253679..d390766 100644
+--- a/kitty/window.py
++++ b/kitty/window.py
+@@ -2870,6 +2870,47 @@ def pass_selection_to_program(self, *args: str) -> None:
+     def clear_selection(self) -> None:
+         self.screen.clear_selection()
+ 
++    @ac('cp', 'Select all text in the terminal window including scrollback')
++    def select_all(self) -> None:
++        self.screen.select_all()
++
++    @ac('cp', 'Extend the current selection one cell left; the key is passed to the program if there is no selection')
++    def select_left(self) -> bool | None:
++        return self._adjust_selection('left')
++
++    @ac('cp', 'Extend the current selection one cell right; the key is passed to the program if there is no selection')
++    def select_right(self) -> bool | None:
++        return self._adjust_selection('right')
++
++    @ac('cp', 'Extend the current selection one line up; the key is passed to the program if there is no selection')
++    def select_up(self) -> bool | None:
++        return self._adjust_selection('up')
++
++    @ac('cp', 'Extend the current selection one line down; the key is passed to the program if there is no selection')
++    def select_down(self) -> bool | None:
++        return self._adjust_selection('down')
++
++    @ac('cp', 'Extend the current selection one word left; the key is passed to the program if there is no selection')
++    def select_word_left(self) -> bool | None:
++        return self._adjust_selection('word_left')
++
++    @ac('cp', 'Extend the current selection one word right; the key is passed to the program if there is no selection')
++    def select_word_right(self) -> bool | None:
++        return self._adjust_selection('word_right')
++
++    @ac('cp', 'Extend the current selection to the start of the line; the key is passed to the program if there is no selection')
++    def select_line_start(self) -> bool | None:
++        return self._adjust_selection('line_start')
++
++    @ac('cp', 'Extend the current selection to the end of the line; the key is passed to the program if there is no selection')
++    def select_line_end(self) -> bool | None:
++        return self._adjust_selection('line_end')
++
++    def _adjust_selection(self, mode: str) -> bool | None:
++        if self.screen.adjust_selection(mode):
++            return None
++        return True
++
+     def scroll_fractional_lines(self, amt: float) -> bool | None:
+         "Scroll fractionally, negative values are up and positive values are down"
+         if self.screen.is_main_linebuf():
